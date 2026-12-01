@@ -1258,7 +1258,7 @@ async function work(saved, deps, owner) {
       // longer when memory is short): the loop uses each one once it is there.
       const ramSwitch = answer?.worker?.ramGuard === true;
       if (answer && ramSwitch !== ramOn) {
-        if (ramSwitch) log(`Its RAM guard is on: with other programs above ${gbOf(ramGuard.othersMb)} of this PC's memory, it prefers jobs that fit whole on its card, and its ComfyUI lets go of its memory before each job and when idle.${ramGuard.commitFloorMb > 0 ? ` With less than ${gbOf(ramGuard.commitFloorMb)} of free commit memory, it takes no new GPU job.` : ""}`);
+        if (ramSwitch) log(`Its RAM guard is on: with other programs above ${gbOf(ramGuard.othersMb)} of this PC's memory, it prefers jobs that fit whole on its card, and its ComfyUI lets go of its memory before each job and when idle.${ramGuard.commitFloorMb > 0 ? ` With less than ${gbOf(ramGuard.commitFloorMb)} of memory room (free commit memory plus what the page file can still grow), it takes no new GPU job.` : ""}`);
         else if (ramOn) log("Its RAM guard is off: it takes any job it can run, as before.");
         if (!ramSwitch) {
           ramWatch.clear();
@@ -1280,7 +1280,8 @@ async function work(saved, deps, owner) {
           .then((m) => {
             const usedMb = (deps.ramNow ?? ramNow)().usedMb;
             const split = m?.procs && usedMb !== null ? ramSplit(usedMb, m.procs, roots) : null;
-            ramRead = { split: split && { ...split, ...(typeof m?.commit?.freeMb === "number" && { commitFreeMb: m.commit.freeMb }) } };
+            const room = m?.commit?.roomMb ?? m?.commit?.freeMb;
+            ramRead = { split: split && { ...split, ...(typeof room === "number" && { roomMb: room }) } };
           })
           .finally(() => (ramReading = null));
       }
@@ -1299,10 +1300,10 @@ async function work(saved, deps, owner) {
         const wasLow = ramWatch.commitLow;
         ramWatch.update(t - ramGoodAt <= RAM_REUSE_MS ? ramGood : null);
         if (!wasLow && ramWatch.commitLow) {
-          log(`This PC's free commit memory (RAM plus page file) is ${gbOf(ramWatch.commitFreeMb)}, under its RAM guard's floor of ${gbOf(ramGuard.commitFloorMb)}: it takes no new GPU job until there is more, and asks local ComfyUI work to free its memory.`);
+          log(`This PC's memory room (free commit memory plus what the page file can still grow) is ${gbOf(ramWatch.roomMb)}, under its RAM guard's floor of ${gbOf(ramGuard.commitFloorMb)}: it takes no new GPU job until there is more, and asks local ComfyUI work to free its memory.`);
           ramIdleFreed = false;
           commitAskAt = -Infinity;
-        } else if (wasLow && !ramWatch.commitLow) log(`This PC's free commit memory is ${ramWatch.commitFreeMb === null ? "unknown" : gbOf(ramWatch.commitFreeMb)} again, over its floor: it takes jobs again.`);
+        } else if (wasLow && !ramWatch.commitLow) log(`This PC's memory room is ${ramWatch.roomMb === null ? "unknown" : gbOf(ramWatch.roomMb)} again, over its floor: it takes jobs again.`);
         if (!wasOver && ramWatch.over) {
           log(`Other programs use ${gbOf(ramWatch.othersMb)} of this PC's memory${ramWatch.who ? ` (the most: ${ramWatch.who})` : ""}, above its RAM guard's line of ${gbOf(ramGuard.othersMb)}: it prefers jobs that fit whole on its card, and its ComfyUI lets go of its memory before each job and when idle.`);
           ramIdleFreed = false;

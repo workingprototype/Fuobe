@@ -71,15 +71,19 @@ describe("the process list", () => {
     // The script passes through a Windows command line: no double quotes in it.
     expect(PROCS_SCRIPT).not.toContain('"');
     // Its commit line is never read as a process.
-    expect(parseProcs("100\t4\t1073741824\t0\tgame.exe\r\ncommit\t2097152\t67108864")).toHaveLength(1);
+    expect(parseProcs("100\t4\t1073741824\t0\tgame.exe\r\ncommit\t2097152\t67108864\t13312")).toHaveLength(1);
   });
 
-  it("reads the PC's commit memory: Windows' commit line (KB), Linux's /proc/meminfo", () => {
-    expect(parseCommit("100\t4\t1\t2\tgame.exe\r\ncommit\t2097152\t67108864\r\n")).toEqual({ freeMb: 2048, limitMb: 65536 });
+  it("reads the PC's memory room: Windows' commit line (KB, then the page file's growth left in MB), Linux's /proc/meminfo", () => {
+    // 0.5 GB of free commit memory, with a page file that can still grow 13 GB: 13.5 GB of room.
+    expect(parseCommit("100\t4\t1\t2\tgame.exe\r\ncommit\t524288\t67108864\t13312\r\n")).toEqual({ freeMb: 512, limitMb: 65536, growMb: 13312, roomMb: 13824 });
+    // A page file at its maximum: only the free commit memory.
+    expect(parseCommit("commit\t2097152\t67108864\t0")).toMatchObject({ roomMb: 2048 });
+    expect(parseCommit("commit\t2097152\t67108864")).toMatchObject({ growMb: 0, roomMb: 2048 });
     expect(parseCommit("commit\t\t")).toBeNull();
     expect(parseCommit("")).toBeNull();
-    expect(parseMeminfo("MemTotal: 1 kB\nCommitLimit:    8388608 kB\nCommitted_AS:   6291456 kB\n")).toEqual({ freeMb: 2048, limitMb: 8192 });
-    expect(parseMeminfo("CommitLimit: 100 kB\nCommitted_AS: 900 kB\n")).toEqual({ freeMb: 0, limitMb: 0 });
+    expect(parseMeminfo("MemTotal: 1 kB\nCommitLimit:    8388608 kB\nCommitted_AS:   6291456 kB\n")).toEqual({ freeMb: 2048, limitMb: 8192, growMb: 0, roomMb: 2048 });
+    expect(parseMeminfo("CommitLimit: 100 kB\nCommitted_AS: 900 kB\n")).toEqual({ freeMb: 0, limitMb: 0, growMb: 0, roomMb: 0 });
     expect(parseMeminfo(null)).toBeNull();
   });
 
@@ -126,19 +130,19 @@ describe("the reading (RamWatch)", () => {
     expect(r).toMatchObject({ over: false, who: null, othersMb: 6 * GB });
   });
 
-  it("free commit memory under the floor: commitLow, whatever the RAM line says; no floor, or no commit reading: never", () => {
+  it("memory room under the floor: commitLow, whatever the RAM line says; no floor, or no room reading: never", () => {
     const r = new RamWatch({ othersMb: 10 * GB, commitFloorMb: 8 * GB });
-    r.update({ ...low, commitFreeMb: 3 * GB });
-    expect(r).toMatchObject({ over: false, commitLow: true, commitFreeMb: 3 * GB });
-    r.update({ ...low, commitFreeMb: 9 * GB });
+    r.update({ ...low, roomMb: 3 * GB });
+    expect(r).toMatchObject({ over: false, commitLow: true, roomMb: 3 * GB });
+    r.update({ ...low, roomMb: 9 * GB });
     expect(r.commitLow).toBe(false);
     r.update(low);
     expect(r.commitLow).toBe(false);
-    r.update({ ...low, commitFreeMb: 3 * GB });
+    r.update({ ...low, roomMb: 3 * GB });
     r.clear();
     expect(r.commitLow).toBe(false);
     const off = new RamWatch({ othersMb: 10 * GB, commitFloorMb: 0 });
-    off.update({ ...low, commitFreeMb: 0 });
+    off.update({ ...low, roomMb: 0 });
     expect(off.commitLow).toBe(false);
   });
 
@@ -245,7 +249,7 @@ function fakeRam(o: { gameMb: number; commitMb?: number | null }) {
       return procs();
     },
     ramNow: () => ({ usedMb: procs().reduce((n, p) => n + p.mb, 0), totalMb: 32 * GB }),
-    readCommit: async () => (typeof o.commitMb === "number" ? { freeMb: o.commitMb, limitMb: 64 * GB } : null),
+    readCommit: async () => (typeof o.commitMb === "number" ? { freeMb: o.commitMb, limitMb: 64 * GB, growMb: 0, roomMb: o.commitMb } : null),
   };
 }
 
@@ -403,15 +407,15 @@ describe("the RAM guard in the worker, end to end", () => {
     expect(s.frees.length).toBe(freed);
   });
 
-  it("free commit memory under its floor: no new GPU job, its idle ComfyUI lets go of its memory; above it again, it works", async () => {
+  it("memory room under its floor: no new GPU job, its idle ComfyUI lets go of its memory; above it again, it works", async () => {
     const w = addWorker();
     pool.patchWorker(w.id, { ramGuard: true });
     const ram = fakeRam({ gameMb: 0, commitMb: 30 * GB });
     const s = start(w, ram, { commitFloorMb: 8 * GB });
-    await until(() => said(s, /Its RAM guard is on.*less than 8 GB of free commit memory/) && s.claims.length > 0);
+    await until(() => said(s, /Its RAM guard is on.*less than 8 GB of memory room/) && s.claims.length > 0);
     // Windows can promise programs only 2 GB more: no claim, though its RAM line is far off.
     ram.o.commitMb = 2 * GB;
-    await until(() => said(s, /free commit memory \(RAM plus page file\) is 2 GB, under its RAM guard's floor of 8 GB/), 5000);
+    await until(() => said(s, /memory room \(free commit memory plus what the page file can still grow\) is 2 GB, under its RAM guard's floor of 8 GB/), 5000);
     await until(() => s.frees.length >= 1, 5000);
     await sleep(300);
     const before = s.claims.length;
@@ -423,7 +427,7 @@ describe("the RAM guard in the worker, end to end", () => {
     await until(() => JSON.parse(workerRow(w).holding_json ?? "null")?.why === "low-memory", 30_000);
     // Room again: it takes the job and finishes it.
     ram.o.commitMb = 20 * GB;
-    await until(() => said(s, /free commit memory is 20 GB again, over its floor: it takes jobs again/), 5000);
+    await until(() => said(s, /memory room is 20 GB again, over its floor: it takes jobs again/), 5000);
     expect((await until(() => ["done", "failed"].includes(task(id).state) && task(id))).state).toBe("done");
   });
 

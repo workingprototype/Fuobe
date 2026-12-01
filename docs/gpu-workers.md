@@ -373,12 +373,14 @@ game, Python, another AI app). It is off by default.
   - Its claims send `noStream: true`: it prefers jobs whose weights fit whole on its card. A streamed job keeps its
     weights in the PC's RAM for its whole run. A job whose weights fit on the card uses the RAM only while it loads.
     This is a preference, never a wait: see [Streaming from RAM](#streaming-from-ram).
-- **Free commit memory under `commitFloorGb`.** The same reading also gives the PC's free commit memory: what the
-  system can still promise to programs, RAM plus the page file (`Win32_OperatingSystem`, or `/proc/meminfo` elsewhere).
-  A PC can run out of it while much of its RAM is free. A job then fails while it reads its model's weights. Under the
-  floor, the worker takes no new GPU job, its idle ComfyUI lets go of its memory, and local ComfyUI work on the PC is
+- **Memory room under `commitFloorGb`.** The same reading also gives the PC's memory room: its free commit memory (what
+  the system can still promise to programs, RAM plus the page file: `Win32_OperatingSystem`) plus how far its page
+  files can still grow. Each page file can grow to its maximum size, and never closer than 8 GB to filling its drive. A
+  page file the system manages counts as up to 3 times the RAM. Elsewhere it reads `/proc/meminfo`. A PC can run out of
+  room while much of its RAM is free. A job then fails while it reads its model's weights. Under the floor, the worker takes no new GPU job, its idle ComfyUI lets go of its memory, and local ComfyUI work on the PC is
   asked to free its memory (once a minute at most, while the studio has work for it). The beat's `holding` says
-  `low-memory`. Above the floor again, it takes jobs as before. `0` turns the floor off.
+  `low-memory`. Its beat still counts the studio's jobs as waiting for it, so the PC's users-first helper makes local
+  work step aside. Above the floor again, it takes jobs as before. `0` turns the floor off.
 - **Nothing stops.** The guard never stops its ComfyUI or its text slot, and a job in hand is never stopped for RAM. If
   the PC really runs out of memory, the job moves to another worker ([A worker's own trouble](#a-workers-own-trouble)).
 - **A reading that fails** keeps the last good one for a minute. After that, the guard counts the memory as free.
