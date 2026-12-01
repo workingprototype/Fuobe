@@ -34,6 +34,8 @@ import { Hold } from "./hold.mjs";
 import { asListed, inventoryHash, listedNames, loadedPacks, missingModelDirs, modelFiles, packFolders, packsAsSeen, readLoaded, runtimeFileList, writeLoaded } from "./inventory.mjs";
 import { freeLocal, localIdle, readCounters, readListeners, readLock, splitMemory, unknownHolder } from "./local-work.mjs";
 import { takeLock, workerLives } from "./lock.mjs";
+// The RAM guard's one reading of the processes and the commit memory (its other parts are imported below).
+import { readMemory } from "./ram.mjs";
 import { finishers } from "./finish.mjs";
 import { ffmpegVersion, fileSize, mediaKind, outputCap, reencode } from "./media.mjs";
 import { modelAgain, modelFormat } from "./model-file.mjs";
@@ -346,8 +348,10 @@ async function work(saved, deps, owner) {
   // job and when idle. It never pauses. (Tests give their own numbers: { othersMb, everyMs }.)
   const ramCfg = deps.ramGuard ?? ramGuardOf(cfg.ramGuard);
   if (ramCfg.problem) log(`${ramCfg.problem}: its RAM guard uses its default for it.`);
-  const ramGuard = { othersMb: ramCfg.othersMb, everyMs: ramCfg.everyMs };
-  const ramWatch = new RamWatch({ othersMb: ramGuard.othersMb });
+  const ramGuard = { othersMb: ramCfg.othersMb, everyMs: ramCfg.everyMs, commitFloorMb: ramCfg.commitFloorMb ?? 0 };
+  const ramWatch = new RamWatch({ othersMb: ramGuard.othersMb, commitFloorMb: ramGuard.commitFloorMb });
+  // When it last asked local ComfyUI work to free its memory for the PC's low commit memory (once a minute at most).
+  let commitAskAt = -Infinity;
   // The site's switch as the last beat said (null before the first answer), and whether its ComfyUI let go of its memory
   // since its last GPU job.
   let ramOn = null;
@@ -972,6 +976,12 @@ async function work(saved, deps, owner) {
           log("Its ComfyUI didn't let go of a job: starting it again.");
           await comfy.stop();
         },
+        // The studio moved its job to another GPU for trouble of this PC: a fresh ComfyUI, or one with its memory let go.
+        trouble: async (what) => {
+          log(what === "restart" ? "The studio moved its job to another GPU (trouble on this PC): starting its ComfyUI again." : "The studio moved its job to another GPU (this PC ran out of memory): its ComfyUI lets go of its memory.");
+          if (what === "restart") await comfy.stop();
+          else await comfy.free();
+        },
         claimed: async (t, o = {}) => {
           if (!t) {
             // No job for it now. Its kept results stay (their job may come back to it); while it may not work it asks
@@ -1039,6 +1049,11 @@ async function work(saved, deps, owner) {
           stuck: async () => {
             log("Its CPU slot's ComfyUI didn't let go of a job: starting it again.");
             await cpuComfy.stop();
+          },
+          trouble: async (what) => {
+            log(`The studio moved its CPU slot's job to another worker (trouble on this PC): its CPU slot's ComfyUI ${what === "restart" ? "starts again" : "lets go of its memory"}.`);
+            if (what === "restart") await cpuComfy.stop();
+            else await cpuComfy.free();
           },
           claimed: async (t) => {
             if (!t) return void emptyCpuCache();
@@ -1243,7 +1258,7 @@ async function work(saved, deps, owner) {
       // longer when memory is short): the loop uses each one once it is there.
       const ramSwitch = answer?.worker?.ramGuard === true;
       if (answer && ramSwitch !== ramOn) {
-        if (ramSwitch) log(`Its RAM guard is on: with other programs above ${gbOf(ramGuard.othersMb)} of this PC's memory, it prefers jobs that fit whole on its card, and its ComfyUI lets go of its memory before each job and when idle.`);
+        if (ramSwitch) log(`Its RAM guard is on: with other programs above ${gbOf(ramGuard.othersMb)} of this PC's memory, it prefers jobs that fit whole on its card, and its ComfyUI lets go of its memory before each job and when idle.${ramGuard.commitFloorMb > 0 ? ` With less than ${gbOf(ramGuard.commitFloorMb)} of free commit memory, it takes no new GPU job.` : ""}`);
         else if (ramOn) log("Its RAM guard is off: it takes any job it can run, as before.");
         if (!ramSwitch) {
           ramWatch.clear();
@@ -1255,11 +1270,17 @@ async function work(saved, deps, owner) {
       if (ramOn && !ramReading && t - ramReadAt >= ramGuard.everyMs) {
         ramReadAt = t;
         const roots = [process.pid, comfy.pid, cpuComfy?.pid ?? null, text?.server?.pid ?? null];
-        ramReading = (deps.readProcs ?? readProcs)(cfg.powershell)
+        // Tests give readProcs or readCommit (the other part is read as a worker does); a worker reads both in one call.
+        const reading =
+          deps.readProcs || deps.readCommit
+            ? Promise.all([(deps.readProcs ?? readProcs)(cfg.powershell), deps.readCommit ? deps.readCommit() : null]).then(([procs, commit]) => ({ procs, commit }))
+            : readMemory(cfg.powershell);
+        ramReading = reading
           .catch(() => null)
-          .then((procs) => {
+          .then((m) => {
             const usedMb = (deps.ramNow ?? ramNow)().usedMb;
-            ramRead = { split: procs && usedMb !== null ? ramSplit(usedMb, procs, roots) : null };
+            const split = m?.procs && usedMb !== null ? ramSplit(usedMb, m.procs, roots) : null;
+            ramRead = { split: split && { ...split, ...(typeof m?.commit?.freeMb === "number" && { commitFreeMb: m.commit.freeMb }) } };
           })
           .finally(() => (ramReading = null));
       }
@@ -1275,16 +1296,30 @@ async function work(saved, deps, owner) {
           ramFailSaid = true;
         }
         const wasOver = ramWatch.over;
+        const wasLow = ramWatch.commitLow;
         ramWatch.update(t - ramGoodAt <= RAM_REUSE_MS ? ramGood : null);
+        if (!wasLow && ramWatch.commitLow) {
+          log(`This PC's free commit memory (RAM plus page file) is ${gbOf(ramWatch.commitFreeMb)}, under its RAM guard's floor of ${gbOf(ramGuard.commitFloorMb)}: it takes no new GPU job until there is more, and asks local ComfyUI work to free its memory.`);
+          ramIdleFreed = false;
+          commitAskAt = -Infinity;
+        } else if (wasLow && !ramWatch.commitLow) log(`This PC's free commit memory is ${ramWatch.commitFreeMb === null ? "unknown" : gbOf(ramWatch.commitFreeMb)} again, over its floor: it takes jobs again.`);
         if (!wasOver && ramWatch.over) {
           log(`Other programs use ${gbOf(ramWatch.othersMb)} of this PC's memory${ramWatch.who ? ` (the most: ${ramWatch.who})` : ""}, above its RAM guard's line of ${gbOf(ramGuard.othersMb)}: it prefers jobs that fit whole on its card, and its ComfyUI lets go of its memory before each job and when idle.`);
           ramIdleFreed = false;
         } else if (wasOver && !ramWatch.over) log("Other programs' memory is under its RAM guard's line again: it takes any job it can run, as before.");
       }
-      // Above the line with no GPU job in hand: its own ComfyUI lets go of its memory, once until its next GPU job.
-      if (ramOn && ramWatch.over && !ramIdleFreed && !busyJob && comfy.ready) {
+      // Above the line (or under the commit floor) with no GPU job in hand: its own ComfyUI lets go of its memory, once
+      // until its next GPU job.
+      if (ramOn && (ramWatch.over || ramWatch.commitLow) && !ramIdleFreed && !busyJob && comfy.ready) {
         ramIdleFreed = true;
         await comfy.free();
+      }
+      // Under the commit floor while the studio has work for it: local ComfyUI work is asked to free its memory, once a
+      // minute at most (a job it runs goes on).
+      if (ramOn && ramWatch.commitLow && (siteOf(answer).claimable ?? 0) > 0 && t - commitAskAt >= 60_000) {
+        commitAskAt = t;
+        const ports = split?.work?.ports ?? [];
+        if (ports.length) await freeLocal(localFetch, ports);
       }
       if (comfyTrouble === "comfy-crashes" && !comfy.crashedTooOften(t) && t - guardMissingAt >= HOUR) comfyTrouble = null;
       // A ComfyUI that stopped answering (hung) is stopped; the next turn starts it again. Every beat looks at it (its
@@ -1420,6 +1455,9 @@ async function work(saved, deps, owner) {
         // and freed its memory for the owner's job.
         holdBack = turn.waitForYield || (turnsReady(t) && workHolds && turn.siteWaiting === 0 && !roomForOwner) || gpu.busyInARow > 0;
       }
+      // The PC's free commit memory is under its RAM guard's floor: no new GPU job (it would fail reading its weights).
+      const commitHold = !!ramOn && ramWatch.commitLow;
+      if (commitHold) holdBack = true;
       // Kept results go up before its ComfyUI starts (they need none, and a start can take minutes), unless the studio
       // said a moment ago that their job isn't this worker's now.
       const heldFirst = hold.ids().length > 0 && t >= heldRetryAt && (!busyJob || !jobUsesGpu);
@@ -1514,6 +1552,7 @@ async function work(saved, deps, owner) {
           else if (!comfy.ready || starting) why = "starting-comfy";
           else if (turn.waitForYield) why = "waiting-for-yield";
           else if (gpu.busyInARow > 0) why = "gpu-check";
+          else if (commitHold) why = "low-memory";
           else if (holdBack) why = "local-work";
         }
         holding = why ? { why, since: holding?.why === why ? holding.since : now() } : null;

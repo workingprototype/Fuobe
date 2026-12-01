@@ -360,8 +360,8 @@ game, Python, another AI app). It is off by default.
 - **The switch.** Turn it on or off for one worker in Settings → Workers with **RAM guard**
   (`PATCH /api/admin/workers/{id}` with `ramGuard`). The worker learns it from the next beat's answer
   (`worker.ramGuard`). The switch decides whether the guard runs. `worker.json` holds only its numbers:
-  `"ramGuard": { "othersGb": 12, "everyS": 10 }`. Both are optional, and those are the defaults. A number the worker
-  can't use keeps its default, and the worker says so in its log.
+  `"ramGuard": { "othersGb": 12, "everyS": 10, "commitFloorGb": 8 }`. All are optional, and those are the defaults. A
+  number the worker can't use keeps its default, and the worker says so in its log.
 - **The reading.** Other programs' RAM is the PC's used memory minus what the worker's own processes hold: the worker,
   its ComfyUI, its CPU slot's ComfyUI, its text slot's server, and the programs they started. Each process counts the
   larger of its working set and its private bytes. While the switch is on, the worker reads them every `everyS`
@@ -373,9 +373,14 @@ game, Python, another AI app). It is off by default.
   - Its claims send `noStream: true`: it prefers jobs whose weights fit whole on its card. A streamed job keeps its
     weights in the PC's RAM for its whole run. A job whose weights fit on the card uses the RAM only while it loads.
     This is a preference, never a wait: see [Streaming from RAM](#streaming-from-ram).
-- **Nothing pauses.** The guard never pauses the worker and never stops its ComfyUI or its text slot. A job in hand is
-  never stopped for RAM. If the PC really runs out of memory, the studio's fallback for a streamed job that runs out of
-  memory moves it to another worker.
+- **Free commit memory under `commitFloorGb`.** The same reading also gives the PC's free commit memory: what the
+  system can still promise to programs, RAM plus the page file (`Win32_OperatingSystem`, or `/proc/meminfo` elsewhere).
+  A PC can run out of it while much of its RAM is free. A job then fails while it reads its model's weights. Under the
+  floor, the worker takes no new GPU job, its idle ComfyUI lets go of its memory, and local ComfyUI work on the PC is
+  asked to free its memory (once a minute at most, while the studio has work for it). The beat's `holding` says
+  `low-memory`. Above the floor again, it takes jobs as before. `0` turns the floor off.
+- **Nothing stops.** The guard never stops its ComfyUI or its text slot, and a job in hand is never stopped for RAM. If
+  the PC really runs out of memory, the job moves to another worker ([A worker's own trouble](#a-workers-own-trouble)).
 - **A reading that fails** keeps the last good one for a minute. After that, the guard counts the memory as free.
 
 ### Studio jobs first
@@ -847,6 +852,35 @@ A person's own GPU (Fuobe Connect) reads the same rule from its check. A card sh
 meet the measured need or the computed rule with dynamic VRAM on, is ready, and its line says "Ready · uses system RAM,
 slower". A check that didn't read the RAM counts the VRAM need only. A person's own GPU has no list of its own: a run
 there that runs out of memory fails as before.
+
+### A worker's own trouble
+
+Some failures come from the worker's PC, not from the job. When a job fails with one of them, the job goes back in line
+with its place kept, and another worker that can run it takes it. The person's run shows no error and no Retry: its
+tile keeps saying it is in line or working.
+
+- **The kinds** (`workerTroubleOf` in `src/lib/comfy-reason.ts`, read from the failed entry's execution error or the
+  worker's reason):
+  - `memory`: any out of memory, on the card or in RAM (the `OUT_OF_MEMORY` list, torch's `DefaultCPUAllocator`,
+    "Cannot allocate memory", WinError 1455);
+  - `read`: the PC couldn't read a model's weights (HostBuffer and hostbuf reads, a safetensors file it couldn't read,
+    an I/O error);
+  - `cuda`: a CUDA, cuDNN or cuBLAS runtime failure. A device-side assert is never one: the job's own input can cause
+    it;
+  - `node`: ComfyUI refused the job because a node class isn't installed on that PC (`missing_node_type`);
+  - `crashed`: the worker's ComfyUI stopped twice while it ran the job (`input-crashed`).
+- **The move.** The attempt counts, and the blame goes on that worker (`tried_json`), so another worker takes the job
+  first. With no other worker about, it waits for the same worker. The task keeps a list of its trouble
+  (`extra_json.trouble`). A streamed job that ran out of memory first goes through
+  [the streamed fallback](#streaming-from-ram), which costs it nothing.
+- **When it is the job's own.** The same kind of trouble a second time, on any worker, fails the job. So does trouble on
+  its last attempt (`MAX_ATTEMPTS`), or a workflow that no worker can run now. Then the person reads the plain words
+  of its error.
+- **The worker.** The report's answer says `trouble: "restart"` (its ComfyUI starts again) or `trouble: "free"` (out of
+  memory: its ComfyUI lets go of its memory). The studio gives that worker's GPU no job for 90 seconds
+  (`relay_workers.trouble_until`); its claims say "a short pause after trouble on its PC". An older worker ignores the
+  answer, and the pause holds for it all the same. The worker's timeline has a `trouble` row with the kind.
+- **Alerts.** Only a job that fails for good is a failed run. A move is a line in the run's own history.
 
 ### What the worker checks itself
 

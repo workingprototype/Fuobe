@@ -428,6 +428,7 @@ export const HOLDING_WHY: Record<string, string> = {
   "waiting-for-yield": "Waiting for local ComfyUI work to make room",
   "local-work": "Waiting for local ComfyUI work to finish",
   "gpu-check": "Checking what else uses its GPU",
+  "low-memory": "Waiting for its PC's memory to free up",
   updating: "Restarting on new worker code after its job",
   "sending-kept": "Sending the results it kept first",
 };

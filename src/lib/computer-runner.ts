@@ -202,6 +202,12 @@ export interface WorkerHooks {
   /** Its ComfyUI won't let go of a prompt: stop it (the worker starts it again). */
   stuck(): Promise<void>;
   /**
+   * The studio moved its job to another worker for trouble of this PC (out of memory, a model file it couldn't read, a
+   * CUDA failure, its ComfyUI dying): its ComfyUI starts again ("restart") or lets go of its memory ("free"), so its next
+   * job doesn't hit the same trouble. The studio gives it no GPU job for a short while meanwhile.
+   */
+  trouble?(what: "restart" | "free"): Promise<void>;
+  /**
    * What a claim answered, before the job runs: a task, or null (none was this worker's or waiting for it).
    * `onlyHeld`: the claim was made only to send kept results (the worker may not take other work now).
    */
@@ -650,7 +656,11 @@ export class ComputerRunner {
     const until = this.now() + 2 * 60_000;
     for (let i = 0; ; ) {
       const res = await this.deps.api(`/api/gpu/computer/tasks/${t.id}/report`, { method: "POST", headers: { "Content-Type": "application/json", "X-Fuobe-Lease": t.lease }, body: JSON.stringify(e) });
-      if (res.ok) return (await res.json()) as { wanted?: WantedFile[]; follow?: string; stop?: boolean; state?: RelayState };
+      if (res.ok) {
+        const a = (await res.json()) as { wanted?: WantedFile[]; follow?: string; stop?: boolean; state?: RelayState; trouble?: unknown };
+        if ((a.trouble === "restart" || a.trouble === "free") && this.deps.worker?.trouble) await this.deps.worker.trouble(a.trouble).catch(() => {});
+        return a;
+      }
       if (res.status === 401) {
         this.stop("signed-out");
         throw new Stopped();

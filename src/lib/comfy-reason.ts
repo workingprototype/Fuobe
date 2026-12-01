@@ -196,6 +196,34 @@ function lastFrames(tb: unknown, n = 2): string[] {
 export const OUT_OF_MEMORY = /out of memory|OutOfMemoryError|allocation on device|not enough memory|paging file is too small|MemoryError|\bFault failed: -?\d+|VRAM Allocation failed/i;
 
 /**
+ * The kinds of trouble that come from the worker's PC, not from the job: the job goes to another worker instead of
+ * failing (pool.ts, setPoolWorkerTrouble). Only when the same kind repeats on a second worker does it count as the job's
+ * own.
+ *
+ * - `memory`: any out of memory, on the card or in RAM (OUT_OF_MEMORY), torch's DefaultCPUAllocator, "Cannot allocate
+ *   memory", WinError 1455 (the PC's commit memory ran out);
+ * - `read`: reading a model's weights failed on that PC (HostBuffer and hostbuf reads, a safetensors file it couldn't
+ *   read, an I/O error);
+ * - `cuda`: a CUDA, cuDNN or cuBLAS runtime failure. Never a device-side assert: the job's own input can cause one.
+ */
+export type WorkerTrouble = "memory" | "read" | "cuda";
+
+const MEMORY_TROUBLE = /DefaultCPUAllocator|Cannot allocate memory|WinError 1455|\[Errno 12\]/i;
+const READ_TROUBLE =
+  /HostBuffer|hostbuf_|read_file_slice|Error while deserializing header|MetadataIncompleteBuffer|safetensors_rust\.SafetensorError|Input\/output error|\[Errno 5\]|\[WinError (?:23|1006|1117|1392|483)\]|The device is not ready|unexpected end of file|PytorchStreamReader failed/i;
+const CUDA_TROUBLE = /CUDA error|CUDA driver error|cuDNN error|CUDNN_STATUS_|CUBLAS_STATUS_|cublas|cudaErrorLaunchFailure|illegal memory access|CUDA-capable device|no kernel image is available|NVML|nvrtc/i;
+const INPUT_ASSERT = /device-side assert|index out of bounds|indexSelectLargeIndex|Assertion `.*` failed/i;
+
+/** What kind of worker trouble these words say (an exception's type and message), or null: the job's own error. */
+export function workerTroubleOf(words: string): WorkerTrouble | null {
+  if (!words) return null;
+  if (OUT_OF_MEMORY.test(words) || MEMORY_TROUBLE.test(words)) return "memory";
+  if (READ_TROUBLE.test(words)) return "read";
+  if (CUDA_TROUBLE.test(words) && !INPUT_ASSERT.test(words)) return "cuda";
+  return null;
+}
+
+/**
  * Why a job stopped while ComfyUI ran it: its execution error (the data of a history entry's "execution_error" message,
  * or of the websocket's), or an "execution_interrupted" one. Null when there is none.
  */

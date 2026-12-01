@@ -1164,6 +1164,8 @@ const RELAY_COLUMNS: [string, string, string][] = [
   // streaming from RAM (its RAM guard: pool.ts streamTakers).
   ["relay_workers", "ram_guard", "INTEGER NOT NULL DEFAULT 0"],
   ["relay_workers", "asked_no_stream", "INTEGER NOT NULL DEFAULT 0"],
+  // Until when a worker takes no GPU job: it had trouble of its own PC with its last one (pool.ts TROUBLE_COOL_MS).
+  ["relay_workers", "trouble_until", "INTEGER"],
   // The last beat at which a worker was on (pool.ts capacityLimits).
   ["relay_workers", "available_at", "INTEGER"],
   // A run's priority within its class, from an external service (0: none; higher first: pool.ts smartLine).

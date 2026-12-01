@@ -18,7 +18,7 @@ import { indexKey, loadIndex } from "../gpu/index-file";
 import { hostedRunsOn } from "../hosted-switch";
 import { heldView } from "../pool-holds";
 import { catalogVersion } from "./catalog-version";
-import { cleanFacts, dropProgress, endTask, json, logWorkerJob, noteCold, noteProgress, noteStage, setPoolClocks, setPoolGiveBack, setPoolLost, setPoolOutOfMemory, setTask, stageOf, takeTask, taskById, taskCold, taskProgress, jobNowOf, type JobNow, type TaskRow } from "./tasks";
+import { cleanFacts, dropProgress, endTask, json, logWorkerJob, noteCold, noteProgress, noteStage, setPoolClocks, setPoolGiveBack, setPoolLost, setPoolOutOfMemory, setPoolWorkerTrouble, setTask, stageOf, takeTask, taskById, taskCold, taskProgress, jobNowOf, type JobNow, type TaskRow, type TroubleKind } from "./tasks";
 import { queueSettings, runCeilingMs } from "../queue-settings";
 import { createWorker, offerNextToken, revokeWorker, rotateWorker, type WorkerRow } from "./workers";
 import { modelLabel } from "./queue-live";
@@ -94,6 +94,13 @@ export const RETRY_WINDOW_MS = 10 * 60_000;
  * line instead (backInLine).
  */
 export const MAX_ATTEMPTS = 3;
+
+/**
+ * How long a worker takes no GPU job after trouble of its own PC with one (out of memory, a model file it couldn't read,
+ * a CUDA failure, its ComfyUI dying): its ComfyUI starts again or lets go of its memory meanwhile, so its next job doesn't
+ * hit the same trouble (setPoolWorkerTrouble).
+ */
+export const TROUBLE_COOL_MS = 90_000;
 /** A worker that beat this recently may claim. */
 const FRESH_BEAT_MS = 30_000;
 /** A job that makes no progress for this long goes back in line (a worker's own worker.json may set another). */
@@ -699,7 +706,7 @@ function gpuClaimable(w: WorkerRow, now: number, whose: "people" | "owner"): num
 }
 
 function gpuClaimableRows(w: WorkerRow, now: number, whose: "people" | "owner"): TaskRow[] {
-  if (w.kind !== "pool" || w.revoked_at || w.paused_server || w.drain || (w.protocol ?? 0) < MIN_PROTOCOL || !hoursAt(hoursOf(w), now).inside) return [];
+  if (w.kind !== "pool" || w.revoked_at || w.paused_server || w.drain || (w.protocol ?? 0) < MIN_PROTOCOL || !hoursAt(hoursOf(w), now).inside || coolingDown(w, now)) return [];
   const c = controlsOf(w, now);
   // Only its GPU's: work its CPU slot takes never asks local ComfyUI work to make room (left out in the query, so a long
   // line of CPU work never hides the GPU's).
@@ -900,6 +907,11 @@ export function workerClaim(w: WorkerRow, running: string[], now = Date.now(), s
     if (held.length) return null;
     if (!eligible(fresh, now)) {
       if (slot === "gpu") noteAsked(fresh, "blocked", `Asked for work: not taking work (${blockedWhy(fresh, now)})`, now, noStream ? { noStream: true } : {});
+      return null;
+    }
+    // Its GPU had trouble of its own PC with its last job: no job until its short cool-down ends.
+    if (slot === "gpu" && coolingDown(fresh, now)) {
+      noteAsked(fresh, "blocked", "Asked for work: not taking work (a short pause after trouble on its PC with its last job)", now);
       return null;
     }
     // First pick: its GPU leaves a job for a free worker with a higher pick order that would take it next, for a short
@@ -1831,6 +1843,66 @@ setPoolOutOfMemory((t, now) => {
   if (!backInLine(t, { blame: false, sentBack: "it ran out of memory with its weights streamed from RAM (another worker takes it)" })) return false;
   setTask(t.id, { comfy_why: null });
   return true;
+});
+
+/** Does this worker's GPU wait out a cool-down after trouble of its own PC with a job (TROUBLE_COOL_MS)? */
+export const coolingDown = (w: Pick<WorkerRow, "trouble_until">, now: number) => typeof w.trouble_until === "number" && w.trouble_until > now;
+
+/** The worker trouble a task has had: each worker it had it on, with the kind and when (extra_json.trouble). */
+type TroubleNote = { worker: string; kind: TroubleKind; at: number };
+const troubleNotes = (t: Pick<TaskRow, "extra_json">): TroubleNote[] => {
+  const list = json<{ trouble?: unknown }>(t.extra_json, {}).trouble;
+  return Array.isArray(list) ? list.filter((x): x is TroubleNote => !!x && typeof x === "object" && typeof x.worker === "string" && typeof x.kind === "string") : [];
+};
+
+/** The worker trouble in the timeline's words. */
+const TROUBLE_WORDS: Record<TroubleKind, string> = {
+  memory: "its PC ran out of memory",
+  read: "its PC couldn't read a model file",
+  cuda: "its GPU had a CUDA error",
+  node: "a node it needs isn't installed on that PC",
+  crashed: "its ComfyUI stopped while running it",
+};
+
+/**
+ * A worker's job failed with trouble of its own PC (tasks.ts TroubleKind), not of the job: it goes back in line with
+ * its place kept, with the blame on this worker (tried_json, so another worker that can run it takes it first: retryOk),
+ * and the worker takes no GPU job for TROUBLE_COOL_MS. The person's run never shows an error for it: its tile keeps
+ * saying it is in line or working. It fails as any failed job does (returns false) when:
+ *
+ * - the same kind of trouble already stopped it once: on another worker, or on this one when no other worker could take
+ *   it (retryOk), so it is the job's own;
+ * - this would be its last attempt (MAX_ATTEMPTS): the plain words of its error, not "stopped after 3 tries";
+ * - no worker at all could run its workflow now;
+ * - a node class missing there, or its ComfyUI stopping twice on it, and no other worker that hasn't tried it could run
+ *   it: that PC stays as it is, so waiting for it again would only fail the same way.
+ */
+setPoolWorkerTrouble((t, kind, now) => {
+  if (!t.worker_id) return false;
+  const notes = troubleNotes(t);
+  if (notes.some((n) => n.kind === kind)) return false;
+  if (t.requeues + 1 >= MAX_ATTEMPTS) return false;
+  const needs = json<Needs | null>(t.needs_json, null);
+  const able = ableWorkers(needs?.workflowId ?? null, { size: needs?.size, files: needs?.runtime, tickets: !!needs?.catalogVersion });
+  if (needs?.workflowId && !able.length) return false;
+  const tried = json<string[]>(t.tried_json, []);
+  if ((kind === "node" || kind === "crashed") && !able.some((w) => w.id !== t.worker_id && !tried.includes(w.id))) return false;
+  const workerId = t.worker_id;
+  return db()
+    .transaction((): boolean => {
+      if (!backInLine(t, { blame: true, sentBack: `${TROUBLE_WORDS[kind]} (another GPU takes it)` })) return false;
+      const back = taskById(t.id);
+      if (back?.state !== "waiting") return true;
+      const note: TroubleNote = { worker: workerId, kind, at: now };
+      setTask(t.id, { comfy_why: null, extra_json: JSON.stringify({ ...json<Record<string, unknown>>(back.extra_json, {}), trouble: [...notes, note].slice(-8) }) });
+      if (t.slot !== "cpu") db().prepare("UPDATE relay_workers SET trouble_until = MAX(COALESCE(trouble_until, 0), ?) WHERE id = ?").run(now + TROUBLE_COOL_MS, workerId);
+      logWorkerEvent(
+        { kind: "job", event: "trouble", workerId, words: `Moved a job to another GPU: ${TROUBLE_WORDS[kind]}. It takes no job for ${Math.round(TROUBLE_COOL_MS / 1000)} s.`, taskId: t.id, generationId: t.generation_id, lane: t.lane, detail: { kind } },
+        now,
+      );
+      return true;
+    })
+    .immediate();
 });
 
 /** The most workflows a worker's no-streaming list keeps (the oldest go first). */

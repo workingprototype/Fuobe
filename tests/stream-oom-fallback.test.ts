@@ -160,14 +160,16 @@ describe("a job taken by streaming that runs out of memory", () => {
     expect(pool.workersCanRun(FLEX)).toBe(false);
   });
 
-  it("taken with every weight on the card, or another error: it fails as before, and nothing is noted", () => {
+  it("taken with every weight on the card: nothing is noted, and it moves as any worker trouble does; another error fails it", () => {
     const one = job();
     const big = worker("whole", WHOLE);
     worker("other-small", STREAMS);
     expect(claim(big)?.id).toBe(one.task);
     runs(one.task, CUDA_OOM);
-    expect(state(one.task).state).toBe("failed");
+    // The worker's trouble (worker-trouble.test.ts): back in line, counted as an attempt, the blame on that worker.
+    expect(state(one.task)).toMatchObject({ state: "waiting", requeues: 1 });
     expect(pool.noStreamOf(row(big))).toEqual({});
+    db().prepare("UPDATE relay_tasks SET state = 'canceled' WHERE id = ?").run(one.task);
     db().prepare("DELETE FROM relay_workers").run();
     const two = job();
     const small = worker("small-err", STREAMS);

@@ -65,6 +65,8 @@ export interface WorkerRow {
   no_stream_json?: string | null;
   /** The owner's RAM guard switch for it: 1 on, 0 off (pool.ts; its numbers are in its worker.json). */
   ram_guard?: number;
+  /** Until when it takes no GPU job, after trouble of its own PC with a job (pool.ts TROUBLE_COOL_MS). */
+  trouble_until?: number | null;
   state: string;
   seen_at: number | null;
   /** A pool worker's next token (its SHA-256), offered in a beat answer and not used yet; its expiry; when it was made. */

@@ -27,7 +27,7 @@ import {
   cleanNodeClass,
   cleanNodeTitle,
 } from "@/lib/relay";
-import { OUT_OF_MEMORY, reasonText } from "@/lib/comfy-reason";
+import { OUT_OF_MEMORY, reasonText, workerTroubleOf, type WorkerTrouble } from "@/lib/comfy-reason";
 import { cleanPriority } from "@/lib/run-priority";
 import { cleanNodeTimes } from "@/lib/node-times";
 import { trackReport, type LiveProgress } from "@/lib/run-progress";
@@ -1049,6 +1049,12 @@ export interface ReportAnswer {
   wanted?: WantedFile[];
   follow?: string;
   stop?: boolean;
+  /**
+   * The worker had trouble of its own with this job (it went back in line for another worker): its ComfyUI starts again
+   * ("restart") or lets go of its memory ("free") before its next job. An older worker ignores it; its claims wait out the
+   * cool-down all the same (pool.ts TROUBLE_COOL_MS).
+   */
+  trouble?: "restart" | "free";
 }
 
 /**
@@ -1058,6 +1064,11 @@ export interface ReportAnswer {
 export function report(t: TaskRow, e: ReportEvent, plan: (entries: HistoryEntryLike[], last: boolean) => FinishedPlan, now = Date.now()): ReportAnswer {
   const a = reportOnce(t, e, plan, now);
   return { ...a, state: taskById(t.id)?.state ?? t.state };
+}
+
+/** A worker's trouble moved its task back in line: the answer that tells it to clear its ComfyUI. */
+function movedFor(kind: TroubleKind): ReportAnswer {
+  return { ok: true, trouble: kind === "memory" ? "free" : "restart" };
 }
 
 function reportOnce(t: TaskRow, e: ReportEvent, plan: (entries: HistoryEntryLike[], last: boolean) => FinishedPlan, now: number): ReportAnswer {
@@ -1080,6 +1091,8 @@ function reportOnce(t: TaskRow, e: ReportEvent, plan: (entries: HistoryEntryLike
       return { ok: true };
     }
     case "refused":
+      // A node class that isn't installed on this worker: its PC's trouble, so another worker takes the job.
+      if (t.pools && t.worker_id && poolWorkerTrouble && missingNode(e.body) && poolWorkerTrouble(t, "node", now)) return movedFor("node");
       setTask(t.id, { refusal_json: JSON.stringify({ status: Number(e.status) || 400, body: keptRefusal(e.body) }) });
       endTask(t.id, "failed");
       return { ok: true };
@@ -1108,6 +1121,10 @@ function reportOnce(t: TaskRow, e: ReportEvent, plan: (entries: HistoryEntryLike
       // A worker's job that ran out of memory: one it took by streaming its weights from RAM goes to another worker when
       // one can run it, instead of failing (pool.ts sets this).
       if (t.pools && t.worker_id && poolOutOfMemory && ranOutOfMemory(entries, e.why) && poolOutOfMemory(t, now)) return { ok: true };
+      // Trouble of the worker's own PC (out of memory, a model file it couldn't read, a CUDA failure): another worker
+      // takes the job, unless the same trouble already stopped it once (then it is the job's own).
+      const trouble = t.pools && t.worker_id && poolWorkerTrouble ? troubleOf(entries, e.why) : null;
+      if (trouble && poolWorkerTrouble!(t, trouble, now)) return movedFor(trouble);
       const p = plan(entries, e.event === "passes");
       // A worker's job ended on its ComfyUI: the workers' log keeps its measured run (the billing service settles with it,
       // and a lane's typical run is read from it). CPU work (light CPU work, a finishing job) uses no GPU: its time and
@@ -1176,6 +1193,8 @@ function reportOnce(t: TaskRow, e: ReportEvent, plan: (entries: HistoryEntryLike
       setTask(t.id, { stop: 0 });
       return { ok: true };
     case "failed":
+      // A worker's ComfyUI stopped twice while running it: another worker tries it before it counts as the job's.
+      if (e.reason === "input-crashed" && t.pools && t.worker_id && poolWorkerTrouble && poolWorkerTrouble(t, "crashed", now)) return movedFor("crashed");
       endTask(t.id, "failed", { error: `tab:${e.reason}${e.status ? `:${Number(e.status) | 0}` : ""}` });
       return { ok: true };
   }
@@ -1386,6 +1405,39 @@ export const setPoolLost = (fn: (t: TaskRow) => void) => (poolLost = fn);
  */
 let poolOutOfMemory: ((t: TaskRow, now: number) => boolean) | null = null;
 export const setPoolOutOfMemory = (fn: (t: TaskRow, now: number) => boolean) => (poolOutOfMemory = fn);
+
+/** The worker trouble a job can have: its PC's (comfy-reason.ts WorkerTrouble), a node class it lacks, or its ComfyUI dying. */
+export type TroubleKind = WorkerTrouble | "node" | "crashed";
+
+/**
+ * A worker's job failed with trouble of its own PC (pool.ts sets this): true when it went back in line for another
+ * worker, false when it fails as any failed job does.
+ */
+let poolWorkerTrouble: ((t: TaskRow, kind: TroubleKind, now: number) => boolean) | null = null;
+export const setPoolWorkerTrouble = (fn: (t: TaskRow, kind: TroubleKind, now: number) => boolean) => (poolWorkerTrouble = fn);
+
+/**
+ * The worker trouble a finished job ended with: the kind its execution error says (workerTroubleOf), else the one the
+ * worker's reason says. Null when none of its entries failed, or the error is the job's own.
+ */
+export function troubleOf(entries: readonly HistoryEntryLike[], why?: string): WorkerTrouble | null {
+  const failed = entries.filter((x) => x?.status?.status_str === "error");
+  if (!failed.length) return null;
+  for (const x of failed) {
+    for (const m of x.status?.messages ?? []) {
+      if (!Array.isArray(m) || m[0] !== "execution_error") continue;
+      const kind = workerTroubleOf(`${m[1]?.exception_type ?? ""} ${m[1]?.exception_message ?? ""}`);
+      if (kind) return kind;
+    }
+  }
+  return typeof why === "string" ? workerTroubleOf(why) : null;
+}
+
+/** ComfyUI refused the job because a node class isn't installed there. */
+export function missingNode(body: unknown): boolean {
+  const error = body && typeof body === "object" ? (body as { error?: unknown }).error : null;
+  return !!error && typeof error === "object" && (error as { type?: unknown }).type === "missing_node_type";
+}
 
 /**
  * Did a finished job end by running out of memory: one of its entries failed with an execution error in those words, or

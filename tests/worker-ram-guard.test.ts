@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ownPids, parseProcs, RamWatch, ramGuardOf, ramSplit, PROCS_SCRIPT } from "../bin/lib/worker/ram.mjs";
+import { ownPids, parseCommit, parseMeminfo, parseProcs, RamWatch, ramGuardOf, ramSplit, PROCS_SCRIPT } from "../bin/lib/worker/ram.mjs";
 import { localPause, runWorker } from "../bin/lib/worker/run.mjs";
 import { inputRules, readCatalog } from "../scripts/lib/worker-catalog.mjs";
 import { FAKE_PNG } from "./helpers/fake-local-comfy";
@@ -34,16 +34,19 @@ const GB = 1024;
 
 describe("its numbers (ramGuardOf)", () => {
   it("the defaults when not set; each number on its own; what it can't use keeps its default and says so", () => {
-    const def = { othersMb: 12 * GB, everyMs: 10_000 };
+    const def = { othersMb: 12 * GB, everyMs: 10_000, commitFloorMb: 8 * GB };
     expect(ramGuardOf(undefined)).toEqual(def);
     expect(ramGuardOf(null)).toEqual(def);
     expect(ramGuardOf(false)).toEqual(def);
     expect(ramGuardOf({})).toEqual(def);
-    expect(ramGuardOf({ othersGb: 10.5 })).toEqual({ othersMb: 10752, everyMs: 10_000 });
-    expect(ramGuardOf({ everyS: 5 })).toEqual({ othersMb: 12 * GB, everyMs: 5000 });
+    expect(ramGuardOf({ othersGb: 10.5 })).toEqual({ ...def, othersMb: 10752 });
+    expect(ramGuardOf({ everyS: 5 })).toEqual({ ...def, everyMs: 5000 });
+    expect(ramGuardOf({ commitFloorGb: 4 })).toEqual({ ...def, commitFloorMb: 4 * GB });
+    // 0: the commit floor is off.
+    expect(ramGuardOf({ commitFloorGb: 0 })).toEqual({ ...def, commitFloorMb: 0 });
     // An older worker.json's afterS is no longer read.
-    expect(ramGuardOf({ othersGb: 16, afterS: 60 })).toEqual({ othersMb: 16 * GB, everyMs: 10_000 });
-    for (const bad of [{ othersGb: 0 }, { othersGb: "x" }, { everyS: 120 }, { everyS: 1 }, [12], 12, true]) {
+    expect(ramGuardOf({ othersGb: 16, afterS: 60 })).toEqual({ ...def, othersMb: 16 * GB });
+    for (const bad of [{ othersGb: 0 }, { othersGb: "x" }, { everyS: 120 }, { everyS: 1 }, { commitFloorGb: -1 }, { commitFloorGb: "x" }, [12], 12, true]) {
       const r = ramGuardOf(bad);
       expect(r, JSON.stringify(bad)).toHaveProperty("problem");
       expect(r).toMatchObject(def);
@@ -67,6 +70,17 @@ describe("the process list", () => {
     expect(parseProcs("nothing here")).toBeNull();
     // The script passes through a Windows command line: no double quotes in it.
     expect(PROCS_SCRIPT).not.toContain('"');
+    // Its commit line is never read as a process.
+    expect(parseProcs("100\t4\t1073741824\t0\tgame.exe\r\ncommit\t2097152\t67108864")).toHaveLength(1);
+  });
+
+  it("reads the PC's commit memory: Windows' commit line (KB), Linux's /proc/meminfo", () => {
+    expect(parseCommit("100\t4\t1\t2\tgame.exe\r\ncommit\t2097152\t67108864\r\n")).toEqual({ freeMb: 2048, limitMb: 65536 });
+    expect(parseCommit("commit\t\t")).toBeNull();
+    expect(parseCommit("")).toBeNull();
+    expect(parseMeminfo("MemTotal: 1 kB\nCommitLimit:    8388608 kB\nCommitted_AS:   6291456 kB\n")).toEqual({ freeMb: 2048, limitMb: 8192 });
+    expect(parseMeminfo("CommitLimit: 100 kB\nCommitted_AS: 900 kB\n")).toEqual({ freeMb: 0, limitMb: 0 });
+    expect(parseMeminfo(null)).toBeNull();
   });
 
   it("the worker's own: the trees under its roots, safe from loops and from roots that aren't listed", () => {
@@ -110,6 +124,22 @@ describe("the reading (RamWatch)", () => {
     expect(localPause({ paused: false }, { paused: false }, null, 0, [])).toEqual({ paused: false, why: null, until: null });
     r.update(low);
     expect(r).toMatchObject({ over: false, who: null, othersMb: 6 * GB });
+  });
+
+  it("free commit memory under the floor: commitLow, whatever the RAM line says; no floor, or no commit reading: never", () => {
+    const r = new RamWatch({ othersMb: 10 * GB, commitFloorMb: 8 * GB });
+    r.update({ ...low, commitFreeMb: 3 * GB });
+    expect(r).toMatchObject({ over: false, commitLow: true, commitFreeMb: 3 * GB });
+    r.update({ ...low, commitFreeMb: 9 * GB });
+    expect(r.commitLow).toBe(false);
+    r.update(low);
+    expect(r.commitLow).toBe(false);
+    r.update({ ...low, commitFreeMb: 3 * GB });
+    r.clear();
+    expect(r.commitLow).toBe(false);
+    const off = new RamWatch({ othersMb: 10 * GB, commitFloorMb: 0 });
+    off.update({ ...low, commitFreeMb: 0 });
+    expect(off.commitLow).toBe(false);
   });
 
   it("no reading counts as under the line; the switch going off clears it", () => {
@@ -199,7 +229,7 @@ function addTask(): string {
 }
 
 /** The PC's memory as the stand-ins show it: the worker's own (itself and a child), the desktop, and a game of `gameMb`. */
-function fakeRam(o: { gameMb: number }) {
+function fakeRam(o: { gameMb: number; commitMb?: number | null }) {
   const reads = { n: 0 };
   const procs = () => [
     { pid: process.pid, ppid: 1, mb: 800, name: "node.exe" },
@@ -215,6 +245,7 @@ function fakeRam(o: { gameMb: number }) {
       return procs();
     },
     ramNow: () => ({ usedMb: procs().reduce((n, p) => n + p.mb, 0), totalMb: 32 * GB }),
+    readCommit: async () => (typeof o.commitMb === "number" ? { freeMb: o.commitMb, limitMb: 64 * GB } : null),
   };
 }
 
@@ -236,7 +267,7 @@ interface Started {
 }
 
 /** The worker, with the RAM guard's numbers its worker.json would give (a 10 GB line, a reading every 100 ms). */
-function start(w: W, ram: ReturnType<typeof fakeRam> | null, o: { stepMs?: number } = {}): Started {
+function start(w: W, ram: ReturnType<typeof fakeRam> | null, o: { stepMs?: number; commitFloorMb?: number } = {}): Started {
   const base = tempDir("fuobe-worker-ram-pc-");
   const p = { home: path.join(base, "home"), workDir: path.join(base, "work"), comfyDir: path.join(base, "comfy") };
   for (const d of Object.values(p)) fs.mkdirSync(d, { recursive: true });
@@ -282,8 +313,8 @@ function start(w: W, ram: ReturnType<typeof fakeRam> | null, o: { stepMs?: numbe
       gpuEveryMs: 200,
       idleClaimMs: 200,
       readGpu: async () => ({ usedMb: 300, tempC: 40, apps: [] }),
-      ...(ram && { readProcs: ram.readProcs, ramNow: ram.ramNow }),
-      ramGuard: { othersMb: 10 * GB, everyMs: 100 },
+      ...(ram && { readProcs: ram.readProcs, ramNow: ram.ramNow, readCommit: ram.readCommit }),
+      ramGuard: { othersMb: 10 * GB, everyMs: 100, commitFloorMb: o.commitFloorMb ?? 0 },
     },
   );
   running.push({ ctrl, done });
@@ -370,6 +401,30 @@ describe("the RAM guard in the worker, end to end", () => {
     const next = addTask();
     expect((await until(() => ["done", "failed"].includes(task(next).state) && task(next))).state).toBe("done");
     expect(s.frees.length).toBe(freed);
+  });
+
+  it("free commit memory under its floor: no new GPU job, its idle ComfyUI lets go of its memory; above it again, it works", async () => {
+    const w = addWorker();
+    pool.patchWorker(w.id, { ramGuard: true });
+    const ram = fakeRam({ gameMb: 0, commitMb: 30 * GB });
+    const s = start(w, ram, { commitFloorMb: 8 * GB });
+    await until(() => said(s, /Its RAM guard is on.*less than 8 GB of free commit memory/) && s.claims.length > 0);
+    // Windows can promise programs only 2 GB more: no claim, though its RAM line is far off.
+    ram.o.commitMb = 2 * GB;
+    await until(() => said(s, /free commit memory \(RAM plus page file\) is 2 GB, under its RAM guard's floor of 8 GB/), 5000);
+    await until(() => s.frees.length >= 1, 5000);
+    await sleep(300);
+    const before = s.claims.length;
+    const id = addTask();
+    await sleep(1500);
+    expect(s.claims.length).toBe(before);
+    expect(task(id).state).toBe("waiting");
+    // The studio hears why the line's work waits on it.
+    await until(() => JSON.parse(workerRow(w).holding_json ?? "null")?.why === "low-memory", 30_000);
+    // Room again: it takes the job and finishes it.
+    ram.o.commitMb = 20 * GB;
+    await until(() => said(s, /free commit memory is 20 GB again, over its floor: it takes jobs again/), 5000);
+    expect((await until(() => ["done", "failed"].includes(task(id).state) && task(id))).state).toBe("done");
   });
 
   it("a job in hand goes on to its end: never stopped for RAM", async () => {
