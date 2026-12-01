@@ -78,5 +78,8 @@ export function useFlyAround(body: FlyAroundBody | null) {
     onError: (e) => toastError(e),
   });
   // On this studio's GPUs: the service's price and the place in line ("Free · your GPU" is for the person's own GPU).
-  return { preview, run, price: toolPoolPrice(preview.data)?.text ?? openFree(flyPrice(preview.data)), compactPrice: openFree(flyPrice(preview.data, true)) };
+  // `setup`: the run goes to the person's own setup ("Self-hosted"), which Run opens first (useOwnSetupPress). Only from
+  // the check of these settings: a check of earlier ones opens nothing, and the server answers that run.
+  const setup = preview.isPlaceholderData ? undefined : toolPoolPrice(preview.data)?.setup;
+  return { preview, run, setup, price: toolPoolPrice(preview.data)?.text ?? openFree(flyPrice(preview.data)), compactPrice: openFree(flyPrice(preview.data, true)) };
 }

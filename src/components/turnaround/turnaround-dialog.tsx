@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSubmitGuard } from "@/components/shorts/hooks";
 import { EngineSwitch } from "@/components/studio/engine-switch";
+import { usePoolRun } from "@/components/studio/pool-price";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -227,7 +228,10 @@ function TurnaroundForm({ pictures, name, realPerson: realDefault = false, eleme
     },
     onError: (e) => toastError(e),
   });
-  const makeIt = () => void guard(JSON.stringify(body), (requestId) => make.mutateAsync({ b: body, requestId })).catch(() => {});
+  // A run that goes to the person's own setup ("Self-hosted"): Make opens that setup, as in the studios. A check of
+  // earlier settings opens nothing: the server answers that run.
+  const poolRun = usePoolRun(preview.isPlaceholderData ? null : p);
+  const makeIt = () => poolRun.go(() => void guard(JSON.stringify(body), (requestId) => make.mutateAsync({ b: body, requestId })).catch(() => {}));
 
   const usedRoute = p?.route ?? route;
   const camera = usedRoute === "camera";

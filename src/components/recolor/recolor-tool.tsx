@@ -10,6 +10,7 @@ import { Segmented } from "@/components/faceless/controls";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { FrameStage, type Frame } from "@/components/remove-object/frame-stage";
 import { fileToSlot, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import { useOwnSetupPress } from "@/components/own-setup";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
 import { getModel } from "@/lib/catalog";
 import { askToSignUp, useAskBeforeUpload, useCreateGeneration, useGenerations, useIsGuest } from "@/lib/api";
@@ -256,12 +257,15 @@ export function RecolorTool({ app }: { app: { name: string; description: string 
     // A colour that can't be read yet: nothing to price.
   }
   const place = useOpenRunPlace([getModel(RECOLOR.modelId)?.name ?? "Qwen Image"], quoteReq, { count: colours.length });
+  // A run that goes to the person's own setup ("Self-hosted"): Run opens that setup, as in the studios.
+  const pressSetup = useOwnSetupPress();
   const runLabel = colours.length > 1 ? `Recolor in ${colours.length} colours` : "Recolor";
 
   const go = async () => {
     if (blocker || !ready || !frame) return void toast(blocker ?? "Add a photo");
     // Refused by this studio's GPUs before Run (busy, a limit): its words, and nothing is sent.
     if (place?.refused) return void toast(place.refused);
+    if (place?.setup && !pressSetup(place.setup)) return;
     // The example photo goes up as the visitor's own picture the first time it runs. A guest is asked to sign up for
     // the run itself (they added no file of their own); an account that can't add pictures gets the usual card.
     if (example && guest) return askToSignUp("run");

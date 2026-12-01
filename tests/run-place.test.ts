@@ -473,6 +473,14 @@ describe("Run on a tool page (Character Sheet, AI Influencer) after its price ch
       const src = fs.readFileSync(path.join(__dirname, "..", page), "utf8");
       expect(src, page).toContain("usePoolRun(preview.isPlaceholderData ? null : preview.data)");
     }
+    // The tools that read the run place (Body Double, Recolor), Turnaround and the 3D card's photoreal orbit too.
+    const uses: [string, string][] = [
+      ["src/components/body-double/body-double-tool.tsx", "if (place?.setup && !pressSetup(place.setup)) return;"],
+      ["src/components/recolor/recolor-tool.tsx", "if (place?.setup && !pressSetup(place.setup)) return;"],
+      ["src/components/turnaround/turnaround-dialog.tsx", "usePoolRun(preview.isPlaceholderData ? null : p)"],
+      ["src/components/model3d/model-card.tsx", "if (fly.setup && !press(fly.setup)) return;"],
+    ];
+    for (const [page, line] of uses) expect(fs.readFileSync(path.join(__dirname, "..", page), "utf8"), page).toContain(line);
   });
 });
 

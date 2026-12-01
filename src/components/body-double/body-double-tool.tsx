@@ -11,6 +11,7 @@ import { Segmented } from "@/components/faceless/controls";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { fileToSlot, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
 import { ModelViewer } from "@/components/studio/result-media";
+import { useOwnSetupPress } from "@/components/own-setup";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
 import { askToSignUp, useAskBeforeUpload, useCreateGeneration, useGenerations, useIsGuest } from "@/lib/api";
 import { getModel } from "@/lib/catalog";
@@ -175,10 +176,13 @@ export function BodyDoubleTool({ app }: { app: { name: string; description: stri
   const kind = mode === "clip" ? "video" : "image";
   const quoteReq: GenerationRequest | null = ready?.ref ? bodyDoubleRequest({ kind, ref: ready.ref, look }) : null;
   const place = useOpenRunPlace([getModel(mode === "clip" ? BODY_DOUBLE.clipModel : BODY_DOUBLE.photoModel)?.name ?? "Body Double"], quoteReq);
+  // A run that goes to the person's own setup ("Self-hosted"): Run opens that setup, as in the studios.
+  const pressSetup = useOwnSetupPress();
 
   const go = async () => {
     if (!runMode || !ready) return void toast(mode === "clip" ? "Add a clip" : "Add a photo");
     if (place?.refused) return void toast(place.refused);
+    if (place?.setup && !pressSetup(place.setup)) return;
     if (example && guest) return askToSignUp("run");
     if (example && askFirst()) return;
     setSending(true);

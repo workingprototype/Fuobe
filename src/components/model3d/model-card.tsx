@@ -244,6 +244,8 @@ export function ModelCard({
   };
   const film = () => {
     if (askFirst("run")) return;
+    // The orbit runs on the person's own setup ("Self-hosted"): Film opens that setup, as in the studios.
+    if (fly.setup && !press(fly.setup)) return;
     if (engine === "cloud" || !view.glb) {
       const body = photorealBody(view, engine, engine === "open" ? view.turntable : undefined, drawn);
       if (body) fly.run.mutate(body, { onSuccess: () => void toast.success("Filming the photoreal orbit — it shows up with your 3D models") });
