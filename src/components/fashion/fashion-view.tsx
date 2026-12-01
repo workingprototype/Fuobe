@@ -8,6 +8,7 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import type { SlotValue } from "@/components/studio/media-slot";
+import { usePoolRun } from "@/components/studio/pool-price";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { DownloadAll, ResultsGrid } from "@/components/photodump/results";
 import { useRun, useRunPreview } from "@/components/photodump/hooks";
@@ -77,7 +78,12 @@ export function FashionView() {
   const baseBody = t && s.elementId ? { step: "base", templateId: t.id, elementId: s.elementId, engine } : null;
   const outfitBody = t && s.base && s.garment && !s.garment.uploading ? { step: "outfit", templateId: t.id, base: s.base, garment: s.garment.url, engine, modelId: outfitModel } : null;
   const setBody = t && s.outfit ? { step: "photoset", templateId: t.id, dressed: s.outfit, engine, modelId: setModel } : null;
-  const preview = useRunPreview("/api/photodump/fashion", s.step === "character" ? baseBody : s.step === "clothing" ? (s.outfit ? setBody : outfitBody) : null);
+  const previewed = s.step === "character" ? baseBody : s.step === "clothing" ? (s.outfit ? setBody : outfitBody) : null;
+  const preview = useRunPreview("/api/photodump/fashion", previewed);
+  // A step that runs on the person's own setup ("Self-hosted"): its button opens that setup, as in the studios. Only the
+  // check of this very step (its body is the one priced, not an earlier one's): any other run goes to the server.
+  const poolRun = usePoolRun(preview.isPlaceholderData ? null : preview.data);
+  const send = (stepBody: object | null, run: () => void) => (stepBody && stepBody === previewed ? poolRun.go(run) : run());
 
   const block = (msg: string | null) => {
     if (msg) toast(msg, { id: "fashion-blocker" });
@@ -86,24 +92,30 @@ export function FashionView() {
   const goOn = () => !block(fashionBlocker(s)) && dispatch({ type: "next" });
   const startBase = () => {
     if (block(fashionBlocker(s)) || !baseBody) return;
-    base.mutate(baseBody, {
-      onSuccess: (r) => dispatch({ type: "baseStarted", ids: r.items.map((g) => g.id) }),
-      onError: (e) => toastError(e, "JobSet wasn't created"),
-    });
+    send(baseBody, () =>
+      base.mutate(baseBody, {
+        onSuccess: (r) => dispatch({ type: "baseStarted", ids: r.items.map((g) => g.id) }),
+        onError: (e) => toastError(e, "JobSet wasn't created"),
+      }),
+    );
   };
   const startOutfit = () => {
     if (block(fashionBlocker(s, "outfit")) || !outfitBody) return;
-    outfit.mutate(outfitBody, {
-      onSuccess: (r) => dispatch({ type: "outfitStarted", ids: r.items.map((g) => g.id) }),
-      onError: (e) => toastError(e, "JobSet wasn't created"),
-    });
+    send(outfitBody, () =>
+      outfit.mutate(outfitBody, {
+        onSuccess: (r) => dispatch({ type: "outfitStarted", ids: r.items.map((g) => g.id) }),
+        onError: (e) => toastError(e, "JobSet wasn't created"),
+      }),
+    );
   };
   const startSet = () => {
     if (block(fashionBlocker(s)) || !setBody) return;
-    photoset.mutate(setBody, {
-      onSuccess: (r) => dispatch({ type: "photosetStarted", batchId: r.batchId ?? r.items[0]?.batchId ?? r.items[0]?.id }),
-      onError: (e) => toastError(e, "JobSet wasn't created"),
-    });
+    send(setBody, () =>
+      photoset.mutate(setBody, {
+        onSuccess: (r) => dispatch({ type: "photosetStarted", batchId: r.batchId ?? r.items[0]?.batchId ?? r.items[0]?.id }),
+        onError: (e) => toastError(e, "JobSet wasn't created"),
+      }),
+    );
   };
 
   return (

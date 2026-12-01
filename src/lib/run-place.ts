@@ -491,12 +491,14 @@ export function toolPoolPrice(check: unknown): ToolPoolPrice | null {
 
 /**
  * A tool page's price check (`?preview=1`) as its Run reads it: when this studio's GPUs wouldn't take the run now, their
- * words become the check's error, marked `poolRefused`. Every other answer stays as it is: an error there (no GPU or key
- * connected yet, say) is the server's to answer when Run is pressed, and its refusal opens the card that helps.
+ * words become the check's error, marked `poolRefused`. A run that goes to the visitor's own setup instead ("Self-hosted")
+ * is a label, never an error: the price slot says it and Run opens that setup (usePoolRun). Every other answer stays as it
+ * is: an error there (no GPU or key connected yet, say) is the server's to answer when Run is pressed, and its refusal
+ * opens the card that helps.
  */
 export function withPoolRefusal<T extends { error?: string; poolRefused?: boolean }>(check: T): T {
   const pool = toolPoolPrice(check);
-  return pool?.refused ? { ...check, error: pool.text, poolRefused: true } : check;
+  return pool?.refused && !pool.setup ? { ...check, error: pool.text, poolRefused: true } : check;
 }
 
 /**

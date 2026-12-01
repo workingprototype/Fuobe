@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { fileToList, type SlotValue } from "@/components/studio/media-slot";
+import { usePoolRun } from "@/components/studio/pool-price";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useAskFirst } from "@/components/photodump/ask-first";
 import { usePhotoCharacters, useRun, useRunPreview, useSaveCharacter } from "@/components/photodump/hooks";
@@ -226,6 +227,9 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
           ? { mode, engine, prompt: brief }
           : null;
   const preview = useRunPreview("/api/photodump/character", body);
+  // A sheet that runs on the person's own setup ("Self-hosted"): Run opens that setup, as in the studios. A check of
+  // earlier settings opens nothing: the server answers that run.
+  const poolRun = usePoolRun(preview.isPlaceholderData ? null : preview.data);
   const addFiles = (files: Iterable<File>) => {
     if (askFirst()) return;
     const list = [...files].filter((f) => /^image\//.test(f.type));
@@ -245,11 +249,13 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
       // the check goes to the server, whose refusal opens the card that helps (connect a GPU, add a key).
       const refused = refusedBeforeRun(preview.data, preview.isPlaceholderData);
       if (refused) return toast(refused);
-      run.mutate(body, {
-        // The run line already says which model runs and why (its notes), so no toast here.
-        onSuccess: (r) => setIds((xs) => [...r.items.map((g) => g.id), ...xs]),
-        onError: (e) => toastError(e, "Failed to create character sheet"),
-      });
+      poolRun.go(() =>
+        run.mutate(body, {
+          // The run line already says which model runs and why (its notes), so no toast here.
+          onSuccess: (r) => setIds((xs) => [...r.items.map((g) => g.id), ...xs]),
+          onError: (e) => toastError(e, "Failed to create character sheet"),
+        }),
+      );
     }, "run");
 
   return (

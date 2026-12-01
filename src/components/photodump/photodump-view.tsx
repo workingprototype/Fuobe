@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { fileToList, type SlotValue } from "@/components/studio/media-slot";
+import { usePoolRun } from "@/components/studio/pool-price";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useEngine, useGenerations, useModelAccess } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
@@ -224,16 +225,21 @@ export function PhotodumpView() {
   const state = runState(items);
   const product = "photo set";
 
+  // A set that runs on the person's own setup ("Self-hosted"): Generate opens that setup, as in the studios. A check of
+  // earlier settings opens nothing: the server answers that run.
+  const poolRun = usePoolRun(preview.isPlaceholderData ? null : preview.data);
   const generate = () => {
     if (!body) return toast(subjectMode === "selfie" ? "Add your photo first" : "Pick a character first");
-    run.mutate(body, {
-      // The run line showed the model and its notes before Generate: no toast.
-      onSuccess: (res) => {
-        setBatchId(res.batchId ?? res.items[0]?.batchId ?? undefined);
-        go(2);
-      },
-      onError: (e) => toastError(e, "Cannot start photodump generation, please try again"),
-    });
+    poolRun.go(() =>
+      run.mutate(body, {
+        // The run line showed the model and its notes before Generate: no toast.
+        onSuccess: (res) => {
+          setBatchId(res.batchId ?? res.items[0]?.batchId ?? undefined);
+          go(2);
+        },
+        onError: (e) => toastError(e, "Cannot start photodump generation, please try again"),
+      }),
+    );
   };
 
   return (

@@ -9,15 +9,17 @@ import { PageHeader, PageShell } from "@/components/page-shell";
 import { useAskFirst } from "@/components/photodump/ask-first";
 import { useRun, useRunPreview, type RunPreview } from "@/components/photodump/hooks";
 import { ResultsGrid } from "@/components/photodump/results";
+import { runCost } from "@/components/photodump/steps";
 import { UploadBox } from "@/components/photodump/upload-box";
 import { EngineSwitch } from "@/components/studio/engine-switch";
+import { usePoolRun } from "@/components/studio/pool-price";
 import { fileToList, type SlotValue } from "@/components/studio/media-slot";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAskBeforeUpload, useEngine, useGenerations, useModelAccess } from "@/lib/api";
-import { refusedBeforeRun, toolPoolPrice } from "@/lib/run-place";
+import { refusedBeforeRun } from "@/lib/run-place";
 import { keepOffered, offered } from "@/lib/model-access";
 import {
   categoriesFor,
@@ -100,12 +102,10 @@ function RunInfo({ preview, loading, blocker }: { preview?: RunPreview & { steps
   if (blocker) return <p className="text-[12.5px] text-destructive">{blocker}</p>;
   if (!preview) return <p className="h-5 text-[12.5px] text-muted-foreground">{loading ? "Pricing…" : ""}</p>;
   if (preview.error) return <p className="text-[12.5px] text-destructive">{preview.error}</p>;
-  // On this studio's GPUs: the service's price and the place in line ("Free · your GPU" is for the person's own GPU).
-  const cost = toolPoolPrice(preview)?.text ?? (preview.demo ? "Placeholder · free" : preview.costUsd === 0 ? "Free · your GPU" : preview.costUsd == null ? "price unknown" : `≈ $${preview.costUsd.toFixed(2)}`);
   return (
     <div className="space-y-0.5 text-[12.5px] text-muted-foreground" aria-live="polite">
       <p>
-        Runs on <span className="font-medium text-foreground">{preview.modelName}</span> · 1 character sheet · <span className="font-medium text-foreground tabular-nums">{cost}</span>
+        Runs on <span className="font-medium text-foreground">{preview.modelName}</span> · 1 character sheet · {runCost(preview, "font-medium text-foreground tabular-nums")}
       </p>
       {preview.notes.map((n) => (
         <p key={n}>{n}</p>
@@ -172,6 +172,9 @@ export function InfluencerBuilder() {
   const settled = useSettled(body);
   const preview = useRunPreview("/api/influencer", blocker ? null : settled);
   const run = useRun<NonNullable<typeof body>>("/api/influencer");
+  // A sheet that runs on the person's own setup ("Self-hosted"): Run opens that setup, as in the studios. A check of
+  // earlier settings opens nothing: the server answers that run.
+  const poolRun = usePoolRun(preview.isPlaceholderData ? null : preview.data);
 
   const { data } = useGenerations({ features: [FEATURE], limit: 30 });
   // This visit's sheets; after a reload, the most recent ones.
@@ -206,10 +209,12 @@ export function InfluencerBuilder() {
       // the check goes to the server, whose refusal opens the card that helps (connect a GPU, add a key).
       const refused = refusedBeforeRun(preview.data, preview.isPlaceholderData);
       if (refused) return toast(refused);
-      run.mutate(body, {
-        onSuccess: (r) => setIds((xs) => [...r.items.map((g) => g.id), ...xs]),
-        onError: (e) => toastError(e, "Couldn't start the sheet"),
-      });
+      poolRun.go(() =>
+        run.mutate(body, {
+          onSuccess: (r) => setIds((xs) => [...r.items.map((g) => g.id), ...xs]),
+          onError: (e) => toastError(e, "Couldn't start the sheet"),
+        }),
+      );
     }, "run");
 
   return (

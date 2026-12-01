@@ -455,6 +455,25 @@ describe("Run on a tool page (Character Sheet, AI Influencer) after its price ch
       expect(src, page).not.toMatch(/if (preview.data?.error) return/);
     }
   });
+
+  it("reads a run that goes to the person's own setup as a label, never an error: Run opens that setup", () => {
+    const setup = { need: "gpu" as const, vramGb: 14 };
+    const own = { ...busy, quote: { ...busy.quote, text: "Self-hosted", code: "not-offered", sub: "Connect your GPU to run this one, or pick another model.", ownSetup: setup } };
+    const check = withPoolRefusal(own as { notes: string[]; error?: string; poolRefused?: boolean });
+    expect(check.error).toBeUndefined();
+    expect(check.poolRefused).toBeUndefined();
+    expect(refusedBeforeRun(check)).toBeNull();
+    expect(toolPoolPrice(check)).toMatchObject({ text: "Self-hosted", refused: true, setup });
+  });
+
+  it("sends Run through the studios' own-setup press on every Photodump-family page", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    for (const page of ["src/components/fashion/character-sheet.tsx", "src/components/influencer/influencer-builder.tsx", "src/components/photodump/photodump-view.tsx", "src/components/fashion/fashion-view.tsx"]) {
+      const src = fs.readFileSync(path.join(__dirname, "..", page), "utf8");
+      expect(src, page).toContain("usePoolRun(preview.isPlaceholderData ? null : preview.data)");
+    }
+  });
 });
 
 describe("an item only an own setup runs, for an account whose runs go to its key", () => {
