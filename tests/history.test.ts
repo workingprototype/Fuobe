@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canRedo, canUndo, change, HISTORY_MAX, redo, restore, settle, startHistory, undo } from "@/components/kinetic/history";
+import { canRedo, canUndo, change, HISTORY_MAX, redo, restore, settle, startHistory, undo } from "@/lib/history";
 
-// Kinetic's undo and redo for one visit: steps, gestures joined into one step, the 100-step cap, and a restored
-// version putting what was open on the stack.
+// Undo and redo for one visit (src/lib/history.ts, Kinetic's editor and any other document): steps, gestures joined into
+// one step, the 100-step cap, and a restored version putting what was open on the stack.
 
-describe("Kinetic history", () => {
+describe("history", () => {
   it("undoes and redoes plain changes", () => {
     let h = startHistory({ a: 1 });
     h = change(h, { a: 2 });

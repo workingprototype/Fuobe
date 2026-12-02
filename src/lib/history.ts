@@ -1,7 +1,8 @@
 /**
- * Kinetic's undo and redo for one visit (pure): a stack of documents, at most HISTORY_MAX steps. A drag or a typed
- * number is one gesture: its first change opens a step and the rest replace it, until the gesture settles (on release,
- * or 400 ms after the last keystroke). A change that leaves the recipe as it was adds no step.
+ * Undo and redo for one visit (pure, any document; Kinetic's editor uses it): a stack of documents, at most HISTORY_MAX
+ * steps. A drag or a typed number is one gesture: its first change opens a step and the rest replace it, until the
+ * gesture settles (on release, or 400 ms after the last keystroke). A change that leaves the document as it was adds no
+ * step.
  */
 
 import { stableJson } from "@/lib/motion/recipe";

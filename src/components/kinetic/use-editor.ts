@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KineticDoc } from "@/lib/motion/kinetic-doc";
-import { canRedo, canUndo, change, redo, restore, settle, SETTLE_MS, startHistory, undo, type History } from "./history";
+import { canRedo, canUndo, change, redo, restore, settle, SETTLE_MS, startHistory, undo, type History } from "@/lib/history";
 
 /**
  * The editor's document with undo and redo for this visit. `apply` makes a change: a plain one is a step of its own; a
