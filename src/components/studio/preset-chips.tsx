@@ -31,8 +31,8 @@ import { Chip, ClearableChip } from "./chip";
  * (featuredAll), with the category tabs in catalog order.
  */
 
-/** How many recently used presets lead the picker's All view (two rows). */
-const RECENT_IN_PICKER = 6;
+/** How many recently used presets lead the picker's All view (one row, so the full list still shows below). */
+const RECENT_IN_PICKER = 3;
 
 const tileClass ="group flex flex-col items-start gap-1 overflow-hidden rounded-lg p-1 text-left ring-primary transition hover:bg-accent";
 
