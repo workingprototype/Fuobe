@@ -1,20 +1,38 @@
 "use client";
 
 import { MoveHorizontal } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { fitBox, type Size } from "@/lib/zoom";
+import { cn } from "@/lib/utils";
 
-/** Before/after slider: drag (or use ← →) to reveal the original under the result. */
-export function CompareSlider({ before, after, alt }: { before: string; after: string; alt?: string }) {
+/**
+ * Before/after slider: drag (or use ← →) to reveal the original under the result. Both pictures sit in one box of the
+ * result's shape, so the split falls at the same place on both; an original of another shape (Reframe) sits centred in
+ * it. `fill`: the box is fitted to the space the parent gives (the viewer), measured, instead of the result's own size.
+ */
+export function CompareSlider({ before, after, alt, fill }: { before: string; after: string; alt?: string; fill?: boolean }) {
+  const outer = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(50);
+  const [natural, setNatural] = useState<Size | null>(null);
+  const [room, setRoom] = useState<Size | null>(null);
+  useEffect(() => {
+    const el = outer.current;
+    if (!fill || !el) return;
+    const ro = new ResizeObserver(([e]) => setRoom({ width: e.contentRect.width, height: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fill]);
   const move = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();
     if (r) setPos(Math.min(100, Math.max(0, ((clientX - r.left) / r.width) * 100)));
   };
-  return (
+  const fitted = fill && natural && room ? fitBox(natural, room) : null;
+  const slider = (
     <div
       ref={box}
-      className="relative max-h-full max-w-full touch-none select-none"
+      className={cn("relative touch-none select-none", !fill && "max-h-full max-w-full")}
+      style={fill ? { width: fitted?.width ?? 0, height: fitted?.height ?? 0 } : undefined}
       onPointerDown={(e) => {
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
         move(e.clientX);
@@ -22,7 +40,13 @@ export function CompareSlider({ before, after, alt }: { before: string; after: s
       onPointerMove={(e) => e.buttons && move(e.clientX)}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={after} alt={alt ?? ""} className="block max-h-[min(92vh,900px)] max-w-full object-contain" draggable={false} />
+      <img
+        src={after}
+        alt={alt ?? ""}
+        className={fill ? "absolute inset-0 size-full object-contain" : "block max-h-[min(92vh,900px)] max-w-full object-contain"}
+        draggable={false}
+        onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+      />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={before}
@@ -47,6 +71,12 @@ export function CompareSlider({ before, after, alt }: { before: string; after: s
         className="sr-only"
         aria-label="Compare before and after"
       />
+    </div>
+  );
+  if (!fill) return slider;
+  return (
+    <div ref={outer} className="flex size-full min-h-0 min-w-0 items-center justify-center">
+      {slider}
     </div>
   );
 }

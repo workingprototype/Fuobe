@@ -771,6 +771,7 @@ export function Feed({
           onPrev={pos > 0 ? () => setOpen({ id: flat[pos - 1].g.id, index: flat[pos - 1].i }) : undefined}
           onNext={pos < flat.length - 1 ? () => setOpen({ id: flat[pos + 1].g.id, index: flat[pos + 1].i }) : undefined}
           onReuse={onReuse}
+          onRunAgain={retry}
         />
       )}
     </FeedCtx.Provider>

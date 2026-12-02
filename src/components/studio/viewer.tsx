@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Columns2, Copy, Info, Layers, MoreHorizontal, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
@@ -17,13 +17,14 @@ import { useEngineMode, useIsAccount, useIsOwner, useLikelyVisitor, usePlaceName
 import { knownPlace } from "@/lib/place-name";
 import { placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
-import { copyWithToast } from "@/lib/clipboard";
+import { copyWithToast, useCanCopyImage } from "@/lib/clipboard";
 import { CompareSlider } from "./compare-slider";
 import { MadeNote } from "./made-note";
 import { shownSettings } from "@/lib/catalog/made";
 import { ACTION_ICONS, downloadUrl, SaveElementForm, useActionRunner } from "./result-actions";
 import { OwnSetupChip, OwnSetupMark } from "@/components/own-setup";
-import { LayersStack, ModelViewer, TextReader, VideoFileCard } from "./result-media";
+import { LayersStack, ModelViewer, TextReader, VideoFileCard, ZoomImage, type ZoomApi } from "./result-media";
+import { ViewerVideo, type VideoApi } from "./viewer-video";
 import { ReviewSelect } from "@/components/library/review";
 import { PlaceholderChip } from "@/components/demo-mode";
 import { NextSteps } from "@/components/nav/next-steps";
@@ -109,7 +110,25 @@ function Details({ g, index }: { g: Generation; index: number }) {
         <Row label="Aspect ratio" value={made.aspectRatio ?? g.aspectRatio} />
         <Row label="Quality" value={made.resolution} />
         <Row label="Duration" value={made.duration ? `${made.duration}s` : undefined} />
-        <Row label="Seed" value={made.seed} mono />
+        <Row
+          label="Seed"
+          mono
+          value={
+            typeof made.seed === "number" && made.seed >= 0 ? (
+              <button
+                type="button"
+                onClick={() => void copyWithToast(String(made.seed), "Seed copied")}
+                title="Copy seed"
+                aria-label={`Seed ${made.seed}, copy`}
+                className="-my-1 inline-flex items-center gap-1 rounded px-1 py-1 font-mono hover:bg-accent [@media(pointer:coarse)]:min-h-11"
+              >
+                {made.seed} <Copy className="size-3 text-muted-foreground" aria-hidden />
+              </button>
+            ) : (
+              made.seed
+            )
+          }
+        />
         <Row label="Cost" value={g.costUsd != null ? formatCost(g.costUsd) : undefined} mono />
         <Row label="Made" value={timeAgo(g.createdAt)} />
         {g.deletedAt && <Row label="In Trash" value={`${trashDaysLeft(g.deletedAt)} days left`} />}
@@ -167,6 +186,7 @@ export function Viewer({
   onNext,
   onReuse,
   onIndex,
+  onRunAgain,
 }: {
   generation: Generation;
   index: number;
@@ -176,11 +196,25 @@ export function Viewer({
   onReuse?: (g: Generation) => void;
   /** Switch between the outputs of this generation (layers). */
   onIndex?: (index: number) => void;
+  /** Run the same request again (a studio feed's Run again). */
+  onRunAgain?: (g: Generation) => void;
 }) {
   const o = g.outputs[index] ?? g.outputs[0];
   const layered = isLayered(g);
   // Edits, inpaints, upscales and app results can be compared with the image they started from.
   const source = o.kind === "image" && g.op !== "t2i" && !layered ? g.request.inputs?.images?.[0] : undefined;
+  // A clip made from a clip (Upscale, Reframe, Lipsync, Restore…) can be compared with the clip it started from.
+  const sourceVideo = o.kind === "video" && !editOnlyFormat(g, o) ? (g.request.inputs?.video ?? g.request.inputs?.videos?.[0]) : undefined;
+  const canCompare = !!(source || sourceVideo);
+  const zoomApi = useRef<ZoomApi | null>(null);
+  const videoApi = useRef<VideoApi | null>(null);
+  // A zoomed-in picture pans on a drag: swipe to browse stands down.
+  const [zoomedNow, setZoomedNow] = useState(false);
+  const zoomed = useRef(false);
+  const onZoomed = useCallback((z: boolean) => {
+    zoomed.current = z;
+    setZoomedNow(z);
+  }, []);
   const [comparing, setComparing] = useState(false);
   const [allLayers, setAllLayers] = useState(layered);
   const [drawer, setDrawer] = useState(false);
@@ -203,23 +237,28 @@ export function Viewer({
       document.querySelector<HTMLElement>(`[data-gen-id="${CSS.escape(g.id)}"] button[aria-label^="Open"]`);
     back?.focus({ preventScroll: true });
   };
-  const run = useActionRunner({ onReuse: onReuse && ((x) => (onReuse(x), onClose())), onCompare: () => setComparing((v) => !v), onDeleted: onClose });
+  const run = useActionRunner({ onReuse: onReuse && ((x) => (onReuse(x), onClose())), onCompare: () => setComparing((v) => !v), onDeleted: onClose, onRunAgain });
   const engineMode = useEngineMode();
   const visitor = useLikelyVisitor();
   const placeholders = placeholdersOn(useStatus().data?.demoMode);
   const account = useIsAccount();
   const owner = useIsOwner();
-  const list = useMemo(() => outputActions(g, index, { reuse: !!onReuse, compare: !!source, inViewer: true, engineMode, visitor, placeholders, account }), [g, index, onReuse, source, engineMode, visitor, placeholders, account]);
+  const copyImage = useCanCopyImage();
+  const runAgain = !!onRunAgain;
+  const list = useMemo(
+    () => outputActions(g, index, { reuse: !!onReuse, compare: canCompare, inViewer: true, engineMode, visitor, placeholders, account, copyImage, runAgain }),
+    [g, index, onReuse, canCompare, engineMode, visitor, placeholders, account, copyImage, runAgain],
+  );
 
   // Read the latest values from the key handler without re-subscribing on every render.
-  const latest = useRef({ list, run, g, index, onPrev, onNext, source });
+  const latest = useRef({ list, run, g, index, onPrev, onNext, canCompare });
   useEffect(() => {
-    latest.current = { list, run, g, index, onPrev, onNext, source };
+    latest.current = { list, run, g, index, onPrev, onNext, canCompare };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (ignoreKey(e)) return;
-      const { list, run, g, index, onPrev, onNext, source } = latest.current;
+      const { list, run, g, index, onPrev, onNext, canCompare } = latest.current;
       const act = (id: OutputAction["id"]) => {
         const a = list.find((x) => x.id === id);
         if (!a) return false;
@@ -232,9 +271,15 @@ export function Viewer({
       else if (e.key === "ArrowRight" && onNext) onNext();
       else if (k === "f") act("favorite");
       else if (k === "p") act("pin");
-      else if (k === "c" && source) setComparing((v) => !v);
+      else if (k === "c" && e.shiftKey) {
+        if (!act("copy-image")) return;
+      } else if (k === "c" && canCompare) setComparing((v) => !v);
       else if (k === "d") act("download");
       else if (k === "r") act("reuse");
+      else if (k === "v") act("run-again");
+      else if (k === "z" && zoomApi.current) zoomApi.current.toggle();
+      else if ((e.key === "," || e.key === ".") && videoApi.current) videoApi.current.step(e.key === "," ? -1 : 1);
+      else if ((e.key === "<" || e.key === ">") && videoApi.current) videoApi.current.speed(e.key === "<" ? -1 : 1);
       else return;
       e.preventDefault();
     };
@@ -246,7 +291,7 @@ export function Viewer({
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
-    swipe.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+    swipe.current = e.touches.length === 1 && !zoomed.current ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
   };
   const onTouchEnd = (e: React.TouchEvent) => {
     const s = swipe.current;
@@ -262,6 +307,8 @@ export function Viewer({
 
   const primary = list.find((a) => a.placement === "primary");
   const bar = list.filter((a) => a.placement === "bar");
+  // The phone's bottom row keeps its few icons; Run again goes in the sheet there.
+  const phoneBar = bar.filter((a) => a.id !== "run-again");
   // "Copy prompt" sits under the title in the details, and the review status is picked there too.
   const menu = list.filter((a) => a.placement === "menu" && a.id !== "copy-prompt" && a.id !== "review");
 
@@ -344,7 +391,18 @@ export function Viewer({
           <VideoFileCard output={o} format={pro} />
         </div>
       ) : (
-        <video key={o.url} src={o.url} controls autoPlay loop playsInline onError={() => setFailedVideo(o.url)} className="max-h-full max-w-full" />
+        <ViewerVideo
+          key={o.url}
+          g={g}
+          o={o}
+          index={index}
+          source={sourceVideo}
+          comparing={comparing}
+          onCompare={() => setComparing((v) => !v)}
+          onFailed={() => setFailedVideo(o.url)}
+          onLeave={dismiss}
+          apiRef={videoApi}
+        />
       )
     ) : o.kind === "audio" ? (
       <audio key={o.url} src={o.url} controls autoPlay className="w-[min(90%,560px)]" />
@@ -357,10 +415,9 @@ export function Viewer({
     ) : layered && allLayers ? (
       <LayersStack g={g} className="max-h-full" />
     ) : comparing && source ? (
-      <CompareSlider before={source} after={o.url} alt={g.prompt ?? ""} />
+      <CompareSlider before={source} after={o.url} alt={g.prompt ?? ""} fill />
     ) : (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img key={o.url} src={o.url} alt={g.prompt ?? ""} className={cn("max-h-full max-w-full object-contain", layered && "checkerboard")} />
+      <ZoomImage key={o.url} src={o.url} alt={g.prompt ?? ""} className={cn(layered && "checkerboard")} apiRef={zoomApi} onZoomed={onZoomed} />
     );
 
   return (
@@ -381,7 +438,7 @@ export function Viewer({
             {media}
             {/* A placeholder says so here too, with the ways out (clear of the phone's close button on the right). */}
             <PlaceholderChip g={g} overlay className="absolute top-3 left-3 right-16 md:right-3" />
-            {source && (
+            {source && !zoomedNow && (
               <button
                 onClick={() => setComparing((v) => !v)}
                 className={cn(
@@ -415,7 +472,7 @@ export function Viewer({
             )}
             <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
               {primary && actionButton(primary, { variant: "default", className: "rounded-full" })}
-              {bar.map((a) => {
+              {phoneBar.map((a) => {
                 const Icon = ACTION_ICONS[a.id];
                 const cls = "grid size-10 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10";
                 return a.href && a.download !== undefined ? (
@@ -492,7 +549,7 @@ export function Viewer({
                 <Kbd>P</Kbd> pin
               </span>
             )}
-            {source && (
+            {canCompare && (
               <span>
                 <Kbd>C</Kbd> compare
               </span>
@@ -503,6 +560,26 @@ export function Viewer({
             {onReuse && (
               <span>
                 <Kbd>R</Kbd> reuse
+              </span>
+            )}
+            {runAgain && (
+              <span>
+                <Kbd>V</Kbd> run again
+              </span>
+            )}
+            {list.some((a) => a.id === "copy-image") && (
+              <span>
+                <Kbd>Shift</Kbd> <Kbd>C</Kbd> copy picture
+              </span>
+            )}
+            {o.kind === "image" && !(layered && allLayers) && !comparing && (
+              <span>
+                <Kbd>Z</Kbd> zoom
+              </span>
+            )}
+            {o.kind === "video" && !pro && failedVideo !== o.url && !comparing && (
+              <span>
+                <Kbd>,</Kbd> <Kbd>.</Kbd> frame · <Kbd>&lt;</Kbd> <Kbd>&gt;</Kbd> speed
               </span>
             )}
           </p>
@@ -527,7 +604,7 @@ export function Viewer({
                     <Columns2 /> {comparing ? "Hide original" : "Compare"}
                   </Button>
                 )}
-                {menu.filter((a) => !a.destructive && a.id !== "compare").map((a) => actionButton(a, { onDone: () => a.id !== "save-character" && setDrawer(false) }))}
+                {[...bar.filter((a) => a.id === "run-again"), ...menu.filter((a) => !a.destructive && a.id !== "compare")].map((a) => actionButton(a, { onDone: () => a.id !== "save-character" && setDrawer(false) }))}
                 {menu.filter((a) => a.destructive).map((a) => actionButton(a, { className: "col-span-2", onDone: () => setDrawer(false) }))}
               </div>
               {layered && (

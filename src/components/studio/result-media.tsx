@@ -1,7 +1,7 @@
 "use client";
 
-import { AudioLines, Box, Download, FileText, Film, Layers, Rotate3d } from "lucide-react";
-import { createElement, useEffect, useState } from "react";
+import { AudioLines, Box, Download, FileText, Film, Layers, Rotate3d, Shrink } from "lucide-react";
+import { createElement, useEffect, useRef, useState, type RefObject } from "react";
 import { loadModelViewer, useViewerSrc, viewerLook } from "@/components/model3d/model-viewer";
 import { ModelStandIn, ModelTile } from "@/components/model3d/model-tile";
 import { hasWebgl2, SplatViewer, useReducedMotion } from "@/components/model3d/splat-viewer";
@@ -15,6 +15,7 @@ import { extensionOf } from "@/lib/library";
 import { cuesOf, cueTime, editOnlyFormat, isLayered, layerInfo, modelPreview, textOf, videoPoster } from "@/lib/output-actions";
 import { preview3dOf } from "@/lib/preview3d";
 import { cn } from "@/lib/utils";
+import { actualScale, clampZoom, distance, FIT, maxScale, toggleZoom, wheelFactor, zoomAt, type Zoom } from "@/lib/zoom";
 
 /** Any result as a tile picture: image, video (plays on hover), audio, text card, 3D preview. */
 export function MediaThumb({
@@ -323,6 +324,177 @@ function SplatPanel({ output, format, poster, video, g }: { output: OutputFile; 
         )}
         {download}
       </div>
+    </div>
+  );
+}
+
+/** What the viewer's Z key reaches in a ZoomImage. */
+export interface ZoomApi {
+  toggle: () => void;
+}
+
+/** Two taps this close in time and place make a double tap. */
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 30;
+
+type Point = { x: number; y: number };
+
+/**
+ * A picture in the viewer that zooms and pans: the wheel or a pinch zooms at the pointer, a drag pans while zoomed, a
+ * double click (or double tap) switches between fit and 100%, and `apiRef` lets the Z key do the same. It opens fitted;
+ * give it a key per picture so the next one opens fitted too. `onZoomed` says when it leaves fit (the viewer's swipe
+ * to browse stands down while it pans).
+ */
+export function ZoomImage({ src, alt, className, apiRef, onZoomed }: { src: string; alt: string; className?: string; apiRef?: RefObject<ZoomApi | null>; onZoomed?: (zoomed: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const [z, setZ] = useState<Zoom>(FIT);
+  const [smooth, setSmooth] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [actual, setActual] = useState(1);
+  const zRef = useRef(z);
+  const zoomed = z.scale > 1.001;
+  useEffect(() => {
+    zRef.current = z;
+  });
+  useEffect(() => {
+    onZoomed?.(zoomed);
+  }, [zoomed, onZoomed]);
+  // Gone (Compare, another result): the viewer is no longer zoomed in.
+  useEffect(() => () => onZoomed?.(false), [onZoomed]);
+
+  const measure = () => {
+    const b = box.current;
+    const i = img.current;
+    if (!b || !i || !i.offsetWidth) return null;
+    const fitted = { width: i.offsetWidth, height: i.offsetHeight };
+    const actual = actualScale({ width: i.naturalWidth, height: i.naturalHeight }, fitted);
+    return { fitted, box: { width: b.clientWidth, height: b.clientHeight }, rect: b.getBoundingClientRect(), actual, max: maxScale(actual) };
+  };
+  const at = (x: number, y: number, rect: DOMRect): Point => ({ x: x - rect.left - rect.width / 2, y: y - rect.top - rect.height / 2 });
+  const set = (next: Zoom, ease: boolean, m: { actual: number }) => {
+    setSmooth(ease);
+    setActual(m.actual);
+    setZ(next);
+  };
+  const toggleAt = (p?: Point) => {
+    const m = measure();
+    if (m) set(toggleZoom(zRef.current, m.actual, p ?? { x: 0, y: 0 }, m.fitted, m.box), true, m);
+  };
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = { toggle: () => toggleAt() };
+    return () => {
+      apiRef.current = null;
+    };
+  });
+
+  // The wheel zooms at the pointer (a listener that may cancel the page's own scroll and pinch-zoom).
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const m = measure();
+      if (!m) return;
+      e.preventDefault();
+      const cur = zRef.current;
+      set(zoomAt(cur, cur.scale * wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey), at(e.clientX, e.clientY, m.rect), m.fitted, m.box, m.max), false, m);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // The pointers down now; a pan (one) or a pinch (two) works from where they were and the zoom at that moment.
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef<{ z: Zoom; a: Point; d: number } | null>(null);
+  const lastTap = useRef<{ t: number; x: number; y: number; moved: boolean } | null>(null);
+  const lastPointer = useRef("mouse");
+  const begin = () => {
+    const pts = [...pointers.current.values()];
+    if (!pts.length) return void (gesture.current = null);
+    const mid = pts.length > 1 ? { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 } : pts[0];
+    gesture.current = { z: zRef.current, a: mid, d: pts.length > 1 ? distance(pts[0], pts[1]) : 0 };
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    lastPointer.current = e.pointerType;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === "touch" && pointers.current.size === 1) {
+      const prev = lastTap.current;
+      const now = Date.now();
+      if (prev && !prev.moved && now - prev.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < DOUBLE_TAP_PX) {
+        lastTap.current = null;
+        const m = measure();
+        if (m) toggleAt(at(e.clientX, e.clientY, m.rect));
+        pointers.current.clear();
+        gesture.current = null;
+        return;
+      }
+      lastTap.current = { t: now, x: e.clientX, y: e.clientY, moved: false };
+    }
+    begin();
+    setDragging(zRef.current.scale > 1.001 || pointers.current.size > 1);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const tap = lastTap.current;
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > DOUBLE_TAP_PX / 3) tap.moved = true;
+    const g = gesture.current;
+    const m = measure();
+    if (!g || !m) return;
+    const pts = [...pointers.current.values()];
+    if (pts.length > 1) {
+      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      const scaled = zoomAt(g.z, g.z.scale * (distance(pts[0], pts[1]) / (g.d || 1)), at(g.a.x, g.a.y, m.rect), m.fitted, m.box, m.max);
+      set(clampZoom({ ...scaled, x: scaled.x + mid.x - g.a.x, y: scaled.y + mid.y - g.a.y }, m.fitted, m.box, m.max), false, m);
+    } else if (g.z.scale > 1.001) {
+      set(clampZoom({ ...g.z, x: g.z.x + e.clientX - g.a.x, y: g.z.y + e.clientY - g.a.y }, m.fitted, m.box, m.max), false, m);
+    }
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    begin();
+    if (!pointers.current.size) setDragging(false);
+  };
+
+  return (
+    <div
+      ref={box}
+      className={cn("relative flex size-full touch-none items-center justify-center overflow-hidden select-none", zoomed ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in")}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={(e) => {
+        if (lastPointer.current === "touch") return;
+        const m = measure();
+        if (m) toggleAt(at(e.clientX, e.clientY, m.rect));
+      }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        ref={img}
+        src={src}
+        alt={alt}
+        draggable={false}
+        className={cn("max-h-full max-w-full object-contain", smooth && "motion-safe:transition-transform motion-safe:duration-200", className)}
+        style={{ transform: zoomed ? `translate(${z.x}px, ${z.y}px) scale(${z.scale})` : undefined }}
+      />
+      {zoomed && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={() => (setSmooth(true), setZ(FIT))}
+          aria-label="Back to fit"
+          title="Back to fit (Z)"
+          className="absolute right-3 bottom-3 inline-flex h-8 items-center gap-1.5 rounded-full bg-black/55 px-3 text-[12px] font-medium text-white tabular-nums backdrop-blur hover:bg-black/75 [@media(pointer:coarse)]:h-11"
+        >
+          <Shrink className="size-3.5" /> {Math.round((z.scale / (actual || 1)) * 100)}%
+        </button>
+      )}
     </div>
   );
 }
