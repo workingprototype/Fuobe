@@ -1,6 +1,6 @@
 "use client";
 
-import { Brush, ChevronRight, Download, ImagePlus, Loader2, Minimize2, MoreHorizontal, RotateCcw, ScanLine, Undo2, Wand2, Zap } from "lucide-react";
+import { Brush, ChevronRight, Download, ImagePlus, Loader2, Minimize2, RotateCcw, ScanLine, Undo2, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -630,32 +630,12 @@ function Picture({
   );
 }
 
+/** The usual result actions (Animate, Download, Favorite, Edit, Upscale and the rest under ⋯). */
 function ResultBar({ g, out, name, owner, quality }: { g: Generation; out: OutputFile; name: string; owner: boolean; quality?: WatermarkQuality }) {
-  const q = encodeURIComponent(out.url);
-  const [more, setMore] = useState(false);
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
-          <Link href={`/edit?image=${q}`}>
-            <Wand2 className="size-4" /> Edit
-          </Link>
-        </Button>
-        <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
-          <Link href={`/live-edit?image=${q}&gen=${encodeURIComponent(g.id)}&from=library`}>
-            <Zap className="size-4" /> Live edit
-          </Link>
-        </Button>
-        {/* The standard menu mounts on the first tap (it opens as it mounts), like a Library tile's. */}
-        {more ? (
-          <TileActions g={g} index={Math.max(0, g.outputs.indexOf(out))} menuOnly tone="surface" triggerClassName="inline-flex size-11 items-center justify-center rounded-full border bg-background" />
-        ) : (
-          <Button variant="outline" size="icon" className="size-11 rounded-full" aria-label="More actions" onClick={() => setMore(true)}>
-            <MoreHorizontal className="size-4" />
-          </Button>
-        )}
-        <span className="sr-only">{name}</span>
-      </div>
+      <TileActions g={g} index={Math.max(0, g.outputs.indexOf(out))} tone="surface" className="rounded-full bg-muted p-0.5" />
+      <span className="sr-only">{name}</span>
       {/* The repair's own verdict, for the owner only: visitors and accounts never see it. */}
       {owner && quality && (quality.needsReview || quality.status !== "completed_clean_first_pass") && (
         <p className="text-[12px] text-muted-foreground" data-wm-owner-status>
