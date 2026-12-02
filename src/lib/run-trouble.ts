@@ -30,6 +30,22 @@ export function reuseHref(g: Pick<Generation, "id" | "feature" | "kind">, pick =
   return `${studioHrefFor(g)}?${q}`;
 }
 
+/** Apps whose page is a tool of its own (no composer), so it doesn't read `?reuse` (apps.ts `tool`). */
+export const TOOL_APP_IDS: readonly string[] = ["app-body-double", "app-fix-faces", "app-any-angle", "app-relight", "app-tap-to-recolor", "app-clean-up-voice", "app-watermark-remover"];
+
+/**
+ * "Reuse settings" from outside a studio: the run's studio with the run loaded, only where that studio is the one that
+ * made it and reads `?reuse` (Image, Edit, Video, Lipsync, an app's own studio). Null where it would land elsewhere: a
+ * hub's other mode (Audio, Upscale), Inpaint (its runs say "edit"), a tool app, or a tool's own page.
+ */
+export function reuseHrefFor(g: Pick<Generation, "id" | "feature" | "kind" | "op">): string | null {
+  const f = g.feature;
+  if (f.startsWith("app:")) return TOOL_APP_IDS.includes(f.slice(4)) ? null : reuseHref(g);
+  if (f === "edit" && g.op === "inpaint") return null;
+  if (f === "image" || f === "edit" || f === "video" || f === "lipsync" || f.startsWith("character:") || f.startsWith("motion:") || f.startsWith("effect:")) return reuseHref(g);
+  return null;
+}
+
 /** "Send a smaller copy": the run's file made smaller on the server; the run's request comes back with it, and the words to say. */
 export async function smallerCopyRequest(g: Pick<Generation, "id">): Promise<{ request: Generation["request"]; note: string }> {
   const res = await fetch(`/api/generations/${encodeURIComponent(g.id)}/smaller`, { method: "POST" });

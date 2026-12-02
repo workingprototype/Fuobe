@@ -1,14 +1,17 @@
 "use client";
 
-import { Check, ChevronDown, Heart, Layers, MoreHorizontal, Pin, RotateCcw } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { Check, ChevronDown, Heart, Layers, MoreHorizontal, Pin, RotateCcw, Square } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { tileRatio } from "@/components/studio/feed";
 import { TileActions, useCanHover, type RunnerOptions } from "@/components/studio/result-actions";
 import { LayersStack, MediaThumb, SmallThumb } from "@/components/studio/result-media";
 import { OPERATION_LABELS, type Generation } from "@/lib/catalog/types";
 import { elapsed, timeAgo } from "@/lib/format";
 import { cardStateWords, coverOf, trashDaysLeft, userTitle, type LibraryEntry } from "@/lib/library";
-import { isLayered, shownOutputs } from "@/lib/output-actions";
+import { isLayered, shownOutputs, type ActionContext } from "@/lib/output-actions";
+import { ARROW_DIRS, nextCard } from "@/lib/card-nav";
+import { createLongPress, type LongPress } from "@/lib/long-press";
+import { reuseHrefFor } from "@/lib/run-trouble";
 import { pendingWords } from "@/lib/pending-words";
 import { runStage } from "@/lib/run-stage";
 import { RunAura, RunRing } from "@/components/studio/run-visuals";
@@ -35,7 +38,83 @@ export interface CardApi {
   /** What a drag carries: the whole selection when the card is part of it. */
   dragIds: (ids: string[]) => string[];
   retry: (g: Generation) => void;
+  /** Stop a run that is queued or rendering. */
+  cancel: (g: Generation) => Promise<void>;
   runner: RunnerOptions;
+}
+
+/** Its menu offers Reuse settings where the run's studio can take it back (src/lib/run-trouble.ts reuseHrefFor). */
+const REUSE: ActionContext = { reuse: true };
+
+/** Arrow keys from a card's button to the nearest card that way (on screen), within the Library's results. */
+function moveFocus(from: HTMLElement, key: string): boolean {
+  const dir = ARROW_DIRS[key];
+  const scope = from.closest("[data-card-grid]");
+  if (!dir || !scope) return false;
+  const all = [...scope.querySelectorAll<HTMLElement>("[data-card-target]")];
+  const at = all.indexOf(from);
+  const to = all[nextCard(all.map((el) => el.getBoundingClientRect()), at, dir)];
+  if (!to) return false;
+  to.focus({ preventScroll: true });
+  to.scrollIntoView({ block: "nearest", inline: "nearest" });
+  return true;
+}
+
+/** A queued or rendering run's Cancel, asked once on the card itself. */
+function CancelRun({ g, onCancel, className }: { g: Generation; onCancel: (g: Generation) => Promise<void>; className?: string }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const chip = "inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:px-3.5";
+  if (!asking)
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          stop(e);
+          setAsking(true);
+        }}
+        onKeyDown={stop}
+        onPointerDown={stop}
+        className={cn(chip, "pointer-events-auto bg-background/85 text-foreground shadow-soft backdrop-blur hover:bg-background", className)}
+        aria-label={`Cancel “${userTitle(g)}”`}
+      >
+        <Square className="size-3" /> Cancel
+      </button>
+    );
+  return (
+    <div
+      role="group"
+      aria-label="Cancel this run?"
+      onClick={stop}
+      onPointerDown={stop}
+      onKeyDown={(e) => {
+        stop(e);
+        if (e.key === "Escape") setAsking(false);
+      }}
+      className={cn("pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 rounded-2xl bg-background/90 p-0.5 pl-2.5 shadow-soft backdrop-blur", className)}
+    >
+      <span className="text-[12px] font-medium whitespace-nowrap">Cancel it?</span>
+      <button
+        type="button"
+        autoFocus
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void onCancel(g).finally(() => {
+            setBusy(false);
+            setAsking(false);
+          });
+        }}
+        className={cn(chip, "bg-destructive text-white hover:bg-destructive/90 disabled:opacity-60")}
+      >
+        Yes
+      </button>
+      <button type="button" onClick={() => setAsking(false)} className={cn(chip, "hover:bg-accent")}>
+        No
+      </button>
+    </div>
+  );
 }
 
 /** A card's width / height: square in the Square layout, else its cover's own shape. */
@@ -232,6 +311,16 @@ export const AssetCard = memo(function AssetCard({
   const trashed = !!g.deletedAt;
   const done = g.status === "succeeded" && g.outputs.length > 0;
   const ratio = cardRatio(entry, layout);
+  const active = !stack && !trashed && (g.status === "queued" || g.status === "running");
+  const reuse = !stack && reuseHrefFor(g) ? REUSE : undefined;
+  // A long press on a touch screen selects the card (and starts selecting); the touch's own click is then ignored.
+  const latest = useRef(entry);
+  useEffect(() => {
+    latest.current = entry;
+  });
+  const pressRef = useRef<LongPress | null>(null);
+  const press = () => (pressRef.current ??= createLongPress(() => api.toggle(latest.current.key, idsOf(latest.current), false)));
+  useEffect(() => () => pressRef.current?.end(), []);
 
   // A run that is still going, failed or was stopped has nothing to open yet: its card shows why, with no pointer or hover.
   const acts = selecting || !!stack || done;
@@ -252,7 +341,19 @@ export const AssetCard = memo(function AssetCard({
         e.stopPropagation();
         activate(e.shiftKey);
       }}
+      data-card-target=""
       onKeyDown={(e) => {
+        if (e.currentTarget.closest("[data-hotkeys-off]") || e.metaKey || e.ctrlKey || e.altKey) return;
+        // Arrows move between cards, X selects or unselects this one.
+        if (ARROW_DIRS[e.key]) {
+          if (moveFocus(e.currentTarget, e.key)) e.preventDefault();
+          return;
+        }
+        if (e.key === "x" || e.key === "X") {
+          e.preventDefault();
+          api.toggle(entry.key, ids, e.shiftKey);
+          return;
+        }
         // Shift+Enter extends a selection like a shift-click.
         if (e.key !== "Enter") return;
         e.preventDefault();
@@ -264,6 +365,18 @@ export const AssetCard = memo(function AssetCard({
   );
   const common = {
     onClick: (e: React.MouseEvent) => activate(e.shiftKey),
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!press().consume()) return;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    onPointerDown: (e: React.PointerEvent) => press().down(e.clientX, e.clientY, e.pointerType),
+    onPointerMove: (e: React.PointerEvent) => press().move(e.clientX, e.clientY),
+    onPointerUp: () => press().end(),
+    onPointerCancel: () => press().end(),
+    onContextMenu: (e: React.MouseEvent) => {
+      if (press().active()) e.preventDefault();
+    },
     draggable: canHover && !trashed,
     onDragStart: (e: React.DragEvent) => {
       const dragged = api.dragIds(ids);
@@ -283,7 +396,7 @@ export const AssetCard = memo(function AssetCard({
     showActions &&
     !canHover &&
     (hot === "menu" ? (
-      <TileActions g={g} index={0} opts={api.runner} menuOnly className={audio ? undefined : "absolute right-2 bottom-2"} />
+      <TileActions g={g} index={0} ctx={reuse} opts={api.runner} menuOnly className={audio ? undefined : "absolute right-2 bottom-2"} />
     ) : (
       <button
         aria-label="More actions"
@@ -298,7 +411,7 @@ export const AssetCard = memo(function AssetCard({
     ));
   const badges = (
     <>
-      <div className={cn("absolute top-2 right-2 flex items-center gap-1.5", audio && canHover && "group-focus-within/card:opacity-0 group-hover/card:opacity-0")}>
+      <div className={cn("absolute top-2 right-2 flex items-center gap-1.5", active && !selecting && "hidden", audio && canHover && "group-focus-within/card:opacity-0 group-hover/card:opacity-0")}>
         {!stack && !trashed && <ReviewBadge narrow status={g.review} />}
         {!stack && count > 1 && !isLayered(g) && <span className="rounded-full bg-black/55 px-1.5 py-0.5 font-mono text-[11px] text-white backdrop-blur">×{count}</span>}
         {g.pinnedAt && !stack && !trashed && (
@@ -322,6 +435,7 @@ export const AssetCard = memo(function AssetCard({
         <TileActions
           g={g}
           index={0}
+          ctx={reuse}
           opts={api.runner}
           tone={audio ? "surface" : "media"}
           className={cn(
@@ -337,7 +451,7 @@ export const AssetCard = memo(function AssetCard({
     return (
       <div
         {...common}
-        className={cn("group/card relative flex min-h-16 items-center gap-3 rounded-xl px-2 py-2", acts && "cursor-pointer hover:bg-accent", selected && "bg-brand-faint hover:bg-brand-faint-hover")}
+        className={cn("group/card relative flex min-h-16 items-center gap-3 rounded-xl px-2 py-2 [-webkit-touch-callout:none]", acts && "cursor-pointer hover:bg-accent", selected && "bg-brand-faint hover:bg-brand-faint-hover")}
       >
         {target}
         <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
@@ -383,9 +497,10 @@ export const AssetCard = memo(function AssetCard({
             <RotateCcw className="size-3" /> Retry
           </button>
         )}
+        {active && !selecting && <CancelRun g={g} onCancel={api.cancel} />}
         {showActions &&
           (hot === "menu" ? (
-            <TileActions g={g} index={0} opts={api.runner} menuOnly triggerClassName={LIST_MENU} />
+            <TileActions g={g} index={0} ctx={reuse} opts={api.runner} menuOnly triggerClassName={LIST_MENU} />
           ) : (
             <button
               aria-label="More actions"
@@ -414,7 +529,7 @@ export const AssetCard = memo(function AssetCard({
       <div
         {...common}
         className={cn(
-          "@container relative w-full overflow-hidden rounded-xl bg-muted transition-[box-shadow]",
+          "@container relative w-full overflow-hidden rounded-xl bg-muted transition-[box-shadow] [-webkit-touch-callout:none]",
           acts && "cursor-pointer",
           !selecting && done && !stack && "cursor-zoom-in",
           selected && "ring-3 ring-primary",
@@ -440,6 +555,11 @@ export const AssetCard = memo(function AssetCard({
         )}
         <SelectDot selected={selected} visible={selecting} onToggle={(s) => api.toggle(entry.key, ids, s)} label={`Select ${title}`} />
         {actions}
+        {active && !selecting && (
+          <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex justify-end">
+            <CancelRun g={g} onCancel={api.cancel} />
+          </div>
+        )}
         {!stack && (g.status === "failed" || g.status === "canceled") && !trashed && !selecting && !g.movedTo && !g.moving && (
           <button
             onClick={(e) => {

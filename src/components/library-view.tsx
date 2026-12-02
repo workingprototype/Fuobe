@@ -1,17 +1,19 @@
 "use client";
 
-import { ArchiveRestore, BookmarkPlus, CheckCheck, CheckSquare, ChevronUp, CircleDot, Download, FolderInput, Globe, Heart, Loader2, MoreHorizontal, Pin, PinOff, Search, Trash2, X } from "lucide-react";
+import { ArchiveRestore, BookmarkPlus, CheckCheck, CheckSquare, ChevronUp, CircleDot, Columns2, Download, FolderInput, Globe, Heart, Loader2, MoreHorizontal, Pin, PinOff, RotateCcw, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AssetCard, cardRatio, type CardApi } from "@/components/library/asset-card";
-import { FilterBar, filterFields, filtersFor, hasFilters, NO_FILTERS, type Filters } from "@/components/library/filters";
+import { FilterBar, filterFields, filtersFor, filtersFromParams, filtersToParams, hasFilters, NO_FILTERS, type Filters } from "@/components/library/filters";
 import { SkillSuggestions } from "@/components/skills/skill-suggestions";
 import { FolderDialog, FolderHeader, FolderStrip, MoveMenuItems } from "@/components/library/folders";
 import { ReviewMenuItems } from "@/components/library/review";
 import { UploadDeleteProvider } from "@/components/library/upload-delete";
-import { askDeleteForGood } from "@/components/studio/delete-for-good";
+import { askDeleteForGood, useDeletingIds } from "@/components/studio/delete-for-good";
+import { CompareSlider } from "@/components/studio/compare-slider";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useViewPrefs, ViewOptions, type ViewPrefs } from "@/components/library/view-options";
 import { openAddKey } from "@/components/keys/your-keys";
 import { PageShell } from "@/components/page-shell";
@@ -44,7 +46,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BULK_MAX, signInHref, useCreateGeneration, useFolders, useGenerationActions, useIsAccount, useIsGuest, useIsOwner, useIsVisitor, useLibrary, useLibraryFacets, useShares, useStatus, useUploads, type Asset, type FeedFilter } from "@/lib/api";
 import type { Generation, MediaKind, ReviewStatus } from "@/lib/catalog/types";
 import { keyCombo, useModKey } from "@/lib/keys";
-import { buildEntries, folderAndDescendants, reviewInfo, splitByDate, stacksOffReason, toggleAll, TRASH_DAYS, type LibraryEntry } from "@/lib/library";
+import { buildEntries, folderAndDescendants, reviewInfo, splitByDate, stacksOffReason, toggleAll, TRASH_DAYS, userTitle, type LibraryEntry } from "@/lib/library";
+import { timeAgo } from "@/lib/format";
 import { isLayered, shownOutputs } from "@/lib/output-actions";
 import { isExpired } from "@/lib/share";
 import { StarterSection, useStarters } from "@/components/starters/starter-section";
@@ -53,6 +56,8 @@ import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow, useSwapFade } from "@/components/ui/tab-row";
 import { toastError } from "@/lib/refusals";
 import { downloadZip } from "@/lib/zip-download";
+import { reuseHrefFor } from "@/lib/run-trouble";
+import { compareSides, retryable, retryInTurn } from "@/lib/library-bulk";
 import { ACCOUNT_ZIP_MAX_RUNS } from "@/lib/guest-access";
 
 type TabId = "all" | "images" | "videos" | "audio" | "text" | "3d" | "favorites" | "uploads" | "shared" | "trash";
@@ -136,15 +141,6 @@ function uploadAsGeneration(a: Asset): Generation {
     updatedAt: a.createdAt,
     completedAt: a.createdAt,
   };
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
 }
 
 function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
@@ -249,10 +245,21 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   const cantUpload = seen?.kind === "account" && !seen.gpu.connected && !seen.keys?.length;
   // Library → Shared: the share links, not results (no search, selection or filters there).
   const sharedTab = tab.id === "shared";
-  const [q, setQ] = useState("");
-  const dq = useDebounced(q.trim(), 250);
-  const [chosen, setFilters] = useState<Filters>(NO_FILTERS);
+  // The search and the filters live in the address (?q=…&status=…), so a reload, Back or a shared link keeps them. The
+  // box shows what is typed at once; the address (and the results) follow a moment later.
+  const urlQ = sp.get("q") ?? "";
+  const [q, setQText] = useState(urlQ);
+  const [seenQ, setSeenQ] = useState(urlQ);
+  if (seenQ !== urlQ) {
+    // The address changed on its own (Back, a link): the box follows it.
+    setSeenQ(urlQ);
+    if (urlQ !== q.trim()) setQText(urlQ);
+  }
+  const dq = urlQ.trim();
+  const spKey = sp.toString();
+  const chosen = useMemo(() => filtersFromParams(new URLSearchParams(spKey)), [spKey]);
   const [prefs, setPrefs] = useViewPrefs();
+  const router = useRouter();
   const folders = useFolders();
   const allFolders = useMemo(() => folders.data ?? [], [folders.data]);
   const folder = folderId ? allFolders.find((f) => f.id === folderId) : undefined;
@@ -274,8 +281,9 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
       ...(folderId && !trash && (subtree ? { folderIds: subtree } : { folderId })),
       ...(dq && { q: dq }),
       ...filterFields(filters),
+      ...(prefs.order === "oldest" && { order: "oldest" as const }),
     }),
-    [tab, trash, folderId, subtree, dq, filters],
+    [tab, trash, folderId, subtree, dq, filters, prefs.order],
   );
   // Pinned results sit above the rest of the view (not in the Trash or Uploads); the Pinned filter shows only them.
   const split = !trash && !uploadsTab && !sharedTab && !filters.pinned;
@@ -293,13 +301,15 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   const builder = useSkillBuilder();
   const skillBuilder = owner ? builder : null;
   const uploads = useUploads();
-  const pinnedItems = useMemo(() => (split ? (pinnedLib.data?.pages.flat() ?? []) : []), [split, pinnedLib.data]);
+  // Results deleted for good a moment ago (an account's, with Undo) stay out until they go or come back.
+  const deleting = useDeletingIds();
+  const pinnedItems = useMemo(() => (split ? (pinnedLib.data?.pages.flat() ?? []).filter((g) => !deleting.has(g.id)) : []), [split, pinnedLib.data, deleting]);
   const mainItems = useMemo(() => {
-    if (!uploadsTab) return lib.data?.pages.flat() ?? [];
+    if (!uploadsTab) return (lib.data?.pages.flat() ?? []).filter((g) => !deleting.has(g.id));
     // Uploads search by file name.
     const all = (uploads.data?.pages.flat() ?? []).map(uploadAsGeneration);
     return dq ? all.filter((g) => g.request.prompt?.toLowerCase().includes(dq.toLowerCase())) : all;
-  }, [uploadsTab, uploads.data, lib.data, dq]);
+  }, [uploadsTab, uploads.data, lib.data, dq, deleting]);
   const items = useMemo(() => (pinnedItems.length ? [...pinnedItems, ...mainItems] : mainItems), [pinnedItems, mainItems]);
   const stacks = prefs.stacks && !trash && !uploadsTab;
   const entries = useStableEntries(useMemo(() => buildEntries(mainItems, { stacks }), [mainItems, stacks]));
@@ -338,7 +348,18 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   const selectedGens = useMemo(() => items.filter((g) => selected.has(g.id)), [items, selected]);
 
   // --- Viewer --------------------------------------------------------------------------------
-  const [open, setOpen] = useState<{ id: string; index: number } | null>(null);
+  // The open result is in the address (?open=<id>): opening it adds a history entry, so Back closes it, and a link to
+  // it opens it again (once the visitor's own list, or the run read on its own, has it).
+  const openId = sp.get("open");
+  const [openIndex, setOpenIndex] = useState(0);
+  const open = openId ? { id: openId, index: openIndex } : null;
+  /** This page added the history entry the viewer is on (Close goes back to it), not a link or a reload. */
+  const pushedOpen = useRef(false);
+  /** Reuse settings left for a studio: the viewer's own close then does nothing. */
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (!openId) pushedOpen.current = false;
+  }, [openId]);
   const flat = useMemo(
     () =>
       order
@@ -349,9 +370,10 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   );
   const pos = open ? flat.findIndex((f) => f.g.id === open.id && (f.i === open.index || isLayered(f.g))) : -1;
 
+  const nav = useRef<{ show: (g: Generation, index: number) => void; reuse: (g: Generation) => void }>({ show: () => {}, reuse: () => {} });
   const api = useMemo<CardApi>(
     () => ({
-      open: (g, index) => setOpen({ id: g.id, index }),
+      open: (g, index) => nav.current.show(g, index),
       expand: (key) =>
         setExpanded((s) => {
           const n = new Set(s);
@@ -383,7 +405,10 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
         return list.every((id) => selected.has(id)) ? [...selected] : list;
       },
       retry: (g) => create.mutate(g.request, { onError: (e) => toastError(e) }),
-      runner: { onOpen: (g, index) => setOpen({ id: g.id, index }) },
+      cancel: async (g) => {
+        if (await actions.cancel(g)) toast("Canceled", { id: `cancel-${g.id}` });
+      },
+      runner: { onOpen: (g, index) => nav.current.show(g, index), onReuse: (g) => nav.current.reuse(g) },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -416,7 +441,8 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
     return () => io.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  const go = (params: Record<string, string | undefined>) => {
+  // `push`: a new history entry (the viewer, which Back closes); `stay`: no scroll to the top (the search, the viewer).
+  const go = (params: Record<string, string | undefined>, opts: { push?: boolean; stay?: boolean } = {}) => {
     const next = new URLSearchParams(sp.toString());
     for (const [k, v] of Object.entries(params)) {
       if (v) next.set(k, v);
@@ -426,9 +452,80 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
     setSet({ from: routed.toString(), to: next });
     // The page reads no search params on the server: the native History API updates the address with no request (a
     // router.replace waited a round trip before the tab moved), and useSearchParams follows.
-    window.history.replaceState(null, "", s ? `${pathname}?${s}` : pathname);
-    window.scrollTo({ top: 0 });
+    if (opts.push) window.history.pushState(null, "", s ? `${pathname}?${s}` : pathname);
+    else window.history.replaceState(null, "", s ? `${pathname}?${s}` : pathname);
+    if (!opts.stay) window.scrollTo({ top: 0 });
   };
+  const setFilters = (f: Filters) => go(filtersToParams(f));
+  // The search box: the address follows a moment after the typing stops (a cleared box at once).
+  const goRef = useRef(go);
+  useEffect(() => {
+    goRef.current = go;
+  });
+  const qTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(qTimer.current), []);
+  const setQ = (v: string) => {
+    setQText(v);
+    clearTimeout(qTimer.current);
+    const write = () => goRef.current({ q: v.trim() || undefined }, { stay: true });
+    if (v.trim()) qTimer.current = setTimeout(write, 250);
+    else write();
+  };
+
+  // The viewer, by the address.
+  const reuseRun = useCallback((g: Generation) => nav.current.reuse(g), []);
+  const step = (f: { g: Generation; i: number }) => {
+    setOpenIndex(f.i);
+    go({ open: f.g.id }, { stay: true });
+  };
+  const closeViewer = () => {
+    if (leaving.current) return;
+    if (pushedOpen.current) {
+      pushedOpen.current = false;
+      window.history.back();
+    } else go({ open: undefined }, { stay: true });
+  };
+  useEffect(() => {
+    nav.current = {
+      show: (g, index) => {
+        leaving.current = false;
+        setOpenIndex(index);
+        if (openId === g.id) return;
+        // From one result to another (a card behind the viewer): the same history entry.
+        const push = !openId;
+        goRef.current({ open: g.id }, { push, stay: true });
+        if (push) pushedOpen.current = true;
+      },
+      reuse: (g) => {
+        const href = reuseHrefFor(g);
+        if (!href) return;
+        leaving.current = true;
+        router.push(href);
+      },
+    };
+  });
+  // A link (or a reload) to a result that isn't among the loaded cards: read it on its own, from the visitor's own list.
+  // Anything else (someone else's run, one gone) quietly leaves the address.
+  const [extra, setExtra] = useState<Generation | null>(null);
+  const listLoading = uploadsTab ? uploads.isLoading : lib.isLoading;
+  const inList = pos >= 0;
+  useEffect(() => {
+    if (!openId || inList || listLoading || extra?.id === openId) return;
+    let live = true;
+    const qs = new URLSearchParams({ q: openId, steps: "1", limit: "5" });
+    void fetch(`/api/generations?${qs}`)
+      .then(async (res) => (res.ok ? ((await res.json()) as { items: Generation[] }).items : []))
+      .catch(() => [] as Generation[])
+      .then((found) => {
+        if (!live) return;
+        const g = found.find((x) => x.id === openId && x.status === "succeeded" && x.outputs.length > 0);
+        if (g) setExtra(g);
+        else goRef.current({ open: undefined }, { stay: true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [openId, inList, listLoading, extra?.id]);
 
   const moveTo = async (list: string[], folderIdTo: string | null, name: string) => {
     const gens = list.map((id) => latest.current.items.find((g) => g.id === id)).filter((g): g is Generation => !!g);
@@ -481,12 +578,28 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   const like = () => void actions.favoriteMany(selectedGens, !allFav);
   const pinAll = () => void actions.pin(selectedGens, !allPinned).then((n) => n && toast(allPinned ? `Unpinned ${n}` : `Pinned ${n} to the top`));
   const review = (r: ReviewStatus | null) => void actions.review(selectedGens, r).then((n) => n && toast(r ? `Marked ${n} as ${reviewInfo(r)?.label}` : `Cleared the review status of ${n}`));
+  // Retry the failed ones, one at a time; a refusal (a limit, a key) stops the rest and is said.
+  const failedSel = selectedGens.filter(retryable);
+  const [retrying, setRetrying] = useState(false);
+  const retryAll = async () => {
+    setRetrying(true);
+    const { sent, error } = await retryInTurn(failedSel, (g) => create.mutateAsync(g.request));
+    setRetrying(false);
+    if (error) {
+      toastError(error);
+      if (sent) toast(`Sent ${sent} of ${failedSel.length} again`);
+    } else toast(sent === 1 ? "Sent it again" : `Sent ${sent} again`);
+    if (sent) clear();
+  };
+  // Two pictures side by side (older as Before).
+  const sides = compareSides(selectedGens);
+  const [comparing, setComparing] = useState<[Generation, Generation] | null>(null);
 
   const empty = () => {
     if (dq) {
       return (
         <Empty title={`No matches for “${dq}”`}>
-          Try another word.{" "}
+          Try fewer or other words.{" "}
           <button onClick={() => setQ("")} className="text-brand-text underline underline-offset-2">
             Clear search
           </button>
@@ -642,7 +755,7 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
               <CheckSquare className="size-3.5" /> <span className="hidden sm:inline">{selecting ? "Done" : "Select"}</span>
             </button>
           )}
-          <ViewOptions prefs={prefs} onChange={setPrefs} noStacks={stacksOffReason(tab.id)} />
+          <ViewOptions prefs={prefs} onChange={setPrefs} noStacks={stacksOffReason(tab.id)} noOrder={uploadsTab ? "Uploads show the newest first" : undefined} />
         </div>
       </div>
 
@@ -722,7 +835,7 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
         </div>
       )}
 
-      <div ref={resultsRef}>
+      <div ref={resultsRef} data-card-grid="">
       {sharedTab ? (
         <SharedLinks />
       ) : missingFolder ? (
@@ -866,6 +979,9 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
                     if (done.length > max) toast(`The zip has the first ${max} of ${done.length}`, { description: "Select the rest and download them as a second zip." });
                   }}
                 />
+                {/* Shown while the selection holds failed runs, and while it is exactly two pictures. */}
+                {failedSel.length > 0 && <BarButton icon={retrying ? Loader2 : RotateCcw} label={failedSel.length === selectedGens.length ? "Retry" : `Retry ${failedSel.length} failed`} disabled={retrying} onClick={() => void retryAll()} />}
+                {sides && <BarButton icon={Columns2} label="Compare" onClick={() => setComparing(sides)} />}
                 {/* The steps behind the selected results as a skill (a whole stack when its batch is selected). Stays on phones. */}
                 {skillBuilder && (
                   <BarButton
@@ -995,15 +1111,38 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
         </AlertDialogContent>
       </AlertDialog>
 
-      {open && pos >= 0 && (
+      {open && pos >= 0 ? (
         <Viewer
           generation={flat[pos].g}
           index={isLayered(flat[pos].g) ? open.index : flat[pos].i}
-          onIndex={(index) => setOpen({ id: flat[pos].g.id, index })}
-          onClose={() => setOpen(null)}
-          onPrev={pos > 0 ? () => setOpen({ id: flat[pos - 1].g.id, index: flat[pos - 1].i }) : undefined}
-          onNext={pos < flat.length - 1 ? () => setOpen({ id: flat[pos + 1].g.id, index: flat[pos + 1].i }) : undefined}
+          onIndex={setOpenIndex}
+          onClose={closeViewer}
+          onReuse={reuseHrefFor(flat[pos].g) ? reuseRun : undefined}
+          onPrev={pos > 0 ? () => step(flat[pos - 1]) : undefined}
+          onNext={pos < flat.length - 1 ? () => step(flat[pos + 1]) : undefined}
         />
+      ) : open && extra?.id === open.id ? (
+        <Viewer generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
+      ) : null}
+
+      {comparing && (
+        <Dialog open onOpenChange={(v) => !v && setComparing(null)}>
+          <DialogContent className="flex max-h-[96vh] w-[min(96vw,1200px)] max-w-none flex-col items-center gap-3 p-3 sm:max-w-none sm:p-4">
+            <DialogTitle className="self-start pr-10 text-[15px]">Compare</DialogTitle>
+            <DialogDescription className="sr-only">Drag across the picture, or use the arrow keys, to see one result over the other.</DialogDescription>
+            <div className="flex min-h-0 w-full flex-1 justify-center overflow-hidden [&_img]:max-h-[calc(96vh-7rem)]">
+              <CompareSlider before={comparing[0].outputs[0].url} after={comparing[1].outputs[0].url} alt={userTitle(comparing[1])} />
+            </div>
+            <div className="grid w-full grid-cols-2 gap-3 text-[12px] text-muted-foreground">
+              <p className="min-w-0 truncate">
+                <span className="font-medium text-foreground">Before</span> · {comparing[0].modelName ?? comparing[0].modelId} · {timeAgo(comparing[0].createdAt)}
+              </p>
+              <p className="min-w-0 truncate text-right">
+                <span className="font-medium text-foreground">After</span> · {comparing[1].modelName ?? comparing[1].modelId} · {timeAgo(comparing[1].createdAt)}
+              </p>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </PageShell>
   );

@@ -4,6 +4,7 @@ import { LayoutGrid, LayoutList, Rows3, SlidersHorizontal } from "lucide-react";
 import { useCallback, useSyncExternalStore } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import type { ListOrder } from "@/lib/library";
 import { cn } from "@/lib/utils";
 
 export type Layout = "square" | "masonry" | "list";
@@ -15,10 +16,12 @@ export interface ViewPrefs {
   size: number;
   splitByDate: boolean;
   stacks: boolean;
+  /** Newest first (the default) or oldest first. */
+  order: ListOrder;
 }
 
 const KEY = "fuobe.library.view";
-const DEFAULTS: ViewPrefs = { layout: "masonry", fit: false, size: 220, splitByDate: true, stacks: true };
+const DEFAULTS: ViewPrefs = { layout: "masonry", fit: false, size: 220, splitByDate: true, stacks: true, order: "newest" };
 const listeners = new Set<() => void>();
 let cache: { raw: string | null; value: ViewPrefs } | null = null;
 
@@ -31,12 +34,13 @@ function read(): ViewPrefs {
   let value = DEFAULTS;
   try {
     value = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<ViewPrefs>) } : DEFAULTS;
+    if (value.order !== "oldest") value = { ...value, order: "newest" };
   } catch {}
   cache = { raw, value };
   return value;
 }
 
-/** Layout, Fit/Fill, card size, split by date and stacks, remembered in this browser. */
+/** Layout, Fit/Fill, card size, split by date, stacks and the order, remembered in this browser. */
 export function useViewPrefs(): [ViewPrefs, (patch: Partial<ViewPrefs>) => void] {
   const prefs = useSyncExternalStore(
     (cb) => {
@@ -59,6 +63,11 @@ const LAYOUTS: { id: Layout; label: string; icon: typeof LayoutGrid }[] = [
   { id: "square", label: "Square", icon: LayoutGrid },
   { id: "masonry", label: "Masonry", icon: Rows3 },
   { id: "list", label: "List", icon: LayoutList },
+];
+
+const ORDERS: { id: ListOrder; label: string }[] = [
+  { id: "newest", label: "Newest first" },
+  { id: "oldest", label: "Oldest first" },
 ];
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; icon?: typeof LayoutGrid }[]; onChange: (v: T) => void; label: string }) {
@@ -86,11 +95,14 @@ export function ViewOptions({
   prefs,
   onChange,
   noStacks,
+  noOrder,
 }: {
   prefs: ViewPrefs;
   onChange: (patch: Partial<ViewPrefs>) => void;
   /** Why batches aren't stacked on this tab (Trash, Uploads): the switch says so, and is off, instead of flipping for nothing. */
   noStacks?: string;
+  /** Why this tab keeps its own order (Uploads): said under the choice, which is off. */
+  noOrder?: string;
 }) {
   return (
     <Popover>
@@ -100,6 +112,13 @@ export function ViewOptions({
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" collisionPadding={12} className="w-[min(92vw,300px)] space-y-4">
+        <div className="space-y-1.5">
+          <p className="text-[12px] font-medium text-muted-foreground">Order</p>
+          <fieldset disabled={!!noOrder} className={cn(noOrder && "opacity-60")}>
+            <Segmented label="Order" value={noOrder ? "newest" : prefs.order} options={ORDERS} onChange={(order) => onChange({ order })} />
+          </fieldset>
+          {noOrder && <p className="text-[12px] text-muted-foreground">{noOrder}</p>}
+        </div>
         <div className="space-y-1.5">
           <p className="text-[12px] font-medium text-muted-foreground">Layout</p>
           <Segmented label="Layout" value={prefs.layout} options={LAYOUTS} onChange={(layout) => onChange({ layout })} />

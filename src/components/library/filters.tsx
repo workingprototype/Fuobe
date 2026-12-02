@@ -1,12 +1,13 @@
 "use client";
 
-import { Calendar, Check, ChevronDown, CircleDot, Cpu, FolderTree, ListTree, Pin, X } from "lucide-react";
+import { Calendar, Check, ChevronDown, CircleDot, Cpu, FolderTree, LayoutGrid, ListTree, Pin, X } from "lucide-react";
 import { useState } from "react";
 import { ReviewDot } from "@/components/library/review";
 import { useEdgeFade } from "@/components/studio/use-edge-fade";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { LibraryFacets } from "@/lib/api";
-import { dayStart, REVIEW_STATUSES, reviewInfo, type FeedFilter, type ReviewFilter } from "@/lib/library";
+import { dayStart, isReviewStatus, REVIEW_STATUSES, reviewInfo, type FeedFilter, type ReviewFilter } from "@/lib/library";
+import { studioCounts, studioFilter } from "@/lib/library-studios";
 import { cn } from "@/lib/utils";
 
 export type DateRange = { id: "any" | "today" | "7d" | "30d" } | { id: "custom"; from: string; to: string };
@@ -24,13 +25,15 @@ export interface Filters {
   steps: boolean;
   /** In a folder: its subfolders' results too ("Show subfolders content"). */
   subfolders: boolean;
+  /** Only what one studio made (src/lib/library-studios.ts), or any. */
+  studio: string | null;
 }
 
-export const NO_FILTERS: Filters = { models: [], date: { id: "any" }, status: "all", review: "all", pinned: false, steps: false, subfolders: false };
+export const NO_FILTERS: Filters = { models: [], date: { id: "any" }, status: "all", review: "all", pinned: false, steps: false, subfolders: false, studio: null };
 
 const DAY = 86_400_000;
 
-type FilterFields = Pick<FeedFilter, "models" | "since" | "until" | "statuses" | "reviews" | "steps">;
+type FilterFields = Pick<FeedFilter, "models" | "since" | "until" | "statuses" | "reviews" | "steps" | "features">;
 
 /** Filters → FeedFilter fields (createdAt range, statuses, review, steps). Pinned and subfolders shape the lists in the Library itself. */
 export function filterFields(f: Filters, now = Date.now()): FilterFields {
@@ -50,10 +53,49 @@ export function filterFields(f: Filters, now = Date.now()): FilterFields {
   else if (f.status === "hide-failed") out.statuses = ["queued", "running", "succeeded"];
   if (f.review !== "all") out.reviews = [f.review];
   if (f.steps) out.steps = true;
+  const studio = studioFilter(f.studio);
+  if (studio) out.features = studio.features;
   return out;
 }
 
-export const hasFilters = (f: Filters) => f.models.length > 0 || f.date.id !== "any" || f.status !== "all" || f.review !== "all" || f.pinned || f.steps || f.subfolders;
+export const hasFilters = (f: Filters) => f.models.length > 0 || f.date.id !== "any" || f.status !== "all" || f.review !== "all" || f.pinned || f.steps || f.subfolders || !!f.studio;
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The filters in the Library's address (?studio=video&status=failed…), so a reload, Back or a shared link keeps them. */
+export function filtersFromParams(sp: Pick<URLSearchParams, "get">): Filters {
+  const day = (k: string) => (DAY_RE.test(sp.get(k) ?? "") ? sp.get(k)! : "");
+  const d = sp.get("date");
+  const date: DateRange = d === "custom" && (day("from") || day("to")) ? { id: "custom", from: day("from"), to: day("to") } : DATES.find((x) => x.id === d && x.id !== "any") ? { id: d as "today" | "7d" | "30d" } : { id: "any" };
+  const r = sp.get("review");
+  return {
+    models: (sp.get("models") ?? "").split(",").map((m) => m.trim()).filter((m) => m && m.length <= 120).slice(0, 50),
+    date,
+    status: STATUSES.find((s) => s.id === sp.get("status"))?.id ?? "all",
+    review: r === "none" || isReviewStatus(r) ? r : "all",
+    pinned: sp.get("pinned") === "1",
+    steps: sp.get("steps") === "1",
+    subfolders: sp.get("sub") === "1",
+    studio: studioFilter(sp.get("studio"))?.id ?? null,
+  };
+}
+
+/** Filters → the address's params (undefined: left out), for the Library's go(). */
+export function filtersToParams(f: Filters): Record<string, string | undefined> {
+  const d = f.date;
+  return {
+    models: f.models.length ? f.models.join(",") : undefined,
+    date: d.id === "any" ? undefined : d.id,
+    from: d.id === "custom" && d.from ? d.from : undefined,
+    to: d.id === "custom" && d.to ? d.to : undefined,
+    status: f.status === "all" ? undefined : f.status,
+    review: f.review === "all" ? undefined : f.review,
+    pinned: f.pinned ? "1" : undefined,
+    steps: f.steps ? "1" : undefined,
+    sub: f.subfolders ? "1" : undefined,
+    studio: f.studio ?? undefined,
+  };
+}
 
 /**
  * The filters that apply in a view, from the ones chosen (which stay across tabs and folders): the
@@ -149,6 +191,8 @@ export function FilterBar({
   const [custom, setCustom] = useState<{ from: string; to: string }>(value.date.id === "custom" ? { from: value.date.from, to: value.date.to } : { from: "", to: "" });
   const models = facets?.models ?? [];
   const modelLabel = value.models.length === 0 ? "Any model" : value.models.length === 1 ? (models.find((m) => m.id === value.models[0])?.name ?? "1 model") : `${value.models.length} models`;
+  const studios = studioCounts(facets?.features);
+  const studioLabel = studioFilter(value.studio)?.label ?? "Any studio";
   const d = value.date;
   const dateLabel = d.id === "custom" ? [d.from, d.to].filter(Boolean).join(" → ") || "Custom range" : DATES.find((x) => x.id === d.id)!.label;
   // The chips scroll sideways on phones: fade the edge where more hide.
@@ -174,6 +218,25 @@ export function FilterBar({
           ))}
         </PopoverContent>
       </Popover>
+      {(studios.length > 1 || value.studio) && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Chip active={!!value.studio}>
+              <LayoutGrid className="size-3.5" /> {studioLabel} <ChevronDown className="size-3.5 opacity-60" />
+            </Chip>
+          </PopoverTrigger>
+          <PopoverContent align="start" collisionPadding={12} className="max-h-80 w-[min(92vw,260px)] overflow-y-auto p-1.5" role="radiogroup" aria-label="Studio">
+            <Option kind="radio" checked={!value.studio} onClick={() => onChange({ ...value, studio: null })}>
+              Any studio
+            </Option>
+            {studios.map((s) => (
+              <Option key={s.id} kind="radio" checked={value.studio === s.id} onClick={() => onChange({ ...value, studio: s.id })}>
+                {s.label} {counts ? <span className="font-mono text-[11px] text-muted-foreground">{s.count}</span> : null}
+              </Option>
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
       <Popover>
         <PopoverTrigger asChild>
           <Chip active={d.id !== "any"}>
