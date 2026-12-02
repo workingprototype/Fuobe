@@ -16,6 +16,7 @@ import {
   openjutsuGraph,
   openjutsuLeftOut,
   OPENJUTSU_WORKFLOWS as W,
+  paintBox,
   paintKeyframe,
   pictureFrames,
   pictureVideo,
@@ -154,6 +155,36 @@ describe("Scene edit's graph", () => {
     expect(g.object_paint.class_type).toBe("H3PaintedEditArea");
     expect(byTitle(g, "Grow mask").inputs.mask).toEqual(["object_paint_clip", 0]);
     expect(danglingLinks(g)).toEqual([]);
+    // With words, the words name it.
+    expect(titles(g)).not.toContain("The painted thing's name");
+  });
+
+  it("paint with no words: Qwen3-VL names what the paint covers, for SAM and the plan", () => {
+    const w = 512;
+    const h = 288;
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 100; y < 150; y++) for (let x = 200; x < 300; x++) data[(y * w + x) * 4] = 255;
+    const k = paintKeyframe({ width: w, height: h, data });
+    // x 200-300 of 512, y 100-150 of 288, with 3% each side.
+    expect(paintBox(k)).toEqual([361, 317, 616, 551]);
+    expect(paintBox({ frame: 0, width: 4, height: 4, runs: [] })).toBeUndefined();
+    for (const picture of [true, false]) {
+      const g = pruneSceneEdit(graph(W.scene), { ...base, picture, action: "change", target: " , ", biggestOnly: true, paint: [k] });
+      const nameKey = Object.keys(g).find((key) => g[key]._meta?.title === "The painted thing's name")!;
+      expect(g[nameKey].class_type).toBe("RegexReplace");
+      expect(byTitle(g, "SAM: what to change").inputs.text).toEqual([nameKey, 0]);
+      expect(byTitle(g, "Object Swap Plan (what to change)").inputs.target).toEqual([nameKey, 0]);
+      const ask = byTitle(g, "Name the painted thing (Qwen3-VL)").inputs;
+      expect(ask.prompt).toContain("[361, 317, 616, 551]");
+      expect(ask.prompt).not.toMatch(/[{}]/);
+      expect(byTitle(g, "Painted frame").inputs).toMatchObject({ image: [nodeByTitle(g, "Source video"), 0], batch_index: 0, length: 1 });
+      expect(byTitle(g, "Tracked area").inputs.max_people).toBe(1);
+      expect(danglingLinks(g)).toEqual([]);
+      if (picture) expect(byTitle(g, "Describe picture 1").inputs.prompt).toMatch(/^Describe the main subject in this picture/);
+    }
+    // The cleanup keeps only the name.
+    const trim = new RegExp(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "change", target: "", paint: [k] }), "The painted thing's name").inputs.regex_pattern as string, "g");
+    for (const raw of ['"The biscuit pack."', "the biscuit pack\nIt is red.", " the biscuit pack, red and gold!", "the biscuit pack"]) expect(raw.replace(trim, "")).toMatch(/^[Tt]he biscuit pack$/);
   });
 });
 

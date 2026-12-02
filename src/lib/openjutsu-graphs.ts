@@ -247,10 +247,46 @@ const REMOVE_MARGINS = { tight: 16, normal: 30, loose: 48 } as const;
 /** New background's grey layout reference, shrunk to this long edge and back: the camera's movement stays, the old layout goes. */
 const LAYOUT_BLOB_PX = 32;
 
+/**
+ * The painted area's box on its keyframe, with a little margin, in Qwen3-VL's 0–1000 coordinates (left, top, right,
+ * bottom). Undefined when nothing is painted.
+ */
+export function paintBox(k: PaintKeyframe, margin = 0.03): [number, number, number, number] | undefined {
+  let [x1, y1, x2, y2] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let r = 0; r + 1 < k.runs.length; r += 2) {
+    for (let i = k.runs[r]; i < k.runs[r] + k.runs[r + 1]; i++) {
+      const x = i % k.width;
+      const y = Math.floor(i / k.width);
+      if (y >= k.height) break;
+      x1 = Math.min(x1, x);
+      x2 = Math.max(x2, x + 1);
+      y1 = Math.min(y1, y);
+      y2 = Math.max(y2, y + 1);
+    }
+  }
+  if (x1 > x2) return undefined;
+  const at = (v: number, size: number, grow: number) => Math.round(1000 * Math.min(1, Math.max(0, v / size + grow)));
+  return [at(x1, k.width, -margin), at(y1, k.height, -margin), at(x2, k.width, margin), at(y2, k.height, margin)];
+}
+
+/** The question that names a painted thing when no words came with the paint: a short name such as "the biscuit pack". */
+export function paintNamePrompt(box: [number, number, number, number]): string {
+  return (
+    `Look at the area inside the box [${box.join(", ")}] of this picture (coordinates from 0 to 1000, left to right and top to bottom). ` +
+    "Name the one object or garment that fills most of that area, in two to four words starting with \"the\", such as \"the biscuit pack\" or \"the denim jacket\". " +
+    "Give its kind only, without its colour or pattern. Answer with the name alone."
+  );
+}
+
+/** Cleans the describer's answer down to the name: no quotes or end stop, and only up to the first comma or line break. */
+const PAINT_NAME_TRIM = "^[\\s\"'“”]+|[\\s\"'“”.!]*(?:[,\\n][\\s\\S]*)?$";
+
 /** The picture describer names only what is copied from the picture, about 20 more words for each thing. */
 function sceneDescriber(s: SceneEditSettings) {
   const background = s.action === "background";
-  const things = background ? ["place (the setting, its lighting and what is around)"] : objectTargets(s.target);
+  const targets = objectTargets(s.target);
+  // Paint with no words: the thing is named on the worker, after this prompt is written.
+  const things = background ? ["place (the setting, its lighting and what is around)"] : targets.length ? targets : ["main subject"];
   const named = things.length === 1 ? things[0] : `${things.slice(0, -1).join(", ")} and the ${things.at(-1)}`;
   const words = 30 + 20 * things.length;
   return {
@@ -338,12 +374,30 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
     graph[id("Find this clip's cuts")].inputs.shot_prompt = ["remove_hands", 0];
   }
   setMotionSize(graph, s.motion);
-  const most = s.biggestOnly ? objectTargets(s.target).length : 0;
+  const most = s.biggestOnly ? Math.max(1, objectTargets(s.target).length) : 0;
   for (const title of ["Tracked area", "Tracked area, tight (for the grey shape)"]) graph[id(title)].inputs.max_people = most;
   graph[id("SAM: what to change")].inputs.text = s.target;
   // H3 reads the thing without its old look; SAM above still finds it by it.
   const named = s.action === "change" ? promptThing(s.target) : s.target;
   Object.assign(plan, { mode: s.action, target: named, change_to: s.becomes, keep_outline: s.keepShape, seed: s.seed, clip_seconds: CLIP_SECONDS, resolution: s.resolution });
+  // Paint with no words: Qwen3-VL names what the paint covers on its frame, and SAM and the plan both use that name.
+  const box = s.action === "change" && !objectTargets(s.target).length && s.paint?.length ? paintBox(s.paint[0]) : undefined;
+  if (box) {
+    graph.paint_frame = { class_type: "ImageFromBatch", inputs: { image: [id("Source video"), 0], batch_index: s.paint![0].frame, length: 1 }, _meta: { title: "Painted frame" } };
+    graph.paint_small = { class_type: "ImageScaleToMaxDimension", inputs: { image: ["paint_frame", 0], upscale_method: "area", largest_size: 768 }, _meta: { title: "Painted frame, shrunk for the describer" } };
+    graph.paint_name_raw = {
+      class_type: "TextGenerate",
+      inputs: { prompt: paintNamePrompt(box), max_length: 24, sampling_mode: "off", thinking: false, use_default_template: true, mtp: "auto", clip: [id("Describer: Qwen3-VL 8B"), 0], image: ["paint_small", 0] },
+      _meta: { title: "Name the painted thing (Qwen3-VL)" },
+    };
+    graph.paint_name = {
+      class_type: "RegexReplace",
+      inputs: { string: ["paint_name_raw", 0], regex_pattern: PAINT_NAME_TRIM, replace: "", case_insensitive: false, multiline: false, dotall: false, count: 0 },
+      _meta: { title: "The painted thing's name" },
+    };
+    graph[id("SAM: what to change")].inputs.text = ["paint_name", 0];
+    plan.target = ["paint_name", 0];
+  }
   if (s.action === "change" && s.paint?.length) {
     const paint = JSON.stringify(s.paint);
     plan.paint = paint;
