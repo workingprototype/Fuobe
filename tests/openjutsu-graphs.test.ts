@@ -108,12 +108,14 @@ describe("Scene edit's graph", () => {
     expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "change", keepShape: true }), "Reference Conditioning").inputs["ref_videos.ref_video_0"]).toBeDefined();
   });
 
-  it("remove drops the picture; background flips the grown mask; the margins are the object ones", () => {
+  it("remove drops the picture; background flips the grown mask and reaches only a little into what stays", () => {
     const r = pruneSceneEdit(graph(W.scene), { ...base, action: "remove" });
     expect(titles(r)).not.toContain("Picture 1");
     expect(danglingLinks(r)).toEqual([]);
     const b = pruneSceneEdit(graph(W.scene), { ...base, action: "background", target: "the people", edge: "loose" });
-    expect(byTitle(b, "Grow mask").inputs).toMatchObject({ flip_input: true, expand: 40, fill_holes: false });
+    expect(byTitle(b, "Grow mask").inputs).toMatchObject({ flip_input: true, expand: 8, fill_holes: false });
+    expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "background", target: "the people", edge: "tight" }), "Grow mask").inputs.expand).toBe(0);
+    expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "change", edge: "loose" }), "Grow mask").inputs.expand).toBe(40);
     expect(danglingLinks(b)).toEqual([]);
   });
 
@@ -141,7 +143,10 @@ describe("Scene edit's graph", () => {
   it("new background's grey reference gives only the camera's movement", () => {
     const b = pruneSceneEdit(graph(W.scene), { ...base, action: "background", target: "the people" });
     const blobs = byTitle(b, "Camera movement only (grey blobs)");
-    expect(byTitle(b, "Reference Conditioning").inputs["ref_videos.ref_video_0"]).toEqual([Object.keys(b).find((k) => b[k] === blobs), 0]);
+    const keep = byTitle(b, "What stays, sharp, over the blobs");
+    const key = (n: unknown) => Object.keys(b).find((k) => b[k] === n);
+    expect(keep.inputs).toMatchObject({ destination: [key(blobs), 0], source: [nodeByTitle(b, "Turn it grey (shape and movement only)"), 0], mask: [nodeByTitle(b, "Tracked area, tight (for the grey shape)"), 0] });
+    expect(byTitle(b, "Reference Conditioning").inputs["ref_videos.ref_video_0"]).toEqual([key(keep), 0]);
     expect(byTitle(b, "Old layout, shrunk to blobs").inputs.largest_size).toBe(32);
     const words = byTitle(b, "The grey reference gives only the camera's movement");
     expect(byTitle(b, "Production Plan (filled by Object Swap Plan)").inputs.plan_json_input).toEqual([Object.keys(b).find((k) => b[k] === words), 0]);
@@ -149,6 +154,14 @@ describe("Scene edit's graph", () => {
     // The other actions keep the plan's layout words.
     const c = pruneSceneEdit(graph(W.scene), { ...base, action: "change" });
     expect(titles(c)).not.toContain("The grey reference gives only the camera's movement");
+  });
+
+  it("every action passes a worker's checks (a worker refuses any value outside the catalog's rules)", () => {
+    for (const o of [{ action: "change" as const }, { action: "change" as const, keepShape: true }, { action: "remove" as const, target: "the phone" }, { action: "background" as const, target: "the people", edge: "loose" as const }]) {
+      const g = pruneSceneEdit(graph(W.scene), { ...base, ...o });
+      const sent = Object.values(g).flatMap((n) => Object.values(n.inputs ?? {}).filter((v): v is string => typeof v === "string" && /.(png|mp4|wav)$/.test(v)));
+      expect(graphCheck(g, workerNodes, workerFiles, { rules: workerRules, staged: sent }), JSON.stringify(o)).toBeNull();
+    }
   });
 
   it("change without the outline gives the new one its own shape; with the outline the plan is as written", () => {

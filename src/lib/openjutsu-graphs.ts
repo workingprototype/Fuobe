@@ -244,6 +244,11 @@ function planThing(target: string): string {
 
 /** Remove it's edit area reaches further than the other actions', so the fingers that held the thing are redrawn too. */
 const REMOVE_MARGINS = { tight: 16, normal: 30, loose: 48 } as const;
+/**
+ * New background's reach into what stays (the new place's edit area grows into its edge by this much, at SAM's size).
+ * The object margins took a whole runway model (about 60 px wide at SAM's size) and her dress was redrawn.
+ */
+const BACKGROUND_MARGINS = { tight: 0, normal: 4, loose: 8 } as const;
 /** The Object Swap Plan's words (Change it) for keeping the old shape: only the new one's colours, patterns and details. */
 const OLD_SHAPE_WORDS = "with only the colours, patterns and details of the new one.";
 /** New background's grey layout reference, shrunk to this long edge and back: the camera's movement stays, the old layout goes. */
@@ -358,7 +363,13 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
     graph.layout_small = { class_type: "ImageScaleToMaxDimension", inputs: { image: [id("Turn it grey (shape and movement only)"), 0], upscale_method: "area", largest_size: LAYOUT_BLOB_PX }, _meta: { title: "Old layout, shrunk to blobs" } };
     graph.layout_size = { class_type: "GetImageSize", inputs: { image: [id("Motion reference for this clip"), 0] } };
     graph.layout_blobs = { class_type: "ImageScale", inputs: { image: ["layout_small", 0], upscale_method: "bilinear", width: ["layout_size", 0], height: ["layout_size", 1], crop: "disabled" }, _meta: { title: "Camera movement only (grey blobs)" } };
-    ref["ref_videos.ref_video_0"] = ["layout_blobs", 0];
+    // What stays goes back over the blobs, sharp: blurred with the rest, it was redrawn from the words alone.
+    graph.layout_keep = {
+      class_type: "ImageCompositeMasked",
+      inputs: { destination: ["layout_blobs", 0], source: [id("Turn it grey (shape and movement only)"), 0], x: 0, y: 0, resize_source: false, mask: [id("Tracked area, tight (for the grey shape)"), 0] },
+      _meta: { title: "What stays, sharp, over the blobs" },
+    };
+    ref["ref_videos.ref_video_0"] = ["layout_keep", 0];
     graph.layout_words = {
       class_type: "StringReplace",
       inputs: { string: [id(SCENE_PLAN), 0], find: "supplies only the camera movement and rough layout", replace: "supplies only the camera movement" },
@@ -376,7 +387,7 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
     };
     graph[id("Production Plan (filled by Object Swap Plan)")].inputs.plan_json_input = ["own_shape", 0];
   }
-  grow.expand = s.action === "remove" ? REMOVE_MARGINS[s.edge] : OBJECT_MARGINS[s.edge];
+  grow.expand = s.action === "remove" ? REMOVE_MARGINS[s.edge] : s.action === "background" ? BACKGROUND_MARGINS[s.edge] : OBJECT_MARGINS[s.edge];
   // Remove it: the shot list describes the hands that held the thing as empty, or H3 draws something back into them.
   if (s.action === "remove") {
     const thing = planThing(s.target);
