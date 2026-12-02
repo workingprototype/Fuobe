@@ -1,22 +1,23 @@
 "use client";
 
 import { useOpenFree } from "@/components/studio/run-place-chip";
-import { AudioLines, Clapperboard, Cpu, Download, FileVideo, Library, Loader2, Mic2, RotateCcw, Sparkles, Upload, X } from "lucide-react";
+import { AudioLines, Clapperboard, Cpu, Download, FileVideo, Loader2, Mic2, RotateCcw, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { nanoid } from "nanoid";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { OwnSetupChip, useOwnSetupPress, useOwnSetupViewer } from "@/components/own-setup";
 import { Feed } from "@/components/studio/feed";
-import { ACCEPT, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import type { SlotValue } from "@/components/studio/media-slot";
 import { VoiceRecorder } from "@/components/studio/voice-recorder";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
-import { useAskBeforeUpload, useCreateGeneration, useEngine, useGenerations, useHydrated } from "@/lib/api";
+import { useCreateGeneration, useEngine, useGenerations, useHydrated } from "@/lib/api";
 import { clock } from "@/lib/av/audio-tools";
 import type { Generation, OutputFile } from "@/lib/catalog/types";
 import type { Cue } from "@/lib/cues";
@@ -109,78 +110,21 @@ function useArrival(take: (s: Source, cues?: Cue[], line?: number) => void) {
   }, []);
 }
 
-/**
- * disabled: nothing is uploaded, recorded or picked. A guest is asked to sign up first, and an account without its own
- * GPU to connect one (the edit runs on a GPU only).
- */
-function AddMedia({ onPick, onUpdate, disabled }: { onPick: (s: Source) => void; onUpdate: (next: (cur: Source | null) => Source | null) => void; disabled?: boolean }) {
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload({ gpuOnly: true });
-  const inputId = useId();
-  const take = (f: File | undefined) => {
-    if (!f || disabled || askFirst()) return;
-    const kind = kindOfFile(f);
-    if (kind !== "audio" && kind !== "video") return void toast("Audio or video only: drop a recording or a clip here");
-    void uploadSource(f, kind, onPick, onUpdate);
-  };
+/** A guest is asked to sign up first, and an account without its own GPU to connect one (the edit runs on a GPU only). */
+function AddMedia({ onPick, onUpdate }: { onPick: (s: Source) => void; onUpdate: (next: (cur: Source | null) => Source | null) => void }) {
   return (
-    <div
-      aria-disabled={disabled || undefined}
-      className={cn("flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-8 text-center transition-colors sm:py-10", over && "border-primary bg-brand-faint")}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!disabled) setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files?.[0]);
-      }}
-    >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{over ? <Upload className="size-5" /> : <AudioLines className="size-5" />}</span>
-      <div>
-        <p className="text-[15px] font-medium">Add a recording or a video with speech</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">English or Chinese speech, up to 20 minutes</p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button size="sm" className="rounded-full" disabled={disabled} onClick={() => askFirst() || document.getElementById(inputId)?.click()}>
-          <Upload className="size-3.5" /> Upload
-        </Button>
-        {!disabled && <VoiceRecorder max={300} onRecorded={(v) => onPick({ ...v, id: nanoid(8), kind: "audio", name: "Recording" })} />}
-        <Popover open={picking && !disabled} onOpenChange={setPicking}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="rounded-full" disabled={disabled}>
-              <Library className="size-3.5" /> Pick from Library
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-            <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-            {picking && (
-              <LibraryGrid
-                kinds={["audio", "video"]}
-                onPick={(v) => {
-                  onPick({ ...v, kind: v.kind === "video" ? "video" : "audio" });
-                  setPicking(false);
-                }}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
-      <input
-        id={inputId}
-        type="file"
-        accept={`${ACCEPT.audio},${ACCEPT.video}`}
-        hidden
-        disabled={disabled}
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    <MediaDrop
+      kind={["audio", "video"]}
+      value={null}
+      onChange={(v) => v && onPick({ ...v, id: v.id ?? nanoid(8), kind: v.kind === "video" ? "video" : "audio" })}
+      upload={(f, kind) => void uploadSource(f, kind === "video" ? "video" : "audio", onPick, onUpdate)}
+      gpuOnly
+      icon={AudioLines}
+      title="Add a recording or a video with speech"
+      hint="English or Chinese speech, up to 20 minutes"
+      actions={<VoiceRecorder max={300} onRecorded={(v) => onPick({ ...v, id: nanoid(8), kind: "audio", name: "Recording" })} />}
+      className="py-8 sm:py-10"
+    />
   );
 }
 
@@ -320,6 +264,8 @@ export function SpeechEditTool({ setup }: { setup?: OwnSetup | null } = {}) {
     [],
   );
   useArrival(take);
+  // A reload opens on the same recording or video.
+  useRememberInput(source, { audio: "audio", video: "video" });
   const clear = () => {
     setSource(null);
     setHanded(null);
