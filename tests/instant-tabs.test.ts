@@ -153,8 +153,8 @@ describe("other tab bars switch without a round trip", () => {
   it("gallery categories change the chip and the grid in the same frame", () => {
     // A deferred grid marked the chip a little sooner but showed the filtered grid much later.
     const gallery = src("src/components/preset-gallery.tsx");
-    expect(gallery).not.toMatch(/useDeferredValue\(cat\)/);
-    expect(gallery).toMatch(/p\.category === cat\)/);
+    expect(gallery).not.toMatch(/useDeferredValue\((cat|view)\)/);
+    expect(gallery).toMatch(/\.category === view\)/);
   });
 
   it("the studio's route skeleton keeps a hub's bar and tabs on the way in", () => {

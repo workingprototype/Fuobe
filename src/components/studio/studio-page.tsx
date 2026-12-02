@@ -2,6 +2,7 @@
 
 import { ArrowRight, ArrowUp, Loader2, Upload, Zap } from "lucide-react";
 import { OwnSetupChip } from "@/components/own-setup";
+import { useRecordPresetRuns } from "@/components/preset-favourite";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -491,6 +492,8 @@ function StudioHeader({ title, header, tabs }: { title: string; header?: React.R
 function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs?: React.ReactNode; examples?: ExampleRowData }) {
   // Config and actions only: the draft lives in the composer, so typing doesn't re-render the page or the feed.
   const { config, setDraft } = useStudioActions();
+  // The preset of each run started here shows under Recently used (galleries, the motion and effect pickers).
+  useRecordPresetRuns();
   const [engine, setEngine, engineMode] = useEngine();
   // The engine is the browser's own: a link that names its model (Lipsync → Kandinsky) waits for it, so the page hydrates as rendered.
   const hydrated = useHydrated();

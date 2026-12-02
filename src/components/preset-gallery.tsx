@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { Cloud, Cpu, Lock, Search, Sparkles, X } from "lucide-react";
-import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Cloud, Cpu, Heart, Lock, Search, Sparkles, X } from "lucide-react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useStoredList } from "@/components/studio/stored-list";
+import { FAVOURITES_TAB, galleryFrom, galleryQuery, gridStep, pickIn, RECENT_PRESETS } from "@/lib/preset-lists";
 import { CardPending, IntentLink } from "@/components/intent-link";
 import { PRESET_ICONS } from "@/components/preset-icons";
+import { FavouriteButton, useFavouritePresets } from "@/components/preset-favourite";
 import { PresetPreview, usePreviewPlayback } from "@/components/preset-preview";
 import { GALLERY_GRID } from "@/components/skeletons";
 import { onAttr, TAB_PILL, TabRow, useFadeOn } from "@/components/ui/tab-row";
@@ -49,6 +52,8 @@ export const PresetCard = memo(function PresetCard({
   gpu,
   gpuName,
   setup,
+  favourite,
+  onFavourite,
 }: {
   preset: PresetCardData;
   href: string;
@@ -68,6 +73,9 @@ export const PresetCard = memo(function PresetCard({
   gpuName?: string;
   /** It runs on the visitor's own GPU only (the hosted-run rules keep it off this studio's GPUs): its label. */
   setup?: OwnSetup | null;
+  /** The galleries: a heart by its name (on hover with a mouse, always on touch), kept in this browser. */
+  favourite?: boolean;
+  onFavourite?: (id: string) => void;
 }) {
   const badge = engine !== "cloud" ? parseBadgeKey(gpu) : null;
   // Hosted runs on, and this preset runs on this studio's GPUs for the viewer: the card says it can be tried there.
@@ -76,12 +84,13 @@ export const PresetCard = memo(function PresetCard({
   const Icon = PRESET_ICONS[preset.icon] ?? Sparkles;
   const { ref, playing, asked, handlers } = usePreviewPlayback<HTMLAnchorElement>(preset.id, preset.preview);
   const [more, setMore] = useState(false);
-  return (
+  const link = (
     // Prefetched on hover or touch, not on sight: a gallery shows hundreds of these.
     <IntentLink
       ref={ref}
       href={href}
       {...handlers}
+      data-grid-card
       className="group/card card-motion card-fill flex min-w-0 flex-col gap-2 rounded-xl p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="card-cover relative aspect-[4/3] overflow-hidden rounded-lg bg-muted">
@@ -120,7 +129,7 @@ export const PresetCard = memo(function PresetCard({
         <CardPending />
       </div>
       <div className="min-w-0 px-0.5">
-        <p className="truncate text-[13px] font-medium">{preset.name}</p>
+        <p className={cn("truncate text-[13px] font-medium", onFavourite && "pr-6")}>{preset.name}</p>
         {!compact && (
           // Two lines hold the card's place in the grid and stay inside the card on hover (a panel over the next
           // row read as broken); the full text is the tooltip and the preset's own page. A phone has no tooltip: a
@@ -141,6 +150,22 @@ export const PresetCard = memo(function PresetCard({
         )}
       </div>
     </IntentLink>
+  );
+  if (!onFavourite) return link;
+  // Beside the card's link, not in it (no button inside a link), on its name's line: the card's width sets where that is.
+  return (
+    <div className="group/fav @container relative min-w-0">
+      {link}
+      <FavouriteButton
+        on={!!favourite}
+        name={preset.name}
+        onToggle={() => onFavourite(preset.id)}
+        className={cn(
+          "absolute top-[calc(75cqw+0.5px)] right-0.5 pointer-coarse:top-[calc(75cqw-7.5px)]",
+          !favourite && "pointer-fine:opacity-0 pointer-fine:group-hover/fav:opacity-100 pointer-fine:focus-visible:opacity-100",
+        )}
+      />
+    </div>
   );
 });
 
@@ -223,7 +248,7 @@ export interface LinkCard {
 
 function LeadingCard({ card }: { card: LinkCard }) {
   return (
-    <Link href={card.href} className="group/card card-motion card-fill flex min-w-0 flex-col gap-2 rounded-xl p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" data-leading-card>
+    <Link href={card.href} className="group/card card-motion card-fill flex min-w-0 flex-col gap-2 rounded-xl p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" data-leading-card data-grid-card>
       <div className="card-cover relative aspect-[4/3] overflow-hidden rounded-lg bg-muted">
         {card.cover}
         {card.badge && <span className="pointer-events-none absolute top-1.5 right-1.5 rounded-full bg-highlight px-1.5 py-0.5 text-[10.5px] font-semibold text-highlight-foreground">{card.badge}</span>}
@@ -233,6 +258,31 @@ function LeadingCard({ card }: { card: LinkCard }) {
         <p className="line-clamp-2 text-[12.5px] text-muted-foreground">{card.line}</p>
       </div>
     </Link>
+  );
+}
+
+/** The presets this browser ran last (newest first), as small cards above the tabs. */
+function RecentRow({ presets, href }: { presets: PresetCardData[]; href: string }) {
+  return (
+    <section aria-labelledby="recently-used" className="min-w-0 space-y-1">
+      <h2 id="recently-used" className="text-[12px] font-medium text-muted-foreground">
+        Recently used
+      </h2>
+      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
+        {presets.map((p) => (
+          <Link
+            key={p.id}
+            href={href.replace("{id}", p.id)}
+            className="flex w-28 shrink-0 flex-col gap-1 rounded-lg p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-muted">
+              <PresetPreview preview={p.preview} hue={p.hue} playing={false} sizes="112px" flip={previewFlip(p)} />
+            </span>
+            <span className="truncate px-0.5 text-[12px] font-medium">{p.name}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -263,14 +313,32 @@ export function PresetGallery({
   skipInAll?: string[];
 }) {
   const [cat, setCat] = useState("All");
-  // A link to a category (/motions?category=Orbit) opens on it: read once before the first paint, so the page stays
-  // prerendered (no search params at render).
+  const [q, setQ] = useState("");
+  // A link to a category (/motions?category=Orbit) or a search (?q=) opens on it: read once before the first paint, so
+  // the page stays prerendered (no search params at render).
   useLayoutEffect(() => {
-    const asked = categoryFrom(location.search, categories);
+    const from = galleryFrom(location.search);
+    const asked = from.category === FAVOURITES_TAB ? FAVOURITES_TAB : categoryFrom(location.search, categories);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read the address once mounted, before the first paint
     if (asked !== "All") setCat(asked);
+    if (from.q) setQ(from.q);
   }, [categories]);
-  const [q, setQ] = useState("");
+  // This browser's favourites and recently used presets of this gallery.
+  const [favs, toggleFav] = useFavouritePresets();
+  const [recents] = useStoredList(RECENT_PRESETS);
+  const favList = useMemo(() => pickIn(favs, presets), [favs, presets]);
+  const recentList = useMemo(() => pickIn(recents, presets).slice(0, 8), [recents, presets]);
+  const favSet = useMemo(() => new Set(favs), [favs]);
+  // The Favourites tab goes with its last favourite.
+  const view = cat === FAVOURITES_TAB && !favList.length ? "All" : cat;
+  // The view goes in the address (replaced, not added), so Back from a card returns to it.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = galleryQuery(location.search, view, q);
+      if (next !== location.search) window.history.replaceState(null, "", `${location.pathname}${next}${location.hash}`);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [view, q]);
   const [runsOnChoice, setRunsOn] = useState<RunsOn>("all");
   // For a viewer with no GPU of its own (hosted runs), a preset only this studio's GPUs could run, and which they keep
   // off, stays with what runs it (its own-setup label, src/lib/pool-rules.ts): Run then opens that setup.
@@ -282,26 +350,39 @@ export function PresetGallery({
   const query = useDeferredValue(q.trim().toLowerCase());
 
   const index = useMemo(() => presets.map((p) => [p, searchText(p)] as const), [presets]);
-  const cats = useMemo(() => ["All", ...categories], [categories]);
-  const list = useMemo(
-    () =>
-      skippedInAll(
-        index
-          .filter(([p, text]) => (cat === "All" || p.category === cat) && (!query || matchesSearch(text, query)) && (runsOn === "all" || p[runsOn]))
-          .map(([p]) => p),
-        skipInAll,
-        cat !== "All" || !!query,
-      ),
-    [index, cat, query, runsOn, skipInAll],
-  );
-  // Cards render a page at a time; a new filter starts from the first page again.
-  const { shown, hasMore, moreFrom, sentinel, left } = useProgressive(list.length, `${cat}|${query}|${runsOn}`, FIRST_PAGE, PAGE);
+  const cats = useMemo(() => [...(favList.length ? [FAVOURITES_TAB] : []), "All", ...categories], [categories, favList.length]);
+  const list = useMemo(() => {
+    const fits = ([p, text]: (typeof index)[number]) => (!query || matchesSearch(text, query)) && (runsOn === "all" || p[runsOn]);
+    // Favourites in the order they were hearted (newest first).
+    if (view === FAVOURITES_TAB) return pickIn(favs, index.filter(fits).map(([p]) => p));
+    return skippedInAll(
+      index.filter((e) => (view === "All" || e[0].category === view) && fits(e)).map(([p]) => p),
+      skipInAll,
+      view !== "All" || !!query,
+    );
+  }, [index, view, favs, query, runsOn, skipInAll]);
+  // Cards render a page at a time; a new filter starts from the first page again. The count is kept for Back.
+  const { shown, hasMore, moreFrom, sentinel, left } = useProgressive(list.length, `${view}|${query}|${runsOn}`, FIRST_PAGE, PAGE, `fuobe.galleryShown.${noun}`);
   const grid = useRef<HTMLDivElement>(null);
   // A category tapped: its cards fade in (they are there at once).
-  useFadeOn(grid, cat);
+  useFadeOn(grid, view);
 
   const stale = q.trim().toLowerCase() !== query;
-  const lead = (leading ?? []).filter((c) => cat === "All" && runsOn !== "cloud" && (!query || matchesSearch(`${c.title} ${c.line} ${c.words ?? ""}`.toLowerCase(), query)));
+  const lead = (leading ?? []).filter((c) => view === "All" && runsOn !== "cloud" && (!query || matchesSearch(`${c.title} ${c.line} ${c.words ?? ""}`.toLowerCase(), query)));
+  /** The cards in the grid, in order (the arrow keys and Enter in the search move between them). */
+  const cards = () => [...(grid.current?.querySelectorAll<HTMLElement>("[data-grid-card]") ?? [])];
+  const onGridKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const all = cards();
+    const at = all.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    const cols = getComputedStyle(e.currentTarget).gridTemplateColumns.split(" ").filter(Boolean).length;
+    const to = gridStep(at, e.key, all.length, cols);
+    if (to === at) return;
+    e.preventDefault();
+    all[to].focus();
+    all[to].scrollIntoView({ block: "nearest" });
+  };
   // One fetch of the viewer's chips (the GPU pre-flight); each card gets one string.
   const badges = useGpuBadges().data;
   const viewer = useViewer().data;
@@ -319,15 +400,21 @@ export function PresetGallery({
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter goes to the first result, once the list has caught up with the words.
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                requestAnimationFrame(() => requestAnimationFrame(() => cards()[0]?.focus()));
+              }}
               placeholder={`Search ${presets.length} ${noun}`}
               aria-label={`Search ${noun}`}
-              className="h-9 w-full rounded-full border bg-background pr-9 pl-9 text-[14px] outline-none placeholder:text-subtle-foreground focus:border-primary focus:ring-4 focus:ring-brand-faint [&::-webkit-search-cancel-button]:hidden"
+              className="h-9 w-full rounded-full border bg-background pr-9 pl-9 text-[14px] outline-none placeholder:text-subtle-foreground focus:border-primary focus:ring-4 focus:ring-brand-faint pointer-coarse:h-11 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:hidden"
             />
             {q && (
               <button
                 type="button"
                 onClick={() => setQ("")}
-                className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-11"
                 aria-label="Clear search"
               >
                 <X className="size-3.5" />
@@ -336,7 +423,7 @@ export function PresetGallery({
           </div>
           <div className="flex items-center justify-between gap-2 sm:ml-auto sm:justify-end">
             <span className="order-last text-[12px] whitespace-nowrap text-muted-foreground tabular-nums sm:order-first sm:mr-2" aria-live="polite">
-              {list.length === presets.length || (cat === "All" && !query && runsOn === "all") ? `${presets.length} ${noun}` : `${list.length} of ${presets.length}`}
+              {list.length === presets.length || (view === "All" && !query && runsOn === "all") ? `${presets.length} ${noun}` : `${list.length} of ${presets.length}`}
             </span>
             <RunsOnControl value={runsOn} onChange={setRunsOn} locked={locked} owner={!!viewer?.owner} />
           </div>
@@ -350,6 +437,7 @@ export function PresetGallery({
             to see what runs on it.
           </p>
         )}
+        {recentList.length > 0 && <RecentRow presets={recentList} href={href} />}
         <TabRow
           role="group"
           aria-label="Categories"
@@ -360,15 +448,16 @@ export function PresetGallery({
             <button
               key={c}
               type="button"
-              aria-pressed={cat === c}
+              aria-pressed={view === c}
               onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
               onClick={(e) => {
                 setCat(c);
                 e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
               }}
               className={TAB_PILL}
-              {...onAttr(cat === c)}
+              {...onAttr(view === c)}
             >
+              {c === FAVOURITES_TAB && <Heart className="size-3.5 fill-current" aria-hidden />}
               {c}
             </button>
           ))}
@@ -376,12 +465,22 @@ export function PresetGallery({
       </div>
       {list.length || lead.length ? (
         <>
-          <div ref={grid} className={cn(GRID, "transition-opacity", stale && "opacity-70")}>
+          <div ref={grid} onKeyDown={onGridKeys} className={cn(GRID, "transition-opacity", stale && "opacity-70")}>
             {lead.map((c) => (
               <LeadingCard key={c.href} card={c} />
             ))}
             {list.slice(0, shown).map((p) => (
-              <PresetCard key={p.id} preset={p} href={href.replace("{id}", p.id)} engine={locked} gpu={p.open ? badgeKey(badges?.presets[p.id]) : undefined} gpuName={badges?.gpu} setup={presetOwnSetup(rules, p)} />
+              <PresetCard
+                key={p.id}
+                preset={p}
+                href={href.replace("{id}", p.id)}
+                engine={locked}
+                gpu={p.open ? badgeKey(badges?.presets[p.id]) : undefined}
+                gpuName={badges?.gpu}
+                setup={presetOwnSetup(rules, p)}
+                favourite={favSet.has(p.id)}
+                onFavourite={toggleFav}
+              />
             ))}
           </div>
           {hasMore && (

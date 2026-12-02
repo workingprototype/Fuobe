@@ -1,12 +1,15 @@
 "use client";
 
-import { Ban, Film, Loader2, Shuffle } from "lucide-react";
+import { Ban, Film, Loader2, Search, Shuffle, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import type { Preset } from "@/lib/catalog/types";
 import { presetCover } from "@/lib/preset-covers";
 import { featuredAll } from "@/lib/preset-featured";
+import { matchesSearch, searchText } from "@/lib/preset-cards";
+import { pickIn, RECENT_PRESETS } from "@/lib/preset-lists";
+import { useStoredList } from "./stored-list";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { UNAVAILABLE_OPTION, UnavailableNote, useUnavailableNote } from "@/components/ui/unavailable";
@@ -28,7 +31,10 @@ import { Chip, ClearableChip } from "./chip";
  * (featuredAll), with the category tabs in catalog order.
  */
 
-const tileClass = "group flex flex-col items-start gap-1 overflow-hidden rounded-lg p-1 text-left ring-primary transition hover:bg-accent";
+/** How many recently used presets lead the picker's All view (two rows). */
+const RECENT_IN_PICKER = 6;
+
+const tileClass ="group flex flex-col items-start gap-1 overflow-hidden rounded-lg p-1 text-left ring-primary transition hover:bg-accent";
 
 function PresetTile({
   preset: p,
@@ -76,6 +82,7 @@ export function PresetGrid({
   value,
   onPick,
   noneLabel,
+  searchLabel = "Search",
   rules,
   engine,
   unavailable,
@@ -84,16 +91,21 @@ export function PresetGrid({
   value?: string;
   onPick: (id: string | undefined) => void;
   noneLabel: string;
+  /** The search field's placeholder and label ("Search camera motions"). */
+  searchLabel?: string;
   rules?: PoolRules;
   engine?: "open" | "cloud";
   /** Why a preset can't be picked here (a Mix that has no LoRA slot left in the cloud), with the way to get it. */
   unavailable?: (p: Preset) => Unavailable | undefined;
 }) {
   const [cat, setCat] = useState<string>("All");
+  const [q, setQ] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const ordered = useMemo(() => (list ? featuredAll(list) : null), [list]);
+  const index = useMemo(() => new Map((ordered ?? []).map((p) => [p.id, searchText(p)])), [ordered]);
   const options = useMemo(() => (ordered ?? []).map((p) => ({ value: p.id, unavailable: unavailable?.(p) })), [ordered, unavailable]);
   const note = useUnavailableNote(options);
+  const [recentIds] = useStoredList(RECENT_PRESETS);
   if (!list || !ordered)
     return (
       <div className="grid h-40 place-items-center" role="status" aria-label="Loading presets">
@@ -101,8 +113,48 @@ export function PresetGrid({
       </div>
     );
   const cats = ["All", ...new Set(list.map((p) => p.category))];
+  const query = q.trim().toLowerCase();
+  const shown = ordered.filter((p) => (cat === "All" || p.category === cat) && (!query || matchesSearch(index.get(p.id) ?? "", query)));
+  // The ones run last lead the All view (and are left out of the rest, so each tile shows once).
+  const recent = cat === "All" && !query ? pickIn(recentIds, ordered).slice(0, RECENT_IN_PICKER) : [];
+  const rest = recent.length ? shown.filter((p) => !recent.includes(p)) : shown;
+  const tile = (p: Preset) => {
+    const o = options.find((x) => x.value === p.id) ?? { value: p.id };
+    return (
+      <PresetTile
+        key={p.id}
+        preset={p}
+        picked={value === p.id && !note.isUnavailable(o)}
+        onPick={() => note.press(o, (id) => onPick(id))}
+        setup={presetOwnSetup(rules, p, engine)}
+        muted={note.isUnavailable(o)}
+        aria={note.optionProps(o)}
+      />
+    );
+  };
   return (
     <>
+      <div className="relative shrink-0">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={searchLabel}
+          aria-label={searchLabel}
+          className="h-8 w-full rounded-full border bg-background pr-8 pl-8 text-[13px] outline-none placeholder:text-subtle-foreground focus:border-primary focus:ring-2 focus:ring-brand-faint pointer-coarse:h-11 pointer-coarse:pr-11 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {q && (
+          <button
+            type="button"
+            onClick={() => setQ("")}
+            className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-11"
+            aria-label="Clear search"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
+      </div>
       <TabRow className="mb-1 shrink-0" role="tablist" aria-label="Categories" follow>
         {cats.map((c) => (
           <button key={c} role="tab" aria-selected={cat === c} onClick={() => setCat(c)} className={TAB_PILL} {...onAttr(cat === c)}>
@@ -114,7 +166,14 @@ export function PresetGrid({
         {/* The box scrolls and gives way in the picker (min-h-0); the grid inside keeps its rows whole. */}
         <div ref={box} className="max-h-[28rem] min-h-0 overflow-y-auto overscroll-contain">
           <div className="grid grid-cols-3 gap-1.5">
-            {cat === "All" && (
+            {recent.length > 0 && (
+              <>
+                <p className="col-span-3 px-1 pt-0.5 text-[12px] font-medium text-muted-foreground">Recently used</p>
+                {recent.map(tile)}
+                <p className="col-span-3 px-1 pt-1 text-[12px] font-medium text-muted-foreground">All</p>
+              </>
+            )}
+            {cat === "All" && !query && (
               <button type="button" aria-pressed={!value} onClick={() => onPick(undefined)} className={cn(tileClass, !value && "ring-2")}>
                 <CoverTile
                   cover={undefined}
@@ -129,22 +188,8 @@ export function PresetGrid({
                 <span className="w-full truncate px-0.5 text-[12px] font-medium">{noneLabel}</span>
               </button>
             )}
-            {ordered
-              .filter((p) => cat === "All" || p.category === cat)
-              .map((p) => {
-                const o = options.find((x) => x.value === p.id) ?? { value: p.id };
-                return (
-                  <PresetTile
-                    key={p.id}
-                    preset={p}
-                    picked={value === p.id && !note.isUnavailable(o)}
-                    onPick={() => note.press(o, (id) => onPick(id))}
-                    setup={presetOwnSetup(rules, p, engine)}
-                    muted={note.isUnavailable(o)}
-                    aria={note.optionProps(o)}
-                  />
-                );
-              })}
+            {rest.map(tile)}
+            {query && !shown.length && <p className="col-span-3 px-1 py-8 text-center text-[13px] text-muted-foreground">No matches for “{q.trim()}”. Try another word.</p>}
           </div>
         </div>
       </CoverScrollBox>
@@ -203,13 +248,17 @@ export function PresetChip({ type, value, onChange, engine }: { type: "motion" |
             {selected?.name ?? (value ? "Loading…" : type === "motion" ? "Camera motion" : "Effect")}
           </Chip>
         </PopoverTrigger>
-        <PopoverContent className={cn(POPOVER_HEIGHT, "w-[min(92vw,460px)] p-2")} align="start" side={side} collisionPadding={12} aria-label={type === "motion" ? "Camera motions" : "Effects"}>
+        <PopoverContent className={cn(POPOVER_HEIGHT, "w-[min(92vw,460px)] p-2")} align="start" side={side} collisionPadding={12} aria-label={type === "motion" ? "Camera motions" : "Effects"}
+          // The search takes the focus with a keyboard and mouse; on touch it waits for a tap (no keyboard over the covers).
+          onOpenAutoFocus={(e) => window.matchMedia("(pointer: coarse)").matches && e.preventDefault()}
+        >
           <PresetGrid
             list={list}
             value={value}
             rules={rules}
             engine={engine}
             noneLabel="None"
+            searchLabel={type === "motion" ? "Search camera motions" : "Search effects"}
             onPick={(id) => {
               onChange(id);
               setOpen(false);
@@ -310,6 +359,7 @@ export function MixChip({
             rules={rules}
             engine={engine}
             noneLabel="No mix"
+            searchLabel="Search motions and effects"
             unavailable={mixFits}
             onPick={(id) => onChange({ mix: id ? { presetId: id, strength: mix?.strength ?? 0.6 } : undefined })}
           />

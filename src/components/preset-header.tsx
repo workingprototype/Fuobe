@@ -3,6 +3,7 @@
 import { Cloud, Cpu, Info, Sparkles, X } from "lucide-react";
 import { GpuReadinessLine } from "@/components/gpu/file-steps";
 import { HeaderPill } from "@/components/gpu/readiness-chip";
+import { FavouriteButton, useFavouritePresets } from "@/components/preset-favourite";
 import { PresetPreview, usePreviewPlayback } from "@/components/preset-preview";
 import { openGpuSetup, useGpuBadges } from "@/hooks/use-gpu";
 import { useEngine } from "@/lib/api";
@@ -61,6 +62,7 @@ export function PresetHeader({
   // Something to add on the GPU (or a card too small): the readiness line under the card says what, with Get it; the pill
   // stays for Ready. Neither stops Render.
   const lineFirst = !!gpu && (gpu[0] === "a" || gpu[0] === "s" || gpu[0] === "g");
+  const [favs, toggleFav] = useFavouritePresets();
   return (
     <div className={cn("mx-auto w-full max-w-[760px] rounded-2xl border bg-background p-2 pr-3 text-left shadow-soft", examples && "p-3", className)}>
     <div className="flex w-full items-center gap-3">
@@ -81,6 +83,7 @@ export function PresetHeader({
         <p className="line-clamp-2 text-[13px] text-muted-foreground max-sm:line-clamp-3">{presetHowTo(preset)}</p>
       </div>
       {gpu && !lineFirst && <HeaderPill badge={gpu} gpu={badges?.gpu} compact onOpen={() => openGpuSetup({ ref: `preset:${gpuKey}`, name: preset.name })} />}
+      <FavouriteButton on={favs.includes(preset.id)} name={preset.name} onToggle={() => toggleFav(preset.id)} className="size-8" />
       <Popover>
         <PopoverTrigger asChild>
           <button
