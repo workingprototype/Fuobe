@@ -1294,6 +1294,11 @@ describe("a worker's own reports: giving a job back, its execution time, the inp
     expect(pool.runLimitMs(2 * MIN, "small", 1 * MIN, 2)).toBe(13 * MIN);
     expect(pool.runLimitMs(2 * MIN, "small", 0, 0.5)).toBe(10 * MIN);
     expect(pool.runLimitMs(8 * MIN, "small", 0, 66)).toBe(45 * MIN);
+    // A fractional growth still gives whole milliseconds: a worker refuses a ticket whose limit isn't one.
+    for (const growth of [1.37, 2.0001, 3.333333]) {
+      const ms = pool.runLimitMs(250_123, "small", 12_345, growth);
+      expect(Number.isInteger(ms), String(growth)).toBe(true);
+    }
     clock = Date.now();
     const w = worker("sized-limit");
     // Its times come from 5 s clips at 720p: p90 3 minutes.

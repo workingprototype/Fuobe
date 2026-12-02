@@ -120,7 +120,8 @@ export const stallLimitMs = (lane?: string | null) => Math.min(STALL_MS, runCeil
 export const runLimitMs = (p90?: number | null, lane?: string | null, loadMs?: number | null, growth = 1) => {
   const ceiling = runCeilingMs(lane);
   if (!p90 || p90 <= 0) return ceiling;
-  return Math.min(ceiling, Math.max(10 * 60_000, 3 * p90 * Math.max(1, growth || 1) + Math.max(0, loadMs ?? 0)));
+  // Whole milliseconds: a job ticket carries it, and a worker refuses a ticket whose limit isn't a whole number.
+  return Math.round(Math.min(ceiling, Math.max(10 * 60_000, 3 * p90 * Math.max(1, growth || 1) + Math.max(0, loadMs ?? 0))));
 };
 /** A task's size as its needs say (none: it says none). */
 const sizeOfTask = (t: Pick<TaskRow, "needs_json">) => json<Needs | null>(t.needs_json, null)?.size;
