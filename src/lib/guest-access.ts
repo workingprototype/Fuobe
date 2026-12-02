@@ -64,7 +64,7 @@ const EMPTY_LISTS = [
 ];
 
 /** The Library's counts with nothing in it (a guest's). */
-export const NO_FACETS = { models: [], kinds: {}, total: 0, favorites: 0, failed: 0, trash: 0, pinned: 0, steps: 0, reviews: {} };
+export const NO_FACETS = { models: [], kinds: {}, features: [], total: 0, favorites: 0, failed: 0, trash: 0, pinned: 0, steps: 0, reviews: {} };
 
 const EMPTY: Record<string, unknown> = {
   ...Object.fromEntries(EMPTY_LISTS.map((p) => [p, { items: [] }])),

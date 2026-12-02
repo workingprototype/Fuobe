@@ -36,6 +36,36 @@ export interface FeedFilter {
   steps?: boolean;
   /** Only clips saved from this Marketing template (code-drawn: its Kinetic Motion recipe names it). */
   template?: string;
+  /** "oldest": oldest first (the cursor then pages forward). Default: newest first. */
+  order?: ListOrder;
+}
+
+export type ListOrder = "newest" | "oldest";
+
+/** A search's words: each must match (AND). At most 8, each at most 80 characters. */
+export function searchWords(q: string | undefined): string[] {
+  const out: string[] = [];
+  for (const w of (q ?? "").trim().toLowerCase().split(/\s+/)) {
+    const word = w.slice(0, 80);
+    if (word && !out.includes(word)) out.push(word);
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
+/** A word as a LIKE pattern that matches it anywhere, with % and _ taken literally (ESCAPE '!'). */
+export function containsPattern(word: string): string {
+  return `%${word.replace(/[!%_]/g, (c) => `!${c}`)}%`;
+}
+
+type Searchable = Pick<Generation, "id" | "prompt" | "request" | "modelId" | "modelName" | "presetName">;
+
+/** Whether a run matches a search (mirrors listGenerations): its own id, or every word in its words, model or preset. */
+export function matchesSearch(g: Searchable, q: string | undefined): boolean {
+  const words = searchWords(q);
+  if (!words.length || g.id === q?.trim()) return true;
+  const text = [g.prompt, g.request.prompt, g.modelId, g.modelName, g.presetName].filter(Boolean).join("\n").toLowerCase();
+  return words.every((w) => text.includes(w));
 }
 
 /** Which timestamp a list is ordered (and paged) by: deletedAt in the Trash, pinnedAt in a pinned list, else createdAt. */
@@ -70,6 +100,7 @@ export function filterToSearch(f: FeedFilter, before?: string | number): URLSear
   if (f.reviews?.length) qs.set("reviews", f.reviews.join(","));
   if (f.steps) qs.set("steps", "1");
   if (f.template) qs.set("template", f.template);
+  if (f.order === "oldest") qs.set("order", "oldest");
   if (before) qs.set("before", String(before));
   qs.set("limit", String(f.limit ?? 80));
   return qs;
@@ -94,8 +125,7 @@ export function matchesFilter(g: Generation, f: FeedFilter): boolean {
   if (f.reviews?.length && !f.reviews.includes(g.review ?? "none")) return false;
   if (!f.steps && !f.features?.length && isHelperFeature(g.feature)) return false;
   if (f.template && motionTemplateOf(g) !== f.template) return false;
-  const q = f.q?.trim().toLowerCase();
-  if (q && !`${g.prompt ?? ""}\n${g.request.prompt ?? ""}`.toLowerCase().includes(q)) return false;
+  if (f.q?.trim() && !matchesSearch(g, f.q)) return false;
   return true;
 }
 
@@ -123,9 +153,10 @@ export function byPinned(a: Generation, b: Generation): number {
   return (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || byIdDesc(a, b);
 }
 
-/** The order of a list with this filter, as the server sends it. */
-export function listOrder(f: Pick<FeedFilter, "trashed" | "pinned">): (a: Generation, b: Generation) => number {
-  return f.trashed ? byDeleted : f.pinned ? byPinned : byNewest;
+/** The order of a list with this filter, as the server sends it (Oldest first: the same, turned around). */
+export function listOrder(f: Pick<FeedFilter, "trashed" | "pinned" | "order">): (a: Generation, b: Generation) => number {
+  const by = f.trashed ? byDeleted : f.pinned ? byPinned : byNewest;
+  return f.order === "oldest" ? (a, b) => by(b, a) : by;
 }
 
 // ---------------------------------------------------------------------------

@@ -82,6 +82,7 @@ export function listOptionsFrom(sp: URLSearchParams): ListOptions {
     reviews: reviews?.length ? reviews : undefined,
     steps: sp.get("steps") === "1",
     q: sp.get("q") ?? undefined,
+    order: sp.get("order") === "oldest" ? "oldest" : undefined,
     ...cursorFrom(sp.get("before")),
     since: num("since"),
     until: num("until"),
@@ -382,6 +383,8 @@ export function moveToFolder(list: string[], folderId: string | null): number {
 export interface LibraryFacets {
   models: { id: string; name: string; count: number }[];
   kinds: Partial<Record<MediaKind, number>>;
+  /** Runs per feature, most first (the Studio filter). */
+  features: { id: string; count: number }[];
   total: number;
   favorites: number;
   failed: number;
@@ -403,11 +406,13 @@ export function libraryFacets(opts: { steps?: boolean; account?: string } = {}):
   const live = opts.steps ? all : `${all} AND NOT ${HELPER_SQL}`;
   const models = db().prepare(`SELECT g.model_id AS id, COUNT(*) AS n ${live} GROUP BY g.model_id ORDER BY n DESC`).all(...args) as { id: string; n: number }[];
   const kinds = db().prepare(`SELECT g.kind AS kind, COUNT(*) AS n ${live} GROUP BY g.kind`).all(...args) as { kind: MediaKind; n: number }[];
+  const features = db().prepare(`SELECT g.feature AS id, COUNT(*) AS n ${live} GROUP BY g.feature ORDER BY n DESC`).all(...args) as { id: string; n: number }[];
   const reviews = db().prepare(`SELECT g.review AS review, COUNT(*) AS n ${live} AND g.review IS NOT NULL GROUP BY g.review`).all(...args) as { review: string; n: number }[];
   const one = (sql: string) => (db().prepare(sql).get(...args) as { n: number }).n;
   return {
     models: models.map((m) => ({ id: m.id, name: getModel(m.id)?.name ?? m.id, count: m.n })),
     kinds: Object.fromEntries(kinds.map((k) => [k.kind, k.n])),
+    features: features.map((f) => ({ id: f.id, count: f.n })),
     total: one(`SELECT COUNT(*) AS n ${live}`),
     favorites: one(`SELECT COUNT(*) AS n ${live} AND g.favorite = 1`),
     failed: one(`SELECT COUNT(*) AS n ${live} AND g.status IN ('failed','canceled')`),

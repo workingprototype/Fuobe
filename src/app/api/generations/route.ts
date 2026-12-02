@@ -36,10 +36,10 @@ import { motionCopyRequest } from "@/lib/motion-copy";
 import { storedMedia } from "@/server/storage";
 
 /**
- * List generations, newest first. Filters: kind / kinds, features (`x*` = prefix), models, statuses,
- * favorites=1, folder=<id>, q, since / until (createdAt ms), trash=1 (the Trash, newest deletion first),
- * paging with before=<createdAt>:<id> of the last row (<deletedAt>:<id> in the Trash; a bare
- * timestamp still works) and limit (≤ 200).
+ * List generations, newest first (order=oldest: oldest first). Filters: kind / kinds, features (`x*` = prefix), models,
+ * statuses, favorites=1, folder=<id>, q (every word), since / until (createdAt ms), trash=1 (the Trash, newest deletion
+ * first), paging with before=<createdAt>:<id> of the last row (<deletedAt>:<id> in the Trash; a bare timestamp still
+ * works) and limit (≤ 200).
  */
 export async function GET(request: Request) {
   await connection();

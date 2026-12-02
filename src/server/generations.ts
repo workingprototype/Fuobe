@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { nanoid } from "nanoid";
-import { getModel, getPreset } from "@/lib/catalog";
+import { getModel, getPreset, MODELS, PRESETS } from "@/lib/catalog";
 import { splitRunRequest } from "@/lib/split-outputs";
 import { ANY_ANGLE } from "@/lib/catalog/any-angle";
 import { NO_SUBJECT_MESSAGE, withFrontView } from "./any-angle";
@@ -19,7 +19,7 @@ import { directorFieldWords } from "@/lib/catalog/cinema";
 import { withSignatureWords } from "@/lib/catalog/palettes";
 import { applySketch, stripMotionPaths } from "@/lib/catalog/sketch";
 import { cueText, type Cue } from "@/lib/cues";
-import { HELPER_FEATURES, HELPER_SUFFIX, isReviewStatus, type AssetUse, type ReviewFilter } from "@/lib/library";
+import { containsPattern, HELPER_FEATURES, HELPER_SUFFIX, isReviewStatus, searchWords, type AssetUse, type ListOrder, type ReviewFilter } from "@/lib/library";
 import { checkWatermarkBoxes, COPY as WATERMARK_COPY, parseScanReport, rejectedRepair, type WatermarkQuality } from "@/lib/watermark";
 import { sideMultipleProblem, upscaleTier } from "@/lib/av/upscale";
 import { chainedWaitMessage, framesWait, keyframeChain } from "@/lib/catalog/keyframes";
@@ -805,7 +805,10 @@ export interface ListOptions {
   /** Date range on createdAt: since ≤ t < until. */
   since?: number;
   until?: number;
+  /** Words to find: each in the run's prompt, the user's own words, its model (id or name) or its preset's name. A run's own id finds it too. */
   q?: string;
+  /** "oldest": oldest first, and `before` then pages forward (the rows after it). Default: newest first. */
+  order?: ListOrder;
 }
 
 const featureLike = (f: string) => (f.endsWith("*") ? `${f.slice(0, -1)}%` : f);
@@ -856,25 +859,56 @@ export function listGenerations(o: ListOptions = {}): Generation[] {
   if (!o.steps && !o.feature && !o.features?.length && !o.batchId && !o.ids) {
     add(`g.feature NOT LIKE ? AND g.feature NOT IN (${HELPER_FEATURES.map(() => "?").join(", ")})`, `%${HELPER_SUFFIX}`, ...HELPER_FEATURES);
   }
-  // The cursor's order: the Trash by deletion, a pinned list by pin, the rest by creation (then id, all descending).
+  // The cursor's order: the Trash by deletion, a pinned list by pin, the rest by creation (then id; descending, or
+  // ascending for Oldest first, where the cursor is the last row shown and the next page comes after it).
   const col = o.trashed ? "t.deleted_at" : o.pinned ? "g.pinned_at" : "g.created_at";
+  const asc = o.order === "oldest";
+  const past = asc ? ">" : "<";
   if (o.before) {
-    if (o.beforeId) add(`(${col} < ? OR (${col} = ? AND g.id < ?))`, o.before, o.before, o.beforeId);
-    else add(`${col} < ?`, o.before);
+    if (o.beforeId) add(`(${col} ${past} ? OR (${col} = ? AND g.id ${past} ?))`, o.before, o.before, o.beforeId);
+    else add(`${col} ${past} ?`, o.before);
   }
   if (o.since) add("g.created_at >= ?", o.since);
   if (o.until) add("g.created_at < ?", o.until);
   const q = o.q?.trim();
-  // The user's own words (request.prompt) and what the model got (prompt, with suffixes and templates).
-  // A run's own id finds it too.
-  if (q) add("(g.id = ? OR g.prompt LIKE ? OR json_extract(g.request_json, '$.prompt') LIKE ?)", q, `%${q}%`, `%${q}%`);
+  if (q) {
+    const s = searchSql(q);
+    add(s.sql, ...s.args);
+  }
   // Every account's runs: from the accounts' entries in generations_account, then sorted (they go after 30 days, so they
   // stay few). Left to its own plan, SQLite walks every run newest first (or every run of a status), the owner's too,
   // until the page is full: the whole table when accounts' runs are few or none match. Without the index (db.ts goes
   // on when it can't make it), the plain plan.
   const from = !o.account && o.accounts && accountIndexed() ? `generations g INDEXED BY generations_account ${LIBRARY_JOINS}` : LIBRARY_JOIN;
-  const sql = `SELECT ${LIBRARY_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${col} DESC, g.id DESC LIMIT ?`;
+  const sql = `SELECT ${LIBRARY_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${col} ${asc ? "ASC" : "DESC"}, g.id ${asc ? "ASC" : "DESC"} LIMIT ?`;
   return (db().prepare(sql).all(...args, Math.max(1, Math.min(o.limit ?? 60, 200))) as Row[]).map(toGeneration);
+}
+
+/**
+ * A search: the run's own id, or every word (each with % and _ taken literally) in the user's own words
+ * (request.prompt), what the model got (prompt, with suffixes and templates), the model's id or name, or the preset's name.
+ */
+export function searchSql(q: string): { sql: string; args: unknown[] } {
+  const words = searchWords(q);
+  if (!words.length) return { sql: "1", args: [] };
+  const args: unknown[] = [q.trim()];
+  const each = words.map((w) => {
+    const like = containsPattern(w);
+    args.push(like, like, like);
+    const parts = ["g.prompt LIKE ? ESCAPE '!'", "json_extract(g.request_json, '$.prompt') LIKE ? ESCAPE '!'", "g.model_id LIKE ? ESCAPE '!'"];
+    const models = MODELS.filter((m) => m.name.toLowerCase().includes(w)).map((m) => m.id).slice(0, 200);
+    if (models.length) {
+      parts.push(`g.model_id IN (${models.map(() => "?").join(", ")})`);
+      args.push(...models);
+    }
+    const presets = PRESETS.filter((p) => p.name.toLowerCase().includes(w)).map((p) => p.id).slice(0, 200);
+    if (presets.length) {
+      parts.push(`g.preset_id IN (${presets.map(() => "?").join(", ")})`);
+      args.push(...presets);
+    }
+    return `(${parts.join(" OR ")})`;
+  });
+  return { sql: `(g.id = ? OR (${each.join(" AND ")}))`, args };
 }
 
 /** Whether the runs-by-account index exists (db.ts makes it outside the migrations, and goes on without it on a failure). */

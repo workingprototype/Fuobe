@@ -4,7 +4,7 @@ import { requestViewer } from "@/server/auth";
 import { libraryFacets } from "@/server/library";
 
 /**
- * Counts for the Library's filter menus: models used, kinds, favorites, failed, pinned, review statuses, helper steps, Trash. `steps=1` counts the steps in.
+ * Counts for the Library's filter menus: models used, kinds, features (studios), favorites, failed, pinned, review statuses, helper steps, Trash. `steps=1` counts the steps in.
  * An account (public sign-up) counts its own runs only; a guest none (the proxy answers it first).
  */
 export async function GET(request: Request) {

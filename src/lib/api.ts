@@ -554,6 +554,8 @@ export function useLibrary(filter: FeedFilter, opts: { enabled?: boolean } = {})
 export interface LibraryFacets {
   models: { id: string; name: string; count: number }[];
   kinds: Partial<Record<MediaKind, number>>;
+  /** Runs per feature (what made them: "image", "motion:dolly"…), most first. */
+  features: { id: string; count: number }[];
   total: number;
   favorites: number;
   failed: number;
