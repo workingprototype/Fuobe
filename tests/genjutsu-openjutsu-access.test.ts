@@ -54,7 +54,7 @@ afterEach(() => {
 
 const src = { duration: 12, fps: 16, width: 72, height: 128, hasAudio: true };
 // Features that haven't passed their GPU test yet (workflows/comfyui/gpu-tested.json): none today; a new one goes here.
-const bodies = (): Record<string, unknown>[] => [];
+const bodies = (): ReturnType<typeof opened> => [];
 // Features that passed: a visitor's price check isn't refused by the gate.
 const opened = () => [
   { engine: "open", mode: "finish", finish: { tool: "colours" }, source: { url: clip, ...src }, range: { start: 0, end: 12 } },
