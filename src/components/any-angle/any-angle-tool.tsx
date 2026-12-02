@@ -1,20 +1,20 @@
 "use client";
 
-import { Box, Check, ChevronRight, Clapperboard, Download, Images, LayoutGrid, Library, Loader2, RefreshCw, Rotate3d, Sparkles, Upload, X } from "lucide-react";
+import { Box, Check, ChevronRight, Clapperboard, Download, Images, LayoutGrid, Loader2, RefreshCw, Rotate3d, Sparkles, Upload, X } from "lucide-react";
 import Link from "next/link";
-import { createElement, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration, useGenerationList } from "@/components/av/use-generation";
-import { ACCEPT, LibraryGrid } from "@/components/studio/media-slot";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
 import { getModel } from "@/lib/catalog";
 import { loadModelViewer } from "@/components/model3d/model-viewer";
 import { PLACEHOLDER } from "@/lib/composer";
-import { askToSignUp, uploadFile, useAskBeforeUpload, useCreateGeneration, useEngine, useGenerations, useIsGuest, useIsOwner, usePlaceName, useStatus } from "@/lib/api";
+import { askToSignUp, useCreateGeneration, useEngine, useGenerations, useIsGuest, useIsOwner, usePlaceName, useStatus } from "@/lib/api";
 import { ACTIVE_RUNS_CODE } from "@/lib/guest-access";
 import {
   ANY_ANGLE,
@@ -94,80 +94,16 @@ function useHandoff(take: (p: Photo) => void) {
 }
 
 function AddPhoto({ onPick }: { onPick: (p: Photo) => void }) {
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload();
-  const inputId = useId();
-  const take = (f: File | undefined) => {
-    if (!f || askFirst()) return;
-    if (!f.type.startsWith("image/")) return void toast("A photo only: a JPEG, PNG or WebP");
-    const preview = URL.createObjectURL(f);
-    onPick({ ref: "", preview, name: f.name, uploading: true });
-    uploadFile(f).then(
-      (a) => onPick({ ref: a.url, preview: a.url, name: f.name }),
-      (e) => {
-        onPick({ ref: "", preview: "", name: undefined });
-        toastError(e);
-      },
-    );
-  };
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-8 text-center transition-colors sm:py-10",
-        over && "border-primary bg-brand-faint",
-      )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files?.[0]);
-      }}
-    >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{over ? <Upload className="size-5" /> : <Rotate3d className="size-5" />}</span>
-      <div>
-        <p className="text-[15px] font-medium">Add a photo to turn the camera around</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">One person or one product, in any setting</p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button size="sm" className="rounded-full" onClick={() => askFirst() || document.getElementById(inputId)?.click()}>
-          <Upload className="size-3.5" /> Upload
-        </Button>
-        <Popover open={picking} onOpenChange={setPicking}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="rounded-full">
-              <Library className="size-3.5" /> Pick from Library
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-            <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-            {picking && (
-              <LibraryGrid
-                kinds={["image"]}
-                onPick={(v) => {
-                  onPick({ ref: v.ref, preview: v.preview, name: v.name });
-                  setPicking(false);
-                }}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
-      <input
-        id={inputId}
-        type="file"
-        accept={ACCEPT.image}
-        hidden
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    <MediaDrop
+      kind="image"
+      value={null}
+      onChange={(v) => onPick(v ? { ref: v.ref, preview: v.preview, name: v.name, uploading: v.uploading } : { ref: "", preview: "" })}
+      icon={Rotate3d}
+      title="Add a photo to turn the camera around"
+      hint="One person or one product, in any setting"
+      className="py-8 sm:py-10"
+    />
   );
 }
 
@@ -523,6 +459,8 @@ export function AnyAngleTool({ app }: { app?: { name: string } }) {
     }
   }, []);
   useHandoff(take);
+  // A reload opens on the same photo.
+  useRememberInput(photo && { ...photo, kind: "image" }, { image: "image" });
 
   // A 3D view already built (or building) from this photo: no need to build it again.
   const builds = useGenerations({ features: [ANY_ANGLE.stepFeature], limit: 50 });
