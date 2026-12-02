@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Compass, Home, RotateCcw, TriangleAlert } from "lucide-react";
-import { Suspense } from "react";
+import { ArrowLeft, Compass, Home, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { PhoneBar } from "@/components/phone-bar";
 import { Button } from "@/components/ui/button";
+import { isChunkLoadError, reloadForNewBuild, shouldReloadFor } from "@/lib/chunk-reload";
+import { keyCombo, useModKey } from "@/lib/keys";
 
 /** A calm full-page state (Liner style): serif headline, one muted line, one or two actions. */
 export function PageState({
@@ -13,15 +15,18 @@ export function PageState({
   title,
   children,
   actions,
+  bare,
 }: {
   icon?: typeof Compass;
   title: string;
   children?: React.ReactNode;
   actions?: React.ReactNode;
+  /** Outside the app frame (no phone header): the whole window. */
+  bare?: boolean;
 }) {
   return (
-    <div className="flex min-h-content min-w-0 flex-col">
-      <PhoneBar className="bg-transparent backdrop-blur-none" />
+    <div className={bare ? "flex min-h-svh min-w-0 flex-col" : "flex min-h-content min-w-0 flex-col"}>
+      {!bare && <PhoneBar className="bg-transparent backdrop-blur-none" />}
       <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col items-center justify-center px-6 pb-[12vh] text-center">
         <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">
           <Icon className="size-5" />
@@ -59,6 +64,26 @@ function SectionLink() {
   );
 }
 
+const TOUCH = "(hover: none) and (pointer: coarse)";
+const touchSubscribe = (onChange: () => void) => {
+  const mq = window.matchMedia(TOUCH);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+
+/** Whether this is a touch screen without a mouse, after hydration (the server and the first render say no). */
+function useTouchScreen(): boolean {
+  return useSyncExternalStore(touchSubscribe, () => window.matchMedia(TOUCH).matches, () => false);
+}
+
+/** "…or search with Ctrl+K." (⌘K on Apple keyboards); on a touch screen "…or tap Search to find it." */
+function SearchHint() {
+  const mod = useModKey();
+  const touch = useTouchScreen();
+  if (touch) return <>It may have moved. Head back to Home, or tap Search to find it.</>;
+  return <>It may have moved. Head back to Home, or search with {keyCombo("K", { mod })}.</>;
+}
+
 export function NotFoundState({ title = "This page isn’t here", children }: { title?: string; children?: React.ReactNode }) {
   return (
     <PageState
@@ -76,21 +101,39 @@ export function NotFoundState({ title = "This page isn’t here", children }: { 
         </>
       }
     >
-      {children ?? "It may have moved. Head back to Home, or search with Ctrl+K."}
+      {children ?? <SearchHint />}
     </PageState>
   );
 }
 
-export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
+/**
+ * A page that failed to draw. A code file a newer build replaced (a tab left open across an update) loads the page
+ * again at once, fresh; Try again does the same for it, since drawing it again can't fetch the file.
+ */
+export function ErrorState({ error, retry, bare }: { error: unknown; retry?: () => void; bare?: boolean }) {
   const digest = error && typeof error === "object" && "digest" in error ? String((error as { digest?: string }).digest ?? "") : "";
+  const stale = isChunkLoadError(error);
+  // Read once: whether this tab may reload now (not again within a minute of the last, so it can't loop).
+  const [reloading] = useState(() => shouldReloadFor(error));
+  useEffect(() => {
+    if (reloading) reloadForNewBuild();
+  }, [reloading]);
+  if (reloading)
+    return (
+      <PageState icon={RefreshCw} title="Loading the newest version" bare={bare}>
+        Fuobe was just updated. One moment.
+      </PageState>
+    );
+  const again = stale ? () => window.location.reload() : retry;
   return (
     <PageState
       icon={TriangleAlert}
       title="Something went wrong"
+      bare={bare}
       actions={
         <>
-          {retry && (
-            <Button onClick={retry}>
+          {again && (
+            <Button onClick={again}>
               <RotateCcw /> Try again
             </Button>
           )}

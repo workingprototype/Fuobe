@@ -10,6 +10,43 @@ const LOADED = process.env.NEXT_PUBLIC_FUOBE_BUILD;
 /** How often an open page asks which build the server runs (and each time the tab comes back into view). */
 const EVERY_MS = 3 * 60_000;
 
+/** Whether a plain click on this link should load its page fully (an in-app page of this site, not this one). */
+export function loadsFully(e: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "defaultPrevented">, a: Pick<HTMLAnchorElement, "href" | "target"> & { download?: string }, here: string): boolean {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
+  if ((a.target && a.target !== "_self") || a.download) return false;
+  let to: URL;
+  let from: URL;
+  try {
+    to = new URL(a.href, here);
+    from = new URL(here);
+  } catch {
+    return false;
+  }
+  return to.origin === from.origin && (to.protocol === "http:" || to.protocol === "https:") && (to.pathname !== from.pathname || to.search !== from.search);
+}
+
+let fullLoads = false;
+
+/**
+ * Once a newer build is known, the next link to another page loads it fully (the new build's code), instead of an
+ * in-app move that could ask for files the server no longer has.
+ */
+function loadFullyFromNowOn() {
+  if (fullLoads) return;
+  fullLoads = true;
+  document.addEventListener(
+    "click",
+    (e) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!(a instanceof HTMLAnchorElement) || !loadsFully(e, { href: a.href, target: a.target, download: a.hasAttribute("download") ? "1" : "" }, window.location.href)) return;
+      // Before the app's own handler (capture), which then leaves the click alone.
+      e.preventDefault();
+      window.location.assign(a.href);
+    },
+    true,
+  );
+}
+
 /**
  * "Update available": shown when the site has a newer version than the one this page was loaded with (a tab left open
  * across a deploy). A click loads the page again, fresh.
@@ -27,6 +64,7 @@ export function UpdateAvailable({ className }: { className?: string }) {
         if (!done && build && build !== LOADED) {
           done = true;
           setNewer(true);
+          loadFullyFromNowOn();
         }
       } catch {
         // Offline for a moment: the next check asks again.
