@@ -233,7 +233,7 @@ export function GuestPrompt() {
                   <LogIn className="size-5" />
                 </div>
                 <DialogTitle>You were signed out</DialogTitle>
-                <DialogDescription>Your password changed in another browser. Log in again to carry on.</DialogDescription>
+                <DialogDescription>Log in again to carry on where you left off.</DialogDescription>
               </DialogHeader>
               <DialogFooter className="gap-2 sm:justify-start">
                 <Button asChild>
