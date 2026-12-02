@@ -1,15 +1,16 @@
 "use client";
 
-import { Check, ChevronRight, ImagePlus, Library, Loader2, Palette, Upload, X } from "lucide-react";
+import { Check, ChevronRight, Loader2, Palette, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { FrameStage, type Frame } from "@/components/remove-object/frame-stage";
-import { fileToSlot, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import type { SlotValue } from "@/components/studio/media-slot";
 import { useOwnSetupPress } from "@/components/own-setup";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
 import { getModel } from "@/lib/catalog";
@@ -54,61 +55,8 @@ function useHandoff(take: (s: SlotValue) => void) {
 }
 
 function AddPhoto({ onPick }: { onPick: (v: SlotValue | null) => void }) {
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload();
-  const inputId = useId();
-  const take = (f: File | undefined) => {
-    if (!f || askFirst()) return;
-    if (kindOfFile(f) !== "image") return void toast("Photos only. Drop a picture here.");
-    void fileToSlot(f, onPick, "image");
-  };
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors",
-        over && "border-primary bg-brand-faint",
-      )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files?.[0]);
-      }}
-    >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{over ? <Upload className="size-5" /> : <ImagePlus className="size-5" />}</span>
-      <div>
-        <p className="text-[15px] font-medium">Add a photo</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">A look, a product, a room: anything with a colour to change</p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button size="lg" className="rounded-full" onClick={() => askFirst() || document.getElementById(inputId)?.click()}>
-          <Upload className="size-4" /> Upload
-        </Button>
-        <Popover open={picking} onOpenChange={setPicking}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="lg" className="rounded-full">
-              <Library className="size-4" /> From your Library
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-            <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-            {picking && (
-              <LibraryGrid
-                kinds={["image"]}
-                onPick={(v) => {
-                  onPick(v);
-                  setPicking(false);
-                }}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
+    <MediaDrop kind="image" value={null} onChange={onPick} title="Add a photo" hint="A look, a product, a room: anything with a colour to change" className="sm:py-10">
       <button
         type="button"
         onClick={() => onPick({ ref: "", preview: EXAMPLE, kind: "image", name: "recolor-example.jpg" })}
@@ -121,17 +69,7 @@ function AddPhoto({ onPick }: { onPick: (v: SlotValue | null) => void }) {
           <span className="block text-[12px] text-muted-foreground">Tap the dress, then pick a colour</span>
         </span>
       </button>
-      <input
-        id={inputId}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        hidden
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    </MediaDrop>
   );
 }
 
@@ -245,6 +183,8 @@ export function RecolorTool({ app }: { app: { name: string; description: string 
     setPhoto(v);
   }, []);
   useHandoff(take);
+  // A reload opens on the same photo.
+  useRememberInput(photo, { image: "image" });
 
   const example = photo?.preview === EXAMPLE && !photo.ref;
   const ready = photo && !photo.uploading && (photo.ref || example) ? photo : null;
