@@ -1,128 +1,44 @@
 "use client";
 
-import { ChevronRight, Film, ImagePlus, Library, Loader2, ScanFace, Upload, X } from "lucide-react";
+import { ChevronRight, Film, ImagePlus, Loader2, ScanFace, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { usePlayInView } from "@/components/body-double/use-play-in-view";
 import { Segmented } from "@/components/faceless/controls";
 import { useGenjutsuRun } from "@/components/genjutsu/hooks";
 import { OwnSetupChip, useOwnSetupPress } from "@/components/own-setup";
 import { Feed } from "@/components/studio/feed";
-import { fileToSlot, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import type { SlotValue } from "@/components/studio/media-slot";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { askToSignUp, useAskBeforeUpload, useGenerations, useIsGuest } from "@/lib/api";
 import { FIX_FACES, FIX_FACES_DEMO, FIX_FACES_STYLES, type FixFacesStyle, fixFacesBody } from "@/lib/catalog/fix-faces";
 import { pickFaceFrame } from "@/lib/fix-faces/face-frame";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
-import { cn } from "@/lib/utils";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 const SUBTITLE = "Soft or smeared faces in a video, redrawn sharp and true to the person, frame by frame. Add a photo of them, or let Fix Faces find the clearest face in your clip.";
 const EXAMPLE_NAME = "fix-faces-example.mp4";
 
-/** A clip or a photo: upload, from the Library, or (for the clip) the example. */
-function Picker({ kind, onPick, children }: { kind: "video" | "image"; onPick: (v: SlotValue) => void; children: (open: () => void, library: React.ReactNode) => React.ReactNode }) {
-  const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload();
-  const inputId = useId();
-  const take = (f: File | undefined) => {
-    if (!f || askFirst()) return;
-    if (kindOfFile(f) !== kind) return void toast(kind === "video" ? "A video file, please" : "A photo, please");
-    void fileToSlot(f, (v) => v && onPick(v), kind);
-  };
-  const library = (
-    <Popover open={picking} onOpenChange={setPicking}>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="rounded-full">
-          <Library className="size-4" /> From your Library
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-        <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-        {picking && (
-          <LibraryGrid
-            kinds={[kind]}
-            onPick={(v) => {
-              onPick(v);
-              setPicking(false);
-            }}
-          />
-        )}
-      </PopoverContent>
-    </Popover>
-  );
+/** The clip: upload, drop, paste, from the Library, a result dragged in, or the example. */
+function AddClip({ onPick }: { onPick: (v: SlotValue | null) => void }) {
   return (
-    <>
-      {children(() => askFirst() || document.getElementById(inputId)?.click(), library)}
-      <input
-        id={inputId}
-        type="file"
-        accept={kind === "video" ? "video/mp4,video/quicktime,video/webm" : "image/png,image/jpeg,image/webp"}
-        hidden
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </>
-  );
-}
-
-function AddClip({ onPick }: { onPick: (v: SlotValue) => void }) {
-  const [over, setOver] = useState(false);
-  const askFirst = useAskBeforeUpload();
-  return (
-    <Picker kind="video" onPick={onPick}>
-      {(open, library) => (
-        <div
-          className={cn(
-            "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors",
-            over && "border-primary bg-brand-faint",
-          )}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(false);
-            const f = e.dataTransfer.files?.[0];
-            if (!f || askFirst()) return;
-            if (kindOfFile(f) !== "video") return void toast("A video file, please");
-            void fileToSlot(f, (v) => v && onPick(v), "video");
-          }}
-        >
-          <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">
-            <Film className="size-5" />
-          </span>
-          <div>
-            <p className="text-[15px] font-medium">Add a video</p>
-            <p className="mt-1 text-[13px] text-muted-foreground">Up to {FIX_FACES.maxSeconds} seconds, one main person in view</p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <Button size="lg" className="rounded-full" onClick={open}>
-              <Upload className="size-4" /> Upload
-            </Button>
-            {library}
-          </div>
-          <button
-            type="button"
-            onClick={() => onPick({ ref: "", preview: FIX_FACES_DEMO.clip, kind: "video", name: EXAMPLE_NAME })}
-            className="mt-1 flex items-center gap-3 rounded-xl border bg-card p-1.5 pr-4 text-left outline-none transition hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <video src={FIX_FACES_DEMO.clip} muted playsInline preload="metadata" className="h-12 w-16 rounded-lg object-cover" />
-            <span className="block text-[13px] font-medium">Try it on this dance</span>
-          </button>
-        </div>
-      )}
-    </Picker>
+    <MediaDrop kind="video" value={null} onChange={onPick} icon={Film} title="Add a video" hint={`Up to ${FIX_FACES.maxSeconds} seconds, one main person in view`} className="sm:py-10">
+      <button
+        type="button"
+        onClick={() => onPick({ ref: "", preview: FIX_FACES_DEMO.clip, kind: "video", name: EXAMPLE_NAME })}
+        className="mt-1 flex items-center gap-3 rounded-xl border bg-card p-1.5 pr-4 text-left outline-none transition hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <video src={FIX_FACES_DEMO.clip} muted playsInline preload="metadata" className="h-12 w-16 rounded-lg object-cover" />
+        <span className="block text-[13px] font-medium">Try it on this dance</span>
+      </button>
+    </MediaDrop>
   );
 }
 
@@ -158,6 +74,9 @@ export function FixFacesTool({ app }: { app: { name: string; description: string
   const press = useOwnSetupPress();
   const askFirst = useAskBeforeUpload();
   const guest = useIsGuest();
+  // A reload opens on the same clip and face photo.
+  useRememberInput(clip, { video: "video" });
+  useRememberInput(photo, { image: "photo" });
 
   const example = !!clip && !clip.ref && clip.preview === FIX_FACES_DEMO.clip;
   const ready = clip && !clip.uploading && (clip.ref || example) ? clip : null;
@@ -288,21 +207,13 @@ export function FixFacesTool({ app }: { app: { name: string; description: string
                           : finding
                             ? `Finding the clearest face… ${finding.done}/${finding.total}`
                             : ""}
-                    <Picker kind="image" onPick={setPhoto}>
-                      {(open, library) => (
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <Button variant="outline" size="sm" className="rounded-full" onClick={open}>
-                            <ImagePlus className="size-4" /> {photo ? "Another photo" : "Use a photo"}
-                          </Button>
-                          {library}
-                          {photo && (
-                            <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setPhoto(null)}>
-                              From the clip
-                            </Button>
-                          )}
-                        </div>
+                    <MediaDrop layout="buttons" kind="image" value={null} onChange={setPhoto} title="Face to match" icon={ImagePlus} uploadLabel={photo ? "Another photo" : "Use a photo"} className="mt-1 gap-1">
+                      {photo && (
+                        <Button variant="ghost" size="sm" className="rounded-full pointer-coarse:h-11" onClick={() => setPhoto(null)}>
+                          From the clip
+                        </Button>
                       )}
-                    </Picker>
+                    </MediaDrop>
                   </div>
                 </div>
               </div>
