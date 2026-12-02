@@ -801,11 +801,23 @@ export function useGenerationActions() {
         return run(gs, (cur) => ({ pinnedAt: value ? (cur.pinnedAt ?? now) : null }), value ? "pin" : "unpin");
       },
       review: (gs: Generation[], review: ReviewStatus | null) => run(gs, { review }, "review", { review }),
+      /** Stop a queued or rendering run. False (its refusal said) when the server didn't. */
       cancel: async (g: Generation) => {
         local([g], { status: "canceled" });
-        await fetch(`/api/generations/${g.id}/cancel`, { method: "POST" });
-        refresh();
+        try {
+          const res = await fetch(`/api/generations/${encodeURIComponent(g.id)}/cancel`, { method: "POST" });
+          if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "It couldn't be canceled. Try again.");
+          return true;
+        } catch (e) {
+          toast.error((e as Error).message);
+          return false;
+        } finally {
+          refresh();
+        }
       },
+      /** Leave these out of every cached list for now (no request); `refresh` brings back what the server still has. */
+      hide: (ids: string[]) => ids.forEach((id) => applyEvent(qc, { type: "deleted", id })),
+      refresh,
     };
   }, [qc]);
 }
