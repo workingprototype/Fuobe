@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { GuestPrompt } from "@/components/guest-prompt";
+import { BackOnlineNotice } from "@/components/offline-pill";
 import { DeleteForGoodHost } from "@/components/studio/delete-for-good";
 import { AddKeyPrompt } from "@/components/keys/your-keys";
 import { CloudPanel } from "@/components/keys/cloud-panel";
@@ -19,6 +20,9 @@ const GuidedFixHost = dynamic(() => import("@/components/gpu/guided-fix").then((
 const ComputerRunnerHost = dynamic(() => import("@/components/gpu/computer-runner").then((m) => m.ComputerRunnerHost), { ssr: false });
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+
+/** Where toasts start: under the top bar and a phone's notch (--toast-top, globals.css). */
+const TOAST_TOP = "var(--toast-top)";
 
 /** Answers a retry can't change: signed out, not allowed, not there. */
 const NO_RETRY = new Set([401, 403, 404]);
@@ -56,8 +60,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={client}>
         <TooltipProvider delayDuration={300}>
           {children}
-          {/* Below the top bar on a desktop (56 px and a gap), near the top on a phone (its tabs are at the bottom). */}
-          <Toaster position="top-center" gap={8} offset={{ top: 68 }} mobileOffset={{ top: 12 }} />
+          {/* Just below the top bar from md; near the top on a phone (its tabs are at the bottom) and on pages without the bar. */}
+          <Toaster position="top-center" gap={8} offset={{ top: TOAST_TOP }} mobileOffset={{ top: TOAST_TOP }} />
+          <BackOnlineNotice />
           <GuestPrompt />
           <DeleteForGoodHost />
           <AddKeyPrompt />

@@ -387,6 +387,13 @@
 @utility h-content { height: var(--content-h); }
 @utility min-h-content { min-height: var(--content-h); }
 @utility max-h-content { max-height: var(--content-h); }
+/* Toasts start just under the top bar (pages without it: under the notch), with a gap. */
+:root { --toast-top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px) + 12px); }
+html:not(:has([data-top-bar])) { --toast-top: calc(env(safe-area-inset-top, 0px) + 12px); }
+/* A toast's close button: a 44 px target under a finger. */
+@media (pointer: coarse) {
+  [data-sonner-toast] [data-close-button]::after { content: ""; position: absolute; inset: -12px; }
+}
 @utility top-chrome { top: var(--chrome-top); }
 @utility bottom-chrome { bottom: var(--chrome-bottom); }
 /* A link to #section, and Tab moving down the page, stop clear of the bar and the tabs (focus is never hidden under them). */

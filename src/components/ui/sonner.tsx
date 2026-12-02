@@ -1,8 +1,20 @@
 "use client"
 
 import { useTheme } from "next-themes"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { toast, Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+
+/** How long an error toast stays (others keep sonner's 4 s): long enough to read why and press its button. */
+export const ERROR_TOAST_MS = 8000
+
+// Every toast.error in the app stays ERROR_TOAST_MS unless it sets its own duration (sonner has no per-type default).
+type ErrorToast = typeof toast.error & { longer?: true }
+if (!(toast.error as ErrorToast).longer) {
+  const plain = toast.error
+  const longer: ErrorToast = (message, data) => plain(message, { duration: ERROR_TOAST_MS, ...data })
+  longer.longer = true
+  toast.error = longer
+}
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
@@ -11,6 +23,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      closeButton
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />
@@ -40,6 +53,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         classNames: {
           toast: "cn-toast",
         },
+        closeButtonAriaLabel: "Dismiss",
       }}
       {...props}
     />
