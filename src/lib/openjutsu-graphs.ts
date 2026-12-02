@@ -235,6 +235,28 @@ export function promptThing(target: string): string {
     .join(", ");
 }
 
+/**
+ * H3's name for a thing that becomes another kind of thing. Named by its old kind ("the phone is replaced by a cup",
+ * "the phone is always a cup"), H3 drew the phone back in most frames; called "the object in his hand", the cup held.
+ */
+const ORIGINAL_ITEM = "the original item";
+
+/** Does the new look name each part's own kind ("the white shirt" -> "a tailored navy linen shirt")? */
+export function sameKind(target: string, becomes: string): boolean {
+  const words = new Set((becomes.toLowerCase().match(/\p{L}+/gu) ?? []).flatMap((w) => [w, w.replace(/s$/, "")]));
+  const parts = objectTargets(target);
+  return (
+    parts.length > 0 &&
+    parts.every((p) => {
+      const head = p.toLowerCase().match(/\p{L}+/gu)?.at(-1);
+      return !!head && (words.has(head) || words.has(head.replace(/s$/, "")));
+    })
+  );
+}
+
+/** Change it into another kind of thing (or a kind not known: no words, or only a picture), without the old outline. */
+const otherKind = (s: SceneEditSettings) => s.action === "change" && !s.keepShape && !sameKind(s.target, s.becomes);
+
 /** The thing as the Object Swap Plan names it in its shot-list instruction ("Never mention the phone."). */
 function planThing(target: string): string {
   const parts = target.split(",").map((p) => p.split(/\s+/).filter(Boolean).join(" ").replace(/^(?:the|a|an)\s+/i, "")).filter(Boolean);
@@ -297,9 +319,10 @@ const PAINT_NAME_TRIM = "^[\\s\"']+|[\\s\"'.]+$";
 /** The picture describer names only what is copied from the picture, about 20 more words for each thing. */
 function sceneDescriber(s: SceneEditSettings) {
   const background = s.action === "background";
-  const targets = objectTargets(s.target);
-  // Paint with no words: the thing is named on the worker, after this prompt is written.
-  const things = background ? ["place (the setting, its lighting and what is around)"] : targets.length ? targets : ["main subject"];
+  const targets = objectTargets(s.target).map((t) => t.replace(/^(?:the|a|an)\s+/i, ""));
+  // Paint with no words (named on the worker, after this prompt is written), or a picture of another kind of thing
+  // (a cup for a phone): the picture's main subject.
+  const things = background ? ["place (the setting, its lighting and what is around)"] : targets.length && !otherKind(s) ? targets : ["main subject"];
   const named = things.length === 1 ? things[0] : `${things.slice(0, -1).join(", ")} and the ${things.at(-1)}`;
   const words = 30 + 20 * things.length;
   return {
@@ -406,9 +429,20 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
   const most = s.biggestOnly ? Math.max(1, objectTargets(s.target).length) : 0;
   for (const title of ["Tracked area", "Tracked area, tight (for the grey shape)"]) graph[id(title)].inputs.max_people = most;
   graph[id("SAM: what to change")].inputs.text = s.target;
-  // H3 reads the thing without its old look; SAM above still finds it by it.
-  const named = s.action === "change" ? promptThing(s.target) : s.target;
+  // H3 reads the thing without its old look, or by no kind at all when it becomes another kind; SAM above still finds
+  // it by its own words.
+  const other = otherKind(s);
+  const named = s.action !== "change" ? s.target : other ? ORIGINAL_ITEM : promptThing(s.target);
   Object.assign(plan, { mode: s.action, target: named, change_to: s.becomes, keep_outline: s.keepShape, seed: s.seed, clip_seconds: CLIP_SECONDS, resolution: s.resolution });
+  // The shot list still keeps the old thing out by its own name (it reads the source frames, where it is).
+  if (other && objectTargets(s.target).length) {
+    graph.never_old = {
+      class_type: "StringReplace",
+      inputs: { string: [id(SCENE_PLAN), 4], find: `Never mention ${planThing(ORIGINAL_ITEM)}.`, replace: `Never mention ${planThing(s.target)}.` },
+      _meta: { title: "Shot list: the old thing by its own name" },
+    };
+    graph[id("Find this clip's cuts")].inputs.shot_prompt = ["never_old", 0];
+  }
   // Paint with no words: Qwen3-VL names what the paint covers on its frame, and SAM and the plan both use that name.
   const box = s.action === "change" && !objectTargets(s.target).length && s.paint?.length ? paintBox(s.paint[0]) : undefined;
   if (box) {
@@ -425,7 +459,8 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
       _meta: { title: "The painted thing's name" },
     };
     graph[id("SAM: what to change")].inputs.text = ["paint_name", 0];
-    plan.target = ["paint_name", 0];
+    // Keep shape keeps the kind, so the plan may name it; otherwise the plan already reads "the original item".
+    if (!other) plan.target = ["paint_name", 0];
   }
   if (s.action === "change" && s.paint?.length) {
     const paint = JSON.stringify(s.paint);

@@ -28,6 +28,7 @@ import {
   pruneGroupSwap,
   pruneSceneEdit,
   promptThing,
+  sameKind,
   RELIGHT_PROMPT,
   SCENE_PLAN,
   rolesText,
@@ -102,7 +103,8 @@ describe("Scene edit's graph", () => {
     const ref = byTitle(g, "Reference Conditioning").inputs;
     expect(ref["ref_images.ref_image_0"]).toBeDefined();
     expect(ref["ref_videos.ref_video_0"]).toBeUndefined();
-    expect(byTitle(g, "Object Swap Plan (what to change)").inputs).toMatchObject({ mode: "change", target: "her coat", change_to: "a crimson velvet tailored blazer", seed: 3 });
+    // A coat that becomes a blazer is another kind of thing: H3 reads no old kind (see below).
+    expect(byTitle(g, "Object Swap Plan (what to change)").inputs).toMatchObject({ mode: "change", target: "the original item", change_to: "a crimson velvet tailored blazer", seed: 3 });
     expect(byTitle(g, "SAM: what to change").inputs.text).toBe("her coat");
     expect(danglingLinks(g)).toEqual([]);
     expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "change", keepShape: true }), "Reference Conditioning").inputs["ref_videos.ref_video_0"]).toBeDefined();
@@ -156,6 +158,30 @@ describe("Scene edit's graph", () => {
     expect(titles(c)).not.toContain("The grey reference gives only the camera's movement");
   });
 
+  it("a thing that becomes another kind is named by no kind in H3's plan; the shot list still keeps the old one out", () => {
+    expect(sameKind("the white shirt", "a tailored navy linen shirt")).toBe(true);
+    expect(sameKind("the sneakers", "chunky white sneaker")).toBe(true);
+    expect(sameKind("the phone", "a small glossy cream ceramic espresso cup")).toBe(false);
+    expect(sameKind("the shirt, the shoes", "a linen shirt")).toBe(false);
+    expect(sameKind("", "a cup")).toBe(false);
+    const cup = { ...base, action: "change" as const, target: "the phone", becomes: "a small glossy cream ceramic espresso cup" };
+    const g = pruneSceneEdit(graph(W.scene), cup);
+    expect(byTitle(g, "SAM: what to change").inputs.text).toBe("the phone");
+    expect(byTitle(g, "Object Swap Plan (what to change)").inputs.target).toBe("the original item");
+    const never = byTitle(g, "Shot list: the old thing by its own name");
+    expect(never.inputs).toMatchObject({ find: "Never mention the original item.", replace: "Never mention the phone." });
+    expect(byTitle(g, "Find this clip's cuts").inputs.shot_prompt).toEqual([Object.keys(g).find((key) => g[key] === never), 0]);
+    // The picture shows the new thing: the describer reads its main subject, not "the phone".
+    expect(byTitle(g, "Describe picture 1").inputs.prompt).toMatch(/^Describe the main subject in this picture/);
+    expect(danglingLinks(g)).toEqual([]);
+    // Keep shape keeps the kind; a shirt that stays a shirt keeps its name (without its old colour).
+    const kept = pruneSceneEdit(graph(W.scene), { ...cup, keepShape: true });
+    expect(byTitle(kept, "Object Swap Plan (what to change)").inputs.target).toBe("the phone");
+    expect(titles(kept)).not.toContain("Shot list: the old thing by its own name");
+    const shirt = pruneSceneEdit(graph(W.scene), { ...base, action: "change", target: "the white shirt", becomes: "a tailored navy linen shirt" });
+    expect(byTitle(shirt, "Describe picture 1").inputs.prompt).toMatch(/^Describe the white shirt in this picture/);
+  });
+
   it("every action passes a worker's checks (a worker refuses any value outside the catalog's rules)", () => {
     for (const o of [{ action: "change" as const }, { action: "change" as const, keepShape: true }, { action: "remove" as const, target: "the phone" }, { action: "background" as const, target: "the people", edge: "loose" as const }]) {
       const g = pruneSceneEdit(graph(W.scene), { ...base, ...o });
@@ -207,7 +233,9 @@ describe("Scene edit's graph", () => {
       const nameKey = Object.keys(g).find((key) => g[key]._meta?.title === "The painted thing's name")!;
       expect(g[nameKey].class_type).toBe("RegexReplace");
       expect(byTitle(g, "SAM: what to change").inputs.text).toEqual([nameKey, 0]);
-      expect(byTitle(g, "Object Swap Plan (what to change)").inputs.target).toEqual([nameKey, 0]);
+      // Without Keep shape the plan names no kind (the name could be the old kind); with it, the plan reads the name.
+      expect(byTitle(g, "Object Swap Plan (what to change)").inputs.target).toBe("the original item");
+      expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, picture, action: "change", target: "", keepShape: true, paint: [k] }), "Object Swap Plan (what to change)").inputs.target).toEqual([nameKey, 0]);
       const ask = byTitle(g, "Name the painted thing (Qwen3-VL)").inputs;
       expect(ask.prompt).toContain("[371, 330, 605, 538]");
       expect(ask.prompt).not.toMatch(/[{}]/);
