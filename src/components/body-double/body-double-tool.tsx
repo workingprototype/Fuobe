@@ -1,9 +1,9 @@
 "use client";
 
-import { Box, ChevronRight, Download, Film, ImagePlus, Loader2, PersonStanding, X } from "lucide-react";
+import { Box, ChevronRight, Columns2, Film, ImagePlus, Loader2, PersonStanding, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/faceless/controls";
@@ -12,12 +12,15 @@ import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import type { SlotValue } from "@/components/studio/media-slot";
 import { ModelViewer } from "@/components/studio/result-media";
+import { CompareSlider } from "@/components/studio/compare-slider";
+import { TileActions } from "@/components/studio/result-actions";
 import { useOwnSetupPress } from "@/components/own-setup";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
 import { askToSignUp, useAskBeforeUpload, useCreateGeneration, useGenerations, useIsGuest } from "@/lib/api";
 import { getModel } from "@/lib/catalog";
 import { BODY_DOUBLE, BODY_DOUBLE_DEMOS, BODY_LOOKS, type BodyLookId, bodyDoubleRequest, bodyDoubleSample, bodyLook } from "@/lib/catalog/body-double";
 import type { Generation, GenerationRequest, OutputFile } from "@/lib/catalog/types";
+import { compareSource } from "@/lib/compare-source";
 import { downloadHref } from "@/lib/library";
 import { fileNameOf } from "@/lib/media-drop";
 import { toastError } from "@/lib/refusals";
@@ -316,6 +319,12 @@ function BodyResult({ g }: { g: Generation }) {
   const pose = done ? g.outputs.find((o) => o.meta?.role === "pose") : undefined;
   const look = bodyLook(g.request.presetOptions?.look);
   const shown: OutputFile | undefined = view === "pose" ? pose : over;
+  // The bodies drawn over a photo can be compared with the photo (compare-source.ts says which runs can).
+  const from = over ? compareSource(g, over) : undefined;
+  const [comparing, setComparing] = useState(false);
+  const canCompare = !!from;
+  const ctx = useMemo(() => ({ compare: canCompare }), [canCompare]);
+  const opts = useMemo(() => ({ onCompare: () => (setView("over"), setComparing((v) => !v)) }), []);
   return (
     <article className="space-y-2 rounded-2xl border bg-background p-2.5 shadow-soft">
       <div className="flex items-center gap-2 px-0.5">
@@ -338,6 +347,10 @@ function BodyResult({ g }: { g: Generation }) {
       {done && view === "3d" && body ? (
         <div className="aspect-[4/5] overflow-hidden rounded-xl bg-media">
           <ModelViewer output={body} g={g} />
+        </div>
+      ) : done && view === "over" && comparing && from && over ? (
+        <div className="aspect-[4/5] overflow-hidden rounded-xl bg-media">
+          <CompareSlider before={from.url} after={over.url} alt="The bodies over the photo" fill />
         </div>
       ) : done && shown ? (
         <div className="overflow-hidden rounded-xl bg-media">
@@ -362,24 +375,23 @@ function BodyResult({ g }: { g: Generation }) {
           )}
         </div>
       )}
+      {done && over && <TileActions g={g} index={g.outputs.indexOf(over)} ctx={ctx} opts={opts} tone="surface" className="rounded-full bg-muted p-0.5" />}
       {done && (
         <div className="flex flex-wrap gap-1.5">
-          {over && (
-            <Button variant="outline" size="sm" className="rounded-full" asChild>
-              <a href={downloadHref(over.url, clip ? "body-double.mp4" : "body-double.png")} download>
-                <Download className="size-3.5" /> {clip ? "Video" : "Picture"}
-              </a>
+          {from && view === "over" && (
+            <Button variant={comparing ? "secondary" : "outline"} size="sm" className="rounded-full pointer-coarse:h-11" aria-pressed={comparing} onClick={() => setComparing((v) => !v)}>
+              <Columns2 className="size-3.5" /> Compare
             </Button>
           )}
           {body && (
-            <Button variant="outline" size="sm" className="rounded-full" asChild>
+            <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" asChild>
               <a href={downloadHref(body.url, clip ? "body-double-motion.glb" : "body-double.glb")} download>
                 <Box className="size-3.5" /> 3D body (GLB)
               </a>
             </Button>
           )}
           {pose && (
-            <Button variant="outline" size="sm" className="rounded-full" asChild>
+            <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" asChild>
               <a href={downloadHref(pose.url, clip ? "body-double-pose.mp4" : "body-double-pose.png")} download>
                 <PersonStanding className="size-3.5" /> Pose
               </a>
