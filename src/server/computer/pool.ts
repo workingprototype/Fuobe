@@ -17,6 +17,7 @@ import { db } from "../db";
 import { indexKey, loadIndex } from "../gpu/index-file";
 import { hostedRunsOn } from "../hosted-switch";
 import { heldView } from "../pool-holds";
+import { sizeGrowth, usualWork, workOf, type LaneBench } from "./bench";
 import { catalogVersion } from "./catalog-version";
 import { cleanFacts, dropProgress, endTask, json, logWorkerJob, noteCold, noteProgress, noteStage, setPoolClocks, setPoolGiveBack, setPoolLost, setPoolOutOfMemory, setPoolWorkerTrouble, setTask, stageOf, takeTask, taskById, taskCold, taskProgress, jobNowOf, type JobNow, type TaskRow, type TroubleKind } from "./tasks";
 import { queueSettings, runCeilingMs } from "../queue-settings";
@@ -111,15 +112,27 @@ export const STALL_MS = 10 * 60_000;
  */
 export const stallLimitMs = (lane?: string | null) => Math.min(STALL_MS, runCeilingMs(lane));
 /**
- * The run limit of one attempt: 3 × the lane's p90 on that worker plus its model load, at least 10 minutes, and never
+ * The run limit of one attempt: 3 × the lane's p90 on that worker × how many times larger the job is than the jobs
+ * that p90 was measured on (`growth`: sizeGrowth, 1 at least), plus its model load, at least 10 minutes, and never
  * past the lane's run ceiling (queue-settings.ts; 45 minutes unless the owner sets another). With no p90 yet (a new
  * worker, a new lane), the ceiling: a first long job finishes.
  */
-export const runLimitMs = (p90?: number | null, lane?: string | null, loadMs?: number | null) => {
+export const runLimitMs = (p90?: number | null, lane?: string | null, loadMs?: number | null, growth = 1) => {
   const ceiling = runCeilingMs(lane);
   if (!p90 || p90 <= 0) return ceiling;
-  return Math.min(ceiling, Math.max(10 * 60_000, 3 * p90 + Math.max(0, loadMs ?? 0)));
+  return Math.min(ceiling, Math.max(10 * 60_000, 3 * p90 * Math.max(1, growth || 1) + Math.max(0, loadMs ?? 0)));
 };
+/** A task's size as its needs say (none: it says none). */
+const sizeOfTask = (t: Pick<TaskRow, "needs_json">) => json<Needs | null>(t.needs_json, null)?.size;
+/**
+ * The run limit of a task's attempt on this worker: the lane's run ceiling for a finishing job and for a task given back
+ * once for running past its limit, else runLimitMs with the worker's own times for the lane and the job's size.
+ */
+function taskRunLimitMs(t: TaskRow, w: WorkerRow): number {
+  if (t.finish_json || runLimitedOf(t)) return runCeilingMs(t.lane);
+  const bench = t.lane ? benchOf(w)[t.lane] : undefined;
+  return runLimitMs(bench?.p90Ms, t.lane, bench?.loadMs, sizeGrowth(sizeOfTask(t), bench));
+}
 /**
  * A task's class as a number, in the order workers serve them: people's paid runs (0), then their free runs (1), then
  * the owner's own jobs (2). A task from before classes had none: the owner's (no account) is the owner's class.
@@ -244,7 +257,7 @@ export function inventoryOf(w: Pick<WorkerRow, "id" | "inventory_json" | "invent
   return inv;
 }
 const hoursOf = (w: WorkerRow): Hours | null => parseHours(json<unknown>(w.hours_json, null));
-const benchOf = (w: WorkerRow) => json<Record<string, { medianMs?: number; p90Ms?: number; loadMs?: number; peakVramBytes?: number }>>(w.bench_json, {});
+const benchOf = (w: WorkerRow) => json<Record<string, LaneBench>>(w.bench_json, {});
 /** What its PC may ever run, as its last beat said (null: no ceiling of its own). */
 export const ceilingOf = (w: Pick<WorkerRow, "ceiling_json">): Ceiling | null => (w.ceiling_json ? cleanCeiling(json<unknown>(w.ceiling_json, {})) : null);
 /**
@@ -995,7 +1008,6 @@ function noteAsked(w: WorkerRow, answer: "found" | "nothing" | "blocked", words:
 
 function claimed(t: TaskRow, w: WorkerRow, device: string, now: number): ClaimedTask {
   const needs = json<Needs | null>(t.needs_json, null);
-  const bench = t.lane ? benchOf(w)[t.lane] : undefined;
   // A workflow with model variants: the files this worker runs it with, chosen when it takes the task from the line and
   // kept on the task (extra_json.variant), so a worker that lost track of its task gets the same files again.
   const { preempted, variant: lastVariant, streamed: lastStreamed, ...extra } = json<Record<string, unknown>>(t.extra_json, {});
@@ -1029,9 +1041,10 @@ function claimed(t: TaskRow, w: WorkerRow, device: string, now: number): Claimed
   if (t.state === "waiting" && t.pools && t.slot !== "cpu" && !t.finish_json && !!t.lane && w.warm_lane !== t.lane) noteCold(t.id, now);
   if (t.state === "waiting") noteStage(t.id, now, { slot: device.endsWith("-cpu") ? "cpu" : "gpu" }, true);
   // A job given back once for running past its limit gets the whole run ceiling on its next try (a lane's times may
-  // come from shorter jobs than this one); past that, it fails. Light CPU work has the same limits in either slot. A
-  // finishing job has its lane's run ceiling (queue-settings.ts, the owner's to set).
-  const limit = t.finish_json || runLimitedOf(t) ? runCeilingMs(t.lane) : runLimitMs(bench?.p90Ms, t.lane, bench?.loadMs);
+  // come from shorter jobs than this one); past that, it fails. A larger job than the ones the lane's times come from
+  // gets a longer limit (taskRunLimitMs). Light CPU work has the same limits in either slot. A finishing job has its
+  // lane's run ceiling (queue-settings.ts, the owner's to set).
+  const limit = taskRunLimitMs(t, w);
   const stall = Math.min(stallLimitMs(t.lane), limit);
   // A variant's files: the owner's graph gets them in its model slots here; a job ticket names the variant and its files,
   // and the worker composes the graph with them, as its own catalog defines the variant (src/lib/ticket-compose.ts).
@@ -1279,6 +1292,61 @@ function beforeWindowEnds(t: TaskRow, w: WorkerRow, now: number): boolean {
 }
 
 /**
+ * How long a task should take on this worker for its size: the lane's median there × how many times larger the job is
+ * than the jobs that median was measured on (sizeGrowth). `sized`: only when the sizes of those jobs are known
+ * (usualWork), so two workers' times compare the same job. Null: no times for the lane there (with `sized`, or no sizes).
+ */
+function sizedEstOn(t: Pick<TaskRow, "lane" | "needs_json">, w: WorkerRow, sized = false): number | null {
+  const b = t.lane ? benchOf(w)[t.lane] : undefined;
+  if (!b?.medianMs || b.medianMs <= 0 || (sized && usualWork(b) === null)) return null;
+  return b.medianMs * sizeGrowth(sizeOfTask(t), b);
+}
+
+/**
+ * A GPU job this worker leaves for a quicker one (pure but for what it reads of the other workers, once for each look):
+ * another worker that may run it (fitsSlot, its delays aside; on now, nothing holding it back, never one that tried the
+ * task before, its own controls taking it, its hours lasting until it would be done) and is quicker at it (sizedEstOn
+ * with the sizes of both workers' runs known):
+ *
+ * 1. This worker couldn't finish it within the run limit it would have (taskRunLimitMs, the lane's run ceiling at
+ *    most): it is left for any quicker worker, however long that one is busy.
+ * 2. Else, when the other worker would have it done in half the time or less, what is left of the job it is running
+ *    now counted: it is left for that one.
+ *
+ * A worker that is the only one able to run a job, or the quickest of them, takes it. A job with no size, or with no
+ * known times for its lane here, is taken as before.
+ */
+function quickerElsewhere(w: WorkerRow, now: number): (t: TaskRow) => boolean {
+  let others: { x: WorkerRow; c: LineControls; busyMs: number }[] | undefined;
+  const look = () => {
+    const on = poolWorkers().filter((x) => x.id !== w.id && eligible(x, now) && !x.holding_json && !(x.local_why ?? "").startsWith("waiting-for-yield"));
+    if (!on.length) return [];
+    const held = db().prepare(`SELECT ${LINE_COLS}, device FROM relay_tasks WHERE pools IS NOT NULL AND state IN ('sending','queued','running','collecting') AND worker_id IS NOT NULL`).all() as TaskRow[];
+    return on.map((x) => {
+      const job = held.find((h) => h.worker_id === x.id && h.device === slotDevice(x, "gpu"));
+      const left = job ? (sizedEstOn(job, x) ?? job.est_ms ?? 0) - (now - (job.claimed_at ?? now)) : 0;
+      return { x, c: controlsOf(x, now), busyMs: Math.max(0, left) };
+    });
+  };
+  return (t) => {
+    if (!t.lane || t.finish_json || t.slot === "cpu" || t.only_worker || !workOf(sizeOfTask(t))) return false;
+    const mine = sizedEstOn(t, w, true);
+    if (!mine) return false;
+    const cant = mine > taskRunLimitMs(t, w);
+    others ??= look();
+    if (!others.length) return false;
+    const tried = json<string[]>(t.tried_json, []);
+    return others.some(({ x, c, busyMs }) => {
+      const theirs = sizedEstOn(t, x, true);
+      if (!theirs || theirs >= mine || (!cant && busyMs + theirs > mine / 2) || tried.includes(x.id)) return false;
+      const ends = hoursAt(hoursOf(x), now).endsAt;
+      if (ends !== null && now + busyMs + theirs > ends) return false;
+      return slotFor(t, x) === "gpu" && fitsSlot({ ...t, created_at: 0 }, x, now, "gpu") && !taskControl(t, classRank(t), c, x.id).out;
+    });
+  };
+}
+
+/**
  * The best task this worker may run, in the line's order for it (smartLine, with its own estimates). People's runs
  * always come first, and a warm lane never makes a person wait: while any person's run waits that this worker can take,
  * it takes the best of them. A run that failed once has its last try only when the line is free (secondTryGate). Best
@@ -1296,8 +1364,10 @@ function pick(w: WorkerRow, now: number, slot: WorkerSlot = "gpu", leave?: Reado
   const rows = lineRows("*", `pools IS NOT NULL AND state = 'waiting' AND stop = 0 AND INSTR(',' || pools || ',', ?) > 0 ${slotWhere(w, slot)}`, [`,${w.pool},`], c, LOOK_AT);
   const looked = rows.length;
   const second = secondTryGate(w.pool, slotWhere(w, slot), c, now);
+  // A big job goes to a quicker worker that may run it (quickerElsewhere).
+  const quicker = slot === "gpu" ? quickerElsewhere(w, now) : null;
   const ok = controlledOrder(rows, c, { now, worker: w, workers: [w] }).filter(
-    (t) => !leave?.has(t.id) && fitsSlot(t, w, now, slot) && retryOk(t, w, now) && beforeWindowEnds(t, w, now) && (!also || also(t)) && second(t),
+    (t) => !leave?.has(t.id) && fitsSlot(t, w, now, slot) && retryOk(t, w, now) && beforeWindowEnds(t, w, now) && (!also || also(t)) && second(t) && !quicker?.(t),
   );
   if (!ok.length) return { task: null, looked };
   const only = slot === "gpu" ? onlyHere(w, ok, c, now) : null;

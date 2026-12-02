@@ -27,6 +27,7 @@ const { lanesFor, needsOf, laneOf } = lanesModule;
 const { loadIndex } = await import("@/server/gpu/index-file");
 const { QUEUE_DEFAULTS, queueSettings, runCeilingMs, saveQueueSettings } = await import("@/server/queue-settings");
 const { META_BATCH_HISTORY } = await import("@/lib/relay");
+const bench = await import("@/server/computer/bench");
 
 const LANE_A = "aaaaaaaaaaaa";
 const LANE_B = "bbbbbbbbbbbb";
@@ -61,7 +62,7 @@ function beat(w: W, local: { paused?: boolean; why?: string | null } = {}, runni
 const claim = (w: W, running: string[] = []) => pool.workerClaim(row(w), running, clock);
 
 let gens = 0;
-function task(o: { lane?: string; workflow?: string; minVram?: number; rankAgoMs?: number; estMs?: number; notAfter?: number; account?: string } = {}) {
+function task(o: { lane?: string; workflow?: string; minVram?: number; rankAgoMs?: number; estMs?: number; notAfter?: number; account?: string; size?: { megapixels: number; seconds: number; outputs: number } } = {}) {
   const gid = `gen-${++gens}`;
   db()
     .prepare("INSERT INTO generations (id, feature, model_id, engine, provider, op, kind, status, request_json, outputs_json, created_at, updated_at) VALUES (?, 'image', 'm', 'open', 'comfyui', 't2i', 'image', 'queued', '{}', '[]', ?, ?)")
@@ -71,7 +72,7 @@ function task(o: { lane?: string; workflow?: string; minVram?: number; rankAgoMs
     principal: "owner",
     generationId: gid,
     graph: { "1": { class_type: "SaveImage", inputs: { filename_prefix: "x" } } },
-    pool: { pools: ["pool"], account: o.account, rankAt: created, lane: o.lane ?? LANE_A, needs: { workflowId: o.workflow ?? "wf-a", files: [], packs: [], minVramBytes: o.minVram ?? 0 }, estMs: o.estMs, notAfter: o.notAfter },
+    pool: { pools: ["pool"], account: o.account, rankAt: created, lane: o.lane ?? LANE_A, needs: { workflowId: o.workflow ?? "wf-a", files: [], packs: [], minVramBytes: o.minVram ?? 0, ...(o.size && { size: o.size }) }, estMs: o.estMs, notAfter: o.notAfter },
   });
   db().prepare("UPDATE relay_tasks SET created_at = ? WHERE id = ?").run(created, t.id);
   return t.id;
@@ -1240,6 +1241,146 @@ describe("a worker's own reports: giving a job back, its execution time, the inp
     const t = pool.workerClaim(row(w), [], clock)!;
     expect(t.id).toBe(id);
     expect(t.runLimitMs).toBe(15 * MIN);
+  });
+
+  // Sizes: a 5 s clip at 720p, a 15 s clip at 1080p (6.75 times its work), a 10 s clip at 720p (twice).
+  const P720_5 = { megapixels: 0.9216, seconds: 5, outputs: 1 };
+  const P1080_15 = { megapixels: 2.0736, seconds: 15, outputs: 1 };
+  const P720_10 = { megapixels: 0.9216, seconds: 10, outputs: 1 };
+  /** A worker's times for LANE_A, measured on `runs` jobs of this size. */
+  const timesOn = (w: W, medianMs: number, p90Ms: number, size: typeof P720_5 | null, runs = 5) =>
+    db()
+      .prepare("UPDATE relay_workers SET bench_json = ? WHERE id = ?")
+      .run(JSON.stringify({ [LANE_A]: { medianMs, p90Ms, runs: Array(runs).fill(medianMs), ...(size && { works: Array(runs).fill(bench.workOf(size)) }) } }), w.id);
+
+  it("a job's size: megapixels × seconds × results; the usual size of a lane's runs once three or more have one; how much larger a job is", () => {
+    expect(bench.workOf(null)).toBeNull();
+    expect(bench.workOf({ megapixels: 0, seconds: 0, outputs: 1 })).toBeNull();
+    expect(bench.workOf({ megapixels: 2, seconds: 0, outputs: 4 })).toBe(8);
+    expect(bench.workOf({ megapixels: 2, seconds: 10, outputs: 1 })).toBe(20);
+    expect(bench.workOf({ megapixels: 0, seconds: 30, outputs: 1 })).toBe(7.5);
+    expect(bench.usualWork(undefined)).toBeNull();
+    expect(bench.usualWork({ runs: [1, 2, 3], works: [null, 4, 5] })).toBeNull();
+    expect(bench.usualWork({ runs: [1, 2, 3, 4], works: [null, 4, 5, 6] })).toBe(5);
+    // Sizes of runs no longer kept don't count.
+    expect(bench.usualWork({ runs: [1, 2], works: [4, 5, 6, 7] })).toBeNull();
+    // Measured on 720p 5 s clips: a 1080p 15 s clip is 6.75 times larger; a smaller job is never less than 1.
+    const usual = { runs: [1, 2, 3], works: [4.608, 4.608, 4.608] };
+    expect(bench.sizeGrowth(P1080_15, usual)).toBeCloseTo(6.75);
+    expect(bench.sizeGrowth({ megapixels: 0.41, seconds: 5, outputs: 1 }, usual)).toBe(1);
+    expect(bench.sizeGrowth(undefined, usual)).toBe(1);
+    // No sizes kept yet: a 5 s clip at 720p stands for the lane's runs (a 1-megapixel picture for pictures).
+    expect(bench.sizeGrowth(P1080_15, { runs: [1, 2, 3] })).toBeCloseTo(6.75);
+    expect(bench.sizeGrowth({ megapixels: 4, seconds: 0, outputs: 2 }, { runs: [1] })).toBe(8);
+  });
+
+  it("a finished job's size is kept beside its time; runs from before sizes were have none", () => {
+    const w = worker("sizes");
+    db().prepare("UPDATE relay_workers SET bench_json = ? WHERE id = ?").run(JSON.stringify({ [LANE_A]: { runs: [60_000, 70_000], medianMs: 70_000, p90Ms: 70_000 } }), w.id);
+    const done = (size: typeof P720_5 | null, ms: number) =>
+      bench.noteFinished({ worker_id: w.id, lane: LANE_A, started_at: clock - ms, sent_at: null, needs_json: JSON.stringify({ workflowId: "wf-a", ...(size && { size }) }) }, clock);
+    done(P720_5, 80_000);
+    done(null, 90_000);
+    const lane = () => JSON.parse(row(w).bench_json ?? "{}")[LANE_A];
+    expect(lane()).toMatchObject({ runs: [60_000, 70_000, 80_000, 90_000], works: [null, null, bench.workOf(P720_5), null] });
+    // Only the last 20 runs are kept, and their sizes with them.
+    for (let i = 0; i < 20; i++) done(P720_10, 100_000);
+    expect(lane().runs).toHaveLength(20);
+    expect(lane().works).toEqual(Array(20).fill(bench.workOf(P720_10)));
+  });
+
+  it("a job's run limit grows with its size against the jobs its lane's times come from, never past the run ceiling", () => {
+    expect(pool.runLimitMs(2 * MIN, "small", 0, 4)).toBe(24 * MIN);
+    expect(pool.runLimitMs(2 * MIN, "small", 1 * MIN, 2)).toBe(13 * MIN);
+    expect(pool.runLimitMs(2 * MIN, "small", 0, 0.5)).toBe(10 * MIN);
+    expect(pool.runLimitMs(8 * MIN, "small", 0, 66)).toBe(45 * MIN);
+    clock = Date.now();
+    const w = worker("sized-limit");
+    // Its times come from 5 s clips at 720p: p90 3 minutes.
+    timesOn(w, 2 * MIN, 3 * MIN, P720_5);
+    const usual = task({ size: P720_5 });
+    expect(pool.workerClaim(row(w), [], clock)).toMatchObject({ id: usual, runLimitMs: 10 * MIN });
+    tasks.setTask(usual, { state: "canceled" });
+    // A 10 s clip at 720p: twice the work, twice 3 × p90.
+    const twice = task({ size: P720_10 });
+    expect(pool.workerClaim(row(w), [], clock)).toMatchObject({ id: twice, runLimitMs: 18 * MIN });
+    tasks.setTask(twice, { state: "canceled" });
+    // 1080p 15 s: past the ceiling, so the ceiling.
+    const big = task({ size: P1080_15 });
+    expect(pool.workerClaim(row(w), [], clock)).toMatchObject({ id: big, runLimitMs: runCeilingMs(LANE_A) });
+    tasks.setTask(big, { state: "canceled" });
+    // Its times from before sizes were kept stand for 5 s clips at 720p.
+    timesOn(w, 2 * MIN, 3 * MIN, null);
+    const before = task({ size: P720_10 });
+    expect(pool.workerClaim(row(w), [], clock)).toMatchObject({ id: before, runLimitMs: 18 * MIN });
+  });
+
+  describe("a big job goes to a quicker worker", () => {
+    /** A small card that runs 720p 5 s clips in 4 minutes, and a big one that runs 1080p 15 s clips in 3. */
+    function pair() {
+      clock = Date.now();
+      const small = worker("small card");
+      const big = worker("big card");
+      timesOn(small, 4 * MIN, 5 * MIN, P720_5);
+      timesOn(big, 3 * MIN, 4 * MIN, P1080_15);
+      return { small, big };
+    }
+
+    it("a worker leaves a job for one that would have it done in half the time; with the quicker one busy for long, it takes it", () => {
+      const { small, big } = pair();
+      // 1080p 15 s: about 27 minutes on the small card, 3 on the big one.
+      const id = task({ size: P1080_15 });
+      expect(claim(small)).toBeNull();
+      expect(row(small).asked_words).toMatch(/none it can run now/);
+      expect(claim(big)?.id).toBe(id);
+      // A job of the usual size of the small card goes to whoever asks first.
+      const usual = task({ size: P720_5 });
+      expect(claim(small)?.id).toBe(usual);
+      for (const x of [id, usual]) tasks.setTask(x, { state: "canceled" });
+      // The big card is busy for about 15 more minutes (a 1080p 15 s job with 5 results): 15 + 3 is more than half of 27.
+      const long = task({ size: { ...P1080_15, outputs: 5 } });
+      expect(claim(big)?.id).toBe(long);
+      const next = task({ size: P1080_15 });
+      expect(claim(small)?.id).toBe(next);
+    });
+
+    it("a job a worker couldn't finish within its run limit is left for a quicker one however long that one is busy; the only able worker takes it", () => {
+      const { small, big } = pair();
+      // The big card is busy for about 45 minutes.
+      const long = task({ size: { ...P1080_15, outputs: 15 } });
+      expect(claim(big)?.id).toBe(long);
+      // 1080p 15 s with 4 results: about 108 minutes on the small card (past the 45-minute ceiling), 12 on the big one.
+      const id = task({ size: { ...P1080_15, outputs: 4 } });
+      expect(claim(small)).toBeNull();
+      // Its estimate fits its run limit: a 1080p 15 s job waits for no one that busy.
+      const fits = task({ size: P1080_15 });
+      expect(claim(small)?.id).toBe(fits);
+      tasks.setTask(fits, { state: "canceled" });
+      // The big card is paused: the small card is the only one able, and takes it with the whole ceiling.
+      pool.patchWorker(big.id, { paused: true });
+      expect(claim(small)).toMatchObject({ id, runLimitMs: runCeilingMs(LANE_A) });
+    });
+
+    it("no rule without known sizes on both workers, for a job with no size, nor for one sent to a worker", () => {
+      const { small, big } = pair();
+      // The big card's times come from runs of no known size: the two can't be compared yet.
+      timesOn(big, 3 * MIN, 4 * MIN, null);
+      const a = task({ size: P1080_15 });
+      expect(claim(small)?.id).toBe(a);
+      tasks.setTask(a, { state: "canceled" });
+      timesOn(big, 3 * MIN, 4 * MIN, P1080_15);
+      const b = task();
+      expect(claim(small)?.id).toBe(b);
+      tasks.setTask(b, { state: "canceled" });
+      const c = task({ size: P1080_15 });
+      tasks.setTask(c, { only_worker: small.id });
+      expect(claim(small)?.id).toBe(c);
+      tasks.setTask(c, { state: "canceled" });
+      // A quicker worker that tried the task before isn't waited for.
+      const d = task({ size: P1080_15 });
+      tasks.setTask(d, { tried_json: JSON.stringify([big.id]) });
+      expect(claim(small)?.id).toBe(d);
+    });
   });
 
   it("an older worker's inventory (no `media`) keeps its hash, so the studio doesn't ask for it at every beat", () => {
