@@ -346,13 +346,19 @@ describe("Split soundtrack's, Remove dialogue's and Edit speech's pages are open
       expect(page, file).not.toMatch(/isn(&apos;|')t available here/);
       expect(page, file).not.toContain("openToolPrice(p, true)");
     }
+    // Their drops are the shared one, which asks first (media-drop.tsx); none keeps the file in the browser instead.
     for (const file of ["src/components/audio-tools/split-tool.tsx", "src/components/audio-tools/remove-dialogue-tool.tsx", "src/components/audio-tools/speech-edit-tool.tsx"]) {
-      expect(src(file).replace(/\s+/g, " "), file).toMatch(/if \(!f \|\| disabled \|\| askFirst\(\)\) return;/);
+      expect(src(file), file).toContain("<MediaDrop");
+      expect(src(file).replace(/\s+/g, " "), file).not.toMatch(/<MediaDrop[^]*?\blocal\b[^]*?\/>/);
     }
-    // Edit speech needs its own GPU (AuK, 24 GB): its own-setup label, and its runs ask for the GPU first.
+    const drop = src("src/components/av/media-drop.tsx").replace(/\s+/g, " ");
+    expect(drop).toContain("const refused = () => !local && askFirst();");
+    expect(drop).toMatch(/if \(!f \|\| disabled \|\| refused\(\)\) return;/);
+    expect(drop).toContain("useAskBeforeUpload({ gpuOnly })");
+    // Edit speech needs its own GPU (AuK, 24 GB): its own-setup label, its drop asks for the GPU, and its runs ask for it first.
     const speech = src("src/components/audio-tools/speech-edit-tool.tsx").replace(/\s+/g, " ");
     expect(speech).toContain('const OWN_SETUP = "audio:edit-speech";');
-    expect(speech).toContain("useAskBeforeUpload({ gpuOnly: true })");
+    expect(speech).toMatch(/<MediaDrop[^]*?\bgpuOnly\b[^]*?\/>/);
     // The label the page read (ownSetupsNow: none once AuK's graph is validated), else the static entry.
     expect(speech).toContain("const item = setup === undefined ? OWN_SETUP : setup;");
     expect(speech.match(/press\(item\)/g)?.length).toBe(2);
