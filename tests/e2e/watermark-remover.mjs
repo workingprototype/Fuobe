@@ -126,7 +126,7 @@ try {
     await noSideScroll(page, `${label} start`);
 
     // Add a photo: it is scanned at once.
-    await page.locator("[data-wm-file]").setInputFiles(photo);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(photo);
     await waitPhase(page, ["scanning", "regions"]);
     await page.screenshot({ path: path.join(out, `wm-scanning-${dname}.png`) });
     await waitPhase(page, ["regions"]);
@@ -214,7 +214,7 @@ try {
     });
     const page = await ctx.newPage();
     await openRoute(page, `${app}${PAGE}`);
-    await page.locator("[data-wm-file]").setInputFiles(photo);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(photo);
     await waitPhase(page, ["empty"]);
     check(await page.getByText("Nothing to remove found. Brush the area you want gone.").isVisible(), "an empty scan says so");
     check(await page.getByRole("button", { name: "Brush it" }).isVisible(), "and offers the brush");
@@ -228,7 +228,7 @@ try {
     const ctx = await rewritten(browser, (g) => (g.op === "watermark-scan" && g.status === "succeeded" ? { ...g, outputs: g.outputs.map((o) => (o.kind === "text" ? { ...o, text: "not a report" } : o)) } : null));
     const page = await ctx.newPage();
     await openRoute(page, `${app}${PAGE}`);
-    await page.locator("[data-wm-file]").setInputFiles(photo);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(photo);
     await waitPhase(page, ["scan-failed"]);
     check(await page.getByText("We couldn't finish checking this photo. Try again.").isVisible(), "an unreadable scan says so");
     check(await page.locator("[data-wm-retry]").isVisible(), "and offers Try again");
@@ -242,7 +242,7 @@ try {
     const ctx = await rewritten(browser, (g) => (g.op === "watermark-scan" ? { ...g, status: "running", outputs: [] } : null));
     const page = await ctx.newPage();
     await openRoute(page, `${app}${PAGE}`);
-    await page.locator("[data-wm-file]").setInputFiles(photo);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(photo);
     await waitPhase(page, ["scanning"]);
     check((await page.getByText("Looking for marks…").count()) === 1, "scanning says so once");
     await page.locator("[data-wm-cancel]").click();
@@ -270,7 +270,7 @@ try {
     });
     const page = await ctx.newPage();
     await openRoute(page, `${app}${PAGE}`);
-    await page.locator("[data-wm-file]").setInputFiles(photo);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(photo);
     await waitPhase(page, ["regions"]);
     await page.locator('[data-wm-chip="r2"]').click();
     check(await page.getByRole("heading", { name: "Found 2. Tap a mark to keep or remove it." }).isVisible(), "with one mark kept, the header says tap to keep or remove");
@@ -308,7 +308,7 @@ try {
     });
     const page = await ctx.newPage();
     await openRoute(page, `${app}${PAGE}`);
-    await page.locator("[data-wm-file]").setInputFiles(photo);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(photo);
     await waitPhase(page, ["regions"]);
     await page.locator("[data-wm-remove]").click();
     await waitPhase(page, ["result"]);
@@ -333,7 +333,7 @@ try {
     const ctx = await setup(browser, PHONE);
     const page = await ctx.newPage();
     await openRoute(page, `${app}${PAGE}`);
-    await page.locator("[data-wm-file]").setInputFiles(bigPhoto);
+    await page.locator('[data-wm-start] input[type="file"]').setInputFiles(bigPhoto);
     await waitPhase(page, ["too-big"], 90_000);
     check(await page.locator("[data-wm-shrink]").isVisible(), "a photo past 4096 px offers to make it smaller");
     const shrinkBox = await page.locator("[data-wm-shrink]").boundingBox();

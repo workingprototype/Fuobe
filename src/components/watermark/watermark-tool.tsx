@@ -1,15 +1,16 @@
 "use client";
 
-import { Brush, ChevronRight, Download, ImagePlus, Library, Loader2, Minimize2, MoreHorizontal, RotateCcw, ScanLine, Undo2, Upload, Wand2, Zap } from "lucide-react";
+import { Brush, ChevronRight, Download, ImagePlus, Loader2, Minimize2, MoreHorizontal, RotateCcw, ScanLine, Undo2, Wand2, Zap } from "lucide-react";
 import Link from "next/link";
 import { nanoid } from "nanoid";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
-import { fileToSlot, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import { fileToSlot, type SlotValue } from "@/components/studio/media-slot";
 import { TileActions } from "@/components/studio/result-actions";
 import { SketchEditor, type SketchResult } from "@/components/studio/sketch-editor";
 import { useAskBeforeUpload, useCreateGeneration, useGenerationActions, useHydrated, useIsGuest, useStatus, useViewer } from "@/lib/api";
@@ -245,6 +246,8 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
   );
 
   useHandoff(take, status.isFetched || status.isError);
+  // A reload opens on the same photo.
+  useRememberInput(source && { ref: source.ref, kind: "image", uploading: source.uploading }, { image: "image" });
 
   /** A file of the visitor's own (chosen, dropped, or made smaller here): uploaded, then scanned. */
   const upload = useCallback(
@@ -422,7 +425,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
         {/* The app's name on a phone, where the breadcrumb is hidden. */}
         <p className="mb-2 text-center text-[13px] font-medium text-muted-foreground sm:hidden">{app.name}</p>
 
-        {phase === "start" && <Start app={app} cover={cover} onUpload={upload} onLibrary={fromLibrary} askFirst={askFirst} />}
+        {phase === "start" && <Start app={app} cover={cover} onUpload={upload} onLibrary={fromLibrary} />}
 
         {source && phase !== "start" && (
           <div className="mx-auto space-y-3" style={column}>
@@ -683,24 +686,19 @@ function BottomBar({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Nothing added yet: the demo, then "Add a photo" and "From Library". */
+/** Nothing added yet: the demo, then the drop for a photo. */
 function Start({
   app,
   cover,
   onUpload,
   onLibrary,
-  askFirst,
 }: {
   app: { name: string; description: string };
   /** The app's cover (its before and after), handed over by the server page: the demo. */
   cover?: PresetCover;
   onUpload: (f: File | undefined) => void;
   onLibrary: (v: SlotValue) => void;
-  askFirst: () => boolean;
 }) {
-  const inputId = useId();
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
   return (
     <div className="space-y-5">
       <div className="text-center">
@@ -723,60 +721,17 @@ function Start({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={cover.poster} alt={`${app.name}: a photo before and after`} className="mx-auto block aspect-[4/3] w-full max-w-[760px] rounded-2xl bg-media object-cover" />
       ) : null}
-      <div
-        className={cn(
-          "mx-auto flex max-w-[760px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-8 text-center transition-colors",
-          over && "border-primary bg-brand-faint",
-        )}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          onUpload(e.dataTransfer.files?.[0]);
-        }}
-      >
-        <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">
-          <ScanLine className="size-5" />
-        </span>
-        <p className="text-[13px] text-muted-foreground">{COPY.sizeLine}</p>
-        <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <Button className="min-h-11 rounded-full" onClick={() => askFirst() || document.getElementById(inputId)?.click()} data-wm-add>
-            <Upload className="size-4" /> Add a photo
-          </Button>
-          <Popover open={picking} onOpenChange={setPicking}>
-            <PopoverTrigger asChild>
-              <Button variant="outline" className="min-h-11 rounded-full" onClick={(e) => askFirst() && e.preventDefault()}>
-                <Library className="size-4" /> From Library
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-              <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-              {picking && (
-                <LibraryGrid
-                  kinds={["image"]}
-                  onPick={(v) => {
-                    setPicking(false);
-                    onLibrary(v);
-                  }}
-                />
-              )}
-            </PopoverContent>
-          </Popover>
-        </div>
-        <input
-          id={inputId}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          data-wm-file
-          onChange={(e) => {
-            onUpload(e.target.files?.[0]);
-            e.target.value = "";
-          }}
+      <div className="mx-auto max-w-[760px]" data-wm-start>
+        <MediaDrop
+          kind="image"
+          value={null}
+          onChange={(v) => v && onLibrary(v)}
+          upload={(f) => onUpload(f)}
+          gpuOnly
+          icon={ScanLine}
+          title={COPY.sizeLine}
+          uploadLabel="Add a photo"
+          className="py-8 sm:py-8"
         />
       </div>
       <Details className="mx-auto max-w-[760px]" />
