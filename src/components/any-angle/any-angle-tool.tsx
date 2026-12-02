@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Check, ChevronRight, Clapperboard, Download, Images, LayoutGrid, Loader2, RefreshCw, Rotate3d, Sparkles, Upload, X } from "lucide-react";
+import { Box, Check, ChevronRight, Download, Images, LayoutGrid, Loader2, RefreshCw, Rotate3d, Sparkles, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -11,6 +11,9 @@ import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration, useGenerationList } from "@/components/av/use-generation";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
+import { CompareSlider } from "@/components/studio/compare-slider";
+import { TileActions } from "@/components/studio/result-actions";
+import { compareSource } from "@/lib/compare-source";
 import { getModel } from "@/lib/catalog";
 import { loadModelViewer } from "@/components/model3d/model-viewer";
 import { PLACEHOLDER } from "@/lib/composer";
@@ -39,7 +42,6 @@ import {
   type CustomAngle,
 } from "@/lib/catalog/any-angle";
 import type { Generation, GenerationRequest } from "@/lib/catalog/types";
-import { downloadHref } from "@/lib/library";
 import { presetCover } from "@/lib/preset-covers";
 import { toastError } from "@/lib/refusals";
 import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
@@ -65,6 +67,7 @@ interface Photo {
 /** A pick: a preset, or a camera turned by hand on the desktop view. */
 type AnglePick = { key: AngleId; label: string } | { key: string; label: string; custom: CustomAngle };
 
+const COMPARE = { compare: true };
 const isCustom = (p: AnglePick): p is Extract<AnglePick, { custom: CustomAngle }> => "custom" in p;
 const busy = (g?: Generation | null) => !!g && (g.status === "queued" || g.status === "running");
 const photoOf = (g: Pick<Generation, "request">) => g.request.inputs?.images?.[0];
@@ -251,19 +254,24 @@ function DragView({ view, onUse }: { view: AnyAngleView; onUse: (a: CustomAngle)
   );
 }
 
-/** One angle: its picture when it is done, the original a tap away, and what to do next. */
+/** One angle: its picture when it is done, the original beside it under a slider a tap away, and what to do next. */
 function ShotCard({ g, original, onAgain }: { g: Generation; original: string; onAgain: (g: Generation) => void }) {
-  const [before, setBefore] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const opts = useMemo(() => ({ onCompare: () => setComparing((v) => !v) }), []);
   const placeholders = placeholdersOn(useStatus().data?.demoMode);
   const sitePlace = usePlaceName();
   const out = g.status === "succeeded" ? g.outputs.find((o) => o.kind === "image") : undefined;
   const label = g.prompt || "New angle";
+  // The photo it was shot from (compare-source.ts), else the one on the page.
+  const before = (out && compareSource(g, out)?.url) || original;
   return (
     <article className="w-[min(78vw,320px)] shrink-0 snap-start overflow-hidden rounded-2xl border bg-background shadow-soft">
       <div className="relative aspect-[4/3] bg-media">
-        {out ? (
+        {out && comparing ? (
+          <CompareSlider before={before} after={out.url} alt={label} fill />
+        ) : out ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={before ? original : out.url} alt={before ? "The original photo" : label} className="size-full object-contain" />
+          <img src={out.url} alt={label} className="size-full object-contain" />
         ) : g.status === "failed" || g.status === "canceled" ? (
           <p className="grid size-full place-items-center p-4 text-center text-[13px] text-muted-foreground">{g.error ?? "This angle didn't finish"}</p>
         ) : (
@@ -275,8 +283,8 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
         )}
         {out && (
           <div role="radiogroup" aria-label="Show" className="absolute top-2 left-2 inline-flex rounded-full bg-background/85 p-0.5 text-[12px] font-medium shadow-soft backdrop-blur">
-            {(["After", "Before"] as const).map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={before === (k === "Before")} onClick={() => setBefore(k === "Before")} className={cn("min-h-11 rounded-full px-3", before === (k === "Before") ? "bg-foreground text-background" : "text-muted-foreground")}>
+            {(["After", "Compare"] as const).map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={comparing === (k === "Compare")} onClick={() => setComparing(k === "Compare")} className={cn("min-h-11 rounded-full px-3", comparing === (k === "Compare") ? "bg-foreground text-background" : "text-muted-foreground")}>
                 {k}
               </button>
             ))}
@@ -285,27 +293,14 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
       </div>
       <div className="space-y-2 p-3">
         <p className="truncate text-[13px] font-medium">{label}</p>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(out || g.status === "failed") && (
-            <Button variant="outline" size="sm" className="rounded-full" onClick={() => onAgain(g)}>
+            <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" onClick={() => onAgain(g)}>
               <RefreshCw className="size-3.5" /> {out ? "Make another" : "Try again"}
               {againWhere(g, { placeholders, place: sitePlace }, againPrice([g]))}
             </Button>
           )}
-          {out && (
-            <>
-              <Button variant="outline" size="sm" className="rounded-full" asChild>
-                <Link href={`/video?image=${encodeURIComponent(out.url)}`} prefetch={false}>
-                  <Clapperboard className="size-3.5" /> Animate
-                </Link>
-              </Button>
-              <Button variant="outline" size="icon-sm" className="rounded-full" asChild>
-                <a href={downloadHref(out.url, `${label}.png`)} download aria-label={`Download ${label}`}>
-                  <Download className="size-3.5" />
-                </a>
-              </Button>
-            </>
-          )}
+          {out && <TileActions g={g} index={g.outputs.indexOf(out)} ctx={COMPARE} opts={opts} tone="surface" className="min-w-0 flex-1 rounded-full bg-muted p-0.5" />}
         </div>
       </div>
     </article>
