@@ -191,10 +191,28 @@ export function SlotPreview({ value, className }: { value: Pick<SlotValue, "kind
 }
 
 /** A filled tile's file, larger: the picture or clip whole on the viewer's dark ground, or the sound with its player. */
-export function SlotLightbox({ value, label, open, onOpenChange }: { value: SlotValue; label: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function SlotLightbox({
+  value,
+  label,
+  open,
+  onOpenChange,
+  back,
+}: {
+  value: SlotValue;
+  label: string;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** Where the focus goes once it closes (the tile that opened it). */
+  back?: React.RefObject<HTMLElement | null>;
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(94vw,960px)] max-w-none gap-0 overflow-hidden bg-media p-0 text-white sm:max-w-none [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/15 [&_[data-slot=dialog-close]]:hover:text-white" aria-describedby={undefined}>
+      <DialogContent className="w-[min(94vw,960px)] max-w-none gap-0 overflow-hidden bg-media p-0 text-white sm:max-w-none [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/15 [&_[data-slot=dialog-close]]:hover:text-white" aria-describedby={undefined}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          back?.current?.focus();
+        }}
+      >
         <DialogTitle className="truncate px-4 pt-3 pr-12 pb-2 text-[14px] font-medium text-white">{value.name ? `${label} · ${value.name}` : label}</DialogTitle>
         <div className="grid min-h-40 place-items-center px-2 pb-2">
           {value.kind === "video" ? (
@@ -353,6 +371,7 @@ export function MediaSlot({
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [viewing, setViewing] = useState(false);
+  const viewButton = useRef<HTMLButtonElement>(null);
   const dim = size === "lg" ? "size-20" : "size-14";
 
   return (
@@ -378,10 +397,10 @@ export function MediaSlot({
           {value ? (
             <div className="size-full overflow-hidden rounded-xl border bg-muted">
               {/* A tap shows it larger (Esc or Close goes back to the tile). */}
-              <button type="button" onClick={() => setViewing(true)} aria-label={`View ${label}${value.name ? `: ${value.name}` : ""}`} className="block size-full cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button ref={viewButton} type="button" onClick={() => setViewing(true)} aria-label={`View ${label}${value.name ? `: ${value.name}` : ""}`} className="block size-full cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <SlotPreview value={value} />
               </button>
-              <SlotLightbox value={value} label={label} open={viewing} onOpenChange={setViewing} />
+              <SlotLightbox value={value} label={label} open={viewing} onOpenChange={setViewing} back={viewButton} />
               {caption && (
                 <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-xl bg-black/50 px-1 py-px text-center text-[10px] leading-tight font-medium text-white">
                   {slotCaption(label)}
