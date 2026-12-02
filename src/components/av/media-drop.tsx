@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, ClipboardPaste, FileVideo, ImagePlus, Library, Loader2, RefreshCw, Upload, X } from "lucide-react";
+import { AudioLines, ClipboardPaste, FileVideo, ImagePlus, Library, Loader2, RefreshCw, Upload, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,13 +8,16 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { typesText } from "@/components/nav/search-context";
 import { ACCEPT, fileToSlot, kindOfFile, LibraryGrid, wrongKindMessage, type SlotValue } from "@/components/studio/media-slot";
 import { useAskBeforeUpload } from "@/lib/api";
+import type { MediaKind } from "@/lib/catalog/types";
+import { readMediaDrag } from "@/lib/media-drag";
+import { droppedResult, wrongKindsMessage } from "@/lib/media-drop";
 import { clipboardFile, filesOfKind, pastedFiles } from "@/lib/media-paste";
 import { cn } from "@/lib/utils";
 import { realDuration } from "./frame-sampler";
 
 type DropKind = "video" | "image" | "audio";
 
-const WORDS: Record<DropKind, { upload: string; remove: string; Icon: typeof FileVideo }> = {
+const WORDS: Record<DropKind, { upload: string; remove: string; Icon: LucideIcon }> = {
   video: { upload: "Upload a video", remove: "Remove the video", Icon: FileVideo },
   image: { upload: "Upload a photo", remove: "Remove the photo", Icon: ImagePlus },
   audio: { upload: "Upload audio", remove: "Remove the audio", Icon: AudioLines },
@@ -27,11 +30,16 @@ const noop = () => () => {};
 /** The Clipboard API can read pictures here (a secure page in a browser that has clipboard.read). */
 const canReadClipboard = () => typeof navigator !== "undefined" && typeof navigator.clipboard?.read === "function" && window.isSecureContext;
 
+/** 44 px buttons on touch screens. */
+const TOUCH = "pointer-coarse:h-11 pointer-coarse:px-4";
+
 /**
- * A large drop zone for the one video, photo or sound a tool works on: drop, click, paste or pick from the library; then
- * a preview with Replace / Remove. Reports the clip's length once the browser knows it.
+ * A large drop zone for the one video, photo or sound a tool works on: drop, click, paste, pick from the library, or drag
+ * a finished result in (attached by its address, never uploaded again); then a preview with Replace / Remove. Reports the
+ * clip's length once the browser knows it.
  * Someone whose upload would be refused (a guest, an account with neither its own GPU nor its own key)
  * is asked first instead of getting the file chooser, unless the file stays in the browser (`local`).
+ * `layout="buttons"`: only the row of buttons (a tool that shows its own picture keeps them beside it); drops still land on it.
  */
 export function MediaDrop({
   kind,
@@ -49,12 +57,22 @@ export function MediaDrop({
   local,
   multiple,
   onFiles,
+  icon,
+  uploadLabel,
+  actions,
+  children,
+  layout = "drop",
+  library = true,
+  upload,
+  gpuOnly,
+  disabled,
 }: {
   /** The file stays in this browser (a blob: URL, nothing uploaded): for tools that only read it here (Virality). */
   local?: boolean;
   /** The preview <video>, for tools that drive it (Trim plays the selection in it). */
   player?: React.Ref<HTMLVideoElement>;
-  kind: DropKind;
+  /** What it takes: one kind, or several (the first names its button and icon). */
+  kind: DropKind | readonly DropKind[];
   value: SlotValue | null;
   onChange: (v: SlotValue | null) => void;
   title: string;
@@ -73,31 +91,55 @@ export function MediaDrop({
   multiple?: boolean;
   /** With `multiple`: every file of the drop's kind goes here (the tool keeps the list) instead of filling the drop. */
   onFiles?: (files: File[]) => void;
+  /** The empty drop's icon (in the buttons layout, its upload button's). */
+  icon?: LucideIcon;
+  /** The upload button's words. */
+  uploadLabel?: string;
+  /** More buttons beside Upload (a recorder). */
+  actions?: React.ReactNode;
+  /** Under the buttons (an example to try); in the buttons layout, more buttons at the end of the row. */
+  children?: React.ReactNode;
+  layout?: "drop" | "buttons";
+  /** false: no From library (a guest's photo that stays in this browser). */
+  library?: boolean;
+  /** The tool uploads a picked, dropped or pasted file its own way (Split keeps the soundtrack's id through its upload). */
+  upload?: (f: File, kind: DropKind) => void;
+  /** No key runs this tool: an account with no GPU is asked for one, never for a key. */
+  gpuOnly?: boolean;
+  disabled?: boolean;
 }) {
+  const kinds: readonly DropKind[] = typeof kind === "string" ? [kind] : kind;
+  const main = kinds[0];
+  const kindsKey = kinds.join(",");
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload();
+  const askFirst = useAskBeforeUpload({ gpuOnly });
   /** True when the upload would be refused and its card opened instead. */
   const refused = () => !local && askFirst();
-  const choose = () => refused() || input.current?.click();
+  const choose = () => disabled || refused() || input.current?.click();
+  const wrongKind = () => void toast(kinds.length > 1 ? wrongKindsMessage(kinds) : wrongKindMessage(main));
   const take = (f: File | undefined) => {
-    if (!f || refused()) return;
-    if (kindOfFile(f) !== kind) return void toast(wrongKindMessage(kind));
+    if (!f || disabled || refused()) return;
+    const k = kindOfFile(f);
+    if (!(kinds as readonly MediaKind[]).includes(k)) return wrongKind();
+    const dk = k as DropKind;
     onFile?.(f);
+    if (upload) return upload(f, dk);
     if (local) {
       const url = URL.createObjectURL(f);
-      return void onChange({ ref: url, preview: url, kind, name: f.name });
+      return void onChange({ ref: url, preview: url, kind: dk, name: f.name });
     }
-    void fileToSlot(f, onChange, kind);
+    void fileToSlot(f, onChange, dk);
   };
   /** Files from a pick, a drop or a paste: all of them to `onFiles` (multiple), else the first. */
   const takeAll = (files: File[]) => {
-    if (!files.length) return;
+    if (!files.length || disabled) return;
     if (multiple && onFiles) {
       if (refused()) return;
-      const fit = filesOfKind(files, kind, kindOfFile);
-      if (!fit.length) return void toast(wrongKindMessage(kind));
+      const fit = filesOfKind(files, kinds, kindOfFile);
+      if (fit.length < files.length) wrongKind();
+      if (!fit.length) return;
       fit.forEach((f) => onFile?.(f));
       return onFiles(fit);
     }
@@ -109,14 +151,15 @@ export function MediaDrop({
   });
 
   // Ctrl+V / ⌘V anywhere on the page fills an empty drop, unless the paste goes into a text field.
-  const empty = !value;
+  const empty = !value && !disabled;
   useEffect(() => {
     if (!empty) return;
     const me = Symbol("drop");
+    const takes = kindsKey.split(",") as DropKind[];
     pasteOwners.push(me);
     const onPaste = (e: ClipboardEvent) => {
       if (pasteOwners[pasteOwners.length - 1] !== me || e.defaultPrevented || typesText(e.target)) return;
-      const files = pastedFiles(e.clipboardData, kind, kindOfFile);
+      const files = pastedFiles(e.clipboardData, takes, kindOfFile);
       if (!files.length) return;
       e.preventDefault();
       latest.current(multiple ? files : files.slice(0, 1));
@@ -126,13 +169,13 @@ export function MediaDrop({
       window.removeEventListener("paste", onPaste);
       pasteOwners.splice(pasteOwners.indexOf(me), 1);
     };
-  }, [empty, kind, multiple]);
+  }, [empty, kindsKey, multiple]);
 
   // A Paste button where the browser lets a page read a copied picture.
-  const pasteButton = useSyncExternalStore(noop, canReadClipboard, () => false) && kind === "image";
+  const pasteButton = useSyncExternalStore(noop, canReadClipboard, () => false) && kinds.includes("image");
   const pasteNow = async () => {
     try {
-      const f = await clipboardFile(await navigator.clipboard.read(), kind);
+      const f = await clipboardFile(await navigator.clipboard.read(), "image");
       if (f) return takeAll([f]);
       toast("Copy a picture first, then press Paste.");
     } catch {
@@ -140,24 +183,44 @@ export function MediaDrop({
     }
   };
 
-  const { upload, remove, Icon } = WORDS[kind];
+  /** A file from this device, or a result dragged from a feed (its address, no upload). */
+  const dropHandlers = {
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      if (!disabled) setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setOver(false);
+      if (disabled) return;
+      const result = droppedResult(readMediaDrag(e.dataTransfer, window.location.origin), kinds);
+      if (result === "wrong") return wrongKind();
+      if (result) return onChange(result);
+      takeAll([...(e.dataTransfer.files ?? [])]);
+    },
+  };
+
+  const buttons = layout === "buttons";
+  const Icon = icon ?? WORDS[main].Icon;
   const fileInput = (
     <input
       ref={input}
       type="file"
-      accept={ACCEPT[kind]}
+      accept={kinds.map((k) => ACCEPT[k]).join(",")}
       multiple={multiple}
       hidden
+      disabled={disabled}
       onChange={(e) => {
         takeAll([...(e.target.files ?? [])]);
         e.target.value = "";
       }}
     />
   );
-  const library = (
-    <Popover open={picking} onOpenChange={setPicking}>
+  const libraryButton = library && (
+    <Popover open={picking && !disabled} onOpenChange={setPicking}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="rounded-full">
+        <Button variant="ghost" size="sm" className={cn("rounded-full", TOUCH)} disabled={disabled}>
           <Library className="size-3.5" /> From library
         </Button>
       </PopoverTrigger>
@@ -165,7 +228,7 @@ export function MediaDrop({
         <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
         {picking && (
           <LibraryGrid
-            kinds={[kind]}
+            kinds={[...kinds]}
             onPick={(v) => {
               onChange(v);
               setPicking(false);
@@ -175,14 +238,39 @@ export function MediaDrop({
       </PopoverContent>
     </Popover>
   );
+  const row = (
+    <>
+      <Button size="sm" variant={buttons ? "outline" : "default"} className={cn("rounded-full", TOUCH)} disabled={disabled} onClick={choose}>
+        {buttons ? <Icon className="size-3.5" /> : <Upload className="size-3.5" />} {uploadLabel ?? (kinds.length > 1 ? "Upload" : WORDS[main].upload)}
+      </Button>
+      {pasteButton && (
+        <Button variant="ghost" size="sm" className={cn("rounded-full", TOUCH)} disabled={disabled} onClick={() => void pasteNow()}>
+          <ClipboardPaste className="size-3.5" /> Paste
+        </Button>
+      )}
+      {actions}
+      {libraryButton}
+    </>
+  );
+
+  if (buttons) {
+    return (
+      <div className={cn("flex flex-wrap items-center gap-1.5 rounded-3xl transition-colors", over && "bg-brand-faint ring-2 ring-primary", className)} {...dropHandlers}>
+        {row}
+        {children}
+        {fileInput}
+      </div>
+    );
+  }
 
   if (value) {
     const tall = compact ? "max-h-[38vh]" : "max-h-[52vh]";
+    const shown = (kinds as readonly MediaKind[]).includes(value.kind) ? (value.kind as DropKind) : main;
     return (
       <div className={cn("overflow-hidden rounded-2xl border bg-background shadow-soft", className)}>
         {preview && (
           <div className={cn("relative grid place-items-center bg-media", tall)}>
-            {kind === "video" ? (
+            {shown === "video" ? (
               <video
                 key={value.preview}
                 ref={player}
@@ -199,7 +287,7 @@ export function MediaDrop({
                 onError={() => !value.uploading && onUnreadable?.()}
                 className={cn("w-full object-contain", tall)}
               />
-            ) : kind === "audio" ? (
+            ) : shown === "audio" ? (
               <div className="grid w-full place-items-center gap-3 px-4 py-6">
                 <span className="grid size-12 place-items-center rounded-2xl bg-white/10 text-white">
                   <AudioLines className="size-5" />
@@ -241,7 +329,7 @@ export function MediaDrop({
           <Button variant="ghost" size="sm" className="rounded-full" onClick={choose}>
             <RefreshCw className="size-3.5" /> Replace
           </Button>
-          <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label={remove} onClick={() => onChange(null)}>
+          <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label={WORDS[shown].remove} onClick={() => onChange(null)}>
             <X className="size-4" />
           </Button>
         </div>
@@ -252,38 +340,21 @@ export function MediaDrop({
 
   return (
     <div
+      aria-disabled={disabled || undefined}
       className={cn(
         "relative flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors sm:py-14",
         over && "border-primary bg-brand-faint",
         className,
       )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        takeAll([...(e.dataTransfer.files ?? [])]);
-      }}
+      {...dropHandlers}
     >
       <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{over ? <Upload className="size-5" /> : <Icon className="size-5" />}</span>
       <div>
         <p className="text-[15px] font-medium">{title}</p>
         {hint && <p className="mt-1 text-[13px] text-muted-foreground">{hint}</p>}
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button size="sm" className="rounded-full" onClick={choose}>
-          <Upload className="size-3.5" /> {upload}
-        </Button>
-        {pasteButton && (
-          <Button variant="ghost" size="sm" className="rounded-full" onClick={() => void pasteNow()}>
-            <ClipboardPaste className="size-3.5" /> Paste
-          </Button>
-        )}
-        {library}
-      </div>
+      <div className="flex flex-wrap items-center justify-center gap-1.5">{row}</div>
+      {children}
       {fileInput}
     </div>
   );

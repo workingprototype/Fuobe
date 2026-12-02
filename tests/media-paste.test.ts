@@ -13,6 +13,12 @@ describe("pasting into a drop", () => {
     expect(pastedFiles(null, "image", kindOfFile)).toEqual([]);
   });
 
+  it("keeps the files of any kind a drop takes", () => {
+    const files = [file("a.png", "image/png"), file("b.mp4", "video/mp4"), file("c.wav", "audio/wav")];
+    expect(filesOfKind(files, ["audio", "video"], kindOfFile).map((f) => f.name)).toEqual(["b.mp4", "c.wav"]);
+    expect(pastedFiles({ files: files as unknown as FileList }, ["image"], kindOfFile).map((f) => f.name)).toEqual(["a.png"]);
+  });
+
   it("names a pasted file by its type", () => {
     expect(pastedName("image/png")).toBe("pasted-image.png");
     expect(pastedName("image/jpeg")).toBe("pasted-image.jpg");
@@ -28,6 +34,7 @@ describe("pasting into a drop", () => {
     expect(f?.name).toBe("pasted-image.png");
     expect(f?.type).toBe("image/png");
     expect(await clipboardFile(items.slice(0, 1), "image")).toBeNull();
+    expect((await clipboardFile(items, ["audio", "image"]))?.type).toBe("image/png");
   });
 });
 
