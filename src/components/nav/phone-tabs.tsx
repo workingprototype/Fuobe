@@ -8,6 +8,7 @@ import { useNavUi, useViewerKind } from "@/components/nav/nav-ui";
 import { activePhoneTab, keyboardOpen, toggleSheet, typesText, type PhoneSheet, type PhoneTab } from "@/components/nav/phone-nav";
 import { avatarDot, useShownStatus } from "@/components/nav/status-chips";
 import { NavPrefetcher } from "@/components/nav/nav-prefetch";
+import { runningWords, useRunningJobCount } from "@/components/nav/running-mark";
 import { useEngineMode } from "@/lib/api";
 import { navActive } from "@/lib/nav";
 import { ms } from "@/lib/ui-motion";
@@ -16,13 +17,16 @@ import { cn } from "@/lib/utils";
 
 const NO_SEARCH = new URLSearchParams();
 
-type TabDot = ReturnType<typeof avatarDot>;
+/** ok / warn: the You tab's status; busy: runs going (Library). */
+type TabDot = ReturnType<typeof avatarDot> | "busy";
+
+const DOT_FILL = { ok: "bg-success", warn: "bg-warning", busy: "bg-primary motion-safe:animate-pulse" } as const;
 
 /** One cell: at least 64 x 56, the icon in a 44 x 28 pill that tints when its tab is selected. */
 const CELL =
   "nav-row group/tab flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl text-[11px] leading-none font-medium text-muted-foreground select-none data-[active]:text-foreground";
 
-function TabFace({ icon: Icon, label, dot }: { icon: LucideIcon; label: string; dot?: TabDot }) {
+function TabFace({ icon: Icon, label, dot, extra }: { icon: LucideIcon; label: string; dot?: TabDot; extra?: string }) {
   return (
     <>
       <span className="relative grid h-7 w-11 place-items-center rounded-full motion-safe:transition-colors motion-safe:duration-150 group-data-[active]/tab:bg-brand-faint group-data-[active]/tab:text-brand-text">
@@ -31,11 +35,12 @@ function TabFace({ icon: Icon, label, dot }: { icon: LucideIcon; label: string; 
           <span
             aria-hidden
             data-dot={dot}
-            className={cn("absolute top-0 right-1.5 size-2 rounded-full ring-2 ring-sidebar", dot === "ok" ? "bg-success" : "bg-warning")}
+            className={cn("absolute top-0 right-1.5 size-2 rounded-full ring-2 ring-sidebar", DOT_FILL[dot])}
           />
         )}
       </span>
       <span className="max-w-full truncate">{label}</span>
+      {extra && <span className="sr-only">{extra}</span>}
     </>
   );
 }
@@ -56,6 +61,7 @@ function Tabs({ pathname }: { pathname: string }) {
   const entry = pathname ? activeEntry(pathname, NO_SEARCH) : undefined;
   const active = activePhoneTab(pathname, sheet, entry);
   const dot = useYouDot();
+  const running = useRunningJobCount();
   const sheetTab = (tab: PhoneSheet, label: string, icon: LucideIcon, tabDot?: TabDot) => (
     <button
       type="button"
@@ -70,7 +76,7 @@ function Tabs({ pathname }: { pathname: string }) {
       <TabFace icon={icon} label={label} dot={tabDot} />
     </button>
   );
-  const linkTab = (tab: PhoneTab, href: string, label: string, icon: LucideIcon) => {
+  const linkTab = (tab: PhoneTab, href: string, label: string, icon: LucideIcon, busy = 0) => {
     const current = !!pathname && navActive(href, pathname, NO_SEARCH);
     return (
       <IntentLink
@@ -83,7 +89,7 @@ function Tabs({ pathname }: { pathname: string }) {
         // Over an open sheet the tab still goes where it says: the sheet closes on the way.
         onClick={() => setSheet(null)}
       >
-        <TabFace icon={icon} label={label} />
+        <TabFace icon={icon} label={label} dot={busy > 0 ? "busy" : undefined} extra={runningWords(busy) || undefined} />
       </IntentLink>
     );
   };
@@ -92,7 +98,7 @@ function Tabs({ pathname }: { pathname: string }) {
       {linkTab("home", "/", "Home", House)}
       {sheetTab("create", "Create", Plus)}
       {sheetTab("studios", "Studios", LayoutGrid)}
-      {linkTab("library", "/library", "Library", Library)}
+      {linkTab("library", "/library", "Library", Library, running)}
       {sheetTab("you", "You", CircleUserRound, dot)}
     </>
   );

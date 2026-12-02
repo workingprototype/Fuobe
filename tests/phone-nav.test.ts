@@ -343,3 +343,28 @@ describe("the phone sheets", () => {
     expect(src).toContain("motion-safe:data-open:animate-in");
   });
 });
+
+describe("runs going", () => {
+  /** The running list as the app caches it (useRunningGenerations), with these jobs in it. */
+  const busy = (node: ReactNode, items: { id: string; batchId: string | null; status: string }[]) => {
+    const client = new QueryClient();
+    client.setQueryData(["generations", { statuses: ["queued", "running"], steps: true, limit: 100 }], items);
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Nav, { covers }, node)));
+  };
+
+  it("puts a dot on the Library tab and says how many for screen readers, and nothing while idle", () => {
+    nav.path = "/";
+    const html = busy(createElement(PhoneTabs), [
+      { id: "a", batchId: "b", status: "running" },
+      { id: "c", batchId: "b", status: "queued" },
+      { id: "d", batchId: null, status: "queued" },
+    ]);
+    const library = html.slice(html.indexOf('data-tab="library"'), html.indexOf('data-tab="you"'));
+    expect(library).toContain('data-dot="busy"');
+    expect(library).toContain('<span class="sr-only">, 2 running</span>');
+    expect(words(html).replace(/\s+/g, " ").trim()).toBe("Home Create Studios Library , 2 running You");
+    const idle = busy(createElement(PhoneTabs), []);
+    expect(idle).not.toContain('data-dot="busy"');
+    expect(idle).not.toContain("running");
+  });
+});

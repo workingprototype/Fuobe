@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import { useNavUi, useViewerKind } from "./nav-ui";
 import { useSearchPalette } from "./search-context";
 import { UpdateAvailable } from "@/components/update-available";
+import { OfflinePill } from "@/components/offline-pill";
+import { RunningMark, useRunningJobCount } from "./running-mark";
 import { BarPills } from "./status-chips";
 import { NavPrefetcher } from "./nav-prefetch";
 import type { FetchedMegaId } from "@/lib/mega-menus";
@@ -111,12 +113,18 @@ function BarLinks({ active, onTap }: { active: Active; onTap?: (href: string) =>
         <MessagesSquare aria-hidden className={TAB_ICON} />
         Chat
       </IntentLink>
-      <IntentLink href="/library" eager data-bar-item="" onClick={tap("/library")} aria-current={cur(active.library)} className={BAR_ITEM}>
+      <IntentLink href="/library" eager data-bar-item="" onClick={tap("/library")} aria-current={cur(active.library)} className={cn(BAR_ITEM, "relative")}>
         <Images aria-hidden className={TAB_ICON} />
         Library
+        <LibraryRunning />
       </IntentLink>
     </>
   );
+}
+
+/** Library's dot while runs are going: in the item's right padding, level with the top of its name. */
+function LibraryRunning() {
+  return <RunningMark count={useRunningJobCount()} className="top-2 right-1 min-[1600px]:right-1.5" />;
 }
 
 /** Reads the path (runtime data) inside Suspense, so the shell still prerenders; the fallback marks nothing. */
@@ -184,6 +192,7 @@ function RightCluster() {
   return (
     <>
       <BarPills kind={kind} />
+      <OfflinePill />
       <UpdateAvailable />
       <NewCreation />
       <ViewerSlot />

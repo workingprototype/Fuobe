@@ -6,6 +6,7 @@ import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { PhoneNavLink } from "@/components/nav/status-chips";
 import { useSearchPalette } from "@/components/nav/search-context";
 import { UpdateAvailable } from "@/components/update-available";
+import { OfflinePill } from "@/components/offline-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,7 @@ export function PhoneBar({ className }: { className?: string }) {
         Fuobe
       </IntentLink>
       <div className="ml-auto flex items-center gap-1.5">
+        <OfflinePill />
         <UpdateAvailable />
         <PhoneNavLink />
         <PhoneNavButton />

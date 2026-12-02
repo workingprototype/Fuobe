@@ -554,3 +554,17 @@ describe("the menus' clips on any device", () => {
     expect(playCap(dev({ hardwareConcurrency: 8, connection: { effectiveType: "4g", saveData: true } }))).toBe(0);
   });
 });
+
+describe("the Library item while runs are going", () => {
+  it("has a dot in its own padding (no shift) and its count for screen readers; none while idle", () => {
+    state.hydrated = true;
+    state.viewer = ACCOUNT;
+    state.path = "/video";
+    const client = new QueryClient();
+    client.setQueryData(["generations", { statuses: ["queued", "running"], steps: true, limit: 100 }], [{ id: "a", batchId: null, status: "running" }]);
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TooltipProvider, null, createElement(Nav, { covers }, createElement(TopBar)))));
+    const library = html.slice(html.indexOf('href="/library"'));
+    expect(library.slice(0, library.indexOf("</a>"))).toMatch(/<span aria-hidden="true" data-running="1" class="[^"]*absolute[^"]*"><\/span><span class="sr-only">, 1 running<\/span>/);
+    expect(render(createElement(TopBar))).not.toContain("data-running");
+  });
+});
