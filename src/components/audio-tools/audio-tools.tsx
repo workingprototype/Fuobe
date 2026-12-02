@@ -33,6 +33,7 @@ import type { Engine } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { usePoolRun } from "@/components/studio/pool-price";
+import { RunShortcut } from "@/components/run-shortcut";
 import { useAudioToolPreview, useAudioToolRun, useSettled, type AudioToolBody } from "./hooks";
 
 /**
@@ -193,6 +194,7 @@ function RunBar({
           {pending ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />} {label}
         </Button>
       </div>
+      <RunShortcut onRun={() => go(onRun)} enabled={!pending && !(off && !shown)} className="justify-end" />
     </div>
   );
 }
