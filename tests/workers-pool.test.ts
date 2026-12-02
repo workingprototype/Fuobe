@@ -1366,6 +1366,19 @@ describe("a worker's own reports: giving a job back, its execution time, the inp
       expect(claim(small)).toMatchObject({ id, runLimitMs: runCeilingMs(LANE_A) });
     });
 
+    it("a job is never left for a worker that couldn't finish it within its own run limit, or whose PC's ceiling refuses it", () => {
+      const { small, big } = pair();
+      // 1080p 15 s with 50 results: about 150 minutes even on the big card, past its own 45-minute ceiling. Leaving it
+      // there would leave it for no one: the small card takes it.
+      const huge = task({ size: { ...P1080_15, outputs: 50 } });
+      expect(claim(small)?.id).toBe(huge);
+      tasks.setTask(huge, { state: "canceled" });
+      // The big card's PC makes pictures of at most 1 megapixel: a 1080p job is outside its ceiling, so it isn't waited for.
+      db().prepare("UPDATE relay_workers SET ceiling_json = ? WHERE id = ?").run(JSON.stringify({ maxMegapixels: 1 }), big.id);
+      const id = task({ size: { ...P1080_15, outputs: 4 } });
+      expect(claim(small)?.id).toBe(id);
+    });
+
     it("no rule without known sizes on both workers, for a job with no size, nor for one sent to a worker", () => {
       const { small, big } = pair();
       // The big card's times come from runs of no known size: the two can't be compared yet.

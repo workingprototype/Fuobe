@@ -1340,6 +1340,11 @@ function quickerElsewhere(w: WorkerRow, now: number): (t: TaskRow) => boolean {
     return others.some(({ x, c, busyMs }) => {
       const theirs = sizedEstOn(t, x, true);
       if (!theirs || theirs >= mine || (!cant && busyMs + theirs > mine / 2) || tried.includes(x.id)) return false;
+      // Never left to a worker that couldn't finish it within its own run limit either, or whose PC's ceiling refuses
+      // it: that worker wouldn't take it, and the job would wait for nobody.
+      if (theirs > taskRunLimitMs(t, x)) return false;
+      const needs = json<Needs | null>(t.needs_json, null);
+      if (ceilingProblem(ceilingOf(x), { workflowId: needs?.workflowId, lane: t.lane, size: needs?.size })) return false;
       const ends = hoursAt(hoursOf(x), now).endsAt;
       if (ends !== null && now + busyMs + theirs > ends) return false;
       return slotFor(t, x) === "gpu" && fitsSlot({ ...t, created_at: 0 }, x, now, "gpu") && !taskControl(t, classRank(t), c, x.id).out;
