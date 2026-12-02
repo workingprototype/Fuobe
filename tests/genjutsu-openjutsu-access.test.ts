@@ -53,10 +53,8 @@ afterEach(() => {
 });
 
 const src = { duration: 12, fps: 16, width: 72, height: 128, hasAudio: true };
-// Features that haven't passed their GPU test yet (workflows/comfyui/gpu-tested.json).
-const bodies = () => [
-  { engine: "open", mode: "picture", picture: { stage: "frame" }, references: [clip], source: { url: clip, ...src }, range: { start: 0, end: 6 } },
-];
+// Features that haven't passed their GPU test yet (workflows/comfyui/gpu-tested.json): none today; a new one goes here.
+const bodies = (): Record<string, unknown>[] => [];
 // Features that passed: a visitor's price check isn't refused by the gate.
 const opened = () => [
   { engine: "open", mode: "finish", finish: { tool: "colours" }, source: { url: clip, ...src }, range: { start: 0, end: 12 } },
@@ -66,6 +64,8 @@ const opened = () => [
   { engine: "open", mode: "swap", target: "type", object: { action: "change", target: "the handbag", becomes: "a gold satin clutch" }, source: { url: clip, ...src }, range: { start: 0, end: 6 } },
   { engine: "open", mode: "swap", target: "type", object: { action: "remove", target: "the handbag" }, source: { url: clip, ...src }, range: { start: 0, end: 6 } },
   { engine: "open", mode: "swap", target: "type", object: { action: "background", target: "the people" }, source: { url: clip, ...src }, range: { start: 0, end: 6 } },
+  { engine: "open", mode: "picture", picture: { stage: "frame" }, references: [clip], source: { url: clip, ...src }, range: { start: 0, end: 6 } },
+  { engine: "open", mode: "picture", picture: { stage: "frame", light: { look: "golden-halo" }, ownPerson: true }, source: { url: clip, ...src }, range: { start: 0, end: 6 } },
 ];
 
 describe("Genjutsu's Openjutsu features before and after they open", () => {

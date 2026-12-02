@@ -402,8 +402,8 @@ cloudflared tunnel --url http://localhost:8188   # or: ngrok http 8188
   only the account's own picture, takes no text from the request and saves under a name the server makes; the page
   fills the description from that run's text. A guest gets the sign-up card. The checks are
   `src/server/account-tool-run.ts`.
-  The modes and options that haven't yet passed a real render on this studio's GPU (From picture with its Light and
-  own person choices) show to everyone, marked with what they run on ("Runs on your own GPU · 24 GB",
+  Every Openjutsu mode and option of Genjutsu has passed a real render on this studio's GPU. A new one that hasn't
+  yet shows to everyone, marked with what they run on ("Runs on your own GPU · 24 GB",
   `src/lib/own-setup.ts`). An account runs them on its own GPU; without one it gets "Connect your GPU"
   (`connect-gpu`). The mark leaves by itself once the feature's graphs are validated and its pass is recorded in
   `workflows/comfyui/gpu-tested.json` (`genjutsuLive`; "Clean the voice first", in Genjutsu, Character Swap Studio,

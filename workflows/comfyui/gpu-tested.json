@@ -14,6 +14,9 @@
     "motion-h3": { "passed": true, "date": "2026-11-11" },
     "object-change": { "passed": true, "date": "2026-12-02" },
     "object-remove": { "passed": true, "date": "2026-12-02" },
-    "object-background": { "passed": true, "date": "2026-12-02" }
+    "object-background": { "passed": true, "date": "2026-12-02" },
+    "picture": { "passed": true, "date": "2026-12-02" },
+    "picture-light": { "passed": true, "date": "2026-12-02" },
+    "picture-own-person": { "passed": true, "date": "2026-12-02" }
   }
 }

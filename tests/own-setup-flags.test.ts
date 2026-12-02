@@ -43,7 +43,7 @@ describe("own setup: the marks follow the GPU checks", () => {
       fs.writeFileSync(path.join(d, "r.json"), JSON.stringify({ features: { picture: { passed } } }));
       return [path.join(d, "m.json"), path.join(d, "r.json")] as const;
     };
-    expect(genjutsuLive().picture).toBe(false);
+    expect(genjutsuLive(...files(false, false)).picture).toBe(false);
     expect(genjutsuLive(...files(true, false)).picture).toBe(false);
     expect(genjutsuLive(...files(false, true)).picture).toBe(false);
     expect(genjutsuLive(...files(true, true)).picture).toBe(true);
