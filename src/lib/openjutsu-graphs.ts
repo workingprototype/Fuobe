@@ -278,8 +278,11 @@ export function paintNamePrompt(box: [number, number, number, number]): string {
   );
 }
 
-/** Cleans the describer's answer down to the name: no quotes or end stop, and only up to the first comma or line break. */
-const PAINT_NAME_TRIM = "^[\\s\"'“”]+|[\\s\"'“”.!]*(?:[,\\n][\\s\\S]*)?$";
+/**
+ * Cleans the describer's answer down to the name: no quotes, spaces or end stop around it. Workers take only the
+ * patterns the catalog's graphs use, so this is the catalog's own trim.
+ */
+const PAINT_NAME_TRIM = "^[\\s\"']+|[\\s\"'.]+$";
 
 /** The picture describer names only what is copied from the picture, about 20 more words for each thing. */
 function sceneDescriber(s: SceneEditSettings) {
@@ -387,7 +390,7 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
     graph.paint_small = { class_type: "ImageScaleToMaxDimension", inputs: { image: ["paint_frame", 0], upscale_method: "area", largest_size: 768 }, _meta: { title: "Painted frame, shrunk for the describer" } };
     graph.paint_name_raw = {
       class_type: "TextGenerate",
-      inputs: { prompt: paintNamePrompt(box), max_length: 24, sampling_mode: "off", thinking: false, use_default_template: true, mtp: "auto", clip: [id("Describer: Qwen3-VL 8B"), 0], image: ["paint_small", 0] },
+      inputs: { prompt: paintNamePrompt(box), max_length: 16, sampling_mode: "off", thinking: false, use_default_template: true, mtp: "auto", clip: [id("Describer: Qwen3-VL 8B"), 0], image: ["paint_small", 0] },
       _meta: { title: "Name the painted thing (Qwen3-VL)" },
     };
     graph.paint_name = {

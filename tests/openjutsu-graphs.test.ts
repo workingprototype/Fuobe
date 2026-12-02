@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { graphCheck } from "../bin/lib/worker/checks.mjs";
+import { allowedNodeList, inputRules, readCatalog } from "../scripts/lib/worker-catalog.mjs";
 import type { ComfyWorkflow } from "@/lib/comfy";
 import {
   canvasSize,
@@ -32,9 +34,15 @@ import {
   toneFor,
 } from "@/lib/openjutsu-graphs";
 
+// The checks a worker runs on each graph it takes, built from the catalog as a worker's are.
+const workerCatalog = readCatalog(process.cwd());
+const workerRules = inputRules(workerCatalog);
+const workerNodes = new Set(allowedNodeList(process.cwd(), workerCatalog));
+const workerFiles = Object.values(workerCatalog.requirements.files as Record<string, { folder: string; file: string }>).map((f) => ({ folder: f.folder, name: f.file }));
+
 // The Openjutsu graphs Genjutsu sends (Fuobe's copies of D3voz's graphs, as built into workflows/comfyui), with each
 // request's settings written by node title.
-const graph = (id: string) => JSON.parse(fs.readFileSync(path.join(process.cwd(), "workflows/comfyui", `${id}.json`), "utf8")) as ComfyWorkflow;
+const graph =(id: string) => JSON.parse(fs.readFileSync(path.join(process.cwd(), "workflows/comfyui", `${id}.json`), "utf8")) as ComfyWorkflow;
 const byTitle = (g: ComfyWorkflow, t: string) => g[nodeByTitle(g, t)];
 const titles = (g: ComfyWorkflow) => Object.values(g).map((n) => n._meta?.title ?? "");
 const group = { pictures: 2, roles: ["the person on the left", ""], resolution: "736p", motion: 512 as const, hatFix: false, noLipSync: false, edge: "normal" as const, seed: 9, run: "fuobe_g1" };
@@ -183,8 +191,12 @@ describe("Scene edit's graph", () => {
       if (picture) expect(byTitle(g, "Describe picture 1").inputs.prompt).toMatch(/^Describe the main subject in this picture/);
     }
     // The cleanup keeps only the name.
-    const trim = new RegExp(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "change", target: "", paint: [k] }), "The painted thing's name").inputs.regex_pattern as string, "g");
-    for (const raw of ['"The biscuit pack."', "the biscuit pack\nIt is red.", " the biscuit pack, red and gold!", "the biscuit pack"]) expect(raw.replace(trim, "")).toMatch(/^[Tt]he biscuit pack$/);
+    const named = pruneSceneEdit(graph(W.scene), { ...base, action: "change", target: "", paint: [k] });
+    const trim = new RegExp(byTitle(named, "The painted thing's name").inputs.regex_pattern as string, "g");
+    for (const raw of ['"The biscuit pack."', " the biscuit pack.\n", "'the biscuit pack'", "the biscuit pack"]) expect(raw.replace(trim, "")).toMatch(/^[Tt]he biscuit pack$/);
+    // A worker takes the whole graph (it refuses any value outside the catalog's rules).
+    const sent = Object.values(named).flatMap((n) => Object.values(n.inputs ?? {}).filter((v): v is string => typeof v === "string" && /\.(png|mp4|wav)$/.test(v)));
+    expect(graphCheck(named, workerNodes, workerFiles, { rules: workerRules, staged: sent })).toBeNull();
   });
 });
 
