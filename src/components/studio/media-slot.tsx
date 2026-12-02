@@ -4,8 +4,9 @@ import { AudioLines, FileVideo, ImagePlus, Library, Loader2, Upload, X } from "l
 import { nanoid } from "nanoid";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { signInHref, useAskBeforeUpload, useAssets, useIsGuest, type Asset } from "@/lib/api";
@@ -14,6 +15,7 @@ import { postFile } from "@/lib/upload";
 import type { MediaKind } from "@/lib/catalog/types";
 import { PLACEHOLDER, slotCaption } from "@/lib/composer";
 import { dropHeld, holdFile, readHeld } from "@/lib/held-files";
+import { newestFirst } from "@/lib/media-order";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import type { SketchMode, Stroke } from "./sketch-editor";
@@ -188,10 +190,33 @@ export function SlotPreview({ value, className }: { value: Pick<SlotValue, "kind
   return <img src={value.preview} alt={value.name ?? ""} className={cn("size-full object-cover", className)} />;
 }
 
+/** A filled tile's file, larger: the picture or clip whole on the viewer's dark ground, or the sound with its player. */
+export function SlotLightbox({ value, label, open, onOpenChange }: { value: SlotValue; label: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(94vw,960px)] max-w-none gap-0 overflow-hidden bg-media p-0 text-white sm:max-w-none [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/15 [&_[data-slot=dialog-close]]:hover:text-white" aria-describedby={undefined}>
+        <DialogTitle className="truncate px-4 pt-3 pr-12 pb-2 text-[14px] font-medium text-white">{value.name ? `${label} · ${value.name}` : label}</DialogTitle>
+        <div className="grid min-h-40 place-items-center px-2 pb-2">
+          {value.kind === "video" ? (
+            <video src={value.preview} controls autoPlay muted playsInline loop className="max-h-[78svh] w-auto max-w-full rounded-lg object-contain" />
+          ) : value.kind === "audio" ? (
+            <audio src={value.preview} controls className="my-8 w-full max-w-md" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={value.preview} alt={value.name ?? label} className="max-h-[78svh] w-auto max-w-full rounded-lg object-contain" />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Grid of your uploads and results of one kind (or several). A guest's is empty, and says how to fill it. */
 export function LibraryGrid({ kinds, onPick }: { kinds: MediaKind[]; onPick: (v: SlotValue) => void }) {
   const [kind, setKind] = useState<MediaKind>(kinds[0] ?? "image");
   const assets = useAssets(undefined, kind);
+  // Newest first: what was just made or uploaded is usually what goes in next.
+  const items = useMemo(() => newestFirst(assets.data ?? []), [assets.data]);
   const guest = useIsGuest();
   const here = usePathname();
   return (
@@ -216,16 +241,21 @@ export function LibraryGrid({ kinds, onPick }: { kinds: MediaKind[]; onPick: (v:
         <div className="grid h-40 place-items-center">
           <Loader2 className="size-4 animate-spin text-muted-foreground" />
         </div>
-      ) : assets.data?.length ? (
+      ) : items.length ? (
         <div className="grid auto-rows-max max-h-72 grid-cols-4 gap-1.5 overflow-y-auto">
-          {assets.data.map((a) => (
+          {items.map((a, i) => (
             <button
               key={a.id}
-              className="aspect-square overflow-hidden rounded-md bg-muted ring-primary transition outline-none hover:ring-2 focus-visible:ring-2"
-              aria-label={a.name ?? `${a.kind} from your library`}
+              className="relative aspect-square overflow-hidden rounded-md bg-muted ring-primary transition outline-none hover:ring-2 focus-visible:ring-2"
+              aria-label={`${a.name ?? `${a.kind} from your library`}${i === 0 ? " (latest)" : ""}`}
               onClick={() => onPick({ ref: a.url, preview: a.url, kind: a.kind, name: a.name ?? undefined, source: a.source })}
             >
               <SlotPreview value={{ preview: a.url, kind: a.kind }} />
+              {i === 0 && (
+                <span aria-hidden className="pointer-events-none absolute top-1 left-1 rounded-[4px] bg-highlight px-1 text-[10px] leading-4 font-semibold text-highlight-foreground">
+                  Latest
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -249,7 +279,8 @@ function LibraryPicker({ kind, onPick }: { kind: MediaKind; onPick: (v: SlotValu
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
-          className="absolute -right-1.5 -bottom-1.5 grid size-5 place-items-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-soft transition-opacity group-hover/slot:opacity-100 hover:text-foreground focus-visible:opacity-100"
+          // With no hover (touch), it shows all the time, and its tap area reaches 44 px.
+          className="absolute -right-1.5 -bottom-1.5 grid size-5 place-items-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-soft transition-opacity group-hover/slot:opacity-100 after:absolute after:-inset-1.5 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-coarse:after:-inset-3 [@media(hover:none)]:opacity-100"
           aria-label="Choose from library"
           onClick={(e) => e.stopPropagation()}
         >
@@ -321,6 +352,7 @@ export function MediaSlot({
   const refused = () => !local && askFirst();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const dim = size === "lg" ? "size-20" : "size-14";
 
   return (
@@ -345,7 +377,11 @@ export function MediaSlot({
         >
           {value ? (
             <div className="size-full overflow-hidden rounded-xl border bg-muted">
-              <SlotPreview value={value} />
+              {/* A tap shows it larger (Esc or Close goes back to the tile). */}
+              <button type="button" onClick={() => setViewing(true)} aria-label={`View ${label}${value.name ? `: ${value.name}` : ""}`} className="block size-full cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <SlotPreview value={value} />
+              </button>
+              <SlotLightbox value={value} label={label} open={viewing} onOpenChange={setViewing} />
               {caption && (
                 <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-xl bg-black/50 px-1 py-px text-center text-[10px] leading-tight font-medium text-white">
                   {slotCaption(label)}
