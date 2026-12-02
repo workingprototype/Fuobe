@@ -1,19 +1,20 @@
 "use client";
 
-import { ArrowDown, ArrowUp, AudioLines, Cpu, Library, Loader2, Merge, Plus, Repeat, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Cpu, Loader2, Merge, Plus, Repeat, X } from "lucide-react";
 import { nanoid } from "nanoid";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { Feed } from "@/components/studio/feed";
-import { ACCEPT, fileToList, fileToSlot, kindOfFile, LibraryGrid, wrongKindMessage, type SlotValue } from "@/components/studio/media-slot";
+import { fileToList, type SlotValue } from "@/components/studio/media-slot";
 import { SoundAloneButton } from "@/components/av/sound-alone";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useDraft } from "@/components/av/use-draft";
-import { useAskBeforeUpload, useEngine, useGenerations } from "@/lib/api";
+import { useEngine, useGenerations } from "@/lib/api";
 import {
   clock,
   CROSSFADE_MAX,
@@ -71,85 +72,6 @@ function AudioPlayer({ clip, onDuration, className }: { clip: Clip; onDuration: 
       className={cn("h-9 w-full min-w-0", className)}
       aria-label={`Play ${nameOf(clip)}`}
     />
-  );
-}
-
-/** Upload or pick audio from the library (a drop zone when empty, a button row otherwise). */
-function AddAudio({ multiple, onFiles, onPick, compact, disabled }: { multiple?: boolean; onFiles: (files: File[]) => void; onPick: (v: SlotValue) => void; compact?: boolean; disabled?: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  // A guest, or an account with neither its own GPU nor its own key, gets its card instead of the file chooser.
-  const askFirst = useAskBeforeUpload();
-  const take = (list: FileList | null | undefined) => {
-    const files = [...(list ?? [])];
-    if (!files.length || askFirst()) return;
-    const audio = files.filter((f) => kindOfFile(f) === "audio");
-    if (files.length > audio.length) toast(wrongKindMessage("audio"));
-    if (audio.length) onFiles(multiple ? audio : audio.slice(0, 1));
-  };
-  const buttons = (
-    <div className="flex flex-wrap items-center justify-center gap-1.5">
-      <Button size="sm" variant={compact ? "outline" : "default"} className="rounded-full" onClick={() => askFirst() || input.current?.click()} disabled={disabled}>
-        {compact ? <Plus className="size-3.5" /> : <Upload className="size-3.5" />} {compact ? "Add a clip" : multiple ? "Upload audio clips" : "Upload audio"}
-      </Button>
-      <Popover open={picking} onOpenChange={setPicking}>
-        <PopoverTrigger asChild>
-          <Button variant="ghost" size="sm" className="rounded-full" disabled={disabled}>
-            <Library className="size-3.5" /> From library
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-          <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-          {picking && (
-            <LibraryGrid
-              kinds={["audio"]}
-              onPick={(v) => {
-                onPick(v);
-                setPicking(false);
-              }}
-            />
-          )}
-        </PopoverContent>
-      </Popover>
-      <input
-        ref={input}
-        type="file"
-        accept={ACCEPT.audio}
-        multiple={multiple}
-        hidden
-        onChange={(e) => {
-          take(e.target.files);
-          e.target.value = "";
-        }}
-      />
-    </div>
-  );
-  if (compact) return buttons;
-  return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors sm:py-14",
-        over && "border-primary bg-brand-faint",
-      )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files);
-      }}
-    >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{over ? <Upload className="size-5" /> : <AudioLines className="size-5" />}</span>
-      <div>
-        <p className="text-[15px] font-medium">{multiple ? "Add the clips to join" : "Add a clip to loop"}</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">WAV, MP3, FLAC, M4A or OGG up to 200 MB{multiple ? `, ${JOIN_MAX_CLIPS} clips at most` : ""}</p>
-      </div>
-      {buttons}
-    </div>
   );
 }
 
@@ -322,6 +244,8 @@ export function AudioLoopTool() {
   const [crossfade, setCrossfade] = useState(DEFAULT_LOOP_CROSSFADE);
   const [curve, setCurve] = useState<Curve>("equal-power");
   useHandoff(setClip);
+  // A reload opens on the same clip.
+  useRememberInput(clip, { audio: "audio" });
   const ready = clip && !clip.uploading && clip.ref ? clip : null;
   // The crossfade the slider shows: what the clip allows (a shorter clip lowers it).
   const fadeMax = clip?.duration ? clip.duration / 2 - 0.1 : CROSSFADE_MAX;
@@ -347,7 +271,7 @@ export function AudioLoopTool() {
       )}
       <div className={cn("mx-auto max-w-[820px] space-y-3", clip ? "pt-4" : "mt-8")}>
         {!clip ? (
-          <AddAudio onFiles={([f]) => void fileToSlot(f, (v) => setClip(v), "audio")} onPick={(v) => setClip(v)} />
+          <MediaDrop kind="audio" value={null} onChange={setClip} title="Add a clip to loop" hint="WAV, MP3, FLAC, M4A or OGG up to 200 MB" />
         ) : (
           <Panel
             title={nameOf(clip)}
@@ -441,9 +365,18 @@ export function AudioJoinTool() {
       )}
       <div className={cn("mx-auto max-w-[820px] space-y-3", clips.length ? "pt-4" : "mt-8")}>
         {!clips.length ? (
-          <AddAudio multiple onFiles={add} onPick={pick} />
+          <MediaDrop
+            kind="audio"
+            multiple
+            onFiles={add}
+            value={null}
+            onChange={(v) => v && pick(v)}
+            title="Add the clips to join"
+            hint={`WAV, MP3, FLAC, M4A or OGG up to 200 MB, ${JOIN_MAX_CLIPS} clips at most`}
+            uploadLabel="Upload audio clips"
+          />
         ) : (
-          <Panel title={`Clips · ${clips.length} of ${JOIN_MAX_CLIPS}`} aside={<AddAudio compact multiple onFiles={add} onPick={pick} disabled={room <= 0} />}>
+          <Panel title={`Clips · ${clips.length} of ${JOIN_MAX_CLIPS}`} aside={<MediaDrop layout="buttons" kind="audio" multiple onFiles={add} value={null} onChange={(v) => v && pick(v)} title="Add a clip" icon={Plus} uploadLabel="Add a clip" disabled={room <= 0} />}>
             <ol className="space-y-2" aria-label="Clips, in the order they play">
               {clips.map((c, i) => (
                 <li key={c.id ?? c.ref} className="rounded-xl border p-2">
