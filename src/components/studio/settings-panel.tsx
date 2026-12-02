@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Loader2, Shuffle, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
+import { ChevronDown, Loader2, RotateCcw, Shuffle, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -246,6 +246,8 @@ export interface SettingsPanelProps {
   onFormat?: (f: VideoFormat) => void;
   /** The model that writes a format, when it isn't the one picked ("via LTX 2.3 HDR"). */
   formatVia?: (f: VideoFormat) => string | undefined;
+  /** Back to the studio's default model and settings (the ones kept from the last visit are forgotten). */
+  onReset?: () => void;
 }
 
 /**
@@ -320,7 +322,7 @@ function FormatChoices({ formats, value, onChange, via }: { formats: VideoFormat
   );
 }
 
-function SettingsBody({ model, op, shape, params: p, setP, setExtra, negativePrompt, setNegativePrompt, kind, enhancing, onRewrite, opNote, extras, onFormat, formatVia }: SettingsPanelProps) {
+function SettingsBody({ model, op, shape, params: p, setP, setExtra, negativePrompt, setNegativePrompt, kind, enhancing, onRewrite, opNote, extras, onFormat, formatVia, onReset }: SettingsPanelProps) {
   const opts = model?.options ?? {};
   const d = model?.defaults ?? {};
   const [advanced, setAdvanced] = useState(p.seed !== undefined || !!negativePrompt);
@@ -518,6 +520,17 @@ function SettingsBody({ model, op, shape, params: p, setP, setExtra, negativePro
           )}
         </CollapsibleContent>
       </Collapsible>
+      {onReset && (
+        <div className="flex justify-end border-t pt-3">
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex min-h-7 items-center gap-1.5 rounded-md px-1 text-[12px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [@media(pointer:coarse)]:min-h-11"
+          >
+            <RotateCcw className="size-3.5" /> Reset to defaults
+          </button>
+        </div>
+      )}
     </div>
   );
 }

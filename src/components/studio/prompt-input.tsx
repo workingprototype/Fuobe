@@ -2,12 +2,30 @@
 
 import { AtSign, AudioLines, MapPin, Package, Palette, Plus, ScanFace } from "lucide-react";
 import Link from "next/link";
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { elementKindInfo, mentionAtCaret, type ElementKind, type StudioElement } from "@/lib/catalog/elements";
 import { hasMention } from "@/lib/composer";
 import { cn } from "@/lib/utils";
 import { ElementThumb } from "@/components/element-thumb";
 import { referenceWords } from "@/lib/clip-thumb";
+import { historyStep } from "@/lib/studio-memory";
+
+/** A touch screen (no mouse to hover with): there Enter starts a new line and the Run button runs. */
+const TOUCH_TYPING = "(pointer: coarse) and (hover: none)";
+
+function subscribeTouch(cb: () => void) {
+  const mq = window.matchMedia(TOUCH_TYPING);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+/** False on the server and the first render, so the page hydrates as it was rendered. */
+function useTouchTyping(): boolean {
+  return useSyncExternalStore(subscribeTouch, () => window.matchMedia(TOUCH_TYPING).matches, () => false);
+}
+
+/** Browsers without CSS field-sizing (Firefox): the box grows with its words by script, up to its max height. */
+const sizesItself = () => typeof CSS === "undefined" || CSS.supports("field-sizing", "content");
 
 export const ELEMENT_ICONS: Record<ElementKind, typeof ScanFace> = {
   character: ScanFace,
@@ -62,8 +80,10 @@ export const PromptInput = forwardRef<
     collapsed?: boolean;
     /** What the model does with an @mention, under the menu's heading (Kling 4.0: "Up to 7 as Kling elements · voices aren't used"). */
     elementsNote?: string;
+    /** The prompts run here, newest first: Up in the empty box brings them back, one at a time. */
+    history?: readonly string[];
   }
->(function PromptInput({ value, onChange, onSubmit, placeholder, elements, className, collapsed, elementsNote }, ref) {
+>(function PromptInput({ value, onChange, onSubmit, placeholder, elements, className, collapsed, elementsNote, history }, ref) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const [caret, setCaret] = useState<number | null>(null);
@@ -84,6 +104,18 @@ export const PromptInput = forwardRef<
   }, [mention, visual]);
 
   const syncCaret = () => setCaret(ta.current?.selectionStart ?? null);
+  const touch = useTouchTyping();
+  // The recent prompt on show (by the arrow keys), while its words are still as they were brought back.
+  const walk = useRef<{ at: number; text: string } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!el || sizesItself()) return;
+    el.style.height = "";
+    if (collapsed) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [value, collapsed]);
 
   // Collapsed to one line (docked, not focused): show the start of the prompt, not wherever the caret was.
   useEffect(() => {
@@ -164,6 +196,7 @@ export const PromptInput = forwardRef<
         ref={ta}
         value={value}
         onChange={(e) => {
+          walk.current = null;
           onChange(e.target.value);
           setCaret(e.target.selectionStart);
           setActive(0);
@@ -200,7 +233,31 @@ export const PromptInput = forwardRef<
           }
           // Anything typed after the @ button's "@" is the visitor's own: it stays.
           if (e.key.length === 1 || e.key === "Backspace") started.current = null;
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          // Recent prompts: Up in the empty box brings back the last one; Up and Down go on through them while the words
+          // on show are still the ones brought back (from the first line up, the last line down).
+          if ((e.key === "ArrowUp" || e.key === "ArrowDown") && history?.length && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
+            const el = e.currentTarget;
+            const up = e.key === "ArrowUp";
+            const w = walk.current?.text === value ? walk.current : null;
+            const edge = up ? !value.slice(0, el.selectionStart).includes("\n") : !value.slice(el.selectionEnd).includes("\n");
+            if ((w && edge) || (up && !value && el.selectionStart === 0)) {
+              const step = historyStep(history, w?.at ?? null, up ? "up" : "down");
+              if (step || w) e.preventDefault();
+              if (step) {
+                walk.current = step.at === null ? null : { at: step.at, text: step.text };
+                onChange(step.text);
+                requestAnimationFrame(() => {
+                  const end = ta.current?.value.length ?? 0;
+                  ta.current?.setSelectionRange(end, end);
+                  setCaret(end);
+                });
+              }
+              return;
+            }
+          }
+          // On a touch screen Enter starts a new line (the Run button runs); with a keyboard Enter runs, Shift+Enter is a new
+          // line, and Ctrl or ⌘+Enter runs everywhere.
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (!touch || e.metaKey || e.ctrlKey)) {
             e.preventDefault();
             onSubmit();
           }
@@ -208,6 +265,7 @@ export const PromptInput = forwardRef<
         rows={1}
         placeholder={placeholder}
         aria-label="Prompt"
+        enterKeyHint={touch ? "enter" : "send"}
         // Spellcheck would underline every @handle in red.
         spellCheck={!hasMention(value)}
         className={cn(

@@ -230,6 +230,8 @@ export function useAttach(slots: InputSlot[], refMax: number, { hold = false, ro
 export interface ComposerBridge {
   current: ((files: File[]) => void) | null;
   pick?: ((id: string) => void) | null;
+  /** A file the server already has (a result dragged from the feed): placed as a library pick is, with no upload. */
+  attachValue?: ((v: SlotValue) => void) | null;
 }
 
 export const ComposerBridgeCtx = createContext<ComposerBridge | null>(null);

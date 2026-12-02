@@ -1,7 +1,7 @@
 "use client";
 
 import { OrbitPad, orbitOptions } from "@/components/studio/orbit-pad";
-import { ArrowUp, AtSign, Check, Cloud, Cpu, GalleryHorizontalEnd, LayoutDashboard, Library, Loader2, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, AtSign, Check, Cloud, Cpu, GalleryHorizontalEnd, LayoutDashboard, Library, Loader2, Sparkles, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -46,8 +46,29 @@ import { controlSetup, keyOnlySetup } from "@/lib/own-setup-controls";
 import { ownSetupDetail, ownSetupLabel, ownSetupShort } from "@/lib/own-setup";
 import { OwnSetupChip, useOwnSetupPress, useOwnSetupViewer } from "@/components/own-setup";
 import { HoldFilesCtx } from "@/lib/held-files";
-import { PENDING_WORDS, pendingStep } from "@/lib/guest-draft";
-import { useGuestDraft } from "./guest-draft";
+import { draftPrint, PENDING_WORDS, pendingStep, readDraft } from "@/lib/guest-draft";
+import { GuestDraftPathCtx, useGuestDraft } from "./guest-draft";
+import { currentModelId } from "@/lib/catalog/replaced";
+import { readMediaDrag } from "@/lib/media-drag";
+import {
+  AGAIN_WINDOW_MS,
+  filesKey,
+  keptFiles,
+  memoryKey,
+  moveItem,
+  parseMemory,
+  promptHistoryKey,
+  pushPrompt,
+  remember,
+  rememberedDraft,
+  restoredFiles,
+  sameRunSoon,
+  untouchedDefault,
+  type StudioMemory,
+} from "@/lib/studio-memory";
+import { EXAMPLE_PARAM } from "@/lib/examples/types";
+import { EDIT_LAYOUT_PARAM } from "@/lib/output-actions";
+import { REUSE_PARAM } from "@/lib/run-trouble";
 import { ExactOrbitControls } from "@/components/exact-orbit-controls";
 import { useFlyAround } from "@/components/fly-around-run";
 import { exactDefaults, takesExact, type ExactOrbit } from "@/lib/exact-orbit";
@@ -90,6 +111,7 @@ import {
   framesShape,
   framesSlots,
   framesUploading,
+  handoffKey,
   layoutBoxModel,
   layoutNotes,
   layoutShape,
@@ -111,6 +133,7 @@ import {
   untouchedParams,
   settingsShape,
   showsPrompt,
+  START_PARAM,
   startStep,
   viewerDefaults,
   hereDefaults,
@@ -139,8 +162,9 @@ import { FramesStrip, type FramesNotice } from "./frames-strip";
 import { LayoutStrip } from "./layout-strip";
 import { loadFullCatalog, useCatalog } from "./catalog";
 import { Chip, chipBase, chipIdle } from "./chip";
-import { ReferenceOrder, ReferenceTiles, useMediaSeconds } from "./reference-tray";
+import { MoveButtons, ReferenceOrder, ReferenceTiles, useMediaSeconds } from "./reference-tray";
 import { MediaSlot, SlotPreview, type SlotValue } from "./media-slot";
+import { slot as slotOf } from "./draft";
 import { InsertRangeChip, LightSphereChip } from "./hosted-chips";
 import { voiceWindowProblem } from "@/lib/catalog/clip-windows";
 import { ControlsChip } from "./model-controls";
@@ -155,6 +179,7 @@ import { ShotsEditor } from "./shots-editor";
 import { LyricsEditor } from "./lyrics-editor";
 import { SketchTools } from "./sketch-tools";
 import { RECENT_MODELS, useStoredList } from "./stored-list";
+import { RecentPrompts } from "./recent-prompts";
 import { usePresetUrl, useStartRequest, useStudio, type Draft } from "./studio-context";
 import { useEdgeFade } from "./use-edge-fade";
 import { CleanVoiceSlot, CleanVoiceSwitch, useVoiceCleaning } from "@/components/audio-tools/clean-voice-switch";
@@ -270,6 +295,53 @@ function keepAnyway(keys: string[]) {
   }
 }
 
+/** The last model and settings of a studio (studio-memory.ts), as this browser keeps them. */
+function readMemory(feature: string): StudioMemory {
+  try {
+    return parseMemory(localStorage.getItem(memoryKey(feature)));
+  } catch {
+    return {};
+  }
+}
+
+function writeMemory(feature: string, memory: StudioMemory | null) {
+  try {
+    if (memory) localStorage.setItem(memoryKey(feature), JSON.stringify(memory));
+    else localStorage.removeItem(memoryKey(feature));
+  } catch {}
+}
+
+/** The page opened with something of its own for the composer: a link's hand-off, a Reuse, a layout, an example or Home's Start. */
+function openedWithHandoff(search: string): boolean {
+  const sp = new URLSearchParams(search);
+  return !!handoffKey(sp) || [REUSE_PARAM, EDIT_LAYOUT_PARAM, EXAMPLE_PARAM, START_PARAM].some((k) => sp.has(k));
+}
+
+const KIND_WORDS: Record<MediaKind, string> = { image: "a picture", video: "a clip", audio: "a sound", text: "text", model3d: "a 3D model" };
+
+/**
+ * A result dragged from the feed onto a tile goes into that tile by its address (no upload). The tile itself takes files
+ * only, and still sees the drop (its highlight ends), so nothing else attaches it a second time.
+ */
+function MediaDrop({ accept, onMedia, children }: { accept: MediaKind | MediaKind[]; onMedia: (v: SlotValue) => void; children: React.ReactNode }) {
+  const kinds = Array.isArray(accept) ? accept : [accept];
+  return (
+    <div
+      className="contents"
+      onDropCapture={(e) => {
+        const m = readMediaDrag(e.dataTransfer, window.location.origin);
+        if (!m) return;
+        e.preventDefault();
+        if (!kinds.includes(m.kind)) return void toast(`This one takes ${kinds.map((k) => KIND_WORDS[k] ?? k).join(" or ")}`, { id: "drop-kind" });
+        const v = slotOf(m.url);
+        if (v) onMedia({ ...v, kind: m.kind, source: "generation" });
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Point at an attachment tile: scroll it into view and pulse its outline. */
 function pulseSlot(root: HTMLElement | null, key: string, retried = false) {
   const el = root?.querySelector<HTMLElement>(`[data-slot-key="${key}"]`);
@@ -313,6 +385,19 @@ export function Composer({ docked }: { docked: boolean }) {
     const t = setTimeout(() => setTaken(0), 1200);
     return () => clearTimeout(t);
   }, [taken]);
+  // The draft last sent (its print, when): the same one pressed again within a moment asks first.
+  const lastRun = useRef<{ print: string; at: number } | null>(null);
+  const againConfirmed = useRef(false);
+  // Asked for the draft as it was pressed: any change to it puts the question away.
+  const [againFor, setAgainFor] = useState<Draft | null>(null);
+  const againAsk = !!againFor && againFor === typed;
+  useEffect(() => {
+    if (!againFor) return;
+    const t = setTimeout(() => setAgainFor(null), AGAIN_WINDOW_MS * 3);
+    return () => clearTimeout(t);
+  }, [againFor]);
+  // The prompts run in this studio, newest first (Up in an empty prompt, and Recent prompts).
+  const [history, setHistory] = useStoredList(promptHistoryKey(config.feature));
   const [enhancing, setEnhancing] = useState(false);
   const [focused, setFocused] = useState(false);
   const promptRef = useRef<PromptInputHandle>(null);
@@ -320,8 +405,13 @@ export function Composer({ docked }: { docked: boolean }) {
   // The words typed are kept for this tab, per page (a hub's mode has its own): a visit to other modes and back finds
   // them again, as a studio the router keeps mounted does. A prompt from the link (?prompt=) wins.
   const draftKey = useRef<string | null>(null);
+  // How the page was opened: with a hand-off of its own, or a guest's draft kept through sign-up, the composer brings
+  // back neither the files kept for this tab nor the last model and settings.
+  const guestPath = useContext(GuestDraftPathCtx);
+  const arrival = useRef<{ own: boolean } | null>(null);
   useEffect(() => {
     draftKey.current = `fuobe:draft:${window.location.pathname}`;
+    arrival.current = { own: openedWithHandoff(window.location.search) || !!readDraft(guestPath ?? window.location.pathname) };
     try {
       const kept = sessionStorage.getItem(draftKey.current);
       if (kept && !typed.prompt) setDraft({ prompt: kept });
@@ -611,6 +701,33 @@ export function Composer({ docked }: { docked: boolean }) {
     setDraft((d) => (d.modelId !== model.id ? {} : { modelId: m.id, params: { ...m.defaults, numOutputs: d.params.numOutputs, enhancePrompt: d.params.enhancePrompt }, ...lookCleared(model, m) }));
   }, [keyStart, model, lockedModel, presetFallback, catalog, setDraft]);
 
+  // The last model and settings used in this studio (per engine) come back on a visit that brings nothing of its own,
+  // once who is looking is known: only a model the studio still lists and this viewer can run now (switched on, a key
+  // when it needs one, taken where its runs go), else the default stays. Never over anything already changed.
+  const memoryRead = useRef(false);
+  // Saved once the person picks a model or a setting, or runs (never the defaults a visit opened on).
+  const memoryArmed = useRef(false);
+  useEffect(() => {
+    if (memoryRead.current || !arrival.current || !status || !catalog.ready || !model) return;
+    memoryRead.current = true;
+    if (arrival.current.own || preset) return;
+    const r = rememberedDraft(readMemory(config.feature), {
+      engine,
+      models,
+      current: currentModelId,
+      usable: (m) => runsOn(m, engine) && catalog.offered(m.id, engine) && !needsKey(m, status) && runsHere(here, m),
+      studioDefaults: config.defaultModels,
+      viewerDefaults: defaults,
+    });
+    if (!r) return;
+    const opened = [config.defaultModels[engine], defaults[engine]];
+    setDraft((d) => (!d.presetId && untouchedDefault(d, opened, (id) => catalog.getModel(id)?.defaults) ? { modelId: r.modelId, params: r.params } : {}));
+  }, [status, catalog, model, preset, config.feature, config.defaultModels, engine, models, here, defaults, setDraft]);
+  useEffect(() => {
+    if (!memoryArmed.current || preset || !model || typed.modelId !== model.id || !runsOn(model, engine)) return;
+    writeMemory(config.feature, remember(readMemory(config.feature), engine, model, typed.params));
+  }, [typed.modelId, typed.params, model, preset, engine, config.feature]);
+
   // A camera motion or effect runs on its Original on this engine (Fuobe DoP): picking one moves the composer there,
   // with the move's own settings (Focus Change: 6 s, silent). Another video model can be picked after it; it takes
   // the move's words. A move whose cloud route is a partner model's words leaves the person's model as it is.
@@ -680,6 +797,31 @@ export function Composer({ docked }: { docked: boolean }) {
   // A song to cover (Audio → Music) shows only for a model that covers one (YuE2).
   const slots = useMemo(() => named.slots.filter((s) => !s.cover || !!model?.options.cover), [named.slots, model?.options.cover]);
   const hasCleanVoice = slots.some((s) => s.cleanVoice && s.accept === "audio");
+  // The files attached that the server already has come back after a reload of this page in this tab (one not uploaded
+  // yet doesn't): only on a visit that brings nothing of its own, and only into an empty composer.
+  const filesStore = useRef<string | null>(null);
+  const filesSeen = useRef(false);
+  useEffect(() => {
+    filesStore.current = filesKey(guestPath ?? window.location.pathname, config.feature);
+    if (arrival.current?.own) return;
+    try {
+      const keys = [...new Set([...config.slots, ...baseSlots].map((s) => s.key))];
+      const kept = restoredFiles<SlotValue>(sessionStorage.getItem(filesStore.current), keys, !!config.multiRef);
+      if (kept) setDraft((d) => (keptFiles(d) || d.frames ? {} : kept));
+    } catch {}
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    // Not on arrival: the draft the page opened with would take the place of the files about to come back.
+    if (!filesSeen.current) return void (filesSeen.current = true);
+    if (!filesStore.current) return;
+    const kept = keptFiles(typed);
+    try {
+      if (kept) sessionStorage.setItem(filesStore.current, JSON.stringify(kept));
+      else sessionStorage.removeItem(filesStore.current);
+    } catch {}
+  }, [typed.slots, typed.refs, typed.refClips, typed.refAudios]); // eslint-disable-line react-hooks/exhaustive-deps
   // Clips: ComfyUI joins 4 at a time. Images: what the model takes beyond the fixed image slots, for the operation the run
   // will be (a painted mask makes it an inpaint, which Qwen-Image 2.1 runs on the picture alone).
   const refOp = studioOp ?? (draft.slots.mask?.ref && model && routesFor(model, "inpaint").length ? "inpaint" : undefined);
@@ -731,14 +873,18 @@ export function Composer({ docked }: { docked: boolean }) {
   const layoutOn = !!config.layout && !!draft.layout;
   const [layoutEditing, setLayoutEditing] = useState(false);
 
-  // The page's drop zone hands its files to this composer.
+  // The page's drop zone hands its files to this composer, and the results dragged from the feed (by their address).
   useEffect(() => {
     if (!bridgeRef) return;
     bridgeRef.current = attach.attachFiles;
+    bridgeRef.attachValue = attach.attach;
     return () => {
       if (bridgeRef.current === attach.attachFiles) bridgeRef.current = null;
+      if (bridgeRef.attachValue === attach.attach) bridgeRef.attachValue = null;
     };
-  }, [bridgeRef, attach.attachFiles]);
+  }, [bridgeRef, attach.attachFiles, attach.attach]);
+  // Start and end frames change places (a drawing made on the start frame goes with the old one).
+  const swapFrames = () => setDraft((d) => onImageChange(d, { ...d.slots, image: d.slots.endImage ?? null, endImage: d.slots.image ?? null }));
 
   // A picked palette / moodboard routes the request (and can move it to another model) before anything else. An account's
   // palette lock runs on this studio's GPUs only (on its own GPU or key its colours go in the prompt): where the price
@@ -1124,6 +1270,12 @@ export function Composer({ docked }: { docked: boolean }) {
   // place for this run only (hosted runs: "Run on Our GPUs", or the account's GPU for what only it runs). `signedUp`: the
   // run a guest pressed, started by itself back from sign-up (its note says so once the run is made). `picked`: route chosen
   // in the route notice, sent as `prefer`.
+  // A run accepted: the same draft pressed again at once asks first, and what ran is what this studio opens on next time.
+  const ranNow = (print: string) => {
+    lastRun.current = { print, at: Date.now() };
+    memoryArmed.current = true;
+    if (!preset && model && model.id === typed.modelId && runsOn(model, engine)) writeMemory(config.feature, remember(readMemory(config.feature), engine, model, typed.params));
+  };
   const submit = (skip?: unknown, withKey?: TroubleAction, once?: "own" | "pool", signedUp?: boolean, picked?: { prefer?: CloudProvider }): void => {
     const skipGpu = skip === true;
     setKeyChoice(false);
@@ -1172,8 +1324,15 @@ export function Composer({ docked }: { docked: boolean }) {
     if (routeCheck && !picked && !withKey && !once && !anywayHere) return void setRouteChoice(true);
     const route = withKey ? undefined : picked ?? (routeCheck && anywayHere && isCloudProvider(routeCheck.provider) ? { prefer: routeCheck.provider } : undefined);
     const withRoute = <R extends object>(r: R): R => (route?.prefer ? { ...r, prefer: route.prefer } : r);
+    // The very draft just sent, pressed again at once: asked first ("Run it again?"), never sent twice by a double press.
+    const print = draftPrint(draft);
+    const confirmed = againConfirmed.current;
+    againConfirmed.current = false;
+    if (!confirmed && !withKey && !once && !signedUp && !picked && !skipGpu && sameRunSoon(lastRun.current, print, Date.now())) return void setAgainFor(typed);
+    setAgainFor(null);
     toast.dismiss("composer-blocker");
     setPriceNote(null);
+    setHistory((h) => pushPrompt(h, draft.prompt));
     // A guest (hosted runs on): the draft, its kept files and this run wait for the sign-up, with the price shown; back
     // here as an account, the run starts by itself when the price is unchanged.
     if (guestHold) {
@@ -1218,6 +1377,7 @@ export function Composer({ docked }: { docked: boolean }) {
         dropGpuRetry();
         setLorasOff(false);
         if (signedUp && viewerInfo?.hosted) setPriceNote(PENDING_WORDS.made);
+        ranNow(print);
       },
       // Stopped by the GPU pre-flight, or refused with its own card: the guided fix or the card is open already, so no error toast on top.
       onError: (e) => void ((e as { gpuSetup?: boolean }).gpuSetup || toastError(e)),
@@ -1229,8 +1389,10 @@ export function Composer({ docked }: { docked: boolean }) {
     setEnhancing(true);
     try {
       const look = draft.params.extra?.[FILM_LOOK_PARAM];
-      const p = await enhance(draft.prompt, config.kind, op ?? (config.kind === "video" ? "t2v" : "t2i"), draft.modelId, typeof look === "string" ? look : undefined);
+      const before = draft.prompt;
+      const p = await enhance(before, config.kind, op ?? (config.kind === "video" ? "t2v" : "t2i"), draft.modelId, typeof look === "string" ? look : undefined);
       setDraft({ prompt: p });
+      if (p !== before) toast("Prompt enhanced", { id: "prompt-enhanced", action: { label: "Undo", onClick: () => setDraft({ prompt: before }) } });
     } catch (e) {
       if (!helperSignIn(e)) toastError(e);
     } finally {
@@ -1270,14 +1432,19 @@ export function Composer({ docked }: { docked: boolean }) {
   };
 
   const p = draft.params;
-  const setP = (patch: Partial<typeof p>) => setDraft((d) => ({ params: { ...d.params, ...patch } }));
-  const setExtra = (key: string, v: unknown) =>
+  const setP = (patch: Partial<typeof p>) => {
+    memoryArmed.current = true;
+    setDraft((d) => ({ params: { ...d.params, ...patch } }));
+  };
+  const setExtra = (key: string, v: unknown) => {
+    memoryArmed.current = true;
     setDraft((d) => {
       const extra = { ...d.params.extra };
       if (v === undefined) delete extra[key];
       else extra[key] = v;
       return { params: { ...d.params, extra: Object.keys(extra).length ? extra : undefined } };
     });
+  };
   const setLight = useCallback((v: SlotValue | null) => setSlot("image", v), [setSlot]);
   // A light's sphere leaves the run when another model is picked: it means nothing to a model that reads words.
   const lightLeft = !opts.lightSphere && !!typed.slots.image?.name?.startsWith("light:");
@@ -1317,6 +1484,7 @@ export function Composer({ docked }: { docked: boolean }) {
   const pickFormat = (f: VideoFormat) => {
     const m = writerOf(f);
     if (!m || m.id === model?.id) return setP({ format: f });
+    memoryArmed.current = true;
     setDraft((d) => ({ modelId: m.id, params: { ...m.defaults, format: f, numOutputs: d.params.numOutputs, seed: d.params.seed } }));
   };
   const formatVia = (f: VideoFormat) => {
@@ -1540,7 +1708,22 @@ export function Composer({ docked }: { docked: boolean }) {
     if (step === "explain" && blockedSlot) requestAnimationFrame(() => slotButton(root.current, blockedSlot)?.focus({ preventScroll: true }));
   }, [step, startRequest, blockedSlot]);
 
+  // Settings → Reset to defaults: this studio forgets its last model and settings, and the composer goes back to the
+  // studio's default (an app or a move keeps its model, with its route's own settings).
+  const resetSettings = () => {
+    memoryArmed.current = false;
+    writeMemory(config.feature, null);
+    if (preset && model) {
+      const route = lockedModel ? routeParams(appRoute(preset, engine, model.id, has), "app") : model.id === presetModel(preset, engine, has) ? presetParams(preset, engine, has) : {};
+      setDraft({ params: { ...model.defaults, ...route } });
+    } else {
+      const m = catalog.getModel(defaults[engine]) ?? model;
+      if (m) setDraft({ modelId: m.id, params: { ...m.defaults }, ...lookCleared(model, m) });
+    }
+    toast("Back to this studio's defaults", { id: "settings-reset" });
+  };
   const pickModel = (m: ModelDef) => {
+    memoryArmed.current = true;
     setDraft((d) => ({ modelId: m.id, params: { ...m.defaults, numOutputs: d.params.numOutputs, enhancePrompt: d.params.enhancePrompt, seed: d.params.seed }, ...lookCleared(model, m) }));
     if (m.engine !== engine) setEngine(m.engine);
   };
@@ -1855,6 +2038,7 @@ export function Composer({ docked }: { docked: boolean }) {
       }}
     >
       {framesOn && !collapsed && draft.frames && (
+        <MediaDrop accept="image" onMedia={attach.attach}>
         <FramesStrip
           frames={draft.frames}
           duration={framesCtx?.duration ?? p.duration ?? 5}
@@ -1886,6 +2070,7 @@ export function Composer({ docked }: { docked: boolean }) {
               : undefined
           }
         />
+        </MediaDrop>
       )}
       {layoutOn && !collapsed && draft.layout && (
         <LayoutStrip
@@ -1919,10 +2104,10 @@ export function Composer({ docked }: { docked: boolean }) {
       )}
       {showAttachments && !collapsed && !framesOn && (
         <div className="scrollbar-none flex items-center gap-2 overflow-x-auto px-1 pt-1.5 pb-2">
-          {slots.map((s) =>
-            s.cleanVoice && s.accept === "audio" ? (
+          {slots.map((s, i) => (
+            <MediaDrop key={s.key} accept={s.accept} onMedia={(v) => attach.setSlotValue(s.key, v)}>
+            {s.cleanVoice && s.accept === "audio" ? (
               <CleanVoiceSlot
-                key={s.key}
                 slotKey={s.key}
                 label={s.label}
                 required={s.required}
@@ -1932,7 +2117,6 @@ export function Composer({ docked }: { docked: boolean }) {
               />
             ) : (
               <MediaSlot
-                key={s.key}
                 slotKey={s.key}
                 label={s.label}
                 kind={s.accept}
@@ -1951,15 +2135,33 @@ export function Composer({ docked }: { docked: boolean }) {
                 }
                 {...(s.key === "audio" && songFit.on && { accept: songFit.accept, takes: songFit.wants })}
               />
-            ),
-          )}
+            )}
+            {/* Between the start and the end frame: swap them. */}
+            {s.key === "image" && slots[i + 1]?.key === "endImage" && (draft.slots.image?.ref || draft.slots.endImage?.ref) && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={swapFrames}
+                    disabled={!!draft.slots.image?.uploading || !!draft.slots.endImage?.uploading}
+                    aria-label={`Swap ${s.label.toLowerCase()} and ${slots[i + 1].label.toLowerCase()}`}
+                    className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 [@media(pointer:coarse)]:size-11"
+                  >
+                    <ArrowLeftRight className="size-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Swap {s.label.toLowerCase()} and {slots[i + 1].label.toLowerCase()}</TooltipContent>
+              </Tooltip>
+            )}
+            </MediaDrop>
+          ))}
           {hasCleanVoice && <CleanVoiceSwitch status className="hidden max-w-[16rem] shrink-0 sm:flex" hint="first, free on your GPU" />}
           {config.sketch && draft.slots.image?.ref && !draft.slots.image.uploading && (
             <SketchTools modes={config.sketch} image={draft.slots.image.ref} autoOpen={config.sketchAutoOpen} held={!!draft.slots.image.held} />
           )}
           {config.multiRef &&
             draft.refs.map((r, i) => (
-              <div key={r.id ?? r.ref} className="relative size-14 shrink-0 overflow-hidden rounded-xl border bg-muted">
+              <div key={r.id ?? r.ref} data-move-id={r.id ?? r.ref} className="relative size-14 shrink-0 overflow-hidden rounded-xl border bg-muted">
                 <SlotPreview value={r} />
                 {r.uploading && (
                   <div className="absolute inset-0 grid place-items-center bg-background/60" role="status" aria-label="Uploading">
@@ -1973,28 +2175,41 @@ export function Composer({ docked }: { docked: boolean }) {
                 >
                   <X className="size-3" />
                 </button>
+                <MoveButtons
+                  id={r.id ?? r.ref}
+                  index={i}
+                  count={draft.refs.length}
+                  label={`${config.multiRef?.kind === "video" ? "clip" : "reference"} ${i + 1}`}
+                  onMove={(from, to) => setDraft((d) => ({ refs: moveItem(d.refs, from, to) }))}
+                  className="bottom-0.5"
+                />
               </div>
             ))}
           {config.multiRef && draft.refs.length < refMax && (
-            <MediaSlot
-              slotKey="refs"
-              label={named.refLabel ?? config.multiRef.label}
-              kind={config.multiRef.kind ?? "image"}
-              value={null}
-              onFile={attach.addRefFile}
-              onChange={(v) => v && setDraft((d) => ({ refs: [...d.refs, v] }))}
-            />
+            <MediaDrop accept={config.multiRef.kind ?? "image"} onMedia={(v) => setDraft((d) => (d.refs.length < refMax ? { refs: [...d.refs, v] } : {}))}>
+              <MediaSlot
+                slotKey="refs"
+                label={named.refLabel ?? config.multiRef.label}
+                kind={config.multiRef.kind ?? "image"}
+                value={null}
+                onFile={attach.addRefFile}
+                onChange={(v) => v && setDraft((d) => ({ refs: [...d.refs, v] }))}
+              />
+            </MediaDrop>
           )}
           {refMode && (
-            <ReferenceTiles
-              clips={refClips}
-              audios={refAudios}
-              images={refImages}
-              limits={refMode}
-              onFile={(list, f, max) => (!guest ? attach.addListFile(list, f, max) : list === "refClips" ? clipAdd.take(f) : voiceAdd.take(f))}
-              onPick={attach.addToList}
-              onRemove={attach.removeFromList}
-            />
+            <MediaDrop accept={["video", "audio"]} onMedia={(v) => (v.kind === "video" ? attach.addToList("refClips", v, refMode.videos) : attach.addToList("refAudios", v, refMode.audios))}>
+              <ReferenceTiles
+                clips={refClips}
+                audios={refAudios}
+                images={refImages}
+                limits={refMode}
+                onFile={(list, f, max) => (!guest ? attach.addListFile(list, f, max) : list === "refClips" ? clipAdd.take(f) : voiceAdd.take(f))}
+                onPick={attach.addToList}
+                onRemove={attach.removeFromList}
+                onMove={(list, from, to) => setDraft((d) => ({ [list]: moveItem(d[list] ?? [], from, to) }))}
+              />
+            </MediaDrop>
           )}
         </div>
       )}
@@ -2043,6 +2258,7 @@ export function Composer({ docked }: { docked: boolean }) {
           elements={elements}
           collapsed={collapsed}
           elementsNote={elementsNote(model)}
+          history={history}
         />
       )}
 
@@ -2248,6 +2464,17 @@ export function Composer({ docked }: { docked: boolean }) {
               <TooltipContent>Add a character, location or prop · type @</TooltipContent>
             </Tooltip>
           )}
+          {showPrompt && (
+            <RecentPrompts
+              prompts={history}
+              onPick={(text) => {
+                setDraft({ prompt: text });
+                setTimeout(() => promptRef.current?.focus(), 0);
+              }}
+              onClear={() => setHistory(() => [])}
+              className={cn("max-sm:order-3", collapsed && "max-sm:hidden")}
+            />
+          )}
           <span className="contents max-sm:hidden">
             {framesChip}
             {layoutChip}
@@ -2268,6 +2495,7 @@ export function Composer({ docked }: { docked: boolean }) {
             opNote={opNote}
             onFormat={pickFormat}
             formatVia={formatVia}
+            onReset={resetSettings}
             className="max-sm:order-1"
             extras={
               hasSecondary ? (
@@ -2435,6 +2663,23 @@ export function Composer({ docked }: { docked: boolean }) {
                 Run on {sitePlace.label}
               </button>
             )}
+          </p>
+        )}
+        {!blocker && againAsk && (
+          <p data-run-again className="flex flex-wrap items-center gap-x-2 px-2 text-[12px] text-muted-foreground">
+            <span className="inline-flex min-h-6 items-center">This one is on its way. Run it again?</span>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              disabled={create.isPending}
+              onClick={() => {
+                againConfirmed.current = true;
+                submitRef.current();
+              }}
+              className="inline-flex min-h-6 items-center font-medium text-brand-text underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+            >
+              Run again
+            </button>
           </p>
         )}
         {!blocker && priceNote && !poolRefused && (
