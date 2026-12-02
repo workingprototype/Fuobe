@@ -50,6 +50,7 @@ import { NextSteps } from "@/components/nav/next-steps";
 import { reservedRowHeight, useArrival, useEnter, useFollowRow, useLiveRun, useMakingCard } from "./feed-motion";
 import { AiTag, useAiTag } from "./ai-tag";
 import { RunWords } from "@/components/run-words";
+import { draggableMedia, setMediaDrag } from "@/lib/media-drag";
 
 export { MediaThumb } from "./result-media";
 export { downloadName } from "@/lib/library";
@@ -457,6 +458,9 @@ function DraftButton({ g, draftId }: { g: Generation; draftId: string }) {
   );
 }
 
+/** Results drag into the composer by their address (src/lib/media-drag.ts). */
+const FEED_ORIGIN = () => (typeof window === "undefined" ? "http://localhost" : window.location.origin);
+
 const SHOW_ON_HOVER = "opacity-0 transition-opacity duration-100 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100";
 
 const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }: { g: Generation; index: number; ratio: number; layered?: boolean; count: number }) {
@@ -474,6 +478,8 @@ const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }:
     <div
       ref={arrive}
       onClick={() => feed.open(g, index)}
+      draggable={draggableMedia(o, FEED_ORIGIN())}
+      onDragStart={(e) => setMediaDrag(e.dataTransfer, o, FEED_ORIGIN())}
       onPointerEnter={(e) => e.pointerType === "mouse" && !hot && setHot("bar")}
       onFocus={() => canHover && !hot && setHot("bar")}
       className="group/tile relative h-56 max-w-full cursor-zoom-in overflow-hidden rounded-xl bg-muted sm:h-64"

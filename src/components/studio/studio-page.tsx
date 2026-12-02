@@ -28,6 +28,7 @@ import { ExampleRowSkeleton } from "@/components/examples/example-row-frame";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { ComposerBridgeCtx, useComposerBridge, type ComposerBridge } from "./attachments";
+import { carriesMedia, readMediaDrag } from "@/lib/media-drag";
 import { CatalogProvider, useCatalog } from "./catalog";
 import { Composer } from "./composer";
 import { HoldFilesForGuests } from "./hold-files";
@@ -503,7 +504,7 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
   const firstSteps = config.firstSteps?.filter((f) => (!f.openOnly || engineMode !== "cloud") && (!visitor || !!f.ownSetup));
   const feed = useGenerations(config.feed);
   const bridge = useComposerBridge();
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<false | "files" | "media">(false);
   const dragDepth = useRef(0);
   const items = feed.data ?? EMPTY;
   // While the feed loads (and in the prerendered shell) the page shows the hero and the composer, never a blank area.
@@ -531,19 +532,40 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
       data-studio
       className={cn("relative flex min-w-0 flex-col", inHub ? "flex-1" : "min-h-content")}
       onDragEnter={(e) => {
-        if (![...e.dataTransfer.types].includes("Files")) return;
+        const media = carriesMedia(e.dataTransfer.types);
+        if (!media && ![...e.dataTransfer.types].includes("Files")) return;
         dragDepth.current++;
-        setDragging(true);
+        setDragging(media ? "media" : "files");
       }}
       onDragLeave={() => {
         dragDepth.current = Math.max(0, dragDepth.current - 1);
         if (!dragDepth.current) setDragging(false);
       }}
       onDragOver={(e) => e.preventDefault()}
+      // A tile that takes the drop itself (and stops it there) still ends the page's drag; so does a drag that ends anywhere.
+      onDropCapture={() => {
+        dragDepth.current = 0;
+        setDragging(false);
+      }}
+      onDragEnd={() => {
+        dragDepth.current = 0;
+        setDragging(false);
+      }}
       onDrop={(e) => {
         e.preventDefault();
         dragDepth.current = 0;
         setDragging(false);
+        // A result dragged from the feed: attached by its address, as a library pick is, when dropped on the composer
+        // (let go anywhere else, it stays where it was).
+        const media = readMediaDrag(e.dataTransfer, window.location.origin);
+        if (media) {
+          if (!(e.target as Element).closest?.("[data-composer]")) return;
+          const v = slot(media.url);
+          if (!v) return;
+          if (bridge?.attachValue) bridge.attachValue({ ...v, kind: media.kind, source: "generation" });
+          else toast("Drop it on the composer");
+          return;
+        }
         const files = [...e.dataTransfer.files];
         if (!files.length) return;
         if (bridge?.current) bridge.current(files);
@@ -655,7 +677,11 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
           </div>
         )}
         {config.releaseNudge && <ReleaseNudge studio={config.releaseNudge} docked={hasItems} />}
-        <div data-composer className={cn("mx-auto w-full", hasItems ? "max-w-[800px]" : "max-w-[760px]")}>
+        {/* A result dragged from the feed goes in here: the composer is marked while it moves. */}
+        <div
+          data-composer
+          className={cn("mx-auto w-full rounded-[20px] transition-shadow sm:rounded-composer", hasItems ? "max-w-[800px]" : "max-w-[760px]", dragging === "media" && "ring-2 ring-primary ring-offset-4 ring-offset-background")}
+        >
           <HoldFilesForGuests>
             <Composer docked={hasItems} />
           </HoldFilesForGuests>
@@ -676,7 +702,7 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
         </div>
       </div>
 
-      {dragging && (
+      {dragging === "files" && (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-overlay p-8">
           <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-background px-12 py-10 shadow-heavy">
             <Upload className="size-6 text-brand-text" />
