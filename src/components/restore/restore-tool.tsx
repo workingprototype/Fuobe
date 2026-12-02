@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGenerationList } from "@/components/av/use-generation";
-import { VideoCompare } from "@/components/remove-object/video-compare";
+import { VideoCompare } from "@/components/studio/video-compare";
 import { useSubmitGuard } from "@/components/shorts/hooks";
 import { ClipBar, ClipDrop, costText, Field, Segmented } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";

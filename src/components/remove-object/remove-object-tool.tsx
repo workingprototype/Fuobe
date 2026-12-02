@@ -41,7 +41,7 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { FrameStage, frameFromBlob, type Frame } from "./frame-stage";
 import { useRemovalActions, useRemovalEstimate, type RemovalBody } from "./hooks";
-import { VideoCompare } from "./video-compare";
+import { VideoCompare } from "@/components/studio/video-compare";
 import { ExampleRow } from "@/components/studio/example-row";
 import type { ExampleRowData } from "@/lib/examples/types";
 
