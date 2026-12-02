@@ -149,9 +149,6 @@ describe("round-4 ComfyUI workflows", () => {
       "video-upscale-kandinsky6-vsr",
       // World mode: Nynxz's ComfyUI-HyNomas isn't on the validation server (tests/world-mode.test.ts).
       "world-hy-nomas-turn",
-      // Genjutsu's Openjutsu modes not checked against ComfyUI yet; each opens only after its /prompt
-      // check and a real render (workflows/comfyui/gpu-tested.json, src/server/genjutsu-live.ts).
-      "image-from-picture-prepare",
     ]);
     for (const w of manifest.workflows) for (const o of w.outputs) if (o.role) expect(ROLES, `${w.id} ${o.role}`).toContain(o.role);
   });
