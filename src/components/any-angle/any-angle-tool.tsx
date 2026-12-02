@@ -282,7 +282,7 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
           </div>
         )}
         {out && (
-          <div role="radiogroup" aria-label="Show" className="absolute top-2 left-2 inline-flex rounded-full bg-background/85 p-0.5 text-[12px] font-medium shadow-soft backdrop-blur">
+          <div role="radiogroup" aria-label="Show" className="absolute bottom-2 left-2 inline-flex rounded-full bg-background/85 p-0.5 text-[12px] font-medium shadow-soft backdrop-blur">
             {(["After", "Compare"] as const).map((k) => (
               <button key={k} type="button" role="radio" aria-checked={comparing === (k === "Compare")} onClick={() => setComparing(k === "Compare")} className={cn("min-h-11 rounded-full px-3", comparing === (k === "Compare") ? "bg-foreground text-background" : "text-muted-foreground")}>
                 {k}
