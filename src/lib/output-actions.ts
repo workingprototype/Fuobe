@@ -54,6 +54,8 @@ export type OutputActionId =
   | "edit-speech"
   | "remove-watermark"
   | "copy-text"
+  | "copy-image"
+  | "run-again"
   | "view-3d"
   | "remix-kinetic"
   | "download"
@@ -116,12 +118,32 @@ export interface ActionContext {
   account?: boolean;
   /** Placeholder results are on (Settings): a new render is a free stand-in, so "paid" is left out. */
   placeholders?: boolean;
+  /** This browser can put a picture on the clipboard (clipboard.ts canCopyImage). */
+  copyImage?: boolean;
+  /** The view can run the same request again (a studio feed). */
+  runAgain?: boolean;
 }
 
 /** A draft's one-tap 1080p render: a new paid run, said before the tap (left out while placeholders are on). */
 export const draftRenderPaid = (placeholders: boolean | undefined): string => (placeholders ? "" : " · paid");
 
 const q = (url: string) => encodeURIComponent(url);
+
+/** Hand-offs of a picture to the studios that take one, by the link each reads. */
+const IMAGE_HANDOFFS = {
+  animate: { label: "Animate", href: (u: string) => `/video?image=${q(u)}` },
+  edit: { label: "Edit", href: (u: string) => `/edit?image=${q(u)}` },
+  upscale: { label: "Upscale", href: (u: string) => `/upscale?image=${q(u)}` },
+  reference: { label: "Use as reference", href: (u: string) => `/image?ref=${q(u)}` },
+} satisfies Partial<Record<OutputActionId, { label: string; href: (url: string) => string }>>;
+
+/** Where a frame taken from a clip can go (Use this frame), in menu order. */
+export function frameHandOffs(url: string): OutputAction[] {
+  return (["edit", "animate", "upscale", "reference"] as const).map((id) => ({ id, label: IMAGE_HANDOFFS[id].label, href: IMAGE_HANDOFFS[id].href(url), placement: "menu" }));
+}
+
+/** A clip carries on from its last frame: the Video studio with that frame as its start picture. */
+export const continueFromFrameHref = (url: string) => IMAGE_HANDOFFS.animate.href(url);
 
 /** Image to 3D → Splat on Idol 3D's Quick look with a picture in the slot (the link Image to 3D reads: readModel3dLink). */
 export function make3dHref(url: string, photo = false): string {
@@ -157,20 +179,22 @@ export function outputActions(g: Generation, index: number, ctx: ActionContext =
       if (isVector(g, o)) {
         // The hand-offs all send the picture to models that read pixels, and nothing rasterises an .svg on the way.
         out.push({ ...file, label: "Download .svg" }, { id: "favorite", label: g.favorite ? "Unfavorite" : "Favorite", placement: "bar" });
+        if (ctx.copyImage) out.push({ id: "copy-image", label: "Copy picture", placement: "menu" });
         break;
       }
-      link("animate", "Animate", `/video?image=${q(o.url)}`, "primary");
+      link("animate", "Animate", IMAGE_HANDOFFS.animate.href(o.url), "primary");
       out.push(file, { id: "favorite", label: g.favorite ? "Unfavorite" : "Favorite", placement: "bar" });
-      link("edit", "Edit", `/edit?image=${q(o.url)}`);
+      if (ctx.copyImage) out.push({ id: "copy-image", label: "Copy picture", placement: "menu" });
+      link("edit", "Edit", IMAGE_HANDOFFS.edit.href(o.url));
       link("relight", "Relight", `/apps/app-relight?image=${q(o.url)}&gen=${q(g.id)}`);
       link("live-edit", "Change it as you type", `/live-edit?image=${q(o.url)}&gen=${q(g.id)}&from=library`);
       link("recolor", "Recolor", `/apps/app-tap-to-recolor?image=${q(o.url)}`);
-      link("upscale", "Upscale", `/upscale?image=${q(o.url)}`);
+      link("upscale", "Upscale", IMAGE_HANDOFFS.upscale.href(o.url));
       // Any Angle: the same photo from another camera (its 3D view is built once per photo).
       link("new-angle", "New angle", anyAngleHref(o.url));
       // The Watermark Remover's own results go back through its brush instead; a picture known to be past its size limit isn't offered.
       if (g.feature !== WATERMARK_FEATURE && !(Math.max(o.width ?? 0, o.height ?? 0, Number(o.meta?.width) || 0, Number(o.meta?.height) || 0) > MAX_WATERMARK_SIDE)) link("remove-watermark", "Remove watermark", `/apps/${WATERMARK_APP_ID}?image=${q(o.url)}`);
-      link("reference", "Use as reference", `/image?ref=${q(o.url)}`);
+      link("reference", "Use as reference", IMAGE_HANDOFFS.reference.href(o.url));
       link("grade", "Color grade", `/color-grade?image=${q(o.url)}`);
       link("layers", "Open in Layers", layersHref(g, o.url));
       // A picture drawn from a layout (or one fal's MOSS-Image planned itself) reopens as boxes in the Image studio.
@@ -282,6 +306,8 @@ export function outputActions(g: Generation, index: number, ctx: ActionContext =
     if (o.kind === "video" && ctx.engineMode !== "cloud") out.push({ id: "regenerate", label: "Regenerate in 2K", placement: "menu", href: regenerateHref(o.url), ownSetup: "regenerate:upscale" });
     return [...out.filter((a) => a.id !== "favorite"), { id: "delete-upload", label: "Delete for good…", placement: "menu", destructive: true }];
   }
+  // The same request again (the feed's Run again): beside Download and Favorite on a tile.
+  if (ctx.runAgain && g.status === "succeeded") out.push({ id: "run-again", label: "Run again", placement: "bar" });
   if (g.outputs.length > 1) out.push({ id: "download-all", label: `Download all ${g.outputs.length} (.zip)`, placement: "menu", href: `/api/generations/zip?ids=${g.id}`, download: "" });
   if (o.draftId) out.push({ id: "finalize", label: `Render this draft in 1080p${ctx.placeholders ? "" : " · a new paid render"}`, placement: "menu" });
   // Finishing in 2K beside it: a fal H3 result renders again at 2K on the same hosted model (a new render, priced); a clip

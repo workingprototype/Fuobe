@@ -466,7 +466,7 @@ const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }:
   const [hot, setHot] = useState<false | "bar" | "menu">(false);
   const o = g.outputs[index];
   const audio = o.kind === "audio";
-  const ctx = useMemo(() => ({ reuse: !!feed.reuse }), [feed.reuse]);
+  const ctx = useMemo(() => ({ reuse: !!feed.reuse, runAgain: true }), [feed.reuse]);
   const arrive = useArrival<HTMLDivElement>(g.id, index);
   return (
     // The tile opens on click; keyboards and screen readers use the Open button over it (a sibling of
@@ -729,15 +729,16 @@ export function Feed({
   const hasReuse = !!onReuse;
   const aiTag = useAiTag();
   const openAt = useCallback((g: Generation, index: number) => setOpen({ id: g.id, index }), []);
+  const retry = useCallback((g: Generation) => createRef.current.mutate(retryRequest(g, hostedRef.current), { onError: (e) => toastError(e) }), []);
   const api = useMemo<FeedApi>(
     () => ({
       open: openAt,
-      retry: (g) => createRef.current.mutate(retryRequest(g, hostedRef.current), { onError: (e) => toastError(e) }),
+      retry,
       reuse: hasReuse ? (g) => reuseRef.current?.(g) : undefined,
-      runner: { onOpen: openAt, onReuse: hasReuse ? (g) => reuseRef.current?.(g) : undefined },
+      runner: { onOpen: openAt, onReuse: hasReuse ? (g) => reuseRef.current?.(g) : undefined, onRunAgain: retry },
       ...(aiTag && { aiTag }),
     }),
-    [openAt, hasReuse, aiTag],
+    [openAt, retry, hasReuse, aiTag],
   );
   // Runs being made now (Run pressed, no answer yet): newest first, above the runs already made.
   const makingGroups = [...making].reverse().map((m, i) => <MakingGroup key={`making-${m.at}-${i}`} at={m.at} request={m.request} pool={goesToPool(m.request)} />);

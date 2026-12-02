@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 /**
@@ -79,5 +80,74 @@ export async function copyWithToast(text: string, done = "Copied"): Promise<bool
   const ok = await copyText(text);
   if (ok) toast(done, { duration: 1500 });
   else toast.error("Couldn’t copy — select the text and copy it instead");
+  return ok;
+}
+
+/** Whether this browser can put a picture on the clipboard (ClipboardItem and clipboard.write; a secure context). */
+export function canCopyImage(): boolean {
+  return typeof window !== "undefined" && typeof (window as { ClipboardItem?: unknown }).ClipboardItem === "function" && typeof navigator.clipboard?.write === "function";
+}
+
+const noop = () => () => {};
+
+/** canCopyImage after hydration (false on the server and the first client render). */
+export function useCanCopyImage(): boolean {
+  return useSyncExternalStore(noop, canCopyImage, () => false);
+}
+
+/** A picture as a PNG (what every clipboard takes): as it is when it is one, else drawn onto a canvas. */
+export async function asPng(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob;
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    // An SVG without a size of its own draws at 1024 px wide.
+    const w = img.naturalWidth || 1024;
+    const h = img.naturalHeight || Math.round(w * 0.75);
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("no canvas");
+    ctx.drawImage(img, 0, 0, w, h);
+    return await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("no png"))), "image/png"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Copy the picture at `url` as a PNG. The ClipboardItem gets the PNG as a promise, made in the same tick as the click
+ * (Safari refuses a write that starts after an await); a browser that wants the blob itself gets it on a second try.
+ */
+export async function copyImage(url: string): Promise<boolean> {
+  if (!canCopyImage()) return false;
+  const png = fetch(url)
+    .then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.blob();
+    })
+    .then(asPng);
+  png.catch(() => {});
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    return true;
+  } catch {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": await png })]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** copyImage, then a toast that says how it went. */
+export async function copyImageWithToast(url: string, done = "Picture copied"): Promise<boolean> {
+  const ok = await copyImage(url);
+  if (ok) toast(done, { duration: 1500 });
+  else toast.error("Couldn’t copy the picture — download it instead");
   return ok;
 }

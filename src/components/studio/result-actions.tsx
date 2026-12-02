@@ -11,6 +11,7 @@ import {
   BookmarkPlus,
   Box,
   CircleDot,
+  ClipboardCopy,
   Clapperboard,
   Columns2,
   Copy,
@@ -33,6 +34,7 @@ import {
   UserX,
   MoreHorizontal,
   Pin,
+  RefreshCw,
   Repeat,
   Rotate3d,
   RotateCcw,
@@ -88,7 +90,7 @@ import { downloadName, userTitle } from "@/lib/library";
 import { toSrt, toVtt } from "@/lib/cues";
 import { cuesOf, outputActions, textOf, type ActionContext, type OutputAction, type OutputActionId } from "@/lib/output-actions";
 import { cn } from "@/lib/utils";
-import { copyWithToast } from "@/lib/clipboard";
+import { copyImageWithToast, copyWithToast, useCanCopyImage } from "@/lib/clipboard";
 import { enhanceRequest, rerenderRequest } from "@/lib/catalog/regenerate";
 import { toastError } from "@/lib/refusals";
 import { OwnSetupChip, useOwnSetupPress } from "@/components/own-setup";
@@ -121,6 +123,8 @@ export const ACTION_ICONS: Record<OutputActionId, LucideIcon> = {
   "clean-dialogue": AudioLines,
   "edit-speech": TextCursorInput,
   "copy-text": Copy,
+  "copy-image": ClipboardCopy,
+  "run-again": RefreshCw,
   "view-3d": Box,
   download: Download,
   "download-txt": FileDown,
@@ -192,6 +196,8 @@ export interface RunnerOptions {
   onReuse?: (g: Generation) => void;
   onCompare?: () => void;
   onDeleted?: () => void;
+  /** Run the same request again (the feed's Run again). */
+  onRunAgain?: (g: Generation) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +269,12 @@ export function useActionRunner(opts: RunnerOptions = {}) {
         return void actions.favorite(g);
       case "copy-text":
         return void copyWithToast(textOf(o));
+      case "copy-image":
+        return void copyImageWithToast(o.url);
+      case "run-again":
+        if (!opts.onRunAgain) return;
+        opts.onRunAgain(g);
+        return void toast("Running it again", { id: "run-again", duration: 1500 });
       case "copy-prompt":
         return void copyWithToast(g.prompt ?? "", "Prompt copied");
       case "share":
@@ -444,7 +456,8 @@ export function TileActions({
   const visitor = useLikelyVisitor();
   const placeholders = placeholdersOn(useStatus().data?.demoMode);
   const account = useIsAccount();
-  const list = useMemo(() => outputActions(g, index, { ...ctx, engineMode, visitor, placeholders, account }), [g, index, ctx, engineMode, visitor, placeholders, account]);
+  const copyImage = useCanCopyImage();
+  const list = useMemo(() => outputActions(g, index, { ...ctx, engineMode, visitor, placeholders, account, copyImage }), [g, index, ctx, engineMode, visitor, placeholders, account, copyImage]);
   const [saving, setSaving] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
