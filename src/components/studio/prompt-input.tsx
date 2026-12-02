@@ -2,27 +2,14 @@
 
 import { AtSign, AudioLines, MapPin, Package, Palette, Plus, ScanFace } from "lucide-react";
 import Link from "next/link";
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { elementKindInfo, mentionAtCaret, type ElementKind, type StudioElement } from "@/lib/catalog/elements";
 import { hasMention } from "@/lib/composer";
 import { cn } from "@/lib/utils";
 import { ElementThumb } from "@/components/element-thumb";
 import { referenceWords } from "@/lib/clip-thumb";
 import { historyStep } from "@/lib/studio-memory";
-
-/** A touch screen (no mouse to hover with): there Enter starts a new line and the Run button runs. */
-const TOUCH_TYPING = "(pointer: coarse) and (hover: none)";
-
-function subscribeTouch(cb: () => void) {
-  const mq = window.matchMedia(TOUCH_TYPING);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-}
-
-/** False on the server and the first render, so the page hydrates as it was rendered. */
-function useTouchTyping(): boolean {
-  return useSyncExternalStore(subscribeTouch, () => window.matchMedia(TOUCH_TYPING).matches, () => false);
-}
+import { useEnterToSend } from "@/lib/enter-key";
 
 /** Browsers without CSS field-sizing (Firefox): the box grows with its words by script, up to its max height. */
 const sizesItself = () => typeof CSS === "undefined" || CSS.supports("field-sizing", "content");
@@ -104,7 +91,7 @@ export const PromptInput = forwardRef<
   }, [mention, visual]);
 
   const syncCaret = () => setCaret(ta.current?.selectionStart ?? null);
-  const touch = useTouchTyping();
+  const enter = useEnterToSend(onSubmit);
   // The recent prompt on show (by the arrow keys), while its words are still as they were brought back.
   const walk = useRef<{ at: number; text: string } | null>(null);
 
@@ -257,15 +244,12 @@ export const PromptInput = forwardRef<
           }
           // On a touch screen Enter starts a new line (the Run button runs); with a keyboard Enter runs, Shift+Enter is a new
           // line, and Ctrl or ⌘+Enter runs everywhere.
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (!touch || e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            onSubmit();
-          }
+          enter.onEnter(e);
         }}
         rows={1}
         placeholder={placeholder}
         aria-label="Prompt"
-        enterKeyHint={touch ? "enter" : "send"}
+        enterKeyHint={enter.enterKeyHint}
         // Spellcheck would underline every @handle in red.
         spellCheck={!hasMention(value)}
         className={cn(
