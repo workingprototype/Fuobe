@@ -757,7 +757,17 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
       .then((r) => {
         if (!r) return;
         setRun({ final: r.final.id, ids: r.items.map((g) => g.id), before, start: at, ratio, body: base });
-        toast("Genjutsu is on it", { description: "Follow it below — it lands in your Library too." });
+        toast("Genjutsu is on it", { description: "It lands in your Library too." });
+        // Take the eye to the run: its panel opens below the settings, out of view on most screens.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const panel = document.getElementById("gj-run");
+            if (!panel) return;
+            const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            panel.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+            panel.focus({ preventScroll: true });
+          }),
+        );
       })
       .catch((e: Error) => !refusalShown(e) && toast.error(friendly(e.message)));
   };
@@ -1360,6 +1370,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
       {examples && !clip && !run && history.isSuccess && !history.data.length && <ExampleRow row={examples} layout="column" maxColumns={2} maxWidth={640} className="mt-12" />}
 
       {run && (
+        <div id="gj-run" tabIndex={-1} aria-labelledby="gj-run-title" className="scroll-mt-28 outline-none">
         <RunPanel
           run={run}
           onAgain={() => start(run)}
@@ -1372,6 +1383,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
             router.push(`/genjutsu?${q}`);
           }}
         />
+        </div>
       )}
 
       {(history.data?.length ?? 0) > 0 && (
