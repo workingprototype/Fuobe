@@ -49,6 +49,7 @@ export function ViewerVideo({
   o,
   index,
   source,
+  sourceStart = 0,
   comparing,
   onCompare,
   onFailed,
@@ -60,6 +61,8 @@ export function ViewerVideo({
   index: number;
   /** The clip the run started from: Compare shows the two side by side. */
   source?: string;
+  /** Where in the source clip this one starts (seconds). */
+  sourceStart?: number;
   comparing: boolean;
   onCompare: () => void;
   onFailed: () => void;
@@ -146,7 +149,7 @@ export function ViewerVideo({
       <div className="flex min-h-0 w-full flex-1 items-center justify-center">
         {comparing && source ? (
           <div className="w-full max-w-4xl px-3" style={ratio ? { width: `min(100%, calc(56vh * ${ratio}))`, maxWidth: "none" } : undefined}>
-            <VideoCompare before={source} after={o.url} ratio={ratio} />
+            <VideoCompare before={source} after={o.url} start={sourceStart} ratio={ratio} />
           </div>
         ) : (
           <video ref={video} key={o.url} src={o.url} controls autoPlay loop playsInline onError={onFailed} onLoadedMetadata={(e) => e.currentTarget.videoHeight && setRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)} className="max-h-full max-w-full" />

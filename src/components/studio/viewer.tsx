@@ -18,6 +18,7 @@ import { knownPlace } from "@/lib/place-name";
 import { placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
 import { copyWithToast, useCanCopyImage } from "@/lib/clipboard";
+import { compareSource } from "@/lib/compare-source";
 import { CompareSlider } from "./compare-slider";
 import { MadeNote } from "./made-note";
 import { shownSettings } from "@/lib/catalog/made";
@@ -201,10 +202,10 @@ export function Viewer({
 }) {
   const o = g.outputs[index] ?? g.outputs[0];
   const layered = isLayered(g);
-  // Edits, inpaints, upscales and app results can be compared with the image they started from.
-  const source = o.kind === "image" && g.op !== "t2i" && !layered ? g.request.inputs?.images?.[0] : undefined;
-  // A clip made from a clip (Upscale, Reframe, Lipsync, Restore…) can be compared with the clip it started from.
-  const sourceVideo = o.kind === "video" && !editOnlyFormat(g, o) ? (g.request.inputs?.video ?? g.request.inputs?.videos?.[0]) : undefined;
+  // A changed copy of the picture or clip it was given (an edit, an upscale, a restore…) can be compared with it.
+  const from = layered || editOnlyFormat(g, o) ? undefined : compareSource(g, o);
+  const source = o.kind === "image" ? from?.url : undefined;
+  const sourceVideo = o.kind === "video" ? from : undefined;
   const canCompare = !!(source || sourceVideo);
   const zoomApi = useRef<ZoomApi | null>(null);
   const videoApi = useRef<VideoApi | null>(null);
@@ -396,7 +397,8 @@ export function Viewer({
           g={g}
           o={o}
           index={index}
-          source={sourceVideo}
+          source={sourceVideo?.url}
+          sourceStart={sourceVideo?.start}
           comparing={comparing}
           onCompare={() => setComparing((v) => !v)}
           onFailed={() => setFailedVideo(o.url)}
@@ -461,20 +463,21 @@ export function Viewer({
             )}
           </div>
 
-          {/* Phones: the main actions stay at the bottom; the rest and the details are in a drawer. */}
-          <div className="flex shrink-0 items-center gap-1.5 border-t border-white/10 bg-media px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
+          {/* Phones: the main actions stay at the bottom; the rest and the details are in a drawer. Under 375 px the main
+              action shows its icon only (its name stays for screen readers), so the row fits a 320 px screen. */}
+          <div className="flex shrink-0 items-center gap-1 border-t border-white/10 bg-media px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] min-[375px]:px-3 md:hidden">
             {onPrev ? (
-              <button onClick={onPrev} aria-label="Previous" className="grid size-10 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10">
+              <button onClick={onPrev} aria-label="Previous" className="grid size-11 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10">
                 <ChevronLeft className="size-5" />
               </button>
             ) : (
-              <span className="size-10 shrink-0" />
+              <span className="size-11 shrink-0" />
             )}
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-              {primary && actionButton(primary, { variant: "default", className: "rounded-full" })}
+            <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
+              {primary && actionButton(primary, { variant: "default", className: "h-11 rounded-full max-[374px]:w-11 max-[374px]:justify-center max-[374px]:px-0 max-[374px]:[&_[data-label]]:sr-only" })}
               {phoneBar.map((a) => {
                 const Icon = ACTION_ICONS[a.id];
-                const cls = "grid size-10 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10";
+                const cls = "grid size-11 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10";
                 return a.href && a.download !== undefined ? (
                   <a key={a.id} href={a.href} download={a.download} aria-label={a.label} className={cls}>
                     <Icon className="size-5" />
@@ -485,16 +488,16 @@ export function Viewer({
                   </button>
                 );
               })}
-              <button onClick={() => setDrawer(true)} aria-label="More actions and details" className="grid size-10 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10">
+              <button onClick={() => setDrawer(true)} aria-label="More actions and details" className="grid size-11 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10">
                 <MoreHorizontal className="size-5" />
               </button>
             </div>
             {onNext ? (
-              <button onClick={onNext} aria-label="Next" className="grid size-10 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10">
+              <button onClick={onNext} aria-label="Next" className="grid size-11 shrink-0 place-items-center rounded-full text-white/90 hover:bg-white/10">
                 <ChevronRight className="size-5" />
               </button>
             ) : (
-              <span className="size-10 shrink-0" />
+              <span className="size-11 shrink-0" />
             )}
           </div>
         </div>
