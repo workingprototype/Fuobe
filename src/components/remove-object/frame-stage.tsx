@@ -59,7 +59,8 @@ export function FrameStage({
     if (move) {
       e.preventDefault();
       setCursor({ x: Math.min(1, Math.max(0, c.x + move[0])), y: Math.min(1, Math.max(0, c.y + move[1])) });
-    } else if (e.key === "Enter" || e.key === " ") {
+    } else if ((e.key === "Enter" && !e.ctrlKey && !e.metaKey) || e.key === " ") {
+      // Ctrl+Enter / ⌘Enter is the tool's Run (useRunShortcut), not another point.
       e.preventDefault();
       add(c.x, c.y);
       setCursor(c);
