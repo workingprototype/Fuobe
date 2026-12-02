@@ -1,11 +1,13 @@
 "use client";
 
-import { Columns2, Download, Loader2, Palette } from "lucide-react";
-import { useState } from "react";
+import { Columns2, Loader2, Palette } from "lucide-react";
+import { useMemo, useState } from "react";
+import { CompareSlider } from "@/components/studio/compare-slider";
+import { TileActions } from "@/components/studio/result-actions";
 import { Button } from "@/components/ui/button";
 import { colourChip, CUSTOM_COLOUR } from "@/lib/catalog/recolor";
 import type { Generation } from "@/lib/catalog/types";
-import { downloadHref } from "@/lib/library";
+import { compareSource } from "@/lib/compare-source";
 import { cn } from "@/lib/utils";
 
 /** The colour a run asked for: its swatch, or the custom code in its words. */
@@ -17,50 +19,59 @@ export function runColour(g: Pick<Generation, "request" | "prompt">): { label: s
 }
 
 /**
- * The new photo, and the original while it is held (a press on a phone, a mouse button on a computer). Compare does the
- * same as a tap, for anyone who can't hold.
+ * The new photo, and the original while it is held (a press on a phone, a mouse button on a computer). Compare shows the
+ * two side by side under a slider, for anyone who can't hold.
  */
-function HoldCompare({ before, after, label }: { before?: string; after: string; label: string }) {
+function HoldCompare({ before, after, label, comparing, onCompare }: { before?: string; after: string; label: string; comparing: boolean; onCompare: () => void }) {
   const [held, setHeld] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const showBefore = !!before && (held || pinned);
+  const showBefore = !!before && held && !comparing;
   return (
     <div className="space-y-2">
-      <div
-        className="relative overflow-hidden rounded-xl bg-media select-none [-webkit-touch-callout:none]"
-        onPointerDown={() => before && setHeld(true)}
-        onPointerUp={() => setHeld(false)}
-        onPointerLeave={() => setHeld(false)}
-        onPointerCancel={() => setHeld(false)}
-        onContextMenu={(e) => e.preventDefault()}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={after} alt={label} className="block aspect-[4/5] w-full object-contain" draggable={false} />
-        {before && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={before} alt="The original photo" className={cn("absolute inset-0 size-full object-contain transition-opacity duration-150", showBefore ? "opacity-100" : "opacity-0")} draggable={false} />
-        )}
-        <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">{showBefore ? "Original" : "New colour"}</span>
-      </div>
+      {comparing && before ? (
+        <div className="aspect-[4/5] w-full overflow-hidden rounded-xl bg-media">
+          <CompareSlider before={before} after={after} alt={label} fill />
+        </div>
+      ) : (
+        <div
+          className="relative overflow-hidden rounded-xl bg-media select-none [-webkit-touch-callout:none]"
+          onPointerDown={() => before && setHeld(true)}
+          onPointerUp={() => setHeld(false)}
+          onPointerLeave={() => setHeld(false)}
+          onPointerCancel={() => setHeld(false)}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={after} alt={label} className="block aspect-[4/5] w-full object-contain" draggable={false} />
+          {before && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={before} alt="The original photo" className={cn("absolute inset-0 size-full object-contain transition-opacity duration-150", showBefore ? "opacity-100" : "opacity-0")} draggable={false} />
+          )}
+          <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">{showBefore ? "Original" : "New colour"}</span>
+        </div>
+      )}
       {before && (
         <div className="flex items-center gap-2">
-          <Button variant={pinned ? "secondary" : "outline"} size="sm" className="rounded-full" aria-pressed={pinned} onClick={() => setPinned((p) => !p)}>
+          <Button variant={comparing ? "secondary" : "outline"} size="sm" className="rounded-full pointer-coarse:h-11" aria-pressed={comparing} onClick={onCompare}>
             <Columns2 className="size-3.5" /> Compare
           </Button>
-          <span className="text-[11px] text-muted-foreground">or hold the photo</span>
+          {!comparing && <span className="text-[11px] text-muted-foreground">or hold the photo</span>}
         </div>
       )}
     </div>
   );
 }
 
-/** One colour's run: running, failed or done, with its swatch. */
+/** One colour's run: running, failed or done, with its swatch, the usual result actions and Recolor more. */
 export function RecolorResult({ g, onMore }: { g: Generation; onMore: (url: string) => void }) {
   const colour = runColour(g);
-  const before = g.request.inputs?.images?.[0];
   const out = g.status === "succeeded" ? g.outputs.find((o) => o.kind === "image") : undefined;
+  // The photo it was made from: what Compare and holding show.
+  const before = (out && compareSource(g, out)?.url) ?? g.request.inputs?.images?.[0];
   const busy = g.status === "queued" || g.status === "running";
-  const name = `${colour?.label ?? "Recolor"}.png`;
+  const [comparing, setComparing] = useState(false);
+  const compare = () => setComparing((v) => !v);
+  const ctx = useMemo(() => ({ compare: !!before }), [before]);
+  const opts = useMemo(() => ({ onCompare: () => setComparing((v) => !v) }), []);
   return (
     <article className="space-y-2 rounded-2xl border bg-background p-2.5 shadow-soft">
       <div className="flex items-center gap-2 px-0.5">
@@ -69,7 +80,7 @@ export function RecolorResult({ g, onMore }: { g: Generation; onMore: (url: stri
         {colour && <span className="font-mono text-[11px] text-muted-foreground">{colour.hex}</span>}
       </div>
       {out ? (
-        <HoldCompare before={before} after={out.url} label={`The photo in ${colour?.label.toLowerCase() ?? "its new colour"}`} />
+        <HoldCompare before={before} after={out.url} label={`The photo in ${colour?.label.toLowerCase() ?? "its new colour"}`} comparing={comparing} onCompare={compare} />
       ) : (
         <div className="relative overflow-hidden rounded-xl bg-media">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -88,15 +99,11 @@ export function RecolorResult({ g, onMore }: { g: Generation; onMore: (url: stri
         </div>
       )}
       {out && (
-        <div className="flex flex-wrap gap-1.5">
-          <Button variant="outline" size="sm" className="rounded-full" asChild>
-            <a href={downloadHref(out.url, name)} download>
-              <Download className="size-3.5" /> Download
-            </a>
-          </Button>
-          <Button variant="outline" size="sm" className="rounded-full" onClick={() => onMore(out.url)}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" onClick={() => onMore(out.url)}>
             <Palette className="size-3.5" /> Recolor more
           </Button>
+          <TileActions g={g} index={g.outputs.indexOf(out)} ctx={ctx} opts={opts} tone="surface" className="min-w-0 flex-1 rounded-full bg-muted p-0.5" />
         </div>
       )}
     </article>
