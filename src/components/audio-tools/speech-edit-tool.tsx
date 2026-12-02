@@ -44,6 +44,7 @@ import {
   type SpeechEffect,
 } from "@/lib/speech-edit";
 import { cn } from "@/lib/utils";
+import { RunShortcut } from "@/components/run-shortcut";
 import { BeforeAfterAudio } from "./before-after-audio";
 import { useAudioToolPreview, useAudioToolRun, useSettled, type AudioToolBody } from "./hooks";
 import { uploadSource } from "./split-tool";
@@ -525,6 +526,7 @@ export function SpeechEditTool({ setup }: { setup?: OwnSetup | null } = {}) {
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Edit speech
               </Button>
             </div>
+            <RunShortcut onRun={() => void go()} enabled={!busy} className="justify-end" />
             <p className="text-[12px] text-muted-foreground">
               {PROMPT_HELPER_NOTE} AuK understands {AUK_LANGUAGES.join(" and ")}. Only change recordings of your own voice, or of someone who agreed to it.
             </p>

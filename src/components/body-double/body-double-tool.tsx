@@ -21,6 +21,7 @@ import { downloadHref } from "@/lib/library";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { LiveView } from "./live-view";
 import { usePlayInView } from "./use-play-in-view";
 
@@ -203,6 +204,7 @@ export function BodyDoubleTool({ app }: { app: { name: string; description: stri
       setSending(false);
     }
   };
+  useRunShortcut(() => void go(), !sending && !!ready && !place?.refused);
 
   return (
     <ToolShell
@@ -284,6 +286,7 @@ export function BodyDoubleTool({ app }: { app: { name: string; description: stri
                     {place.refused}
                   </p>
                 )}
+                <RunShortcutHint />
               </div>
             </Panel>
           </div>

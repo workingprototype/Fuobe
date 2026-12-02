@@ -64,6 +64,7 @@ import {
 import type { Engine, Generation } from "@/lib/catalog/types";
 import { downloadHref } from "@/lib/library";
 import { cn } from "@/lib/utils";
+import { RunShortcut } from "@/components/run-shortcut";
 import { toastError } from "@/lib/refusals";
 import {
   useAudioToolPreview,
@@ -671,6 +672,7 @@ export function RemoveDialogueTool() {
                 {RUN_LABEL[outcome]}
               </Button>
             </div>
+            <RunShortcut onRun={() => void go()} enabled={!busy} className="justify-end" />
           </div>
         )}
         {g && (g.status === "queued" || g.status === "running") && (

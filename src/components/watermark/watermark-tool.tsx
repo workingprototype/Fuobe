@@ -18,6 +18,7 @@ import { downloadHref } from "@/lib/library";
 import type { PresetCover } from "@/lib/preset-covers";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import {
   cleanFileName,
   COPY,
@@ -401,6 +402,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
   // allows. The result leaves room for its own buttons under the picture.
   const ratio = shownSize ? shownSize.width / shownSize.height : 4 / 3;
   const column = { maxWidth: `min(100%, calc((100svh - ${phase === "result" ? 330 : 260}px) * ${ratio.toFixed(4)}))` };
+  useRunShortcut(remove, !!source && phase === "regions" && onCount > 0);
 
   return (
     <ToolShell
@@ -550,6 +552,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
           <Button variant="ghost" size="sm" className="min-h-11 rounded-full" onClick={reset} data-wm-start-over>
             <RotateCcw className="size-4" /> Start over
           </Button>
+          {phase === "regions" && <RunShortcutHint className="ml-auto" />}
         </div>
       )}
 

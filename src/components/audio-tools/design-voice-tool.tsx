@@ -15,6 +15,7 @@ import { stepCostUsd } from "@/lib/catalog/faceless";
 import type { Generation } from "@/lib/catalog/types";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
+import { RunShortcut } from "@/components/run-shortcut";
 import {
   DEFAULT_TEST_LINE,
   describeVoice,
@@ -255,6 +256,7 @@ export function DesignVoiceTool() {
             {takes.length ? "Make 3 new takes" : "Make 3 takes"}
           </Button>
         </div>
+        <RunShortcut onRun={() => void run()} enabled={!create.isPending} className="justify-end" />
         {latest && (
           <section aria-labelledby="voice-takes" className="pt-4">
             <h3 id="voice-takes" className="mb-1 font-heading text-[22px]">

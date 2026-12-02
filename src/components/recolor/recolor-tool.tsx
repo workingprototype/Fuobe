@@ -19,6 +19,7 @@ import type { GenerationRequest, PixelPoint } from "@/lib/catalog/types";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { RecolorResult } from "./recolor-result";
 
 const SUBTITLE = "Tap the dress, the jacket or the bag, then pick a colour. Folds, texture and shine stay exactly as they are, and nothing else in the photo changes.";
@@ -293,6 +294,7 @@ export function RecolorTool({ app }: { app: { name: string; description: string 
     take({ ref: url, preview: url, kind: "image", name: "Recolored" });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  useRunShortcut(() => void go(), !sending && !!ready && !!frame && !place?.refused);
 
   return (
     <ToolShell
@@ -393,6 +395,7 @@ export function RecolorTool({ app }: { app: { name: string; description: string 
                   {blocker ?? place?.refused}
                 </p>
               )}
+              <RunShortcutHint />
             </div>
           </Panel>
         </div>

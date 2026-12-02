@@ -57,6 +57,7 @@ import type { Engine, Generation, OutputFile } from "@/lib/catalog/types";
 import { downloadHref } from "@/lib/library";
 import { probeUrl } from "@/lib/media-probe";
 import { cn } from "@/lib/utils";
+import { RunShortcut } from "@/components/run-shortcut";
 import { responseError, toastError } from "@/lib/refusals";
 import { usePoolRun } from "@/components/studio/pool-price";
 import { toolPoolPrice } from "@/lib/run-place";
@@ -904,6 +905,7 @@ export function SplitSoundtrackTool() {
                 {run.isPending || g?.status === "queued" || g?.status === "running" ? <Loader2 className="size-4 animate-spin" /> : <SlidersVertical className="size-4" />} Split it
               </Button>
             </div>
+            <RunShortcut onRun={() => void go()} enabled={!(run.isPending || g?.status === "queued" || g?.status === "running")} className="justify-end" />
           </div>
         )}
         {goal === "split" && g && (g.status === "queued" || g.status === "running") && (

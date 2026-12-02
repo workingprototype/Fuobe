@@ -44,6 +44,7 @@ import { DEMO_MEDIA } from "@/lib/av/clean-voice-demo";
 import type { Generation, OutputFile } from "@/lib/catalog/types";
 import { downloadHref } from "@/lib/library";
 import { cn } from "@/lib/utils";
+import { RunShortcut } from "@/components/run-shortcut";
 import { toastError } from "@/lib/refusals";
 import { BeforeAfterAudio } from "./before-after-audio";
 import { CleanVoiceDemo } from "./clean-voice-demo";
@@ -434,6 +435,7 @@ export function CleanVoiceTool({ app }: { app?: { name: string; description: str
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Clean up voice
               </Button>
             </div>
+            <RunShortcut onRun={() => void go()} enabled={!busy} className="justify-end" />
           </div>
         )}
         {g && (g.status === "queued" || g.status === "running") && (

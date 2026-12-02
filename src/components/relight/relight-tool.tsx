@@ -59,6 +59,7 @@ import { alignPictures } from "./align-client";
 import { Chips, LightPanel, LooksRow } from "./relight-panel";
 import { fit, greyOf, loadPic, picSize, pixelsOf, RelightRenderer, type Pic } from "./relight-renderer";
 import { RelightStage, type StageScene } from "./relight-stage";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 /**
  * Relight (the app's own tool): tap the photo to place up to three coloured lights, see them land at once in the
@@ -630,6 +631,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
   // "Again" only once this viewer has generated on this photo.
   const again = made ? "Generate again" : "Generate";
   const [pw, ph] = img ? picSize(img) : [photo.demo?.width ?? 4, photo.demo?.height ?? 3];
+  useRunShortcut(() => void generate(), !busy && lights.length > 0 && !photo.uploading);
 
   return (
     <ToolShell
@@ -837,6 +839,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
                 {hint}
               </p>
             )}
+            <RunShortcutHint />
           </div>
 
           {showing && (

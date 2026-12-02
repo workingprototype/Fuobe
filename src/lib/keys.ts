@@ -29,3 +29,11 @@ const noop = () => () => {};
 export function useModKey(): "⌘" | "Ctrl" {
   return useSyncExternalStore(noop, modKey, () => "Ctrl");
 }
+
+/** Ctrl+Enter (⌘Enter on Apple keyboards): a tool's Run, from anywhere on its page, a text field included. */
+export function isRunShortcut(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing" | "repeat">): boolean {
+  return e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat;
+}
+
+/** Where the Run shortcut stays quiet: a part of the page that keeps its keys (data-hotkeys-off), or a dialog or menu open over the tool. */
+export const RUN_SHORTCUT_OFF = '[data-hotkeys-off],[role="dialog"],[role="alertdialog"],[role="menu"]';

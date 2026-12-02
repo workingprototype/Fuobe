@@ -21,6 +21,7 @@ import { pickFaceFrame } from "@/lib/fix-faces/face-frame";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 const SUBTITLE = "Soft or smeared faces in a video, redrawn sharp and true to the person, frame by frame. Add a photo of them, or let Fix Faces find the clearest face in your clip.";
 const EXAMPLE_NAME = "fix-faces-example.mp4";
@@ -209,6 +210,9 @@ export function FixFacesTool({ app }: { app: { name: string; description: string
     }
   };
 
+  const canRun = !sending && !!ready && (!!photo || !!auto);
+  useRunShortcut(() => void go(), canRun);
+
   const face = photo?.preview ?? auto?.url;
   return (
     <ToolShell
@@ -311,10 +315,11 @@ export function FixFacesTool({ app }: { app: { name: string; description: string
                 <div className="flex justify-center">
                   <OwnSetupChip setup={FIX_FACES.model} />
                 </div>
-                <Button size="lg" className="h-11 w-full rounded-full text-[15px]" onClick={go} disabled={sending || !ready || (!photo && !auto)}>
+                <Button size="lg" className="h-11 w-full rounded-full text-[15px]" onClick={go} disabled={!canRun}>
                   {sending ? <Loader2 className="size-4 animate-spin" /> : <ScanFace className="size-4" />}
                   Fix the faces
                 </Button>
+                <RunShortcutHint />
                 <p className="text-center text-[12px] text-muted-foreground">A few minutes for each 5 seconds of video.</p>
               </div>
             </Panel>

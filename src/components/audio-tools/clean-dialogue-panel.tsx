@@ -28,6 +28,7 @@ import { durationWords, openToolPrice, QUALITY_LABELS, type SplitQuality } from 
 import type { Engine } from "@/lib/catalog/types";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
+import { RunShortcut } from "@/components/run-shortcut";
 import { useAudioToolPreview, useAudioToolRun, useSettled, type AudioToolBody } from "./hooks";
 
 /**
@@ -208,6 +209,7 @@ export function CleanDialoguePanel({
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Clean it
           </Button>
         </div>
+        <RunShortcut onRun={() => void go()} enabled={!busy} className="justify-end" />
         {source?.kind === "video" && engine === "cloud" && !blocker && soundAloneHelps(error) && onSoundAlone && (
           <SoundAloneButton src={source.ref} name={source.name} label="Clean the sound alone (MP3)" onDone={onSoundAlone} />
         )}

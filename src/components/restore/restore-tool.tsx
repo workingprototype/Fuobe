@@ -26,6 +26,7 @@ import { chainState } from "@/lib/catalog/shorts";
 import { downloadHref, downloadName } from "@/lib/library";
 import { cn } from "@/lib/utils";
 import { grabFrames, useRestoreActions, useRestoreEstimate, type RestoreBody } from "./hooks";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 const LIMITS = `MP4, MOV, WebM, MKV or AVI · up to ${RESTORE.maxSeconds / 60} minutes · ${RESTORE.maxBytes / 1024 / 1024 / 1024} GB`;
 const BY: Record<string, string> = { claude: "Written by Claude from your frames", local: "Written by a local model", free: "Written from your frames", offline: "Fuobe's template: edit it to fit your footage", you: "Your words" };
@@ -161,6 +162,7 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
       })
       .catch((e: Error) => toast.error(e.message));
   };
+  useRunShortcut(start, !blocker && !actions.run.isPending);
 
   return (
     <ToolShell title="Video tools" wide>
@@ -331,6 +333,7 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
                     {actions.run.isPending ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />} Restore
                   </Button>
                 </div>
+                <RunShortcutHint className="justify-end" />
                 {est && est.notes.length > 0 && !blocker && (
                   <ul className="space-y-1 text-[12px] leading-snug text-muted-foreground">
                     {est.notes

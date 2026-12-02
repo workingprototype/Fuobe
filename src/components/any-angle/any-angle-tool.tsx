@@ -44,6 +44,7 @@ import { presetCover } from "@/lib/preset-covers";
 import { toastError } from "@/lib/refusals";
 import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 /**
  * Any Angle (app-any-angle): one photo, a 3D view of it built once, then the same photo from the cameras picked. Phones
@@ -656,6 +657,8 @@ export function AnyAngleTool({ app }: { app?: { name: string } }) {
     if (building) setWaiting(what);
   };
   const waitingCount = waiting === "all" ? options.filter((o) => !isCustom(o)).length : waiting ? n : 0;
+  // The shortcut presses the main button (the picked angles).
+  useRunShortcut(() => start("picked"), !!(ready || building) && n > 0 && !waiting && !sending);
 
   return (
     <ToolShell
@@ -750,6 +753,7 @@ export function AnyAngleTool({ app }: { app?: { name: string } }) {
                 {waiting ? "Starts when your 3D view is ready" : n > 1 ? `Make ${n} angles` : "Make this angle"}
               </Button>
             </div>
+            <RunShortcutHint className="mt-2 sm:justify-end" />
           </Panel>
         )}
 

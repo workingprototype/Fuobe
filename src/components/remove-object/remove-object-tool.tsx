@@ -44,6 +44,7 @@ import { useRemovalActions, useRemovalEstimate, type RemovalBody } from "./hooks
 import { VideoCompare } from "@/components/studio/video-compare";
 import { ExampleRow } from "@/components/studio/example-row";
 import type { ExampleRowData } from "@/lib/examples/types";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 const LIMITS = `MP4, MOV or WebM · up to ${REMOVE.maxSeconds} s at a time · ${REMOVE.maxBytes / 1024 / 1024} MB`;
 
@@ -288,6 +289,7 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
       .catch((e: Error) => toastError(e));
   };
   const preview = useGeneration(previewOf?.id ?? null).data;
+  useRunShortcut(start, !blocker && !actions.run.isPending);
 
   return (
     <ToolShell title="Video tools" wide>
@@ -571,6 +573,7 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
                     {actions.run.isPending ? <Loader2 className="size-4 animate-spin" /> : <EraserIcon className="size-4" />} Remove it
                   </Button>
                 </div>
+                <RunShortcutHint className="justify-end" />
                 {est && est.notes.length > 0 && !blocker && (
                   <ul className="space-y-1 text-[12px] leading-snug text-muted-foreground">
                     {est.notes.map((n) => (
