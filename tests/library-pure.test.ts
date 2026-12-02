@@ -138,7 +138,7 @@ describe("outputActions", () => {
     const menu = (g: Generation, ctx = {}) => outputActions(g, 0, ctx).filter((a) => a.placement === "menu").map((a) => a.id);
     const m = menu(gen(), { reuse: true });
     expect(m.indexOf("make-skill")).toBe(m.indexOf("reuse") + 1);
-    expect(outputActions(gen(), 0).find((a) => a.id === "make-skill")).toEqual({ id: "make-skill", label: "Make a skill from this…", placement: "menu" });
+    expect(outputActions(gen(), 0).find((a) => a.id === "make-skill")).toEqual({ id: "make-skill", label: "Make a skill from this…", placement: "menu", group: "Make again" });
     for (const status of ["queued", "running", "failed", "canceled"] as const) expect(menu(gen({ status }))).not.toContain("make-skill");
     expect(menu(gen({ deletedAt: 5 }))).not.toContain("make-skill");
     expect(menu(gen({ feature: "upload" }))).not.toContain("make-skill");

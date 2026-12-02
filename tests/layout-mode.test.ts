@@ -224,7 +224,7 @@ describe("Edit layout", () => {
     // The seed the provider reported (ComfyUI's own pick, fal's) wins over the request's.
     const reported = gen({ request: g.request, outputs: [{ url: "/api/files/outputs/a.png", kind: "image", meta: { seed: 99 } }] });
     expect(editableLayout(reported, 0)?.seed).toBe(99);
-    expect(outputActions(g, 0).find((a) => a.id === "edit-layout")).toEqual({ id: "edit-layout", label: "Edit layout", placement: "menu", href: "/image?layout=gen_abc123" });
+    expect(outputActions(g, 0).find((a) => a.id === "edit-layout")).toEqual({ id: "edit-layout", label: "Edit layout", placement: "menu", href: "/image?layout=gen_abc123", group: "Edit" });
   });
 
   it("decodes fal's actual_prompt at the picture's own size, so a plain prompt's render opens as boxes", () => {

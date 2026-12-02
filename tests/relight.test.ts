@@ -720,7 +720,7 @@ describe("where Relight lives", () => {
     const g = { id: "gen_1", feature: "image", op: "t2i", kind: "image", outputs: [{ url: "/api/files/o/a.png", kind: "image" }], request: {}, favorite: false } as unknown as Generation;
     const acts = outputActions(g, 0);
     const i = acts.findIndex((a) => a.id === "relight");
-    expect(acts[i]).toEqual({ id: "relight", label: "Relight", placement: "menu", href: "/apps/app-relight?image=%2Fapi%2Ffiles%2Fo%2Fa.png&gen=gen_1" });
+    expect(acts[i]).toEqual({ id: "relight", label: "Relight", placement: "menu", href: "/apps/app-relight?image=%2Fapi%2Ffiles%2Fo%2Fa.png&gen=gen_1", group: "Edit" });
     expect(i).toBe(acts.findIndex((a) => a.id === "edit") + 1);
     expect(acts[i + 1].id).toBe("live-edit");
   });

@@ -48,7 +48,7 @@ describe("Make it 3D on a result", () => {
   // A picture's menu opens Photo to 3D (main's "Make it 3D"); Idol 3D's quick splat is reached from Image to 3D's own link.
   it("is a menu action on pictures that opens Photo to 3D with the picture, on every engine", () => {
     const g = gen({ outputs: [{ url: "/api/files/outputs/d/fox 1.png", kind: "image" }] });
-    expect(make3d(g)).toEqual({ id: "make-3d", label: "Make it 3D", placement: "menu", href: "/apps/app-photo-to-3d?image=%2Fapi%2Ffiles%2Foutputs%2Fd%2Ffox%201.png" });
+    expect(make3d(g)).toEqual({ id: "make-3d", label: "Make it 3D", placement: "menu", href: "/apps/app-photo-to-3d?image=%2Fapi%2Ffiles%2Foutputs%2Fd%2Ffox%201.png", group: "Video & motion" });
     expect(make3d(g, { engineMode: "open" })).toBeDefined();
     expect(make3d(g, { engineMode: "both" })).toBeDefined();
     expect(outputActions(g, 0).filter((a) => a.label === "Make it 3D (quick)")).toEqual([]);

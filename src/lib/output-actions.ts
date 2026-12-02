@@ -87,10 +87,86 @@ export type OutputActionId =
   | "export-pro"
   | "delete-forever";
 
+/** The sections a result's actions are listed in, in order (a destructive one is listed last of all). */
+export const OUTPUT_ACTION_GROUPS = ["Edit", "Video & motion", "Sound", "Make again", "Share & organise"] as const;
+export type OutputActionGroup = (typeof OUTPUT_ACTION_GROUPS)[number];
+
+/** Every action's section. */
+const GROUP_OF: Record<OutputActionId, OutputActionGroup> = {
+  edit: "Edit",
+  "live-edit": "Edit",
+  relight: "Edit",
+  recolor: "Edit",
+  upscale: "Edit",
+  "new-angle": "Edit",
+  grade: "Edit",
+  layers: "Edit",
+  "edit-layout": "Edit",
+  "remove-watermark": "Edit",
+  compare: "Edit",
+  animate: "Video & motion",
+  extend: "Video & motion",
+  reframe: "Video & motion",
+  genjutsu: "Video & motion",
+  "make-3d": "Video & motion",
+  "view-3d": "Video & motion",
+  "remix-kinetic": "Video & motion",
+  "fix-faces": "Video & motion",
+  "remove-person": "Video & motion",
+  "restore-video": "Video & motion",
+  "export-pro": "Video & motion",
+  lipsync: "Sound",
+  "add-sound": "Sound",
+  "voice-change": "Sound",
+  "loop-audio": "Sound",
+  "extend-song": "Sound",
+  "remix-song": "Sound",
+  "song-stems": "Sound",
+  "split-soundtrack": "Sound",
+  "remove-dialogue": "Sound",
+  "clean-voice": "Sound",
+  "clean-dialogue": "Sound",
+  "edit-speech": "Sound",
+  "run-again": "Make again",
+  reuse: "Make again",
+  reference: "Make again",
+  "save-character": "Make again",
+  "copy-prompt": "Make again",
+  "make-skill": "Make again",
+  regenerate: "Make again",
+  "rerender-2k": "Make again",
+  "enhance-h3": "Make again",
+  finalize: "Make again",
+  download: "Share & organise",
+  "download-txt": "Share & organise",
+  "download-srt": "Share & organise",
+  "download-vtt": "Share & organise",
+  "download-all": "Share & organise",
+  "download-exr": "Share & organise",
+  "download-splat": "Share & organise",
+  "copy-text": "Share & organise",
+  "copy-image": "Share & organise",
+  favorite: "Share & organise",
+  share: "Share & organise",
+  pin: "Share & organise",
+  review: "Share & organise",
+  restore: "Share & organise",
+  delete: "Share & organise",
+  "delete-upload": "Share & organise",
+  "delete-own": "Share & organise",
+  "delete-forever": "Share & organise",
+};
+
+export const outputActionGroup = (id: OutputActionId): OutputActionGroup => GROUP_OF[id];
+
+const withGroup = (a: OutputAction): OutputAction => ({ ...a, group: GROUP_OF[a.id] });
+
 export interface OutputAction {
   id: OutputActionId;
   label: string;
   placement: "primary" | "bar" | "menu";
+  /** The section it is listed in (OUTPUT_ACTION_GROUPS). */
+  group?: OutputActionGroup;
   /** A page to hand the output to (open with prefetch off) or a file to download. */
   href?: string;
   /** Set on file links: the browser downloads instead of navigating. */
@@ -141,7 +217,7 @@ const IMAGE_HANDOFFS = {
 
 /** Where a frame taken from a clip can go (Use this frame), in menu order. */
 export function frameHandOffs(url: string): OutputAction[] {
-  return (["edit", "animate", "upscale", "reference"] as const).map((id) => ({ id, label: IMAGE_HANDOFFS[id].label, href: IMAGE_HANDOFFS[id].href(url), placement: "menu" }));
+  return (["edit", "animate", "upscale", "reference"] as const).map((id) => withGroup({ id, label: IMAGE_HANDOFFS[id].label, href: IMAGE_HANDOFFS[id].href(url), placement: "menu" }));
 }
 
 /** A clip carries on from its last frame: the Video studio with that frame as its start picture. */
@@ -155,9 +231,9 @@ export function make3dHref(url: string, photo = false): string {
 /** The model a Kinetic Motion result records (components/motion/save.ts MOTION_MODEL). */
 const KINETIC_MODEL = "local-motion";
 
-/** Every action for output `index` of `g`, in display order. */
+/** Every action for output `index` of `g`, in display order, each with its section. */
 export function outputActions(g: Generation, index: number, ctx: ActionContext = {}): OutputAction[] {
-  const all = everyAction(g, index, ctx);
+  const all = everyAction(g, index, ctx).map(withGroup);
   const out = ctx.leaveOut;
   return out?.length ? all.filter((a) => !out.includes(a.id)) : all;
 }
