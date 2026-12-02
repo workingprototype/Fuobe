@@ -1,20 +1,21 @@
 "use client";
 
-import { AudioLines, ChevronRight, Clapperboard, Cpu, Download, FileVideo, Library, Loader2, Mic2, Sparkles, Upload, UserRound, X } from "lucide-react";
+import { AudioLines, ChevronRight, Clapperboard, Cpu, Download, FileVideo, Loader2, Mic2, Sparkles, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Feed } from "@/components/studio/feed";
-import { ACCEPT, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import type { SlotValue } from "@/components/studio/media-slot";
 import { VoiceRecorder } from "@/components/studio/voice-recorder";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { setAddressParams, useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
-import { GUEST_PROMPT_EVENT, useAskBeforeUpload, useEngine, useGenerations, useHydrated, useIsGuest, useViewer } from "@/lib/api";
+import { GUEST_PROMPT_EVENT, useEngine, useGenerations, useHydrated, useIsGuest, useViewer } from "@/lib/api";
 import type { AudioToolPreview } from "@/lib/av/audio-tools";
 import {
   BACKGROUND_LABELS,
@@ -81,74 +82,18 @@ function useHandoff(take: (s: Source, keep?: boolean) => void) {
 }
 
 function AddMedia({ onPick, onUpdate }: { onPick: (s: Source) => void; onUpdate: (next: (cur: Source | null) => Source | null) => void }) {
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload();
-  const inputId = useId();
-  const take = (f: File | undefined) => {
-    if (!f || askFirst()) return;
-    const kind = kindOfFile(f);
-    if (kind !== "audio" && kind !== "video") return void toast("Audio or video only — drop a recording or a clip here");
-    void uploadSource(f, kind, onPick, onUpdate);
-  };
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-8 text-center transition-colors sm:py-10",
-        over && "border-primary bg-brand-faint",
-      )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files?.[0]);
-      }}
-    >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{over ? <Upload className="size-5" /> : <AudioLines className="size-5" />}</span>
-      <div>
-        <p className="text-[15px] font-medium">Add a voice recording or a video to clean</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">Speech in any language, up to 200 MB · audio or video</p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button size="sm" className="rounded-full" onClick={() => askFirst() || document.getElementById(inputId)?.click()}>
-          <Upload className="size-3.5" /> Upload
-        </Button>
-        <VoiceRecorder max={300} onRecorded={(v) => onPick({ ...v, id: nanoid(8), kind: "audio", name: "Recording" })} />
-        <Popover open={picking} onOpenChange={setPicking}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="rounded-full">
-              <Library className="size-3.5" /> Pick from Library
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-            <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-            {picking && (
-              <LibraryGrid
-                kinds={["audio", "video"]}
-                onPick={(v) => {
-                  onPick({ ...v, kind: v.kind === "video" ? "video" : "audio" });
-                  setPicking(false);
-                }}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
-      <input
-        id={inputId}
-        type="file"
-        accept={`${ACCEPT.audio},${ACCEPT.video}`}
-        hidden
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    <MediaDrop
+      kind={["audio", "video"]}
+      value={null}
+      onChange={(v) => v && onPick({ ...v, id: v.id ?? nanoid(8), kind: v.kind === "video" ? "video" : "audio" })}
+      upload={(f, kind) => void uploadSource(f, kind === "video" ? "video" : "audio", onPick, onUpdate)}
+      icon={AudioLines}
+      title="Add a voice recording or a video to clean"
+      hint="Speech in any language, up to 200 MB · audio or video"
+      actions={<VoiceRecorder max={300} onRecorded={(v) => onPick({ ...v, id: nanoid(8), kind: "audio", name: "Recording" })} />}
+      className="py-8 sm:py-10"
+    />
   );
 }
 
@@ -225,6 +170,8 @@ export function CleanVoiceTool({ app }: { app?: { name: string; description: str
     setBackground(keep ? "keep" : null);
   }, []);
   useHandoff(take);
+  // A reload opens on the same recording or video.
+  useRememberInput(source, { audio: "audio", video: "video" });
   // Someone who has cleaned a file of their own sees their results, not the demo. Until that's known the demo keeps its
   // place unseen (a guest has none, so no need to wait): neither an account with cleans nor a guest sees the page jump.
   // Both wait for hydration, so the first render matches the server's HTML even when the answers came in before it.
@@ -330,7 +277,14 @@ export function CleanVoiceTool({ app }: { app?: { name: string; description: str
           </>
         )}
         {!source ? (
-          <AddMedia onPick={take} onUpdate={setSource} />
+          <AddMedia
+            onPick={(s) => {
+              // "Keep the background" came with the file handed over from Split, not with this one.
+              setAddressParams({ background: null });
+              take(s);
+            }}
+            onUpdate={setSource}
+          />
         ) : (
           <SourcePanel
             source={source}
