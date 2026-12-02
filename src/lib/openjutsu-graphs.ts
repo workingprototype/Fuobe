@@ -216,6 +216,37 @@ export interface SceneEditSettings {
 
 export const objectTargets = (target: string) => target.split(",").map((t) => t.trim()).filter(Boolean);
 
+/** Words for the old look (colours, shades, patterns): SAM needs them to find the thing; H3's prompt must not read them. */
+const LOOK_WORDS =
+  "white|black|red|blue|navy|green|yellow|pink|purple|violet|orange|brown|grey|gray|beige|cream|ivory|gold|golden|silver|tan|khaki|maroon|burgundy|teal|turquoise|cyan|magenta|lilac|lavender|olive|mint|coral|peach|rust|charcoal|light|dark|pale|bright|striped|checked|checkered|plaid|tartan|floral|patterned|polka-dot";
+const OLD_LOOK = new RegExp(`\\b(?:(?:${LOOK_WORDS})\\b[\\s-]*(?:(?:and|&)\\s+(?=(?:${LOOK_WORDS})\\b))?)+`, "gi");
+
+/**
+ * What H3's prompt calls the thing that changes: the target without the words for its old look ("the white shirt" ->
+ * "the shirt"). Named with its old colour, H3 kept a white shirt white through the first clip, where no changed frames
+ * come before it. A part that is only look words keeps its own name.
+ */
+export function promptThing(target: string): string {
+  return objectTargets(target)
+    .map((t) => {
+      const bare = t.replace(OLD_LOOK, "").replace(/\s+/g, " ").trim();
+      return /\p{L}/u.test(bare.replace(/^(?:the|a|an)\b/i, "")) ? bare : t;
+    })
+    .join(", ");
+}
+
+/** The thing as the Object Swap Plan names it in its shot-list instruction ("Never mention the phone."). */
+function planThing(target: string): string {
+  const parts = target.split(",").map((p) => p.split(/\s+/).filter(Boolean).join(" ").replace(/^(?:the|a|an)\s+/i, "")).filter(Boolean);
+  const all = parts.length ? parts : ["person"];
+  return `the ${all.length === 1 ? all[0] : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`}`;
+}
+
+/** Remove it's edit area reaches further than the other actions', so the fingers that held the thing are redrawn too. */
+const REMOVE_MARGINS = { tight: 16, normal: 30, loose: 48 } as const;
+/** New background's grey layout reference, shrunk to this long edge and back: the camera's movement stays, the old layout goes. */
+const LAYOUT_BLOB_PX = 32;
+
 /** The picture describer names only what is copied from the picture, about 20 more words for each thing. */
 function sceneDescriber(s: SceneEditSettings) {
   const background = s.action === "background";
@@ -275,15 +306,44 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
   // New background: everything but what stays, reaching a little into its edge; the whole of it turns grey.
   if (s.action === "background") {
     grow.flip_input = true;
+    // Filling holes after the flip filled in a person standing clear of the frame's edges, and redrew them whole.
+    grow.fill_holes = false;
     grey.mask = [id("Grow mask"), 0];
     grey.size = [id("Grow mask"), 0];
+    // The grey surroundings, shrunk to a few blobs and back: the camera's movement reads, the old layout doesn't.
+    graph.layout_small = { class_type: "ImageScaleToMaxDimension", inputs: { image: [id("Turn it grey (shape and movement only)"), 0], upscale_method: "area", largest_size: LAYOUT_BLOB_PX }, _meta: { title: "Old layout, shrunk to blobs" } };
+    graph.layout_size = { class_type: "GetImageSize", inputs: { image: [id("Motion reference for this clip"), 0] } };
+    graph.layout_blobs = { class_type: "ImageScale", inputs: { image: ["layout_small", 0], upscale_method: "bilinear", width: ["layout_size", 0], height: ["layout_size", 1], crop: "disabled" }, _meta: { title: "Camera movement only (grey blobs)" } };
+    ref["ref_videos.ref_video_0"] = ["layout_blobs", 0];
+    graph.layout_words = {
+      class_type: "StringReplace",
+      inputs: { string: [id(SCENE_PLAN), 0], find: "supplies only the camera movement and rough layout", replace: "supplies only the camera movement" },
+      _meta: { title: "The grey reference gives only the camera's movement" },
+    };
+    graph[id("Production Plan (filled by Object Swap Plan)")].inputs.plan_json_input = ["layout_words", 0];
   }
-  grow.expand = OBJECT_MARGINS[s.edge];
+  grow.expand = s.action === "remove" ? REMOVE_MARGINS[s.edge] : OBJECT_MARGINS[s.edge];
+  // Remove it: the shot list describes the hands that held the thing as empty, or H3 draws something back into them.
+  if (s.action === "remove") {
+    const thing = planThing(s.target);
+    graph.remove_hands = {
+      class_type: "StringReplace",
+      inputs: {
+        string: [id(SCENE_PLAN), 4],
+        find: `Never mention ${thing}.`,
+        replace: `Never mention ${thing} or anything in its place. If a hand held it, that hand is empty in the finished clip: describe it only by what it does, such as resting, gesturing or adjusting clothing.`,
+      },
+      _meta: { title: "Shot list: the hands are empty" },
+    };
+    graph[id("Find this clip's cuts")].inputs.shot_prompt = ["remove_hands", 0];
+  }
   setMotionSize(graph, s.motion);
   const most = s.biggestOnly ? objectTargets(s.target).length : 0;
   for (const title of ["Tracked area", "Tracked area, tight (for the grey shape)"]) graph[id(title)].inputs.max_people = most;
   graph[id("SAM: what to change")].inputs.text = s.target;
-  Object.assign(plan, { mode: s.action, target: s.target, change_to: s.becomes, keep_outline: s.keepShape, seed: s.seed, clip_seconds: CLIP_SECONDS, resolution: s.resolution });
+  // H3 reads the thing without its old look; SAM above still finds it by it.
+  const named = s.action === "change" ? promptThing(s.target) : s.target;
+  Object.assign(plan, { mode: s.action, target: named, change_to: s.becomes, keep_outline: s.keepShape, seed: s.seed, clip_seconds: CLIP_SECONDS, resolution: s.resolution });
   if (s.action === "change" && s.paint?.length) {
     const paint = JSON.stringify(s.paint);
     plan.paint = paint;

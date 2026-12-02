@@ -24,6 +24,7 @@ import {
   pruneFace,
   pruneGroupSwap,
   pruneSceneEdit,
+  promptThing,
   RELIGHT_PROMPT,
   rolesText,
   runName,
@@ -102,8 +103,42 @@ describe("Scene edit's graph", () => {
     expect(titles(r)).not.toContain("Picture 1");
     expect(danglingLinks(r)).toEqual([]);
     const b = pruneSceneEdit(graph(W.scene), { ...base, action: "background", target: "the people", edge: "loose" });
-    expect(byTitle(b, "Grow mask").inputs).toMatchObject({ flip_input: true, expand: 40 });
+    expect(byTitle(b, "Grow mask").inputs).toMatchObject({ flip_input: true, expand: 40, fill_holes: false });
     expect(danglingLinks(b)).toEqual([]);
+  });
+
+  it("change names the thing to H3 without its old look; SAM still finds it by it", () => {
+    const g = pruneSceneEdit(graph(W.scene), { ...base, action: "change", target: "the white shirt", becomes: "a tailored navy linen shirt" });
+    expect(byTitle(g, "SAM: what to change").inputs.text).toBe("the white shirt");
+    expect(byTitle(g, "Object Swap Plan (what to change)").inputs.target).toBe("the shirt");
+    expect(promptThing("the man's light-blue striped shirt, black and white sneakers")).toBe("the man's shirt, sneakers");
+    expect(promptThing("dark green")).toBe("dark green");
+    expect(promptThing("the handbag")).toBe("the handbag");
+    // What stays in New background keeps its words.
+    expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "background", target: "the woman in the pink dress" }), "Object Swap Plan (what to change)").inputs.target).toBe("the woman in the pink dress");
+  });
+
+  it("remove reaches further and tells the shot list the hands are empty", () => {
+    const r = pruneSceneEdit(graph(W.scene), { ...base, action: "remove", target: "the phone" });
+    expect(byTitle(r, "Grow mask").inputs.expand).toBe(30);
+    const hands = byTitle(r, "Shot list: the hands are empty");
+    expect(hands.inputs.find).toBe("Never mention the phone.");
+    expect(byTitle(r, "Find this clip's cuts").inputs.shot_prompt).toEqual([Object.keys(r).find((k) => r[k] === hands), 0]);
+    expect(danglingLinks(r)).toEqual([]);
+    expect(byTitle(pruneSceneEdit(graph(W.scene), { ...base, action: "remove", target: "The cup,  a  laptop" }), "Shot list: the hands are empty").inputs.find).toBe("Never mention the cup and laptop.");
+  });
+
+  it("new background's grey reference gives only the camera's movement", () => {
+    const b = pruneSceneEdit(graph(W.scene), { ...base, action: "background", target: "the people" });
+    const blobs = byTitle(b, "Camera movement only (grey blobs)");
+    expect(byTitle(b, "Reference Conditioning").inputs["ref_videos.ref_video_0"]).toEqual([Object.keys(b).find((k) => b[k] === blobs), 0]);
+    expect(byTitle(b, "Old layout, shrunk to blobs").inputs.largest_size).toBe(32);
+    const words = byTitle(b, "The grey reference gives only the camera's movement");
+    expect(byTitle(b, "Production Plan (filled by Object Swap Plan)").inputs.plan_json_input).toEqual([Object.keys(b).find((k) => b[k] === words), 0]);
+    expect(danglingLinks(b)).toEqual([]);
+    // The other actions keep the plan as written.
+    const c = pruneSceneEdit(graph(W.scene), { ...base, action: "change" });
+    expect(titles(c)).not.toContain("The grey reference gives only the camera's movement");
   });
 
   it("a painted keyframe is run-length encoded at <= 256 px and follows the tracked area", () => {
