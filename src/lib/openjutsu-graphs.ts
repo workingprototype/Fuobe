@@ -244,6 +244,8 @@ function planThing(target: string): string {
 
 /** Remove it's edit area reaches further than the other actions', so the fingers that held the thing are redrawn too. */
 const REMOVE_MARGINS = { tight: 16, normal: 30, loose: 48 } as const;
+/** The Object Swap Plan's words (Change it) for keeping the old shape: only the new one's colours, patterns and details. */
+const OLD_SHAPE_WORDS = "with only the colours, patterns and details of the new one.";
 /** New background's grey layout reference, shrunk to this long edge and back: the camera's movement stays, the old layout goes. */
 const LAYOUT_BLOB_PX = 32;
 
@@ -360,6 +362,16 @@ export function pruneSceneEdit(source: ComfyWorkflow, s: SceneEditSettings): Com
       _meta: { title: "The grey reference gives only the camera's movement" },
     };
     graph[id("Production Plan (filled by Object Swap Plan)")].inputs.plan_json_input = ["layout_words", 0];
+  }
+  // Change it without the old outline: the plan's last line keeps only the new one's colours, patterns and details, so
+  // H3 kept the old shape (a phone that became a cup came back as a cream phone). The new one brings its own shape.
+  if (s.action === "change" && !s.keepShape) {
+    graph.own_shape = {
+      class_type: "StringReplace",
+      inputs: { string: [id(SCENE_PLAN), 0], find: OLD_SHAPE_WORDS, replace: "with the new one's own shape, size, colours and materials." },
+      _meta: { title: "The new one has its own shape" },
+    };
+    graph[id("Production Plan (filled by Object Swap Plan)")].inputs.plan_json_input = ["own_shape", 0];
   }
   grow.expand = s.action === "remove" ? REMOVE_MARGINS[s.edge] : OBJECT_MARGINS[s.edge];
   // Remove it: the shot list describes the hands that held the thing as empty, or H3 draws something back into them.

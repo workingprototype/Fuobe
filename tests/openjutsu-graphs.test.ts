@@ -29,6 +29,7 @@ import {
   pruneSceneEdit,
   promptThing,
   RELIGHT_PROMPT,
+  SCENE_PLAN,
   rolesText,
   runName,
   toneFor,
@@ -145,9 +146,21 @@ describe("Scene edit's graph", () => {
     const words = byTitle(b, "The grey reference gives only the camera's movement");
     expect(byTitle(b, "Production Plan (filled by Object Swap Plan)").inputs.plan_json_input).toEqual([Object.keys(b).find((k) => b[k] === words), 0]);
     expect(danglingLinks(b)).toEqual([]);
-    // The other actions keep the plan as written.
+    // The other actions keep the plan's layout words.
     const c = pruneSceneEdit(graph(W.scene), { ...base, action: "change" });
     expect(titles(c)).not.toContain("The grey reference gives only the camera's movement");
+  });
+
+  it("change without the outline gives the new one its own shape; with the outline the plan is as written", () => {
+    const c = pruneSceneEdit(graph(W.scene), { ...base, action: "change" });
+    const shape = byTitle(c, "The new one has its own shape");
+    expect(shape.inputs.find).toBe("with only the colours, patterns and details of the new one.");
+    expect(byTitle(c, "Production Plan (filled by Object Swap Plan)").inputs.plan_json_input).toEqual([Object.keys(c).find((k) => c[k] === shape), 0]);
+    expect(danglingLinks(c)).toEqual([]);
+    const kept = pruneSceneEdit(graph(W.scene), { ...base, action: "change", keepShape: true });
+    expect(titles(kept)).not.toContain("The new one has its own shape");
+    expect(byTitle(kept, "Production Plan (filled by Object Swap Plan)").inputs.plan_json_input).toEqual([nodeByTitle(kept, SCENE_PLAN), 0]);
+    expect(titles(pruneSceneEdit(graph(W.scene), { ...base, action: "remove" }))).not.toContain("The new one has its own shape");
   });
 
   it("a painted keyframe is run-length encoded at <= 256 px and follows the tracked area", () => {
