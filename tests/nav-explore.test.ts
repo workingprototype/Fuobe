@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPLORE_KEY, EXPLORE_MAX, explorable, exploreProgress, nextToTry, parseExplored, withExplored } from "@/lib/nav-explore";
+import { EXPLORE_KEY, EXPLORE_MAX, explorable, exploreProgress, newestFirst, nextToTry, parseExplored, parseRecent, RECENT_KEY, RECENT_MAX, withExplored, withRecent } from "@/lib/nav-explore";
 import { entry, studioCount } from "@/lib/nav-model";
 
 describe("explored list in storage", () => {
@@ -29,6 +29,44 @@ describe("explored list in storage", () => {
     expect(more[0]).toBe("x1");
     expect(more.at(-1)).toBe("cinema");
     expect(parseExplored(JSON.stringify([...full, "a", "b"]))).toHaveLength(EXPLORE_MAX);
+  });
+});
+
+describe("recently opened list (Jump back in)", () => {
+  it("is kept under its own key, beside the explored one", () => {
+    expect(RECENT_KEY).toBe("fuobe:recent");
+    expect(RECENT_KEY).not.toBe(EXPLORE_KEY);
+  });
+
+  it("moves an id to the end on each visit, so the newest is last", () => {
+    let list: string[] = [];
+    for (const id of ["cinema", "shorts", "ads", "cinema"]) list = withRecent(list, id);
+    expect(list).toEqual(["shorts", "ads", "cinema"]);
+    expect(newestFirst(list)).toEqual(["cinema", "ads", "shorts"]);
+    // The same last visit again changes nothing (the same array), and an empty id is ignored.
+    expect(withRecent(list, "cinema")).toBe(list);
+    expect(withRecent(list, "")).toBe(list);
+  });
+
+  it("keeps the newest RECENT_MAX", () => {
+    let list: string[] = [];
+    for (let i = 0; i < RECENT_MAX + 5; i++) list = withRecent(list, `s${i}`);
+    expect(list).toHaveLength(RECENT_MAX);
+    expect(list.at(-1)).toBe(`s${RECENT_MAX + 4}`);
+    expect(list[0]).toBe("s5");
+    expect(parseRecent(JSON.stringify(Array.from({ length: 40 }, (_, i) => `x${i}`)))).toHaveLength(RECENT_MAX);
+    expect(parseRecent("{nope")).toEqual([]);
+  });
+
+  it("differs from the explored list, which keeps first visits in order", () => {
+    let explored: string[] = [];
+    let recent: string[] = [];
+    for (const id of ["a", "b", "c", "a"]) {
+      explored = withExplored(explored, id);
+      recent = withRecent(recent, id);
+    }
+    expect(newestFirst(explored)[0]).toBe("c");
+    expect(newestFirst(recent)[0]).toBe("a");
   });
 });
 

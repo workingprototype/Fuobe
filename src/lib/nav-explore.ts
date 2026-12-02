@@ -28,6 +28,25 @@ export function withExplored(list: string[], id: string): string[] {
   return [...list, id].slice(-EXPLORE_MAX);
 }
 
+/** A JSON list of entry ids, the least recently opened first: "Jump back in" and the palette's recent studios. */
+export const RECENT_KEY = "fuobe:recent";
+/** The most recent ids kept. */
+export const RECENT_MAX = 12;
+
+/** The stored recents list, as tolerant as parseExplored, at most RECENT_MAX long. */
+export function parseRecent(raw: string | null | undefined): string[] {
+  return parseExplored(raw).slice(-RECENT_MAX);
+}
+
+/** The list with `id` moved to its end (the newest), at most RECENT_MAX long. */
+export function withRecent(list: string[], id: string): string[] {
+  if (!id || list[list.length - 1] === id) return list;
+  return [...list.filter((x) => x !== id), id].slice(-RECENT_MAX);
+}
+
+/** The ids newest first. */
+export const newestFirst = (list: readonly string[]): string[] => [...list].reverse();
+
 /** What counts towards exploring: the studios this viewer sees (the "28 studios" the launcher and the sheet show). */
 export function explorable(kind: ViewerKind | undefined): NavEntry[] {
   return entriesFor(kind).filter((e) => e.kind === "studio" && !!e.group);

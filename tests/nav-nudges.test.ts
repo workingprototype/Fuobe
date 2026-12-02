@@ -16,10 +16,10 @@ vi.mock("next/navigation", async (load) => ({ ...(await load<typeof import("next
 
 const { NextSteps, handoffFile, keepGoingTitle } = await import("@/components/nav/next-steps");
 const { ExploreProgress, ExploreView } = await import("@/components/nav/explore-progress");
-const { exploredEntry, markExplored, readExplored, subscribeExplored } = await import("@/components/nav/explore-tracker");
+const { exploredEntry, markExplored, markRecent, readExplored, readRecent, subscribeExplored, subscribeRecent } = await import("@/components/nav/explore-tracker");
 const { NavUiProvider } = await import("@/components/nav/nav-ui");
 const { keepGoing } = await import("@/lib/next-steps");
-const { EXPLORE_KEY } = await import("@/lib/nav-explore");
+const { EXPLORE_KEY, RECENT_KEY } = await import("@/lib/nav-explore");
 const { coverIds, entry } = await import("@/lib/nav-model");
 const { getPreset } = await import("@/lib/catalog");
 
@@ -254,6 +254,27 @@ describe("explore progress: storage", () => {
     w.fire(EXPLORE_KEY);
     expect(seen).toHaveBeenCalledTimes(3);
     expect(w.handlers.size).toBe(0);
+  });
+
+  it("keeps the recently opened list apart, newest last, and tells its own subscribers", () => {
+    const w = fakeWindow();
+    const seen = vi.fn();
+    const off = subscribeRecent(seen);
+    markRecent("cinema");
+    markRecent("shorts");
+    markRecent("cinema");
+    expect(JSON.parse(w.store.get(RECENT_KEY)!)).toEqual(["shorts", "cinema"]);
+    expect(readRecent()).toEqual(["shorts", "cinema"]);
+    expect(w.store.has(EXPLORE_KEY)).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(3);
+    w.fire(EXPLORE_KEY);
+    expect(seen).toHaveBeenCalledTimes(3);
+    w.fire(RECENT_KEY);
+    expect(seen).toHaveBeenCalledTimes(4);
+    off();
+    fakeWindow({ throwGet: true });
+    expect(readRecent()).toBeNull();
+    expect(() => markRecent("ads")).not.toThrow();
   });
 
   it("counts studios, create tools and preset hubs, not Home, the Library or Settings", () => {

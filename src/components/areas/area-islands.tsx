@@ -4,12 +4,13 @@ import { Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IntentLink } from "@/components/intent-link";
 import { PILL, PILL_ICON, PILL_TAP, SUB_PILL, SUB_ROW, SUB_ROW_NAME } from "@/components/home/pill";
-import { useExplored } from "@/components/nav/explore-tracker";
+import { useRecent } from "@/components/nav/explore-tracker";
 import { useViewerKind } from "@/components/nav/nav-ui";
 import { useSearchPalette } from "@/components/nav/search-context";
 import { onAttr, reducedMotion, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { glideTo } from "@/lib/glide-scroll";
 import { area, type AreaId } from "@/lib/nav-areas";
+import { newestFirst } from "@/lib/nav-explore";
 import { navIcon } from "@/lib/nav-icons";
 import { entry, subLabel, visibleTo, type NavEntry } from "@/lib/nav-model";
 import { cn } from "@/lib/utils";
@@ -254,11 +255,10 @@ const subPillOf = (e: NavEntry) => (
  */
 export function JumpBackIn({ ids }: { ids: string[] }) {
   const kind = useViewerKind();
-  const explored = useExplored();
-  if (!kind || kind === "guest" || !explored) return null;
+  const opened = useRecent();
+  if (!kind || kind === "guest" || !opened) return null;
   const mine = new Set(ids);
-  const recent = [...explored]
-    .reverse()
+  const recent = newestFirst(opened)
     .filter((id) => mine.has(id))
     .map(entry)
     .filter((e): e is NavEntry => !!e && visibleTo(e, kind))
