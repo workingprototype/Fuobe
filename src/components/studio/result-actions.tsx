@@ -417,8 +417,8 @@ export function useCanHover(): boolean {
 }
 
 const TILE_ICON = "grid size-8 place-items-center rounded-lg text-white/90 transition-colors hover:bg-white/20 hover:text-white focus-visible:bg-white/20 outline-none";
-/** On a light surface (audio tiles): the same buttons in the brand colour. */
-const SURFACE_ICON = "grid size-8 place-items-center rounded-lg text-brand-text transition-colors hover:bg-background/80 focus-visible:bg-background/80 outline-none";
+/** On a light surface (audio tiles, a tool's result card): the same buttons in the brand colour, 44 px on touch screens. */
+const SURFACE_ICON = "grid size-8 place-items-center rounded-lg text-brand-text transition-colors hover:bg-background/80 focus-visible:bg-background/80 outline-none pointer-coarse:size-11";
 
 /** Below this strip width (content box) Download and Favorite go into the ⋯ menu, so ⋯ always fits. */
 const NARROW_STRIP = 160;
@@ -491,7 +491,7 @@ export function TileActions({
   const icon = tone === "surface" ? SURFACE_ICON : TILE_ICON;
   const pill = cn(
     "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium shadow-soft transition-colors outline-none @min-[220px]:px-3",
-    tone === "surface" ? "bg-background text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" : "bg-white/90 text-black hover:bg-white focus-visible:ring-2 focus-visible:ring-white",
+    tone === "surface" ? "bg-background text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11" : "bg-white/90 text-black hover:bg-white focus-visible:ring-2 focus-visible:ring-white",
   );
   const PrimaryIcon = primary ? ACTION_ICONS[primary.id] : null;
   const pillBody = primary && PrimaryIcon && (
