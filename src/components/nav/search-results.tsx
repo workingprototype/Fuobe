@@ -2,7 +2,7 @@
 
 import { Command as CommandPrimitive } from "cmdk";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Clapperboard, CornerDownLeft, Film, LayoutGrid, Play, Wand2 } from "lucide-react";
+import { ChevronRight, Clapperboard, CornerDownLeft, Film, LayoutGrid, Loader2, Play, Wand2 } from "lucide-react";
 import { MediaThumb } from "@/components/studio/result-media";
 import type { Generation } from "@/lib/catalog/types";
 import { userTitle } from "@/lib/library";
@@ -199,10 +199,10 @@ export function HitRow({ hit, onPick, bare }: { hit: NavHit; onPick: (h: NavHit)
 }
 
 /** A studio in "Every studio": a 36x27 cover and its name (the short one on a phone), on up to two lines. */
-export function StudioTile({ e, onPick }: { e: NavEntry; onPick: (e: NavEntry) => void }) {
+export function StudioTile({ e, onPick, prefix = "tile" }: { e: NavEntry; onPick: (e: NavEntry) => void; /** Its row's value prefix (a recent studio is also in Every studio). */ prefix?: string }) {
   return (
     <CommandPrimitive.Item
-      value={`tile:${e.id}`}
+      value={`${prefix}:${e.id}`}
       keywords={[e.label]}
       onSelect={() => onPick(e)}
       aria-current={useCurrent(e.href)}
@@ -217,8 +217,8 @@ export function StudioTile({ e, onPick }: { e: NavEntry; onPick: (e: NavEntry) =
   );
 }
 
-/** A recent creation: its picture, its title and the model that made it. Opens the viewer. */
-export function RecentRow({ g, onOpen }: { g: Generation; onOpen: (g: Generation) => void }) {
+/** A recent creation: its picture, its title and the model that made it. Opens the viewer; a run still going says so. */
+export function RecentRow({ g, onOpen, running }: { g: Generation; onOpen: (g: Generation) => void; running?: boolean }) {
   return (
     <CommandPrimitive.Item
       value={`recent:${g.id}`}
@@ -226,11 +226,18 @@ export function RecentRow({ g, onOpen }: { g: Generation; onOpen: (g: Generation
       className={cn("group/hit flex h-14 min-w-0 cursor-pointer items-center gap-3 rounded-xl py-1 pr-3 pl-2", selected)}
     >
       <span aria-hidden className="relative h-12 w-16 shrink-0 overflow-hidden rounded-[8px] bg-muted">
-        {g.outputs[0] && <MediaThumb output={g.outputs[0]} g={g} />}
+        {g.outputs[0] ? (
+          <MediaThumb output={g.outputs[0]} g={g} />
+        ) : (
+          running && <Loader2 className="absolute inset-0 m-auto size-4 text-muted-foreground motion-safe:animate-spin" />
+        )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-[14px] font-semibold">{userTitle(g)}</span>
-        <span className="truncate text-[12.5px] text-muted-foreground">{g.modelName}</span>
+        <span className="truncate text-[12.5px] text-muted-foreground">
+          {running && <span className="font-medium text-brand-text">Running{g.modelName ? " · " : ""}</span>}
+          {g.modelName}
+        </span>
       </span>
     </CommandPrimitive.Item>
   );

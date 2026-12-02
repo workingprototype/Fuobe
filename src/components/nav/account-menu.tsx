@@ -1,6 +1,6 @@
 "use client";
 
-import { Cpu, LogIn, LogOut, Moon, Settings2, Sun, UserPlus, UserRound } from "lucide-react";
+import { Cpu, Keyboard, LogIn, LogOut, Moon, Settings2, Sun, UserPlus, UserRound } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Suspense } from "react";
@@ -12,13 +12,15 @@ import type { ViewerKind } from "@/lib/nav-model";
 import { cn } from "@/lib/utils";
 import { ConnectedAccounts } from "./connected-accounts";
 import { ExploreProgress } from "./explore-progress";
-import { useViewerKind } from "./nav-ui";
+import { useNavUi, useViewerKind } from "./nav-ui";
+import { useSearchPalette } from "./search-context";
 import { keepHighlight, MENU_HEADING, MENU_ROW_1, NavMenuItem, SHEET_HEADING, SHEET_ROW as SHEET_ROW_BASE } from "./nav-row";
 import { avatarDot, OwnerStatus, usePlaceholdersOn, useShownStatus, VisitorGpu } from "./status-chips";
 
 /*
  * The account menu (the avatar at the bar's right end) and the phone's You sheet: who is signed in, the GPU and its
- * status as the sidebar's footer said it, how much of Fuobe this browser has explored, then Settings and the theme.
+ * status as the sidebar's footer said it, how much of Fuobe this browser has explored, then Settings, the theme and
+ * the keyboard shortcuts.
  * Thanks & licences, the owner's Models & licences and the source on GitHub are in Settings → About. What each viewer
  * sees:
  *   guest   Sign up free, Log in · Your GPU (sign up first) · explore · Settings, theme
@@ -173,6 +175,33 @@ function ThemeToggle({ variant }: { variant: Variant }) {
   );
 }
 
+/** Opens the keyboard shortcuts (on a keyboard "?" does too); from the You sheet, the sheet closes first. */
+function ShortcutsRow({ variant }: { variant: Variant }) {
+  const { openShortcuts } = useSearchPalette();
+  const { setSheet } = useNavUi();
+  const inner = (
+    <>
+      <Keyboard aria-hidden /> Keyboard shortcuts
+    </>
+  );
+  return variant === "menu" ? (
+    <NavMenuItem className={MENU_ROW} onSelect={openShortcuts}>
+      {inner}
+    </NavMenuItem>
+  ) : (
+    <button
+      type="button"
+      className={SHEET_ROW}
+      onClick={() => {
+        setSheet(null);
+        openShortcuts();
+      }}
+    >
+      {inner}
+    </button>
+  );
+}
+
 /** One link of the Links section, as a menu item or a sheet row; the open page's row carries the current mark. */
 function LinkRow({ variant, href, children }: { variant: Variant; href: string; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -206,6 +235,7 @@ function Links({ kind, variant }: { kind: ViewerKind | undefined; variant: Varia
         </LinkRow>
       )}
       <ThemeToggle variant={variant} />
+      <ShortcutsRow variant={variant} />
     </>
   );
 }

@@ -108,6 +108,11 @@ const FINISH_OPEN = passedOnGpu("finish-faces") || passedOnGpu("finish-colours")
 const REPO = "https://github.com/workingprototype/fuobe";
 /** A "do this" entry that isn't a page: the palette toggles the theme. */
 export const THEME_ACTION = "action:theme";
+/** The palette's other things to do (search-palette.tsx carries them out). */
+export const SYSTEM_THEME_ACTION = "action:theme-system";
+export const NOTIFICATIONS_ACTION = "action:notifications";
+export const SHORTCUTS_ACTION = "action:shortcuts";
+export const SIGN_OUT_ACTION = "action:sign-out";
 
 /**
  * "New" badges: a studio added after the first ones shows one for 30 days from the day its page was added (its
@@ -511,9 +516,13 @@ const PREFERENCES: NavEntry = {
 /** Things to do rather than pages to open: search only. Sign up and Log in get their return path at render. */
 const ACTIONS: NavEntry[] = [
   { id: "toggle-theme", href: THEME_ACTION, label: "Toggle dark mode", what: "Switch light and dark", kind: "action", goals: [], keywords: "dark light theme night mode appearance", icon: "SunMoon" },
+  { id: "system-theme", href: SYSTEM_THEME_ACTION, label: "Use system theme", what: "Follow your device's light or dark", kind: "action", goals: [], keywords: "system auto automatic device os theme dark light appearance", icon: "Monitor" },
+  { id: "toggle-notifications", href: NOTIFICATIONS_ACTION, label: "Turn notifications on or off", what: "Hear when a job is done", kind: "action", goals: [], keywords: "notifications notify alerts browser done finished bell", icon: "BellRing" },
+  { id: "shortcuts", href: SHORTCUTS_ACTION, label: "Keyboard shortcuts", what: "Every key Fuobe knows", kind: "action", goals: [], keywords: "keyboard shortcuts keys hotkeys help", icon: "Keyboard" },
   { id: "github", href: REPO, label: "Source on GitHub", what: "Open source, MIT", kind: "action", goals: [], keywords: "github code repo repository open source download install self host", icon: "Code" },
   { id: "signup", href: "/login?signup=1", label: "Sign up free", what: "Save your work, run more", kind: "action", goals: [], keywords: "sign up register create account join", icon: "UserPlus", visibility: GUEST },
   { id: "login", href: "/login", label: "Log in", what: "Back to your account", kind: "action", goals: [], keywords: "log in login sign in account", icon: "LogIn", visibility: GUEST },
+  { id: "sign-out", href: SIGN_OUT_ACTION, label: "Sign out", what: "Sign out of this browser", kind: "action", goals: [], keywords: "sign out log out logout leave", icon: "LogOut", visibility: ACCOUNT },
 ];
 
 export const NAV_ENTRIES: readonly NavEntry[] = [...PAGES, ...STUDIOS, ...HUB_TOOLS, ...SUB_TOOLS, ...STUDIO_FEATURES, ...AREA_PAGES, ...SETTINGS, PREFERENCES, ...ACCOUNT_SETTINGS, ...ACTIONS].map((e) =>

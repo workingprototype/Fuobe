@@ -8,7 +8,7 @@ import type { LauncherGroupId } from "@/lib/nav-model";
 
 /*
  * The search palette's switch: open it from anywhere (the bar's search field, the phone's search icon, / and Ctrl+K
- * or ⌘K), and close it. Only this and the shortcuts are in every page's code; the palette itself (its list, its
+ * or ⌘K), and close it; and the keyboard shortcuts sheet ("?"). Only this and the shortcuts are in every page's code; the palette itself (its list, its
  * ranking and the navigation's search words) loads on its own the first time it is wanted, or a moment before, when
  * a pointer rests on the search field.
  */
@@ -27,6 +27,8 @@ export interface SearchPaletteApi {
   close(): void;
   /** Load the palette and its catalog now, before it's opened (hover or focus on a search control). */
   warm(): void;
+  /** Open the keyboard shortcuts sheet ("?" does too). */
+  openShortcuts(): void;
 }
 
 export interface PaletteSession {
@@ -44,10 +46,11 @@ export const fetchPaletteIndex = async (): Promise<PaletteIndex> => (await fetch
 
 const loadPalette = () => import("./search-palette");
 const SearchPalette = dynamic(() => loadPalette().then((m) => m.SearchPalette), { ssr: false });
+const ShortcutsSheet = dynamic(() => import("./shortcuts-sheet").then((m) => m.ShortcutsSheet), { ssr: false });
 
 const Ctx = createContext<SearchPaletteApi | null>(null);
 
-const INERT: SearchPaletteApi = { isOpen: false, open: () => {}, close: () => {}, warm: () => {} };
+const INERT: SearchPaletteApi = { isOpen: false, open: () => {}, close: () => {}, warm: () => {}, openShortcuts: () => {} };
 
 /** Opens and closes the search palette. Outside the provider (a page rendered alone, a test) it does nothing. */
 export function useSearchPalette(): SearchPaletteApi {
@@ -66,23 +69,37 @@ export function isPaletteToggle(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrl
   return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k";
 }
 
+type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "defaultPrevented" | "isComposing" | "target">;
+type DocLike = Pick<Document, "querySelector"> | undefined;
+const pageDoc = (): DocLike => (typeof document === "undefined" ? undefined : document);
+
+/** A plain key nobody else wants: no Ctrl, ⌘ or Alt, nobody handled it, not while typing, not over an open dialog or menu. */
+function quietKey(e: KeyLike, key: string, doc: DocLike): boolean {
+  if (e.key !== key || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.isComposing) return false;
+  if (typesText(e.target)) return false;
+  return !doc?.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"]');
+}
+
 /**
  * "/" opens the palette when nothing else wants the key: no modifier, nobody handled it, not while typing, and not
  * over a dialog or a menu that is open.
  */
-export function slashOpens(
-  e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "defaultPrevented" | "isComposing" | "target">,
-  doc: Pick<Document, "querySelector"> | undefined = typeof document === "undefined" ? undefined : document,
-): boolean {
-  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.isComposing) return false;
-  if (typesText(e.target)) return false;
-  return !doc?.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"]');
+export function slashOpens(e: KeyLike, doc: DocLike = pageDoc()): boolean {
+  return quietKey(e, "/", doc);
+}
+
+/** "?" (Shift+/) opens the keyboard shortcuts on the same terms as "/". */
+export function questionOpens(e: KeyLike, doc: DocLike = pageDoc()): boolean {
+  return quietKey(e, "?", doc);
 }
 
 export function SearchPaletteProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<PaletteSession>({ open: false, id: 0 });
   // The palette's code is fetched (and mounted, closed) the first time it's warmed or opened, never before.
   const [loaded, setLoaded] = useState(false);
+  // The shortcuts sheet: undefined until first wanted (its code loads then).
+  const [shortcuts, setShortcuts] = useState<boolean | undefined>(undefined);
+  const openShortcuts = useCallback(() => setShortcuts(true), []);
   const openRef = useRef(false);
   /** What had focus when the palette opened: it gets focus back when the palette closes without going anywhere. */
   const returnTo = useRef<Element | null>(null);
@@ -127,18 +144,24 @@ export function SearchPaletteProvider({ children }: { children: React.ReactNode 
       if (!openRef.current && slashOpens(e)) {
         e.preventDefault();
         open();
+        return;
+      }
+      if (!openRef.current && questionOpens(e)) {
+        e.preventDefault();
+        setShortcuts(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, close]);
 
-  const api = useMemo<SearchPaletteApi>(() => ({ isOpen: session.open, open, close, warm }), [session.open, open, close, warm]);
+  const api = useMemo<SearchPaletteApi>(() => ({ isOpen: session.open, open, close, warm, openShortcuts }), [session.open, open, close, warm, openShortcuts]);
 
   return (
     <Ctx.Provider value={api}>
       {children}
       {loaded && <SearchPalette session={session} onClose={close} takeReturn={takeReturn} />}
+      {shortcuts !== undefined && <ShortcutsSheet open={shortcuts} onOpenChange={setShortcuts} />}
     </Ctx.Provider>
   );
 }

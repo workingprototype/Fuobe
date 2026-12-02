@@ -9,16 +9,36 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSkills } from "@/components/assist/hooks";
 import { Kbd } from "@/components/ui/kbd";
-import { signInHref, useEngineMode, useGenerations, useModelAccess } from "@/lib/api";
+import { toast } from "sonner";
+import { signInHref, signOut, useEngineMode, useGenerations, useModelAccess, useRunningGenerations } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import { indexEntries, KIND_LABELS, skillEntries } from "@/lib/command-search";
+import { isActive, jobKey } from "@/lib/job-watch";
 import { useModKey } from "@/lib/keys";
-import { entriesFor, entry, LAUNCHER_GROUPS, launcherEntries, studioCount, visibleTo, type LauncherGroupId, type NavEntry } from "@/lib/nav-model";
+import { newestFirst } from "@/lib/nav-explore";
+import {
+  entriesFor,
+  entry,
+  LAUNCHER_GROUPS,
+  launcherEntries,
+  NOTIFICATIONS_ACTION,
+  SHORTCUTS_ACTION,
+  SIGN_OUT_ACTION,
+  studioCount,
+  SYSTEM_THEME_ACTION,
+  visibleTo,
+  type LauncherGroupId,
+  type NavEntry,
+  type ViewerKind,
+} from "@/lib/nav-model";
 import { isExternal, isThemeAction, navSearchEntries, searchNav, type NavHit, type SearchResult } from "@/lib/nav-search";
+import { useNotificationPrefs } from "@/lib/notification-prefs";
+import { studioHrefFor } from "@/lib/run-trouble";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
+import { useRecent } from "./explore-tracker";
 import { useViewerKind } from "./nav-ui";
-import { fetchPaletteIndex, PALETTE_INDEX_KEY, type PaletteScope, type PaletteSession } from "./search-context";
+import { fetchPaletteIndex, PALETTE_INDEX_KEY, useSearchPalette, type PaletteScope, type PaletteSession } from "./search-context";
 import { AlsoTile, BestRow, HitRow, RecentRow, sectionHeading, StudioTile } from "./search-results";
 
 /*
@@ -64,6 +84,8 @@ export function returnFocus(el: Element | null) {
 export function SearchPalette({ session, onClose, takeReturn }: { session: PaletteSession; onClose: () => void; takeReturn: () => Element | null }) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
+  const { openShortcuts } = useSearchPalette();
+  const notifications = useNotificationPrefs();
   const [viewing, setViewing] = useState<Generation | null>(null);
   // Set when the palette closes onto something else (a page, the viewer): focus stays with that.
   const leaving = useRef(false);
@@ -72,13 +94,20 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
     (href: string, id?: string) => {
       onClose();
       if (isThemeAction(href)) return setTheme(resolvedTheme === "dark" ? "light" : "dark");
+      if (href === SYSTEM_THEME_ACTION) return setTheme("system");
+      if (href === SIGN_OUT_ACTION) return void signOut();
+      if (href === NOTIFICATIONS_ACTION) return toggleNotifications(notifications);
+      if (href === SHORTCUTS_ACTION) {
+        leaving.current = true;
+        return openShortcuts();
+      }
       if (isExternal(href)) return void window.open(href, "_blank", "noopener,noreferrer");
       leaving.current = true;
       // Signing up or in comes back to this page.
       if (id === "signup" || id === "login") return router.push(signInHref(id, `${location.pathname}${location.search}`));
       router.push(href);
     },
-    [onClose, router, resolvedTheme, setTheme],
+    [onClose, router, resolvedTheme, setTheme, notifications, openShortcuts],
   );
   const openRecent = useCallback(
     (g: Generation) => {
@@ -135,6 +164,45 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
   );
 }
 
+/** Turns this browser's job-done notifications on (asking the browser first) or off, and says how it went. */
+function toggleNotifications({ enabled, permission, setEnabled }: ReturnType<typeof useNotificationPrefs>) {
+  if (permission === "unsupported") {
+    toast("This browser can't show notifications here", { description: "Open Fuobe over https:// or on localhost to turn them on." });
+    return;
+  }
+  void setEnabled(!enabled).then((on) => {
+    if (enabled) toast("Notifications are off", { description: "Turn them on again any time in Settings → Preferences." });
+    else if (on) toast.success("Notifications are on", { description: "Fuobe lets you know when a job is done." });
+    else toast("Notifications are blocked in this browser", { description: "Allow them in the site settings, then try again." });
+  });
+}
+
+/** How many runs "Jump back in" shows, and how many recent studios. */
+const JUMP_BACK = 4;
+const RECENT_STUDIOS = 4;
+
+/** "Jump back in": runs still going first (one row per job), then finished ones, JUMP_BACK at most. */
+export function jumpBackIn<T extends Pick<Generation, "id" | "batchId" | "status">>(running: readonly T[], done: readonly T[], max = JUMP_BACK): { g: T; running: boolean }[] {
+  const jobs = new Set<string>();
+  const out: { g: T; running: boolean }[] = [];
+  for (const g of running) {
+    if (!isActive(g) || jobs.has(jobKey(g))) continue;
+    jobs.add(jobKey(g));
+    out.push({ g, running: true });
+  }
+  const ids = new Set(running.map((g) => g.id));
+  for (const g of done) if (!ids.has(g.id)) out.push({ g, running: false });
+  return out.slice(0, max);
+}
+
+/** The studios, tools and hubs this browser opened last, newest first, that this viewer may see. */
+export function recentStudios(opened: readonly string[] | null, kind: ViewerKind | undefined, max = RECENT_STUDIOS): NavEntry[] {
+  return newestFirst(opened ?? [])
+    .map(entry)
+    .filter((e): e is NavEntry => !!e && visibleTo(e, kind))
+    .slice(0, max);
+}
+
 type Group = LauncherGroupId | "all";
 
 /**
@@ -166,9 +234,15 @@ function useActiveDescendant(input: React.RefObject<HTMLInputElement | null>, li
  * The row the list starts on. cmdk keeps no selection once the rows change (the filtering is ours): each new query
  * starts on its best match, so Enter opens it; with nothing typed, on the first studio. The arrows move from there.
  */
-export function startValue(searching: boolean, result: SearchResult, recents: Pick<Generation, "id">[], tiles: Pick<NavEntry, "id">[]): string {
+export function startValue(
+  searching: boolean,
+  result: SearchResult,
+  recents: Pick<Generation, "id">[],
+  tiles: Pick<NavEntry, "id">[],
+  studios: Pick<NavEntry, "id">[] = [],
+): string {
   const tile = tiles[0] ? `tile:${tiles[0].id}` : "";
-  if (!searching) return tile;
+  if (!searching) return studios[0] ? `recent-studio:${studios[0].id}` : tile;
   const first = result.best[0] ?? result.also[0] ?? result.groups[0]?.hits[0];
   return first?.key ?? (recents[0] ? `recent:${recents[0].id}` : tile);
 }
@@ -199,6 +273,9 @@ export function PaletteBody({
   const access = useModelAccess();
   const index = useQuery({ queryKey: PALETTE_INDEX_KEY, queryFn: fetchPaletteIndex, staleTime: Infinity });
   const recent = useGenerations({ q: dq || undefined, limit: 5, statuses: ["succeeded"] }, { keepPrevious: true });
+  // Runs still going (the tab title's list, already loaded): "Jump back in" leads with them.
+  const running = useRunningGenerations();
+  const opened = useRecent();
   // Skills that run by themselves: "Run <skill>…" opens its Run form.
   const skills = useSkills();
   const input = useRef<HTMLInputElement>(null);
@@ -219,8 +296,11 @@ export function PaletteBody({
   const searching = !!q.trim();
   const recentItems = (recent.data ?? []).filter((g) => g.outputs[0]);
   const tiles = useMemo(() => scoped ?? launcherEntries(kind, group === "all" ? undefined : group), [scoped, kind, group]);
+  // Over every studio only: a goal's chip or an area's scope shows just its own.
+  const studiosOpened = useMemo(() => (!scoped && group === "all" ? recentStudios(opened, kind) : []), [scoped, group, opened, kind]);
+  const jump = jumpBackIn(running.data ?? [], recentItems);
 
-  const best = startValue(searching, result, recentItems, tiles);
+  const best = startValue(searching, result, recentItems, tiles, studiosOpened);
   const [moved, setMoved] = useState<{ q: string; group: Group; value: string } | null>(null);
   const selected = moved?.q === q && moved.group === group ? moved.value : best;
 
@@ -383,6 +463,15 @@ export function PaletteBody({
             )}
           </>
         )}
+        {!searching && studiosOpened.length > 0 && (
+          <CommandPrimitive.Group heading="Recent studios" className={cn("mb-2 border-b pt-2 pb-2", sectionHeading)}>
+            <div className="grid grid-cols-2 gap-x-2 min-[420px]:grid-cols-3 md:grid-cols-4">
+              {studiosOpened.map((e) => (
+                <StudioTile key={e.id} e={e} onPick={pickTile} prefix="recent-studio" />
+              ))}
+            </div>
+          </CommandPrimitive.Group>
+        )}
         <CommandPrimitive.Group
           heading={scope ? `In ${scope.label} · ${tiles.length}` : groupLabel ? `Every studio · ${tiles.length} in ${groupLabel}` : "Every studio"}
           className={cn(searching ? cn("border-t pt-3", sectionHeading) : scoped ? cn("pt-3", sectionHeading) : "**:[[cmdk-group-heading]]:sr-only")}
@@ -393,11 +482,11 @@ export function PaletteBody({
             ))}
           </div>
         </CommandPrimitive.Group>
-        {!searching && recentItems.length > 0 && (
+        {!searching && jump.length > 0 && (
           <CommandPrimitive.Group heading="Jump back in" className={cn("mt-3 border-t pt-3", sectionHeading)}>
             <div className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-2">
-              {recentItems.slice(0, 4).map((g) => (
-                <RecentRow key={g.id} g={g} onOpen={onOpenRecent} />
+              {jump.map(({ g, running }) => (
+                <RecentRow key={g.id} g={g} running={running} onOpen={running ? (r) => onPick(studioHrefFor(r)) : onOpenRecent} />
               ))}
             </div>
           </CommandPrimitive.Group>

@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { isPaletteToggle, PALETTE_INDEX_KEY, SearchPaletteProvider, slashOpens, typesText, useSearchPalette } = await import("@/components/nav/search-context");
-const { PaletteBody, startValue } = await import("@/components/nav/search-palette");
+const { jumpBackIn, PaletteBody, recentStudios, startValue } = await import("@/components/nav/search-palette");
 const { BestRow, kindTag, StudioTile } = await import("@/components/nav/search-results");
 const { paletteIndex } = await import("@/lib/palette-index");
 const { entriesFor, entry, launcherEntries } = await import("@/lib/nav-model");
@@ -168,6 +168,33 @@ describe("the palette's body", () => {
     expect(startValue(true, searchNav("zqx", E), [{ id: "g1" }], studios)).toBe("recent:g1");
     expect(startValue(true, searchNav("zqx", E), [], studios)).toBe("tile:cinema");
     expect(startValue(false, searchNav("", E), [], [])).toBe("");
+    // With studios opened lately, the first of them (they sit above every studio).
+    expect(startValue(false, searchNav("", E), [], studios, [{ id: "ads" }])).toBe("recent-studio:ads");
+    expect(startValue(true, searchNav("ad for my perfume", E), [], studios, [{ id: "ads" }])).toBe("nav:marketing");
+  });
+
+  it("lists the studios opened lately, newest first, only those the viewer may see", () => {
+    expect(recentStudios(null, "guest")).toEqual([]);
+    expect(recentStudios(["cinema", "image", "shorts"], "guest").map((e) => e.id)).toEqual(["shorts", "image", "cinema"]);
+    expect(recentStudios(["a", "b", "c", "d", "e", "cinema", "ads", "shorts", "image", "video"], "guest").map((e) => e.id)).toEqual(["video", "image", "shorts", "ads"]);
+    // An id that is gone, or one only the owner sees, is left out.
+    expect(recentStudios(["no-such-studio", "models-licences", "cinema"], "guest").map((e) => e.id)).toEqual(["cinema"]);
+    expect(recentStudios(["models-licences"], "owner").map((e) => e.id)).toEqual(["models-licences"]);
+  });
+
+  it("leads Jump back in with runs still going, one per job, then finished ones", () => {
+    const g = (id: string, status: string, batchId: string | null = null) => ({ id, batchId, status }) as Parameters<typeof jumpBackIn>[0][number];
+    const running = [g("r1", "running", "b1"), g("r2", "queued", "b1"), g("r3", "running"), g("r4", "succeeded")];
+    const done = [g("d1", "succeeded"), g("r3", "succeeded"), g("d2", "succeeded"), g("d3", "succeeded")];
+    const out = jumpBackIn(running, done);
+    expect(out.map((x) => [x.g.id, x.running])).toEqual([
+      ["r1", true],
+      ["r3", true],
+      ["d1", false],
+      ["d2", false],
+    ]);
+    expect(jumpBackIn([], done).map((x) => x.g.id)).toEqual(["d1", "r3", "d2", "d3"]);
+    expect(jumpBackIn([], [])).toEqual([]);
   });
 
   it("shows no owner setting before the viewer is known", () => {

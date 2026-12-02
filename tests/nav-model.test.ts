@@ -119,7 +119,7 @@ describe("nav model: entries", () => {
       .map((f) => fs.readFileSync(path.join(root, "src/components", f), "utf8"))
       .join("\n");
     for (const e of NAV_ENTRIES) {
-      if (e.href === "action:theme") continue;
+      if (e.href.startsWith("action:")) continue;
       if (/^https:\/\/github\.com\//.test(e.href)) continue;
       if (e.href.startsWith("/login")) {
         expect(fs.existsSync(path.join(root, "src/app/login/page.tsx")), e.id).toBe(true);
@@ -267,6 +267,16 @@ describe("nav model: who sees what", () => {
     for (const id of ["thanks", "models-licences"]) expect(ids("owner").has(id), id).toBe(true);
     for (const id of ["your-gpu", "your-keys", "account"]) expect(ids("guest").has(id), id).toBe(false);
     for (const id of ["signup", "login", "connect", "your-gpu"]) expect(ids("owner").has(id), id).toBe(false);
+  });
+
+  it("gives everyone Preferences, and Sign out only to an account", () => {
+    for (const k of ["guest", "account", "owner", undefined] as const) {
+      expect(ids(k).has("setting-preferences"), String(k)).toBe(true);
+      for (const id of ["system-theme", "toggle-notifications", "shortcuts", "new", "favorites"]) expect(ids(k).has(id), `${k} ${id}`).toBe(true);
+    }
+    expect(entry("setting-preferences")?.href).toBe("/settings#preferences");
+    for (const k of ["guest", "owner", undefined] as const) expect(ids(k).has("sign-out"), String(k)).toBe(false);
+    expect(ids("account").has("sign-out")).toBe(true);
   });
 
   it("shows a viewer not known yet what a guest sees, and no more", () => {
