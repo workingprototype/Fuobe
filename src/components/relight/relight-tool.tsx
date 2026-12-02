@@ -1,17 +1,18 @@
 "use client";
 
-import { Check, ChevronRight, Clapperboard, Download, ImagePlus, Library, Loader2, PenLine, Save, Sparkles, Wand2 } from "lucide-react";
+import { Check, ChevronRight, Clapperboard, Download, ImagePlus, Loader2, PenLine, Save, Sparkles, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/components/ads/render";
+import { MediaDrop } from "@/components/av/media-drop";
+import { setAddressParams, useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
 import { openConnect } from "@/components/gpu/open-connect";
 import { Feed } from "@/components/studio/feed";
-import { ACCEPT, LibraryGrid } from "@/components/studio/media-slot";
+import type { SlotValue } from "@/components/studio/media-slot";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -182,7 +183,6 @@ export function RelightTool({ app }: { app?: { name: string; description: string
   const sceneAsked = useRef(new Set<string>());
   const objectUrl = useRef<string | null>(null);
   const moveHinted = useRef(false);
-  const inputId = useId();
   const promptId = useId();
   const glowId = useId();
 
@@ -372,6 +372,9 @@ export function RelightTool({ app }: { app?: { name: string; description: string
     }
   }, []);
 
+  // A reload opens on the same stored photo (the sample, or one still in this browser, isn't kept).
+  useRememberInput(photo.demo ? null : { ref: photo.serverUrl ?? "", kind: "image", uploading: photo.uploading }, { image: "image" });
+
   // A photo brought from this device: its address is let go when another replaces it, and on leaving the page.
   useEffect(
     () => () => {
@@ -423,8 +426,19 @@ export function RelightTool({ app }: { app?: { name: string; description: string
     setOverride(null);
   };
 
+  /** A stored picture: picked from the Library or a result dragged in. */
+  const takeStored = (v: SlotValue) => {
+    if (!v.ref.startsWith("/api/files/")) return;
+    setPhoto({ key: v.ref, url: v.ref, serverUrl: v.ref, name: v.name ?? "Photo" });
+    setRelit(null);
+    if (!lights.length) addDefaultFor();
+    // An earlier run named in the address belongs to the photo before.
+    setAddressParams({ gen: null });
+  };
+
   const takeFile = async (f: File | undefined) => {
     if (!f) return;
+    setAddressParams({ gen: null });
     if (!f.type.startsWith("image/")) return void toast("Pick a photo (PNG, JPEG or WebP)");
     const url = URL.createObjectURL(f);
     let pic: HTMLImageElement;
@@ -711,30 +725,19 @@ export function RelightTool({ app }: { app?: { name: string; description: string
         <div className="space-y-3">
           <Panel>
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" className="h-11 rounded-full sm:h-9" onClick={() => document.getElementById(inputId)?.click()}>
-                  <ImagePlus className="size-3.5" /> Use your photo
-                </Button>
-                {hydrated && !guest && (
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button variant="ghost" className="h-11 rounded-full sm:h-9">
-                        <Library className="size-3.5" /> From your Library
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-                      <LibraryGrid
-                        kinds={["image"]}
-                        onPick={(v) => {
-                          if (!v.ref.startsWith("/api/files/")) return;
-                          setPhoto({ key: v.ref, url: v.ref, serverUrl: v.ref, name: v.name ?? "Photo" });
-                          setRelit(null);
-                          if (!lights.length) addDefaultFor();
-                        }}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                )}
+              <MediaDrop
+                layout="buttons"
+                kind="image"
+                value={null}
+                onChange={(v) => v && takeStored(v)}
+                upload={(f) => void takeFile(f)}
+                local
+                library={hydrated && !guest}
+                icon={ImagePlus}
+                uploadLabel="Use your photo"
+                title="Your photo"
+                className="gap-2"
+              >
                 {!photo.demo && (
                   <Button
                     variant="ghost"
@@ -742,22 +745,13 @@ export function RelightTool({ app }: { app?: { name: string; description: string
                     onClick={() => {
                       setPhoto(demoPhoto(DEFAULT_DEMO));
                       pickLook(DEFAULT_DEMO.look);
+                      setAddressParams({ gen: null });
                     }}
                   >
                     Back to the sample
                   </Button>
                 )}
-                <input
-                  id={inputId}
-                  type="file"
-                  accept={ACCEPT.image}
-                  hidden
-                  onChange={(e) => {
-                    void takeFile(e.target.files?.[0]);
-                    e.target.value = "";
-                  }}
-                />
-              </div>
+              </MediaDrop>
               <LooksRow look={look} onLook={pickLook} />
             </div>
           </Panel>
