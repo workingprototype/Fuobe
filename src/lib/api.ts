@@ -604,7 +604,15 @@ export function useMakingRuns(): { at: number; request: GenerationRequest }[] {
  */
 export function useNewestRun(): Generation | null {
   const qc = useQueryClient();
-  const subscribe = useCallback((go: () => void) => qc.getQueryCache().subscribe(go), [qc]);
+  // Only the run lists' events, and after the render that raised them: another component's useQuery adds its query
+  // to the cache while it renders, and a re-render asked for then is one React warns about.
+  const subscribe = useCallback(
+    (go: () => void) =>
+      qc.getQueryCache().subscribe((e) => {
+        if (e.query.queryKey[0] === "generations") queueMicrotask(go);
+      }),
+    [qc],
+  );
   const read = useCallback((): Generation | null => {
     let newest: Generation | null = null;
     for (const [, data] of qc.getQueriesData<Generation[]>({ queryKey: ["generations"] })) {
