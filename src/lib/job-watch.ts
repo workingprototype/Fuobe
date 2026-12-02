@@ -37,17 +37,19 @@ export interface WatchedJob {
   last: Generation | null;
   /** The first member that failed. */
   failed: Generation | null;
+  /** The page this tab was on, on screen, when it first saw the job running (null: started elsewhere or before). */
+  startedOn?: string | null;
 }
 
 export type WatchState = Record<string, WatchedJob>;
 
-function upsert(state: WatchState, g: Generation, now: number): WatchState {
+function upsert(state: WatchState, g: Generation, now: number, at: string | null = null): WatchState {
   const key = jobKey(g);
   const job = state[key];
   if (isActive(g)) {
     const next: WatchedJob = job
       ? { ...job, members: { ...job.members, [g.id]: g.status }, quietSince: null }
-      : { key, members: { [g.id]: g.status }, since: now, quietSince: null, last: null, failed: null };
+      : { key, members: { [g.id]: g.status }, since: now, quietSince: null, last: null, failed: null, ...(at && { startedOn: at }) };
     return { ...state, [key]: next };
   }
   // A job only counts if it was seen running here: an old result changing (a like, a rename) isn't news.
@@ -66,9 +68,12 @@ function upsert(state: WatchState, g: Generation, now: number): WatchState {
   };
 }
 
-/** Apply one stream event. Returns the same object when nothing changed. */
-export function watchEvent(state: WatchState, ev: StreamEvent, now: number): WatchState {
-  if (ev.type === "generation") return ev.generation.deletedAt ? forget(state, ev.generation.id) : upsert(state, ev.generation, now);
+/**
+ * Apply one stream event. Returns the same object when nothing changed. `at`: the page this tab shows while it is on
+ * screen (a job first seen then was most likely started there).
+ */
+export function watchEvent(state: WatchState, ev: StreamEvent, now: number, at: string | null = null): WatchState {
+  if (ev.type === "generation") return ev.generation.deletedAt ? forget(state, ev.generation.id) : upsert(state, ev.generation, now, at);
   return forget(state, ev.id);
 }
 
@@ -96,10 +101,13 @@ export function runningJobs(gens: Pick<Generation, "id" | "batchId" | "status">[
   return new Set(gens.filter(isActive).map(jobKey)).size;
 }
 
-/** "(2) Library · Fuobe" — the count in front of a title (replacing an earlier one), none when idle. */
-export function titleWithCount(title: string, count: number): string {
-  const bare = title.replace(/^\(\d+\)\s+/, "");
-  return count > 0 ? `(${count}) ${bare}` : bare;
+/**
+ * "(2) Library · Fuobe" — the count running in front of a title (replacing an earlier one), none when idle; with
+ * `ready` (results that finished while the tab was hidden) "(1 ready) (2) Library · Fuobe".
+ */
+export function titleWithCount(title: string, count: number, ready = 0): string {
+  const bare = title.replace(/^(\(\d+ ready\)\s+)?(\(\d+\)\s+)?/, "");
+  return `${ready > 0 ? `(${ready} ready) ` : ""}${count > 0 ? `(${count}) ` : ""}${bare}`;
 }
 
 export interface FinishedJob {
@@ -109,6 +117,8 @@ export interface FinishedJob {
   generation: Generation;
   /** How many results it made (members that succeeded). */
   results: number;
+  /** The page it was started on in this tab, when known (WatchedJob.startedOn). */
+  startedOn?: string;
 }
 
 /**
@@ -123,8 +133,9 @@ export function dueJobs(state: WatchState, now: number, settle = SETTLE_MS): { s
     if (next === state) next = { ...state };
     delete next[job.key];
     const results = Object.values(job.members).filter((s) => s === "succeeded").length;
-    if (job.failed) done.push({ key: job.key, outcome: "failed", generation: job.failed, results });
-    else if (job.last && results) done.push({ key: job.key, outcome: "ready", generation: job.last, results });
+    const from = job.startedOn ? { startedOn: job.startedOn } : {};
+    if (job.failed) done.push({ key: job.key, outcome: "failed", generation: job.failed, results, ...from });
+    else if (job.last && results) done.push({ key: job.key, outcome: "ready", generation: job.last, results, ...from });
   }
   return { state: next, done };
 }
@@ -176,4 +187,20 @@ export function shouldNotify(s: { enabled: boolean; permission: NotificationPerm
 /** Whether to offer notifications now: once, while a job has been running a while, if the browser can still ask. */
 export function shouldOffer(s: { permission: NotificationPermission | "unsupported"; enabled: boolean; asked: boolean; visible: boolean; runningFor: number }): boolean {
   return s.permission !== "unsupported" && s.permission !== "denied" && !s.asked && !(s.enabled && s.permission === "granted") && s.visible && s.runningFor >= OFFER_AFTER_MS;
+}
+
+/** Whether `pathname` is the page at `href` or one under it ("/apps/x/y" is on "/apps/x"; "/image-to-3d" isn't on "/image"). */
+export function onPage(pathname: string, href: string): boolean {
+  const base = href.split(/[?#]/)[0].replace(/(.)\/$/, "$1");
+  return pathname === base || (base !== "/" && pathname.startsWith(`${base}/`));
+}
+
+/**
+ * Whether this tab shows an in-app toast for a finished job: it is on screen (a hidden tab leaves it to the system
+ * notification and the title) and not on a page that shows the result already: the run's studio (`studioHref`), or the
+ * page it was started on in this tab.
+ */
+export function shouldToast(s: { visible: boolean; pathname: string; studioHref: string; startedOn?: string | null }): boolean {
+  if (!s.visible) return false;
+  return !onPage(s.pathname, s.studioHref) && !(s.startedOn && onPage(s.pathname, s.startedOn));
 }

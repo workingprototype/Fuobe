@@ -7,11 +7,13 @@ import {
   longestRunning,
   notificationText,
   OFFER_AFTER_MS,
+  onPage,
   runningJobs,
   seedWatch,
   SETTLE_MS,
   shouldNotify,
   shouldOffer,
+  shouldToast,
   titleWithCount,
   watchEvent,
   type WatchState,
@@ -61,6 +63,16 @@ describe("jobs in the tab title", () => {
     expect(titleWithCount("(2) Library · Fuobe", 3)).toBe("(3) Library · Fuobe");
     expect(titleWithCount("(3) Library · Fuobe", 0)).toBe("Library · Fuobe");
     expect(titleWithCount("(Draft) notes", 0)).toBe("(Draft) notes");
+  });
+
+  it("keeps a words-only (1 ready) for results that finished while the tab was hidden, until it is cleared", () => {
+    expect(titleWithCount("Library · Fuobe", 0, 1)).toBe("(1 ready) Library · Fuobe");
+    expect(titleWithCount("(1 ready) Library · Fuobe", 2, 3)).toBe("(3 ready) (2) Library · Fuobe");
+    expect(titleWithCount("(3 ready) (2) Library · Fuobe", 2, 0)).toBe("(2) Library · Fuobe");
+    expect(titleWithCount("(3 ready) (2) Library · Fuobe", 0)).toBe("Library · Fuobe");
+    // Applied again (the title observer): nothing doubles up.
+    const once = titleWithCount("Video · Fuobe", 1, 1);
+    expect(titleWithCount(once, 1, 1)).toBe(once);
   });
 });
 
@@ -191,5 +203,41 @@ describe("notifications", () => {
     expect(shouldOffer({ ...base, permission: "granted", enabled: true })).toBe(false);
     // Allowed for the site but off in Fuobe and never asked: offer to turn them on.
     expect(shouldOffer({ ...base, permission: "granted" })).toBe(true);
+  });
+});
+
+describe("the in-app toast when a job finishes", () => {
+  it("remembers the page a job was first seen on while the tab was on screen", () => {
+    const g = gen();
+    let s = watchEvent({}, ev(g), 0, "/apps/headshot");
+    s = watchEvent(s, ev({ ...g, status: "running" }), 500, "/library");
+    expect(s[g.id].startedOn).toBe("/apps/headshot");
+    s = watchEvent(s, ev({ ...g, status: "succeeded", outputs: [{ url: "/api/files/o.png", kind: "image" }] }), 1000);
+    expect(dueJobs(s, 1000 + SETTLE_MS).done[0]).toMatchObject({ outcome: "ready", startedOn: "/apps/headshot" });
+    // Seen first from a hidden tab (or loaded with the page): no page.
+    const h = gen();
+    const hidden = watchEvent({}, ev(h), 0, null);
+    expect(hidden[h.id].startedOn).toBeUndefined();
+  });
+
+  it("knows a page and the pages under it", () => {
+    expect(onPage("/video", "/video")).toBe(true);
+    expect(onPage("/apps/headshot/123", "/apps/headshot")).toBe(true);
+    expect(onPage("/image", "/image?reuse=g1")).toBe(true);
+    expect(onPage("/image-to-3d", "/image")).toBe(false);
+    expect(onPage("/library", "/")).toBe(false);
+    expect(onPage("/", "/")).toBe(true);
+  });
+
+  it("shows on screen, away from the studio that made it and the page it was started on", () => {
+    const base = { visible: true, pathname: "/library", studioHref: "/video" };
+    expect(shouldToast(base)).toBe(true);
+    // On its studio, the feed shows it already.
+    expect(shouldToast({ ...base, pathname: "/video" })).toBe(false);
+    // Started on a page its studio guess doesn't name (a tool page): that page shows it too.
+    expect(shouldToast({ ...base, pathname: "/faceless", startedOn: "/faceless" })).toBe(false);
+    expect(shouldToast({ ...base, pathname: "/settings", startedOn: "/faceless" })).toBe(true);
+    // Hidden: the system notification and the title say it instead, never both.
+    expect(shouldToast({ ...base, visible: false })).toBe(false);
   });
 });

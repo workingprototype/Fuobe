@@ -16,20 +16,23 @@ import {
   SETTLE_MS,
   shouldNotify,
   shouldOffer,
+  shouldToast,
   titleWithCount,
   watchEvent,
   type FinishedJob,
   type WatchState,
 } from "@/lib/job-watch";
 import { notificationPermission, notificationsEnabled, useNotificationPrefs } from "@/lib/notification-prefs";
+import { reuseHref, studioHrefFor } from "@/lib/run-trouble";
 
 /** The result viewer is its own chunk: it loads when a notification is clicked. */
 const Viewer = dynamic(() => import("@/components/studio/viewer").then((m) => m.Viewer));
 
 /**
  * Jobs in the background, for every page in the app frame: the number running in the tab title
- * ("(2) Library · Fuobe"), a one-time offer to turn on notifications once a job runs a while, and
- * a system notification when a job finishes or fails while nobody is looking at Fuobe. Only the
+ * ("(2) Library · Fuobe"), a one-time offer to turn on notifications once a job runs a while, a
+ * toast with Open when a job finishes on screen but away from the page that shows it, and while
+ * the tab is hidden "(1 ready)" in its title and a system notification if nobody is looking at Fuobe. Only the
  * tab that reads the live stream for the browser (its leader) notifies, so tabs don't repeat it;
  * clicking the notification brings that tab forward and opens the result. The decisions are pure
  * (src/lib/job-watch.ts).
@@ -45,11 +48,12 @@ export function JobNotifications() {
     latest.current = prefs;
   });
 
-  // ---- the tab title: "(2) …" while jobs run
+  // ---- the tab title: "(2) …" while jobs run, "(1 ready) …" for results that finished while the tab was hidden
   const count = runningJobs(running.data ?? []);
+  const [ready, setReady] = useState(0);
   useEffect(() => {
     const apply = () => {
-      const next = titleWithCount(document.title, count);
+      const next = titleWithCount(document.title, count, ready);
       if (next !== document.title) document.title = next;
     };
     apply();
@@ -60,15 +64,20 @@ export function JobNotifications() {
       observer.disconnect();
       document.title = titleWithCount(document.title, 0);
     };
-  }, [count]);
+  }, [count, ready]);
+  // Seen once the tab is shown again.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && setReady(0);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
-  // ---- finished jobs → a notification (leader tab, nobody looking)
+  // ---- finished jobs → a toast on screen, or a notification (leader tab, nobody looking)
+  /** A result opens in the viewer; a failed run opens in its studio, loaded, where its card says why. */
   const open = useCallback(
     async (job: FinishedJob) => {
-      window.focus();
       if (job.outcome === "failed") {
-        const { title, body } = notificationText(job);
-        toast.error(title, { description: body, action: { label: "Open Library", onClick: () => router.push("/library") } });
+        router.push(reuseHref(job.generation));
         return;
       }
       try {
@@ -81,6 +90,17 @@ export function JobNotifications() {
       }
     },
     [router],
+  );
+
+  /** "Your video is ready" with Open; a failed run's reason in an error toast, with Open (its studio, loaded). */
+  const toastJob = useCallback(
+    (job: FinishedJob) => {
+      const { title, body } = notificationText(job);
+      const opts = { id: `job-${job.key}`, description: body, action: { label: "Open", onClick: () => void open(job) } };
+      if (job.outcome === "failed") toast.error(title, opts);
+      else toast.success(title, opts);
+    },
+    [open],
   );
 
   const notifying = useRef(0);
@@ -110,20 +130,37 @@ export function JobNotifications() {
         const n = new Notification(title, { body, tag: `fuobe-${job.key}`, icon: "/favicon.ico" });
         n.onclick = () => {
           n.close();
-          void open(job);
+          window.focus();
+          // A result opens at once; a failed run first says why, with Open.
+          if (job.outcome === "failed") toastJob(job);
+          else void open(job);
         };
       } catch {
         // Some mobile browsers only notify from a service worker: the tab title still shows it.
       }
     },
-    [open],
+    [open, toastJob],
+  );
+
+  /** A finished job: on screen, a toast unless this page shows it already; hidden, the title's "(1 ready)" and a notification. */
+  const announce = useCallback(
+    (job: FinishedJob) => {
+      const visible = document.visibilityState === "visible";
+      if (!visible) {
+        if (job.outcome === "ready") setReady((n) => n + 1);
+        void notify(job);
+        return;
+      }
+      if (shouldToast({ visible, pathname: window.location.pathname, studioHref: studioHrefFor(job.generation), startedOn: job.startedOn })) toastJob(job);
+    },
+    [notify, toastJob],
   );
 
   const check = useCallback(() => {
     const now = Date.now();
     const { state, done } = dueJobs(watch.current, now);
     watch.current = state;
-    for (const job of done) void notify(job);
+    for (const job of done) announce(job);
     const p = latest.current;
     if (shouldOffer({ permission: p.permission, enabled: p.enabled, asked: p.asked, visible: document.visibilityState === "visible", runningFor: longestRunning(state, now) })) {
       p.markAsked();
@@ -141,11 +178,13 @@ export function JobNotifications() {
         cancel: { label: "Not now", onClick: () => {} },
       });
     }
-  }, [notify]);
+  }, [announce]);
 
   useGenerationEvents((ev) => {
     const before = watch.current;
-    watch.current = watchEvent(before, ev, Date.now());
+    // A job first seen while this tab is on screen was most likely started on its page.
+    const at = document.visibilityState === "visible" ? window.location.pathname : null;
+    watch.current = watchEvent(before, ev, Date.now(), at);
     // A job just went quiet: look again once it has settled (a timer started now isn't held back much in a background tab).
     if (watch.current !== before && Object.values(watch.current).some((j) => j.quietSince != null && before[j.key]?.quietSince == null)) setTimeout(check, SETTLE_MS + 100);
   });
