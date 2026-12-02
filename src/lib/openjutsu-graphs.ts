@@ -250,10 +250,11 @@ const OLD_SHAPE_WORDS = "with only the colours, patterns and details of the new 
 const LAYOUT_BLOB_PX = 32;
 
 /**
- * The painted area's box on its keyframe, with a little margin, in Qwen3-VL's 0–1000 coordinates (left, top, right,
- * bottom). Undefined when nothing is painted.
+ * The painted area's box on its keyframe, in Qwen3-VL's 0–1000 coordinates (left, top, right, bottom), grown by a
+ * share of its own size: a margin of the whole frame made a small paint's box mostly what lies behind it (a phone's
+ * box mostly coat, and the coat was named). Undefined when nothing is painted.
  */
-export function paintBox(k: PaintKeyframe, margin = 0.03): [number, number, number, number] | undefined {
+export function paintBox(k: PaintKeyframe, margin = 0.1): [number, number, number, number] | undefined {
   let [x1, y1, x2, y2] = [Infinity, Infinity, -Infinity, -Infinity];
   for (let r = 0; r + 1 < k.runs.length; r += 2) {
     for (let i = k.runs[r]; i < k.runs[r] + k.runs[r + 1]; i++) {
@@ -267,15 +268,17 @@ export function paintBox(k: PaintKeyframe, margin = 0.03): [number, number, numb
     }
   }
   if (x1 > x2) return undefined;
-  const at = (v: number, size: number, grow: number) => Math.round(1000 * Math.min(1, Math.max(0, v / size + grow)));
-  return [at(x1, k.width, -margin), at(y1, k.height, -margin), at(x2, k.width, margin), at(y2, k.height, margin)];
+  const gx = (x2 - x1) * margin;
+  const gy = (y2 - y1) * margin;
+  const at = (v: number, size: number) => Math.round(1000 * Math.min(1, Math.max(0, v / size)));
+  return [at(x1 - gx, k.width), at(y1 - gy, k.height), at(x2 + gx, k.width), at(y2 + gy, k.height)];
 }
 
 /** The question that names a painted thing when no words came with the paint: a short name such as "the biscuit pack". */
 export function paintNamePrompt(box: [number, number, number, number]): string {
   return (
-    `Look at the area inside the box [${box.join(", ")}] of this picture (coordinates from 0 to 1000, left to right and top to bottom). ` +
-    "Name the one object or garment that fills most of that area, in two to four words starting with \"the\", such as \"the biscuit pack\" or \"the denim jacket\". " +
+    `The box [${box.join(", ")}] is drawn tightly around one thing in this picture (coordinates from 0 to 1000, left to right and top to bottom). ` +
+    "Name that thing in two to four words starting with \"the\", such as \"the biscuit pack\" or \"the denim jacket\". " +
     "Give its kind only, without its colour or pattern. Answer with the name alone."
   );
 }

@@ -186,8 +186,8 @@ describe("Scene edit's graph", () => {
     const data = new Uint8Array(w * h * 4);
     for (let y = 100; y < 150; y++) for (let x = 200; x < 300; x++) data[(y * w + x) * 4] = 255;
     const k = paintKeyframe({ width: w, height: h, data });
-    // x 200-300 of 512, y 100-150 of 288, with 3% each side.
-    expect(paintBox(k)).toEqual([361, 317, 616, 551]);
+    // x 200-300 of 512, y 100-150 of 288, grown by a tenth of its own size: it stays the paint's box, not the frame's.
+    expect(paintBox(k)).toEqual([371, 330, 605, 538]);
     expect(paintBox({ frame: 0, width: 4, height: 4, runs: [] })).toBeUndefined();
     for (const picture of [true, false]) {
       const g = pruneSceneEdit(graph(W.scene), { ...base, picture, action: "change", target: " , ", biggestOnly: true, paint: [k] });
@@ -196,7 +196,7 @@ describe("Scene edit's graph", () => {
       expect(byTitle(g, "SAM: what to change").inputs.text).toEqual([nameKey, 0]);
       expect(byTitle(g, "Object Swap Plan (what to change)").inputs.target).toEqual([nameKey, 0]);
       const ask = byTitle(g, "Name the painted thing (Qwen3-VL)").inputs;
-      expect(ask.prompt).toContain("[361, 317, 616, 551]");
+      expect(ask.prompt).toContain("[371, 330, 605, 538]");
       expect(ask.prompt).not.toMatch(/[{}]/);
       expect(byTitle(g, "Painted frame").inputs).toMatchObject({ image: [nodeByTitle(g, "Source video"), 0], batch_index: 0, length: 1 });
       expect(byTitle(g, "Tracked area").inputs.max_people).toBe(1);
