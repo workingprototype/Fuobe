@@ -11,6 +11,9 @@
     "finish-faces": { "passed": true, "date": "2026-11-09" },
     "reshoot-edit": { "passed": true, "date": "2026-11-08" },
     "reshoot-swap": { "passed": true, "date": "2026-11-08" },
-    "motion-h3": { "passed": true, "date": "2026-11-11" }
+    "motion-h3": { "passed": true, "date": "2026-11-11" },
+    "object-change": { "passed": true, "date": "2026-12-02" },
+    "object-remove": { "passed": true, "date": "2026-12-02" },
+    "object-background": { "passed": true, "date": "2026-12-02" }
   }
 }
