@@ -27,7 +27,7 @@ import { WORKFLOWS_ON_GITHUB } from "@/lib/comfy-install";
 import { AI_TOOLKIT_REPO, connectionSummary, DEFAULT_AI_TOOLKIT_URL, ENGINE_MODE_LABEL, FAL_KEYS_URL, showFirstRun } from "@/lib/connections";
 import { cn } from "@/lib/utils";
 import { ConnectorSettings } from "@/components/assist/connectors-settings";
-import { NotificationSettings } from "@/components/notification-settings";
+import { PreferencesSection } from "@/components/preferences-section";
 import { SecuritySettings } from "@/components/security-settings";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { AutoPatternsSetting, AutoTriggerModelsSetting } from "@/components/auto-patterns-setting";
@@ -61,6 +61,44 @@ function Section({
       </div>
       <div className={cn("min-w-0 space-y-5", inactive && "opacity-55")}>{children}</div>
     </section>
+  );
+}
+
+/** The jump row at the top of the owner's settings: each section's id and a short name, in page order. */
+export const SETTINGS_JUMPS = [
+  ["engine", "Engine mode"],
+  ["cloud", "Paid APIs"],
+  ["comfyui", "ComfyUI"],
+  ["loras", "LoRAs"],
+  ["training", "Training"],
+  ["text-ai", "AI helper"],
+  ["assist-connectors", "Assist connectors"],
+  ["preferences", "Preferences"],
+  ["security", "Security"],
+  ["uploads", "Uploads"],
+  ["demo", "Placeholder results"],
+  ["failed-runs", "Failed runs"],
+  ["auto-image", "Auto image model"],
+  ["models", "Models & licences"],
+  ["about", "About"],
+] as const;
+
+function JumpRow() {
+  return (
+    <nav aria-label="Settings sections" className="pt-5">
+      <ul className="flex flex-wrap gap-1.5">
+        {SETTINGS_JUMPS.map(([id, label]) => (
+          <li key={id} className="min-w-0">
+            <a
+              href={`#${id}`}
+              className="inline-flex h-8 max-w-full items-center rounded-full border bg-background px-3 text-[12.5px] whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:px-3.5"
+            >
+              {label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -548,6 +586,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
   return (
     <div>
       <StatusStrip status={status} guideOpen={guideOpen} onGuide={() => setGuide(true)} />
+      <JumpRow />
       {guideOpen && status && (
         <div id="get-started" className="scroll-mt-28 pt-6 md:scroll-mt-20">
           <GetStarted
@@ -735,13 +774,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
         <ConnectorSettings claudeReady={!!get("anthropicKey")?.isSet} />
       </Section>
 
-      <Section
-        id="notifications"
-        title="Notifications"
-        description="Get a heads-up from your browser when something you started finishes while you're in another tab or app. Saved in this browser; nothing is sent anywhere."
-      >
-        <NotificationSettings />
-      </Section>
+      <PreferencesSection />
 
       <Section
         id="security"

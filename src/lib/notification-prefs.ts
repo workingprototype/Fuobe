@@ -4,7 +4,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 /**
  * Browser notifications are opt-in and per browser: the choice lives in localStorage (the site's
- * permission is the browser's anyway). Settings → Notifications and the one-time offer use this.
+ * permission is the browser's anyway). Settings → Preferences and the one-time offer use this.
  */
 const ENABLED_KEY = "fuobe.notifications";
 const ASKED_KEY = "fuobe.notifications.asked";

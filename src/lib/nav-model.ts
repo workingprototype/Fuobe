@@ -465,7 +465,6 @@ const SETTINGS: NavEntry[] = (
     ["training", "Training (AI-Toolkit)", "ai-toolkit aitk train lora soul id gpu url token", "GraduationCap"],
     ["text-ai", "AI helper", "claude ollama lm studio unsloth local llm model enhancer prompt enhancement context", "Sparkles"],
     ["assist-connectors", "Assist connectors", "mcp connector claude tools notion linear slack server token", "Plug"],
-    ["notifications", "Notifications", "browser done alerts", "Bell"],
     ["security", "Password and API tokens", "security sign in mcp token", "ShieldCheck"],
     ["demo", "Placeholder results", "demo mode placeholder tour free try", "Settings2"],
   ] as const
@@ -497,6 +496,18 @@ const ACCOUNT_SETTINGS: NavEntry[] = [
   { id: "account", href: "/settings#account", label: "Account", what: "Email, sign out, delete", kind: "settings", goals: [], keywords: "email sign out delete account", icon: "UserRound", visibility: ACCOUNT },
 ];
 
+/** Everyone's own preferences (theme, notifications, Pause previews): kept in their browser. */
+const PREFERENCES: NavEntry = {
+  id: "setting-preferences",
+  href: "/settings#preferences",
+  label: "Preferences",
+  what: "Theme, notifications and previews",
+  kind: "settings",
+  goals: [],
+  keywords: "notifications browser done alerts theme dark light system appearance pause previews autoplay",
+  icon: "SlidersHorizontal",
+};
+
 /** Things to do rather than pages to open: search only. Sign up and Log in get their return path at render. */
 const ACTIONS: NavEntry[] = [
   { id: "toggle-theme", href: THEME_ACTION, label: "Toggle dark mode", what: "Switch light and dark", kind: "action", goals: [], keywords: "dark light theme night mode appearance", icon: "SunMoon" },
@@ -505,7 +516,7 @@ const ACTIONS: NavEntry[] = [
   { id: "login", href: "/login", label: "Log in", what: "Back to your account", kind: "action", goals: [], keywords: "log in login sign in account", icon: "LogIn", visibility: GUEST },
 ];
 
-export const NAV_ENTRIES: readonly NavEntry[] = [...PAGES, ...STUDIOS, ...HUB_TOOLS, ...SUB_TOOLS, ...STUDIO_FEATURES, ...AREA_PAGES, ...SETTINGS, ...ACCOUNT_SETTINGS, ...ACTIONS].map((e) =>
+export const NAV_ENTRIES: readonly NavEntry[] = [...PAGES, ...STUDIOS, ...HUB_TOOLS, ...SUB_TOOLS, ...STUDIO_FEATURES, ...AREA_PAGES, ...SETTINGS, PREFERENCES, ...ACCOUNT_SETTINGS, ...ACTIONS].map((e) =>
   CARD_LINES[e.id] ? { ...e, line: CARD_LINES[e.id] } : e,
 );
 

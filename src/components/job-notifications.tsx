@@ -172,7 +172,7 @@ export function JobNotifications() {
           label: "Notify me",
           onClick: () =>
             void p.setEnabled(true).then((on) =>
-              on ? toast.success("Notifications are on", { description: "Change it any time in Settings → Notifications." }) : toast("Notifications are blocked in this browser", { description: "Allow them in the site settings, then turn them on in Settings." }),
+              on ? toast.success("Notifications are on", { description: "Change it any time in Settings → Preferences." }) : toast("Notifications are blocked in this browser", { description: "Allow them in the site settings, then turn them on in Settings." }),
             ),
         },
         cancel: { label: "Not now", onClick: () => {} },

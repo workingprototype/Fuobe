@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { useHydrated } from "@/lib/api";
 import { useNotificationPrefs } from "@/lib/notification-prefs";
 
-/** Settings → Notifications: this browser's opt-in for "your job is done" notifications. */
+/** Settings → Preferences → Notifications: this browser's opt-in for "your job is done" notifications. */
 export function NotificationSettings() {
   const id = useId();
   const hydrated = useHydrated();

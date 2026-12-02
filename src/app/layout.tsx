@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Inter, Instrument_Serif } from "next/font/google";
+import { THEME_COLORS } from "@/lib/theme-color";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -43,8 +44,8 @@ export const viewport: Viewport = {
   // The page runs under the notch and home indicator; the bars pad themselves with the safe-area insets.
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#121213" },
+    { media: "(prefers-color-scheme: light)", color: THEME_COLORS.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLORS.dark },
   ],
 };
 

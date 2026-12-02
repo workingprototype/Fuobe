@@ -11,6 +11,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OAuthButtons } from "@/components/oauth-buttons";
+import { PreferencesSection } from "@/components/preferences-section";
 import { useHashAnchor } from "@/components/use-hash-anchor";
 import { announceAuthChange, leaveNotice, rememberViewer, signInHref, signOut, useHydrated, useViewer, type OAuthProviderId, type ViewerInfo } from "@/lib/api";
 import { FUOBE_REPO } from "@/lib/connections";
@@ -29,7 +30,7 @@ export function SettingsIntro() {
 /**
  * The install's settings, for its owner only. A guest (public sign-up) is offered an account, which
  * connects its own GPU here; an account sees Your GPU (AccountGpuSection) and its account, nothing of the install's.
- * Both can read Thanks & licences.
+ * Both get Preferences and can read Thanks & licences.
  */
 export function OwnerSettings({ children }: { children: React.ReactNode }) {
   // The server renders nothing here (it doesn't know the viewer), so hydration must too, even when the browser's
@@ -58,6 +59,7 @@ export function OwnerSettings({ children }: { children: React.ReactNode }) {
           </div>
         </section>
       )}
+      <PreferencesSection />
       <Licences />
     </>
   );

@@ -176,7 +176,7 @@ describe("palette index", () => {
   it("opens every page and settings section the palette lists", () => {
     for (const p of PAGES) expect(routes.paths.has(pathOf(p.href)), p.href).toBe(true);
     // The owner's settings sections (the navigation model's, src/lib/nav-model.ts) are in the settings form.
-    const form = fs.readFileSync(path.resolve(__dirname, "../src/components/settings-form.tsx"), "utf8");
+    const form = ["settings-form.tsx", "preferences-section.tsx"].map((f) => fs.readFileSync(path.resolve(__dirname, "../src/components", f), "utf8")).join("\n");
     const ids = entriesFor("owner")
       .filter((e) => e.id.startsWith("setting-"))
       .map((e) => e.href.split("#")[1]);
@@ -218,16 +218,16 @@ describe("palette settings by viewer", () => {
       .map((e) => e.href)
       .sort();
 
-  it("offers the install's settings to its owner only; an account gets its own GPU, its own keys, its account and Thanks & licences", () => {
+  it("offers the install's settings to its owner only; an account gets its own GPU, its own keys, its account, Preferences and Thanks & licences", () => {
     expect(hrefs("owner")).toEqual(expect.arrayContaining(["/settings#engine", "/settings#cloud", "/settings#security", "/settings/models", "/settings/licences", "/settings"]));
-    expect(hrefs("account")).toEqual(["/connect", "/settings", "/settings#account", "/settings#your-gpu", "/settings#your-keys", "/settings/licences"]);
+    expect(hrefs("account")).toEqual(["/connect", "/settings", "/settings#account", "/settings#preferences", "/settings#your-gpu", "/settings#your-keys", "/settings/licences"]);
     // "api key", "fal", "nano banana": an account finds where its own key goes.
     const keys = navSearchEntries(entriesFor("account")).find((e) => e.href === "/settings#your-keys");
     expect(keys?.keywords).toMatch(/api key/);
     expect(keys?.keywords).toMatch(/nano banana/);
-    expect(hrefs("guest")).toEqual(["/connect", "/settings", "/settings/licences"]);
+    expect(hrefs("guest")).toEqual(["/connect", "/settings", "/settings#preferences", "/settings/licences"]);
     // Not known yet: nothing of the owner's.
-    expect(hrefs(undefined)).toEqual(["/connect", "/settings", "/settings/licences"]);
+    expect(hrefs(undefined)).toEqual(["/connect", "/settings", "/settings#preferences", "/settings/licences"]);
   });
 });
 

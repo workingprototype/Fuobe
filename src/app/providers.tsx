@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { GuestPrompt } from "@/components/guest-prompt";
 import { BackOnlineNotice } from "@/components/offline-pill";
+import { ThemeColorSync } from "@/components/theme-color-sync";
 import { DeleteForGoodHost } from "@/components/studio/delete-for-good";
 import { AddKeyPrompt } from "@/components/keys/your-keys";
 import { CloudPanel } from "@/components/keys/cloud-panel";
@@ -57,6 +58,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <ThemeColorSync />
       <QueryClientProvider client={client}>
         <TooltipProvider delayDuration={300}>
           {children}
