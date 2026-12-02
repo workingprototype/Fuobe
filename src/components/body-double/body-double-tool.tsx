@@ -1,15 +1,16 @@
 "use client";
 
-import { Box, ChevronRight, Download, Film, ImagePlus, Library, Loader2, PersonStanding, Upload, X } from "lucide-react";
+import { Box, ChevronRight, Download, Film, ImagePlus, Loader2, PersonStanding, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
-import { fileToSlot, kindOfFile, LibraryGrid, type SlotValue } from "@/components/studio/media-slot";
+import type { SlotValue } from "@/components/studio/media-slot";
 import { ModelViewer } from "@/components/studio/result-media";
 import { useOwnSetupPress } from "@/components/own-setup";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
@@ -18,6 +19,7 @@ import { getModel } from "@/lib/catalog";
 import { BODY_DOUBLE, BODY_DOUBLE_DEMOS, BODY_LOOKS, type BodyLookId, bodyDoubleRequest, bodyDoubleSample, bodyLook } from "@/lib/catalog/body-double";
 import type { Generation, GenerationRequest, OutputFile } from "@/lib/catalog/types";
 import { downloadHref } from "@/lib/library";
+import { fileNameOf } from "@/lib/media-drop";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
@@ -32,66 +34,19 @@ const EXAMPLES: Record<"photo" | "clip", { src: string; name: string; label: str
   clip: { src: bodyDoubleSample("sample-dance.mp4"), name: "body-double-example.mp4", label: "Try it on this dance" },
 };
 
-function AddMedia({ mode, onPick }: { mode: "photo" | "clip"; onPick: (v: SlotValue) => void }) {
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const askFirst = useAskBeforeUpload();
-  const inputId = useId();
+function AddMedia({ mode, onPick }: { mode: "photo" | "clip"; onPick: (v: SlotValue | null) => void }) {
   const kind = mode === "photo" ? "image" : "video";
   const example = EXAMPLES[mode];
-  const take = (f: File | undefined) => {
-    if (!f || askFirst()) return;
-    if (kindOfFile(f) !== kind) return void toast(mode === "photo" ? "Photos only here. For a clip, open Clip." : "Clips only here. For a photo, open Photo.");
-    void fileToSlot(f, (v) => v && onPick(v), kind);
-  };
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors",
-        over && "border-primary bg-brand-faint",
-      )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files?.[0]);
-      }}
+    <MediaDrop
+      kind={kind}
+      value={null}
+      onChange={onPick}
+      icon={mode === "photo" ? ImagePlus : Film}
+      title={mode === "photo" ? "Add a photo" : "Add a clip"}
+      hint={mode === "photo" ? "Everyone in full view gets a body, hands and pose included" : `One performer, up to ${BODY_DOUBLE.maxClipSeconds} seconds: dance, walk, sport`}
+      className="sm:py-10"
     >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">{mode === "photo" ? <ImagePlus className="size-5" /> : <Film className="size-5" />}</span>
-      <div>
-        <p className="text-[15px] font-medium">{mode === "photo" ? "Add a photo" : "Add a clip"}</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">
-          {mode === "photo" ? "Everyone in full view gets a body, hands and pose included" : `One performer, up to ${BODY_DOUBLE.maxClipSeconds} seconds: dance, walk, sport`}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button size="lg" className="rounded-full" onClick={() => askFirst() || document.getElementById(inputId)?.click()}>
-          <Upload className="size-4" /> Upload
-        </Button>
-        <Popover open={picking} onOpenChange={setPicking}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="lg" className="rounded-full">
-              <Library className="size-4" /> From your Library
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-[min(92vw,360px)] p-2" collisionPadding={12}>
-            <p className="px-1 pb-2 text-[13px] font-medium">From your library</p>
-            {picking && (
-              <LibraryGrid
-                kinds={[kind]}
-                onPick={(v) => {
-                  onPick(v);
-                  setPicking(false);
-                }}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
       <button
         type="button"
         onClick={() => onPick({ ref: "", preview: example.src, kind, name: example.name })}
@@ -105,18 +60,24 @@ function AddMedia({ mode, onPick }: { mode: "photo" | "clip"; onPick: (v: SlotVa
         )}
         <span className="block text-[13px] font-medium">{example.label}</span>
       </button>
-      <input
-        id={inputId}
-        type="file"
-        accept={mode === "photo" ? "image/png,image/jpeg,image/webp" : "video/mp4,video/quicktime,video/webm"}
-        hidden
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    </MediaDrop>
   );
+}
+
+/** ?image= or ?video=, one of this site's files: read once after hydration. */
+function useArrival(arrive: (mode: "photo" | "clip", v: SlotValue) => void) {
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    for (const [kind, mode] of [
+      ["image", "photo"],
+      ["video", "clip"],
+    ] as const) {
+      const url = q.get(kind);
+      if (url?.startsWith("/api/files/")) return arrive(mode, { ref: url, preview: url, kind, name: fileNameOf(url) });
+    }
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 }
 
 function LookPicker({ value, onChange }: { value: BodyLookId; onChange: (v: BodyLookId) => void }) {
@@ -170,6 +131,17 @@ export function BodyDoubleTool({ app }: { app: { name: string; description: stri
     current.current = v;
     setMedia(v);
   }, []);
+  // ?image= or ?video= (a result handed over, or a reload) opens Photo or Clip on that file.
+  const arrive = useCallback(
+    (m: "photo" | "clip", v: SlotValue) => {
+      setMode(m);
+      take(v);
+    },
+    [take],
+  );
+  useArrival(arrive);
+  // A reload opens on the same photo or clip.
+  useRememberInput(media, { image: "image", video: "video" });
 
   const runMode = mode === "live" ? null : mode;
   const example = runMode && media?.preview === EXAMPLES[runMode].src && !media.ref;
