@@ -83,6 +83,7 @@ export function PresetGrid({
   onPick,
   noneLabel,
   searchLabel = "Search",
+  focusSearch,
   rules,
   engine,
   unavailable,
@@ -93,6 +94,8 @@ export function PresetGrid({
   noneLabel: string;
   /** The search field's placeholder and label ("Search camera motions"). */
   searchLabel?: string;
+  /** The search takes the focus once the list is in (a keyboard and mouse only: on touch it waits for a tap). */
+  focusSearch?: boolean;
   rules?: PoolRules;
   engine?: "open" | "cloud";
   /** Why a preset can't be picked here (a Mix that has no LoRA slot left in the cloud), with the way to get it. */
@@ -100,6 +103,7 @@ export function PresetGrid({
 }) {
   const [cat, setCat] = useState<string>("All");
   const [q, setQ] = useState("");
+  const focused = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const ordered = useMemo(() => (list ? featuredAll(list) : null), [list]);
   const index = useMemo(() => new Map((ordered ?? []).map((p) => [p.id, searchText(p)])), [ordered]);
@@ -138,6 +142,12 @@ export function PresetGrid({
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           type="search"
+          ref={(el) => {
+            if (el && focusSearch && !focused.current && window.matchMedia("(pointer: fine)").matches) {
+              focused.current = true;
+              el.focus({ preventScroll: true });
+            }
+          }}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={searchLabel}
@@ -250,7 +260,13 @@ export function PresetChip({ type, value, onChange, engine }: { type: "motion" |
         </PopoverTrigger>
         <PopoverContent className={cn(POPOVER_HEIGHT, "w-[min(92vw,460px)] p-2")} align="start" side={side} collisionPadding={12} aria-label={type === "motion" ? "Camera motions" : "Effects"}
           // The search takes the focus with a keyboard and mouse; on touch it waits for a tap (no keyboard over the covers).
-          onOpenAutoFocus={(e) => window.matchMedia("(pointer: coarse)").matches && e.preventDefault()}
+          onOpenAutoFocus={(e) => {
+            if (window.matchMedia("(pointer: coarse)").matches) return e.preventDefault();
+            const search = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>("input[type=search]");
+            if (!search) return;
+            e.preventDefault();
+            search.focus({ preventScroll: true });
+          }}
         >
           <PresetGrid
             list={list}
@@ -259,6 +275,7 @@ export function PresetChip({ type, value, onChange, engine }: { type: "motion" |
             engine={engine}
             noneLabel="None"
             searchLabel={type === "motion" ? "Search camera motions" : "Search effects"}
+            focusSearch
             onPick={(id) => {
               onChange(id);
               setOpen(false);
