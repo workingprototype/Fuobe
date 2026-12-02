@@ -4,10 +4,8 @@ import {
   Cpu,
   Download,
   FileVideo,
-  Library,
   Loader2,
   MicOff,
-  Upload,
   X,
 } from "lucide-react";
 import { nanoid } from "nanoid";
@@ -16,28 +14,19 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { Feed } from "@/components/studio/feed";
-import {
-  ACCEPT,
-  fileToSlot,
-  kindOfFile,
-  LibraryGrid,
-} from "@/components/studio/media-slot";
+import { fileToSlot } from "@/components/studio/media-slot";
 import { Segmented } from "@/components/faceless/controls";
+import { MediaDrop } from "@/components/av/media-drop";
+import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
-import { useAskBeforeUpload, useEngine, useGenerations } from "@/lib/api";
+import { useEngine, useGenerations } from "@/lib/api";
 import { SourceFit } from "@/components/av/fit-source";
 import {
   CLOUD_ONLY_REMOVE_PROBLEM,
@@ -120,24 +109,13 @@ function useHandoff(take: (s: Source) => void) {
 function AddVideo({
   onPick,
   onUpdate,
-  disabled,
 }: {
   onPick: (s: Source) => void;
   onUpdate: (next: (cur: Source | null) => Source | null) => void;
-  /** Nothing is uploaded or picked. A guest is asked to sign up first, and an account with nothing to run on to connect its GPU. */
-  disabled?: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-  const [picking, setPicking] = useState(false);
-  // A guest, or an account with neither its own GPU nor its own key, gets its card instead of the file chooser.
-  const askFirst = useAskBeforeUpload();
-  const take = (f: File | undefined) => {
-    if (!f || disabled || askFirst()) return;
-    if (kindOfFile(f) !== "video")
-      return void toast("Video only — drop a clip here (MP4, MOV or WebM)");
-    // Shown at once with its local preview, then given its address, or taken away when the upload is refused or fails
-    // (the answer counts only while it's still this upload).
+  // Shown at once with its local preview, then given its address, or taken away when the upload is refused or fails
+  // (the answer counts only while it is still this upload).
+  const upload = (f: File) => {
     const id = nanoid(8);
     void fileToSlot(
       f,
@@ -156,91 +134,23 @@ function AddVideo({
     );
   };
   return (
-    <div
-      aria-disabled={disabled || undefined}
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors sm:py-14",
-        over && "border-primary bg-brand-faint",
-      )}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!disabled) setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        take(e.dataTransfer.files?.[0]);
-      }}
-    >
-      <span className="grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">
-        {over ? <Upload className="size-5" /> : <MicOff className="size-5" />}
-      </span>
-      <div>
-        <p className="text-[15px] font-medium">
-          Add a video with talking in it
-        </p>
-        <p className="mt-1 text-[13px] text-muted-foreground">
-          MP4, MOV or WebM, up to 200 MB and 30 minutes
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <Button
-          size="sm"
-          className="rounded-full"
-          disabled={disabled}
-          onClick={() => askFirst() || input.current?.click()}
-        >
-          <Upload className="size-3.5" /> Upload a video
-        </Button>
-        <Popover open={picking && !disabled} onOpenChange={setPicking}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-full"
-              disabled={disabled}
-            >
-              <Library className="size-3.5" /> From library
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            className="w-[min(92vw,360px)] p-2"
-            collisionPadding={12}
-          >
-            <p className="px-1 pb-2 text-[13px] font-medium">
-              From your library
-            </p>
-            {picking && (
-              <LibraryGrid
-                kinds={["video"]}
-                onPick={(v) => {
-                  onPick({
-                    ref: v.ref,
-                    preview: v.preview,
-                    id: v.id ?? nanoid(8),
-                    name: v.name,
-                  });
-                  setPicking(false);
-                }}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
-      <input
-        ref={input}
-        type="file"
-        accept={ACCEPT.video}
-        hidden
-        disabled={disabled}
-        aria-label="Upload a video"
-        onChange={(e) => {
-          take(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    <MediaDrop
+      kind="video"
+      value={null}
+      onChange={(v) =>
+        v &&
+        onPick({
+          ref: v.ref,
+          preview: v.preview,
+          id: v.id ?? nanoid(8),
+          name: v.name,
+        })
+      }
+      upload={upload}
+      icon={MicOff}
+      title="Add a video with talking in it"
+      hint="MP4, MOV or WebM, up to 200 MB and 30 minutes"
+    />
   );
 }
 
@@ -388,6 +298,8 @@ export function RemoveDialogueTool() {
     setRan(null);
   }, []);
   useHandoff(take);
+  // A reload opens on the same video.
+  useRememberInput(source && { ...source, kind: "video" }, { video: "video" });
   const ready = source && !source.uploading && source.ref ? source : null;
   const body: AudioToolBody | null = useMemo(
     () =>
