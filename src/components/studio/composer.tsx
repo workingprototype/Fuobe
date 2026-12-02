@@ -152,7 +152,7 @@ import { openModelPicker } from "@/lib/open-model-picker";
 import { GpuReadinessLine } from "@/components/gpu/file-steps";
 import { TroubleActions, TroubleDetails } from "@/components/gpu/trouble";
 import { cn } from "@/lib/utils";
-import { H3_REFERENCE_LIMITS, h3ReferenceProblem, openReferenceMode } from "@/lib/h3-references";
+import { H3_REFERENCE_LIMITS, h3ReferenceLabels, h3ReferenceProblem, openReferenceMode } from "@/lib/h3-references";
 import { badgeFor, badgeText, dropGpuRetry, openGpuSetup, setGpuRetry, useGpuBadges } from "@/hooks/use-gpu";
 import { AttachMenu } from "./attach-menu";
 import { useAttach, useComposerBridge, useUploadReaper } from "./attachments";
@@ -162,7 +162,7 @@ import { FramesStrip, type FramesNotice } from "./frames-strip";
 import { LayoutStrip } from "./layout-strip";
 import { loadFullCatalog, useCatalog } from "./catalog";
 import { Chip, chipBase, chipIdle } from "./chip";
-import { MoveButtons, ReferenceOrder, ReferenceTiles, useMediaSeconds } from "./reference-tray";
+import { MoveBar, MoveButtons, ReferenceOrder, ReferenceTiles, TapToMove, useMediaSeconds } from "./reference-tray";
 import { MediaSlot, SlotPreview, type SlotValue } from "./media-slot";
 import { slot as slotOf } from "./draft";
 import { InsertRangeChip, LightSphereChip } from "./hosted-chips";
@@ -527,6 +527,10 @@ export function Composer({ docked }: { docked: boolean }) {
   const refClips = refMode ? (draft.refClips ?? []) : [];
   const refAudios = refMode ? (draft.refAudios ?? []) : [];
   const refSeconds = useMediaSeconds([...refClips, ...refAudios]);
+  // Touch screens: the reference tapped for moving (its list and id); Move left and Move right show under the tiles.
+  const [moving, setMoving] = useState<{ list: "refs" | "refClips" | "refAudios"; id: string } | null>(null);
+  const pickToMove = (list: "refs" | "refClips" | "refAudios", id: string) => setMoving((m) => (m?.list === list && m.id === id ? null : { list, id }));
+  const refWord = config.multiRef?.kind === "video" ? "clip" : "reference";
   // Fuobe Soul's presetId is a look (its own chip), not an app, motion or effect.
   const takesLook = !!model?.options.looks;
   const preset: Preset | undefined = draft.presetId && !takesLook ? catalog.getPreset(draft.presetId) : config.preset;
@@ -1076,6 +1080,18 @@ export function Composer({ docked }: { docked: boolean }) {
   if (signed.blocker) planError = signed.blocker;
   // References mode: Pika's limits (12 files, 2-15 s each, 15 s a group), checked on the clips' lengths before anything runs.
   const refImages = (draft.slots.image?.ref ? 1 : 0) + draft.refs.length;
+  // The tile picked for moving on a touch screen, while it is still there and has another to change places with.
+  const movingAt = (() => {
+    if (!moving) return null;
+    const list = moving.list === "refs" ? draft.refs : moving.list === "refClips" ? refClips : refAudios;
+    const index = list.findIndex((v) => (v.id ?? v.ref) === moving.id);
+    if (index < 0 || list.length < 2) return null;
+    const label =
+      moving.list === "refs"
+        ? `${refWord} ${index + 1}`
+        : h3ReferenceLabels({ images: refImages, videos: refClips.length, audios: refAudios.length })[refImages + (moving.list === "refAudios" ? refClips.length : 0) + index];
+    return { list: moving.list, index, count: list.length, label };
+  })();
   const refProblem =
     refMode && !framesOn && (refClips.length || refAudios.length)
       ? h3ReferenceProblem({ images: refImages, videos: refSeconds.slice(0, refClips.length), audios: refSeconds.slice(refClips.length) })
@@ -2161,8 +2177,15 @@ export function Composer({ docked }: { docked: boolean }) {
           )}
           {config.multiRef &&
             draft.refs.map((r, i) => (
-              <div key={r.id ?? r.ref} data-move-id={r.id ?? r.ref} className="relative size-14 shrink-0 overflow-hidden rounded-xl border bg-muted">
+              <div
+                key={r.id ?? r.ref}
+                data-move-id={r.id ?? r.ref}
+                className={cn("relative size-14 shrink-0 overflow-hidden rounded-xl border bg-muted", moving?.list === "refs" && moving.id === (r.id ?? r.ref) && "border-primary ring-2 ring-primary")}
+              >
                 <SlotPreview value={r} />
+                {draft.refs.length > 1 && (
+                  <TapToMove label={`${refWord} ${i + 1}`} selected={moving?.list === "refs" && moving.id === (r.id ?? r.ref)} onSelect={() => pickToMove("refs", r.id ?? r.ref)} />
+                )}
                 {r.uploading && (
                   <div className="absolute inset-0 grid place-items-center bg-background/60" role="status" aria-label="Uploading">
                     <Loader2 className="size-4 animate-spin" />
@@ -2179,7 +2202,7 @@ export function Composer({ docked }: { docked: boolean }) {
                   id={r.id ?? r.ref}
                   index={i}
                   count={draft.refs.length}
-                  label={`${config.multiRef?.kind === "video" ? "clip" : "reference"} ${i + 1}`}
+                  label={`${refWord} ${i + 1}`}
                   onMove={(from, to) => setDraft((d) => ({ refs: moveItem(d.refs, from, to) }))}
                   className="bottom-0.5"
                 />
@@ -2208,10 +2231,15 @@ export function Composer({ docked }: { docked: boolean }) {
                 onPick={attach.addToList}
                 onRemove={attach.removeFromList}
                 onMove={(list, from, to) => setDraft((d) => ({ [list]: moveItem(d[list] ?? [], from, to) }))}
+                selected={moving && moving.list !== "refs" ? moving.id : undefined}
+                onSelect={pickToMove}
               />
             </MediaDrop>
           )}
         </div>
+      )}
+      {showAttachments && !collapsed && !framesOn && movingAt && (
+        <MoveBar label={movingAt.label} index={movingAt.index} count={movingAt.count} onMove={(from, to) => setDraft((d) => ({ [movingAt.list]: moveItem(d[movingAt.list] ?? [], from, to) }))} onDone={() => setMoving(null)} />
       )}
       {showAttachments && !collapsed && !framesOn && refMode && (refsOpen || refClips.length > 0 || refAudios.length > 0) && (
         <ReferenceOrder images={refImages} clips={refClips.length} audios={refAudios.length} problem={refProblem} />
