@@ -158,7 +158,7 @@ export function KineticNodeBody({ id, data }: { id: string; data: CanvasNodeData
   const set = (r: Recipe) => actions.update(id, { kinetic: r });
   // A node made before it had a recipe keeps the one it shows.
   useEffect(() => {
-    if (!data.kinetic && !readOnly) actions.update(id, { kinetic: recipe });
+    if (!data.kinetic && !readOnly) actions.update(id, { kinetic: recipe }, { quiet: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

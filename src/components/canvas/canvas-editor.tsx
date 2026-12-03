@@ -92,7 +92,9 @@ import {
   type PortType,
 } from "@/lib/catalog/canvas";
 import type { Engine, MediaKind, ModelDef } from "@/lib/catalog/types";
+import { pageAfter, undoDoc, withViewports } from "@/lib/canvas-history";
 import { formatCost } from "@/lib/format";
+import { canRedo, canUndo, change, redo as redoStep, settle, SETTLE_MS, startHistory, undo as undoStep, type History } from "@/lib/history";
 import { useModKey } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
@@ -114,7 +116,7 @@ import { BOARD_COLOR_VAR, boardToFlow, commentNode, flowToBoard, focusOnMount, g
 import { NodeList } from "./node-list";
 import { NODE_TYPES, type FlowNode } from "./nodes";
 import { AddMenu, DRAG_TYPE, Palette, PaletteToggle } from "./palette";
-import { BoardToolbar, PAGE_PANEL_ID, PageTabs, pageTabId, TOOL_KEYS, type DragShape, type PageOps, type Tool } from "./toolbar";
+import { BoardToolbar, PAGE_PANEL_ID, PageTabs, pageTabId, TOOL_KEYS, UndoRedo, type DragShape, type PageOps, type Tool } from "./toolbar";
 import { saveCanvas, useCanvasView, useRunCanvas, type CanvasView } from "./use-canvas";
 import { useSkillBuilder } from "@/components/skills/skill-builder-provider";
 import { KINETIC_RUN_EVENT } from "./kinetic-node";
@@ -327,7 +329,22 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
     latest.current = { nodes, edges, rev, pages, pageId };
   }, [nodes, edges, rev, pages, pageId]);
 
-  const touch = useCallback(() => setRev((r) => r + 1), []);
+  /**
+   * What the edits since the last commit were, for undo: a step of their own (touch), typing in one field (`gesture`:
+   * the field's key; a pause or another field starts a new step), or a change nobody made (`quiet`: a clip's length read
+   * from its file), which folds into the step it follows.
+   */
+  const pendingEdit = useRef({ step: false, gesture: null as string | null, quiet: false });
+  const touch = useCallback(() => {
+    pendingEdit.current.step = true;
+    setRev((r) => r + 1);
+  }, []);
+  const touchAs = useCallback((o: { gesture?: string; quiet?: boolean }) => {
+    if (o.gesture) pendingEdit.current.gesture = o.gesture;
+    else if (o.quiet) pendingEdit.current.quiet = true;
+    else pendingEdit.current.step = true;
+    setRev((r) => r + 1);
+  }, []);
   /** Every page as it is now (the active one from the board), as saved. */
   const docOf = useCallback(() => withPageGraph(latest.current.pages, latest.current.pageId, toGraph(latest.current.nodes, latest.current.edges, viewport.current)), []);
 
@@ -509,6 +526,32 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
   }, [qc, docOf]);
   useEffect(() => flushOnLeave, [flushOnLeave]);
 
+  // ---- undo and redo: every edit on any page is a step (the view moving is not)
+  const history = useRef<History<CanvasPage[]> | null>(null);
+  const historyNow = useCallback(() => (history.current ??= startHistory(undoDoc(initial.pages))), [initial.pages]);
+  const [undoable, setUndoable] = useState({ undo: false, redo: false });
+  const setHistory = useCallback((h: History<CanvasPage[]>) => {
+    history.current = h;
+    const next = { undo: canUndo(h), redo: canRedo(h) };
+    setUndoable((u) => (u.undo === next.undo && u.redo === next.redo ? u : next));
+  }, []);
+  const typed = useRef({ key: null as string | null, at: 0 });
+  useEffect(() => {
+    const p = pendingEdit.current;
+    pendingEdit.current = { step: false, gesture: null, quiet: false };
+    if (!p.step && !p.gesture && !p.quiet) return;
+    const now = undoDoc(docOf());
+    let h = historyNow();
+    if (p.step) h = change(settle(h), now);
+    else if (p.gesture) {
+      const at = Date.now();
+      if (typed.current.key !== p.gesture || at - typed.current.at > SETTLE_MS) h = settle(h);
+      typed.current = { key: p.gesture, at };
+      h = change(h, now, { gesture: true });
+    } else h = { ...h, present: now };
+    setHistory(h);
+  }, [rev, docOf, historyNow, setHistory]);
+
   const rename = async (next: string) => {
     const v = next.trim();
     if (!v) return setName(savedName.current);
@@ -524,7 +567,7 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
 
   // ---- editing
   const update = useCallback(
-    (nodeId: string, patch: Partial<CanvasNodeData>) => {
+    (nodeId: string, patch: Partial<CanvasNodeData>, o: { quiet?: boolean } = {}) => {
       const apply = (ns: FlowNode[]) => ns.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n));
       setNodes(apply);
       if ("modelId" in patch || "op" in patch || "mediaKind" in patch) setEdges((es) => pruneEdges(apply(latest.current.nodes), es));
@@ -534,9 +577,9 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
         delete next[nodeId];
         return next;
       });
-      touch();
+      touchAs(o.quiet ? { quiet: true } : { gesture: nodeId });
     },
-    [touch],
+    [touchAs],
   );
 
   // An element renamed (or given a new photo) while the board is open: its nodes follow, and the board saves.
@@ -546,8 +589,8 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
     const updates = elementUpdates(toGraph(latest.current.nodes, latest.current.edges), elements);
     if (!updates.size) return;
     setNodes((ns) => ns.map((n) => (updates.has(n.id) ? { ...n, data: { ...n.data, ...updates.get(n.id) } } : n)));
-    touch();
-  }, [elements, touch]);
+    touchAs({ quiet: true });
+  }, [elements, touchAs]);
 
   /**
    * Change one page's board, whether it's on screen or not: an Undo clicked after switching pages lands on the page
@@ -869,7 +912,7 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
 
   /** One clip of a Video concatenator: merged into what the node holds now (several clips report their lengths at once). */
   const patchClip = useCallback(
-    (nodeId: string, clipId: string, patch: Partial<ClipSettings>) => {
+    (nodeId: string, clipId: string, patch: Partial<ClipSettings>, o: { quiet?: boolean } = {}) => {
       setNodes((ns) =>
         ns.map((n) => {
           if (n.id !== nodeId) return n;
@@ -880,9 +923,9 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
           return { ...n, data: { ...n.data, clips } };
         }),
       );
-      touch();
+      touchAs(o.quiet ? { quiet: true } : { gesture: `${nodeId}:${clipId}` });
     },
-    [touch],
+    [touchAs],
   );
 
   // ---- groups
@@ -979,6 +1022,43 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
     }),
     [docOf, showPage, touch],
   );
+
+  /** A document from history on screen: on the page it changed, with each board's view and selection as they are. */
+  const applyDoc = useCallback(
+    (target: CanvasPage[]) => {
+      const now = docOf();
+      const open = latest.current.pageId;
+      const show = pageAfter(open, now, target);
+      const next = withViewports(target, now);
+      if (show === open) {
+        const page = next.find((p) => p.id === open)!;
+        const nodesNow = new Map(latest.current.nodes.map((n) => [n.id, n]));
+        const edgesNow = new Map(latest.current.edges.map((e) => [e.id, e]));
+        setPages(next);
+        setNodes(
+          toFlowNodes(page.graph).map((n) => {
+            const was = nodesNow.get(n.id);
+            return was ? { ...n, measured: was.measured, selected: was.selected } : n;
+          }),
+        );
+        setEdges(page.graph.edges.map(toFlowEdge).map((e) => (edgesNow.get(e.id)?.selected ? { ...e, selected: true } : e)));
+        setMenu(null);
+      } else showPage(next, show);
+      touchAs({ quiet: true });
+    },
+    [docOf, showPage, touchAs],
+  );
+  const stepHistory = useCallback(
+    (dir: "undo" | "redo") => {
+      const was = historyNow();
+      const h = dir === "undo" ? undoStep(was) : redoStep(was);
+      setHistory(h);
+      if (h.present !== was.present) applyDoc(h.present);
+    },
+    [historyNow, setHistory, applyDoc],
+  );
+  const onUndo = useCallback(() => stepHistory("undo"), [stepHistory]);
+  const onRedo = useCallback(() => stepHistory("redo"), [stepHistory]);
 
   // ---- board tools: a drag or click on the board draws, erases, or places a note, text or comment
   const [stroke, setStroke] = useState<{ points: { x: number; y: number }[]; kind: Tool } | null>(null);
@@ -1156,11 +1236,17 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
     keyHandlers.current = { runSelection, placeAtCentre };
   });
 
-  // ---- keyboard: ⌘↵ runs (the selection, else everything), ⌘D duplicates, ⌘G groups (⇧⌘G ungroups),
-  // and the board tools by letter: V H D E N ⇧T R T C (Escape goes back to Select)
+  // ---- keyboard: ⌘↵ runs (the selection, else everything), ⌘D duplicates, ⌘G groups (⇧⌘G ungroups), ⌘Z undoes
+  // (⇧⌘Z or Ctrl+Y redoes), and the board tools by letter: V H D E N ⇧T R T C (Escape goes back to Select)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      // In a field, its own undo; a dialog or menu over the board, or a part that keeps its keys, is left alone.
+      if (mod && !e.altKey && (k === "z" || k === "y") && !typing(e.target) && !(e.target as HTMLElement | null)?.closest?.("[data-hotkeys-off]")) {
+        e.preventDefault();
+        return void stepHistory(k === "y" || e.shiftKey ? "redo" : "undo");
+      }
       if (!mod) {
         if (e.altKey || isMobile || typing(e.target)) return;
         if (e.key === "Escape") return void setTool("select");
@@ -1200,7 +1286,7 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [duplicate, isMobile, groupSelection, ungroupSelection]);
+  }, [duplicate, isMobile, groupSelection, ungroupSelection, stepHistory]);
 
   // ---- drop from the palette, or files from the desktop
   const onDragOver = (e: React.DragEvent) => {
@@ -1373,7 +1459,8 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
                   ))}
                 </select>
               )}
-              <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">{busy ? `${busy} running` : summary}</span>
+              <span className="ml-auto min-w-0 truncate font-mono text-[11px] text-muted-foreground">{busy ? `${busy} running` : summary}</span>
+              <UndoRedo canUndo={undoable.undo} canRedo={undoable.redo} onUndo={onUndo} onRedo={onRedo} className="-mr-1 shrink-0" />
             </div>
           )}
 
@@ -1483,8 +1570,26 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
                   </Panel>
                 )}
                 {!isMobile && (
+                  <Panel position="top-right" className="m-3! mt-7! rounded-full border bg-popover p-1 shadow-normal lg:hidden" data-board-ui>
+                    <UndoRedo canUndo={undoable.undo} canRedo={undoable.redo} onUndo={onUndo} onRedo={onRedo} />
+                  </Panel>
+                )}
+                {!isMobile && (
                   <Panel position="bottom-center" className="m-3!">
-                    <BoardToolbar tool={tool} setTool={setTool} shape={shapeKind} setShape={setShapeKind} ink={ink} setInk={setInk} selected={selectedForGroup} onGroup={groupSelection} />
+                    <BoardToolbar
+                      tool={tool}
+                      setTool={setTool}
+                      shape={shapeKind}
+                      setShape={setShapeKind}
+                      ink={ink}
+                      setInk={setInk}
+                      selected={selectedForGroup}
+                      onGroup={groupSelection}
+                      canUndo={undoable.undo}
+                      canRedo={undoable.redo}
+                      onUndo={onUndo}
+                      onRedo={onRedo}
+                    />
                   </Panel>
                 )}
               </ReactFlow>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Circle, Copy, Eraser, Group, Hand, MessageCircle, MousePointer2, MoreHorizontal, Pencil, Plus, Square, StickyNote, Table, Trash2, Type, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Circle, Copy, Eraser, Group, Hand, MessageCircle, MousePointer2, MoreHorizontal, Pencil, Plus, Redo2, Square, StickyNote, Table, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
 import { memo, useState } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BOARD_LIMITS, SHAPE_LABEL, type BoardColor } from "@/lib/catalog/canvas-board";
-import { useModKey } from "@/lib/keys";
+import { keyCombo, useModKey } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { BOARD_COLOR_VAR, Swatches } from "./board";
 
@@ -19,7 +19,7 @@ export type DragShape = "rect" | "ellipse" | "arrow";
 export const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", d: "draw", e: "erase", n: "note", r: "shape", t: "text", c: "comment" };
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: LucideIcon; hint: string }[] = [
-  { tool: "select", label: "Select", key: "V", icon: MousePointer2, hint: "Drag to select · scroll or hold Space to pan · pinch or ⌘-scroll to zoom" },
+  { tool: "select", label: "Select", key: "V", icon: MousePointer2, hint: "Drag to select · scroll or hold Space to pan · pinch or {mod}-scroll to zoom" },
   { tool: "hand", label: "Pan", key: "H", icon: Hand, hint: "Drag to move around the board" },
   { tool: "draw", label: "Draw", key: "D", icon: Pencil, hint: "Draw freehand on the board" },
   { tool: "erase", label: "Eraser", key: "E", icon: Eraser, hint: "Drag over drawings and shapes to erase them" },
@@ -44,6 +44,10 @@ export const BoardToolbar = memo(function BoardToolbar({
   setInk,
   selected,
   onGroup,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: {
   tool: Tool;
   setTool: (t: Tool) => void;
@@ -54,6 +58,10 @@ export const BoardToolbar = memo(function BoardToolbar({
   /** Nodes selected that a group could frame. */
   selected: number;
   onGroup: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }) {
   const mod = useModKey();
   return (
@@ -77,7 +85,7 @@ export const BoardToolbar = memo(function BoardToolbar({
               </TooltipTrigger>
               <TooltipContent>
                 {t.tool === "shape" ? SHAPE_LABEL[shape] : t.label} <Kbd>{t.key}</Kbd>
-                <span className="block text-[11px] opacity-80">{t.hint}</span>
+                <span className="block text-[11px] opacity-80">{t.hint.replace("{mod}", mod)}</span>
               </TooltipContent>
             </Tooltip>
             {t.tool === "shape" && (
@@ -136,6 +144,50 @@ export const BoardToolbar = memo(function BoardToolbar({
           </Tooltip>
         </>
       )}
+      {/* Below 1024 px the board's top-right corner holds them, so the toolbar keeps clear of the mini map. */}
+      <span className="mx-0.5 h-5 w-px bg-border max-lg:hidden" aria-hidden />
+      <UndoRedo canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} className="max-lg:hidden" />
+    </div>
+  );
+});
+
+/** Undo and Redo for the whole board (every page): in the toolbar, at the board's top right below 1024 px, and beside a phone's Board and Nodes tabs. */
+export const UndoRedo = memo(function UndoRedo({
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  className,
+}: {
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  className?: string;
+}) {
+  const mod = useModKey();
+  const button =
+    "relative grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-9 pointer-coarse:after:absolute pointer-coarse:after:-inset-1";
+  const items = [
+    { label: "Undo", icon: Undo2, on: onUndo, can: canUndo, keys: keyCombo("Z", { mod }) },
+    { label: "Redo", icon: Redo2, on: onRedo, can: canRedo, keys: keyCombo("Z", { mod, shift: true }) },
+  ];
+  return (
+    <div className={cn("flex items-center gap-0.5", className)}>
+      {items.map(({ label, icon: Icon, on, can, keys }) => (
+        <Tooltip key={label}>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <button type="button" onClick={on} disabled={!can} aria-label={label} aria-keyshortcuts={label === "Undo" ? "Control+Z Meta+Z" : "Control+Shift+Z Meta+Shift+Z Control+Y"} className={button}>
+                <Icon className="size-4" />
+              </button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            {label} <Kbd>{keys}</Kbd>
+          </TooltipContent>
+        </Tooltip>
+      ))}
     </div>
   );
 });

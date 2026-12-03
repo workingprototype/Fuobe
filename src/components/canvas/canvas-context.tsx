@@ -271,14 +271,15 @@ export class EditorStore {
 
 /** What nodes can do to the board. The object never changes, so it never re-renders a node. */
 export interface EditorActions {
-  update: (id: string, patch: Partial<CanvasNodeData>) => void;
+  /** `quiet`: a change nobody made (a recipe filled in on first show): it folds into the last undo step. */
+  update: (id: string, patch: Partial<CanvasNodeData>, o?: { quiet?: boolean }) => void;
   remove: (id: string) => void;
   duplicate: (id: string) => void;
   run: (targets?: string[], force?: boolean) => void;
   /** Run a group's nodes (and what they need upstream). */
   runGroup: (groupId: string) => void;
   /** Change one clip of a Video concatenator (its cut, its sound, or the facts measured from its file). */
-  patchClip: (nodeId: string, clipId: string, patch: Partial<ClipSettings>) => void;
+  patchClip: (nodeId: string, clipId: string, patch: Partial<ClipSettings>, o?: { quiet?: boolean }) => void;
   cancel: (id: string) => void;
   open: (id: string, index?: number) => void;
   /** Add an input node holding this node's first output, wired nowhere yet. */

@@ -1199,7 +1199,7 @@ function ClipItem({ id, row, index, count, settings, readOnly, onMove }: { id: s
   const set = (patch: Partial<ClipSettings>) => actions.patchClip(id, row.nodeId, patch);
   // The file's facts (length, size) are what the cuts are checked against.
   useClipFacts(row.url, (f) => {
-    if (f.length !== settings.length || f.width !== settings.width || f.height !== settings.height) set(f);
+    if (f.length !== settings.length || f.width !== settings.width || f.height !== settings.height) actions.patchClip(id, row.nodeId, f, { quiet: true });
   });
   // Whether it has sound, from its header on the server (a browser can't tell): a silent clip gets a silent track on
   // the cloud. Its length too, when this browser couldn't read the file.
@@ -1209,7 +1209,7 @@ function ClipItem({ id, row, index, count, settings, readOnly, onMove }: { id: s
     const patch: Partial<ClipSettings> = {};
     if (typeof header.hasAudio === "boolean" && header.hasAudio !== settings.audio) patch.audio = header.hasAudio;
     if (settings.length === undefined && header.duration) patch.length = Math.round(header.duration * 1000) / 1000;
-    if (Object.keys(patch).length) actions.patchClip(id, row.nodeId, patch);
+    if (Object.keys(patch).length) actions.patchClip(id, row.nodeId, patch, { quiet: true });
   }, [header, settings.audio, settings.length, actions, id, row.nodeId]);
   const muted = !!settings.mute;
   return (
