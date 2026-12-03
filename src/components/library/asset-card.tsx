@@ -60,15 +60,39 @@ function moveFocus(from: HTMLElement, key: string): boolean {
   return true;
 }
 
+/** The card's own button (Open, or its state), nearest to an element inside the card. */
+export function cardTargetOf(from: Element | null): HTMLElement | null {
+  for (let el = from?.parentElement; el; el = el.parentElement) {
+    const t = el.querySelector<HTMLElement>("[data-card-target]");
+    if (t) return t;
+  }
+  return null;
+}
+
 /** A queued or rendering run's Cancel, asked once on the card itself. */
 function CancelRun({ g, onCancel, className }: { g: Generation; onCancel: (g: Generation) => Promise<void>; className?: string }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  // The question replaces the button: focus goes back to Cancel (No, Escape), or to the card once the run has stopped.
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const holdsFocus = () => !!groupRef.current?.contains(document.activeElement) || document.activeElement === document.body;
+  const close = () => {
+    refocus.current = holdsFocus();
+    setAsking(false);
+  };
+  useEffect(() => {
+    if (asking || !refocus.current) return;
+    refocus.current = false;
+    cancelRef.current?.focus();
+  }, [asking]);
   const chip = "inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:px-3.5";
   if (!asking)
     return (
       <button
+        ref={cancelRef}
         type="button"
         onClick={(e) => {
           stop(e);
@@ -84,13 +108,14 @@ function CancelRun({ g, onCancel, className }: { g: Generation; onCancel: (g: Ge
     );
   return (
     <div
+      ref={groupRef}
       role="group"
       aria-label="Cancel this run?"
       onClick={stop}
       onPointerDown={stop}
       onKeyDown={(e) => {
         stop(e);
-        if (e.key === "Escape") setAsking(false);
+        if (e.key === "Escape") close();
       }}
       className={cn("pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 rounded-2xl bg-background/90 p-0.5 pl-2.5 shadow-soft backdrop-blur", className)}
     >
@@ -99,10 +124,16 @@ function CancelRun({ g, onCancel, className }: { g: Generation; onCancel: (g: Ge
         type="button"
         autoFocus
         disabled={busy}
-        onClick={() => {
+        onClick={(e) => {
           setBusy(true);
+          const card = cardTargetOf(e.currentTarget);
           void onCancel(g).finally(() => {
+            // Stopped, this question goes with the Cancel button: the card keeps the focus (Cancel takes it back if the
+            // run still goes).
+            const had = holdsFocus();
+            if (had) card?.focus({ preventScroll: true });
             setBusy(false);
+            refocus.current = had;
             setAsking(false);
           });
         }}
@@ -110,7 +141,7 @@ function CancelRun({ g, onCancel, className }: { g: Generation; onCancel: (g: Ge
       >
         Yes
       </button>
-      <button type="button" onClick={() => setAsking(false)} className={cn(chip, "hover:bg-accent")}>
+      <button type="button" onClick={close} className={cn(chip, "hover:bg-accent")}>
         No
       </button>
     </div>
