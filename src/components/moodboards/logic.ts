@@ -169,8 +169,8 @@ export function boardLine(m: Pick<Moodboard, "status" | "error" | "lora" | "styl
   if (m.lora?.status === "ready") return { text: `Trained as a look · @${m.lora.handle}`, tip: "A style LoRA for Fuobe Soul" };
   if (m.lora?.status === "training") return { text: "Learning your style…" };
   if (m.styleId) return { text: "Style saved", tip: "Saved as a Recraft V4 style" };
-  if (m.engine === "open") return { text: "Open source · made into collages", tip: "2×2 collages of its images, for Qwen-Image-Edit" };
-  return { text: "Cloud · your images guide the style", tip: "Its most representative images, as style references" };
+  if (m.engine === "open") return { text: "Open source · as collages", tip: "2×2 collages of its images, for Qwen-Image-Edit" };
+  return { text: "Cloud · your images", tip: "Its most representative images guide the style, as references" };
 }
 
 /**
