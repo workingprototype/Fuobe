@@ -20,17 +20,46 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import type { ChatThreadSummary } from "@/lib/chat/types";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { chatSend } from "./hooks";
 
-/** A chat's menu in the sidebar and its header: rename it, archive it (or bring it back), delete it. */
+/** The wait list of chats being deleted (left out of the lists until they go, or back with Undo). */
+export const CHAT_DELETES = "chat-threads";
+
+/** Delete chats with a moment to undo: they leave the lists at once, then go for good. */
+export function useChatDelete() {
+  const qc = useQueryClient();
+  return useDeleteWithUndo(
+    (ids, { leaving }) => {
+      for (const id of ids) {
+        if (leaving) void fetch(`/api/chat/threads/${id}`, { method: "DELETE", keepalive: true });
+        else
+          chatSend(`/api/chat/threads/${id}`, "DELETE")
+            .then(() => qc.removeQueries({ queryKey: ["chat", "thread", id] }))
+            .catch((e) => toastError(e))
+            .finally(() => void qc.invalidateQueries({ queryKey: ["chat"] }));
+      }
+    },
+    {
+      key: CHAT_DELETES,
+      hide: (ids) => qc.setQueriesData<{ items: ChatThreadSummary[] }>({ queryKey: ["chat", "threads"] }, (d) => (d ? { ...d, items: d.items.filter((t) => !ids.includes(t.id)) } : d)),
+      restore: () => void qc.invalidateQueries({ queryKey: ["chat", "threads"] }),
+      pendingText: (n) => (n === 1 ? "Chat deleted" : `${n} chats deleted`),
+      keptText: (n) => (n === 1 ? "Chat kept" : `All ${n} chats kept`),
+    },
+  );
+}
+
+/** A chat's menu in the sidebar and its header: rename it, archive it (or bring it back), delete it (with Undo). */
 export function TalkMenu({ chat, className, align = "end" }: { chat: Pick<ChatThreadSummary, "id" | "title" | "archived">; className?: string; align?: "start" | "end" }) {
   const qc = useQueryClient();
   const router = useRouter();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const del = useChatDelete();
   const refresh = () => qc.invalidateQueries({ queryKey: ["chat"] });
   const leaveIfOpen = () => {
     if (typeof window !== "undefined" && window.location.pathname === `/chat/${chat.id}`) router.push("/chat");
@@ -46,15 +75,9 @@ export function TalkMenu({ chat, className, align = "end" }: { chat: Pick<ChatTh
       toastError(e);
     }
   };
-  const remove = async () => {
-    try {
-      await chatSend(`/api/chat/threads/${chat.id}`, "DELETE");
-      void refresh();
-      toast("Chat deleted", { duration: 1500 });
-      leaveIfOpen();
-    } catch (e) {
-      toastError(e);
-    }
+  const remove = () => {
+    del.remove([chat.id]);
+    leaveIfOpen();
   };
 
   return (
@@ -100,7 +123,7 @@ export function TalkMenu({ chat, className, align = "end" }: { chat: Pick<ChatTh
                 Archive instead
               </Button>
             )}
-            <AlertDialogAction variant="destructive" onClick={() => void remove()}>
+            <AlertDialogAction variant="destructive" onClick={remove}>
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

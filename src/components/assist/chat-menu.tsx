@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { BookmarkPlus, Check, FolderInput, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import type { AssistThreadSummary } from "@/lib/assist";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
@@ -34,9 +36,33 @@ import { useSkillBuilder } from "@/components/skills/skill-builder-provider";
 import { useChatActions, useProjects } from "./hooks";
 import { ProjectDot } from "./project-dot";
 
+/** The wait list of Assist chats being deleted (left out of the lists until they go, or back with Undo). */
+export const ASSIST_DELETES = "assist-chats";
+
+/** Delete Assist chats with a moment to undo: they leave the lists at once, then go for good. */
+export function useAssistChatDelete() {
+  const qc = useQueryClient();
+  const actions = useChatActions();
+  return useDeleteWithUndo(
+    (ids, { leaving }) => {
+      for (const id of ids) {
+        if (leaving) void fetch(`/api/assist/${id}`, { method: "DELETE", keepalive: true });
+        else actions.remove(id).catch((e) => (toastError(e), void qc.invalidateQueries({ queryKey: ["assist-chats"] })));
+      }
+    },
+    {
+      key: ASSIST_DELETES,
+      hide: (ids) => qc.setQueriesData<{ threads: AssistThreadSummary[] }>({ queryKey: ["assist-chats"] }, (d) => (d ? { ...d, threads: d.threads.filter((t) => !ids.includes(t.id)) } : d)),
+      restore: () => void qc.invalidateQueries({ queryKey: ["assist-chats"] }),
+      pendingText: (n) => (n === 1 ? "Chat deleted" : `${n} chats deleted`),
+      keptText: (n) => (n === 1 ? "Chat kept" : `All ${n} chats kept`),
+    },
+  );
+}
+
 /**
  * A chat's menu (the rail row and the chat header): rename it, move it into a project or out of
- * one, save what ran in it as a skill, delete it. While a reply is running the server refuses a move, and says so in a toast.
+ * one, save what ran in it as a skill, delete it (with Undo). While a reply is running the server refuses a move, and says so in a toast.
  */
 export function ChatMenu({
   chat,
@@ -53,6 +79,7 @@ export function ChatMenu({
   const actions = useChatActions();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const del = useAssistChatDelete();
   const builder = useSkillBuilder();
   const move = async (projectId: string | null) => {
     if ((chat.projectId ?? null) === projectId) return;
@@ -64,14 +91,9 @@ export function ChatMenu({
       toastError(e);
     }
   };
-  const remove = async () => {
-    try {
-      await actions.remove(chat.id);
-      onDeleted?.();
-      toast("Chat deleted", { duration: 1500 });
-    } catch (e) {
-      toastError(e);
-    }
+  const remove = () => {
+    del.remove([chat.id]);
+    onDeleted?.();
   };
   return (
     <>
@@ -127,7 +149,7 @@ export function ChatMenu({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => void remove()}>
+            <AlertDialogAction variant="destructive" onClick={remove}>
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

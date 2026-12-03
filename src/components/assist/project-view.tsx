@@ -53,7 +53,8 @@ import { isPlaceholder, PLACEHOLDER_CHIP } from "@/lib/demo-mode";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
-import { ChatMenu } from "./chat-menu";
+import { useWaitingDeletes } from "@/components/use-delete-with-undo";
+import { ASSIST_DELETES, ChatMenu } from "./chat-menu";
 import { useChatActions, useChats, useProject, useProjectActions, useProjectAssets, useSkills } from "./hooks";
 import { MemoryView } from "./memory-view";
 import { useModeChoice } from "./mode-picker";
@@ -87,6 +88,9 @@ function Project({ p }: { p: AssistProject }) {
   const [engine, setEngine] = useEngine();
   const [askFirst, setAskFirst] = useState(true);
   const chats = useChats({ project: p.id });
+  // Chats being deleted (Undo still offered) are left out.
+  const going = useWaitingDeletes(ASSIST_DELETES);
+  const threads = chats.data?.threads.filter((t) => !going.has(t.id));
   const can = chats.data?.availability;
   const [choice, setChoice] = useModeChoice(can?.defaultMode);
   const actions = useChatActions();
@@ -133,6 +137,7 @@ function Project({ p }: { p: AssistProject }) {
             <AssistComposer
               key={draft.key}
               initialText={draft.text}
+              draftKey={`assist-project:${p.id}`}
               skills={available}
               placeholder="Describe the job — chats here follow the project's instructions and can use its sources"
               onSend={async (text, attachments) => {
@@ -142,14 +147,14 @@ function Project({ p }: { p: AssistProject }) {
               }}
               footer={<NewChatControls choice={choice} setChoice={setChoice} can={can} engine={engine} setEngine={setEngine} askFirst={askFirst} setAskFirst={setAskFirst} />}
             />
-            {!chats.data?.threads.length && <SkillStarters skills={available} loading={skills.data === undefined && !skills.isError} onPick={(s) => setDraft((d) => ({ key: d.key + 1, text: `/${s.name} ` }))} />}
+            {!threads?.length && <SkillStarters skills={available} loading={skills.data === undefined && !skills.isError} onPick={(s) => setDraft((d) => ({ key: d.key + 1, text: `/${s.name} ` }))} />}
           </div>
         </div>
         <Tabs value={tab} onValueChange={setTab} className="mt-10 gap-4">
           {/* Five tabs are wider than a phone: the row scrolls by itself, not the page. */}
           <TabsList className="max-w-full justify-start overflow-x-auto scrollbar-none">
             <TabsTrigger value="chats" className="px-3">
-              Chats <span className="font-mono text-[11px] text-muted-foreground">{chats.data?.threads.length || ""}</span>
+              Chats <span className="font-mono text-[11px] text-muted-foreground">{threads?.length || ""}</span>
             </TabsTrigger>
             <TabsTrigger value="assets" className="px-3">
               Assets
@@ -167,9 +172,9 @@ function Project({ p }: { p: AssistProject }) {
           <TabsContent value="chats">
             {chats.isLoading ? (
               <Skeleton className="h-24 rounded-2xl" />
-            ) : chats.data?.threads.length ? (
+            ) : threads?.length ? (
               <ul className="divide-y rounded-2xl border bg-background">
-                {chats.data.threads.map((t) => (
+                {threads.map((t) => (
                   <li key={t.id} className="relative">
                     <Link href={`/chat/make?c=${t.id}`} className="flex items-center gap-3 py-3 pr-12 pl-4 transition-colors hover:bg-accent">
                       <span className="min-w-0 flex-1 truncate text-[14px]">{t.title}</span>

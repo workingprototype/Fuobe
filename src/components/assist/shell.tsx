@@ -12,10 +12,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useHydrated, useIsGuest, useIsOwner } from "@/lib/api";
 import { CharacterFace } from "@/components/chat/character-face";
 import { useChatThreads } from "@/components/chat/hooks";
-import { TalkMenu } from "@/components/chat/talk-menu";
+import { CHAT_DELETES, TalkMenu } from "@/components/chat/talk-menu";
+import { useWaitingDeletes } from "@/components/use-delete-with-undo";
 import { timeAgo } from "@/lib/format";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
-import { ChatMenu } from "./chat-menu";
+import { ASSIST_DELETES, ChatMenu } from "./chat-menu";
 import { useChats, useProjects } from "./hooks";
 import { ProjectDialog } from "./project-dialog";
 import { ProjectDot } from "./project-dot";
@@ -159,9 +161,12 @@ function Rail({ onNavigate, onFold }: { onNavigate?: () => void; onFold?: () => 
   const hydrated = useHydrated();
   const guest = useIsGuest();
   const talks = useChatThreads(hydrated && !guest, q);
+  // Chats being deleted (Undo still offered) are left out.
+  const goingTalks = useWaitingDeletes(CHAT_DELETES);
+  const goingMakes = useWaitingDeletes(ASSIST_DELETES);
   const rows = [
-    ...(talks.data?.items ?? []).map((t) => ({ kind: "talk" as const, id: t.id, title: t.title, updatedAt: t.updatedAt, href: `/chat/${t.id}`, talk: t })),
-    ...(chats.data?.threads ?? []).map((t) => ({ kind: "make" as const, id: t.id, title: t.title, updatedAt: t.updatedAt, href: `/chat/make?c=${t.id}`, make: t })),
+    ...(talks.data?.items ?? []).filter((t) => !goingTalks.has(t.id)).map((t) => ({ kind: "talk" as const, id: t.id, title: t.title, updatedAt: t.updatedAt, href: `/chat/${t.id}`, talk: t })),
+    ...(chats.data?.threads ?? []).filter((t) => !goingMakes.has(t.id)).map((t) => ({ kind: "make" as const, id: t.id, title: t.title, updatedAt: t.updatedAt, href: `/chat/make?c=${t.id}`, make: t })),
   ].sort((a, b) => b.updatedAt - a.updatedAt);
   const loading = chats.isLoading || (hydrated && !guest && talks.isLoading);
 
@@ -266,7 +271,7 @@ function Rail({ onNavigate, onFold }: { onNavigate?: () => void; onFold?: () => 
                   const t = row.talk;
                   const active = pathname === row.href;
                   return (
-                    <li key={`talk-${t.id}`} className="group/chat relative">
+                    <li key={`talk-${t.id}`} className={cn(REVEAL_GROUP, "relative")}>
                       <Link
                         href={row.href}
                         onClick={onNavigate}
@@ -278,7 +283,7 @@ function Rail({ onNavigate, onFold }: { onNavigate?: () => void; onFold?: () => 
                       </Link>
                       <TalkMenu
                         chat={t}
-                        className="absolute top-1/2 right-1 size-7 -translate-y-1/2 opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/chat:opacity-100"
+                        className={cn("absolute top-1/2 right-1 size-7 -translate-y-1/2 pointer-fine:data-[state=open]:opacity-100", HOVER_REVEAL)}
                       />
                     </li>
                   );
@@ -286,7 +291,7 @@ function Rail({ onNavigate, onFold }: { onNavigate?: () => void; onFold?: () => 
                 const t = row.make;
                 const project = t.projectId ? projects.data?.find((p) => p.id === t.projectId) : undefined;
                 return (
-                  <li key={t.id} className="group/chat relative">
+                  <li key={t.id} className={cn(REVEAL_GROUP, "relative")}>
                     <Link
                       href={`/chat/make?c=${t.id}`}
                       onClick={onNavigate}
@@ -305,7 +310,7 @@ function Rail({ onNavigate, onFold }: { onNavigate?: () => void; onFold?: () => 
                     <ChatMenu
                       chat={t}
                       onDeleted={() => t.id === current && router.replace("/chat/make", { scroll: false })}
-                      className="absolute top-1/2 right-1 size-7 -translate-y-1/2 opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/chat:opacity-100"
+                      className={cn("absolute top-1/2 right-1 size-7 -translate-y-1/2 pointer-fine:data-[state=open]:opacity-100", HOVER_REVEAL)}
                     />
                   </li>
                 );
@@ -333,7 +338,8 @@ function Rail({ onNavigate, onFold }: { onNavigate?: () => void; onFold?: () => 
 function ArchivedChats({ enabled, onNavigate, pathname }: { enabled: boolean; onNavigate?: () => void; pathname: string }) {
   const [open, setOpen] = useState(false);
   const archived = useChatThreads(enabled, "", true);
-  const items = archived.data?.items ?? [];
+  const going = useWaitingDeletes(CHAT_DELETES);
+  const items = (archived.data?.items ?? []).filter((t) => !going.has(t.id));
   if (!items.length) return null;
   return (
     <section aria-labelledby="rail-archived" className="mt-4">
@@ -353,7 +359,7 @@ function ArchivedChats({ enabled, onNavigate, pathname }: { enabled: boolean; on
             const href = `/chat/${t.id}`;
             const active = pathname === href;
             return (
-              <li key={t.id} className="group/chat relative">
+              <li key={t.id} className={cn(REVEAL_GROUP, "relative")}>
                 <Link
                   href={href}
                   onClick={onNavigate}
@@ -365,7 +371,7 @@ function ArchivedChats({ enabled, onNavigate, pathname }: { enabled: boolean; on
                 </Link>
                 <TalkMenu
                   chat={t}
-                  className="absolute top-1/2 right-1 size-7 -translate-y-1/2 opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/chat:opacity-100"
+                  className={cn("absolute top-1/2 right-1 size-7 -translate-y-1/2 pointer-fine:data-[state=open]:opacity-100", HOVER_REVEAL)}
                 />
               </li>
             );
