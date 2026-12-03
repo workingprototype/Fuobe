@@ -42,6 +42,7 @@ import {
   type CustomAngle,
 } from "@/lib/catalog/any-angle";
 import type { Generation, GenerationRequest } from "@/lib/catalog/types";
+import type { ActionContext } from "@/lib/output-actions";
 import { presetCover } from "@/lib/preset-covers";
 import { toastError } from "@/lib/refusals";
 import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
@@ -67,7 +68,8 @@ interface Photo {
 /** A pick: a preset, or a camera turned by hand on the desktop view. */
 type AnglePick = { key: AngleId; label: string } | { key: string; label: string; custom: CustomAngle };
 
-const COMPARE = { compare: true };
+/** New angle is left out of a result's actions here: Make another is that step. */
+const ACTIONS_CTX: ActionContext = { compare: true, leaveOut: ["new-angle"] };
 const isCustom = (p: AnglePick): p is Extract<AnglePick, { custom: CustomAngle }> => "custom" in p;
 const busy = (g?: Generation | null) => !!g && (g.status === "queued" || g.status === "running");
 const photoOf = (g: Pick<Generation, "request">) => g.request.inputs?.images?.[0];
@@ -300,7 +302,7 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
               {againWhere(g, { placeholders, place: sitePlace }, againPrice([g]))}
             </Button>
           )}
-          {out && <TileActions g={g} index={g.outputs.indexOf(out)} ctx={COMPARE} opts={opts} tone="surface" className="min-w-0 flex-1 rounded-full bg-muted p-0.5" />}
+          {out && <TileActions g={g} index={g.outputs.indexOf(out)} ctx={ACTIONS_CTX} opts={opts} tone="surface" className="basis-full rounded-full bg-muted p-0.5" />}
         </div>
       </div>
     </article>

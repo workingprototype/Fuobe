@@ -7,6 +7,7 @@ import { TileActions } from "@/components/studio/result-actions";
 import { Button } from "@/components/ui/button";
 import { colourChip, CUSTOM_COLOUR } from "@/lib/catalog/recolor";
 import type { Generation } from "@/lib/catalog/types";
+import type { ActionContext } from "@/lib/output-actions";
 import { compareSource } from "@/lib/compare-source";
 import { cn } from "@/lib/utils";
 
@@ -70,7 +71,8 @@ export function RecolorResult({ g, onMore }: { g: Generation; onMore: (url: stri
   const busy = g.status === "queued" || g.status === "running";
   const [comparing, setComparing] = useState(false);
   const compare = () => setComparing((v) => !v);
-  const ctx = useMemo(() => ({ compare: !!before }), [before]);
+  // Recolor is left out of the result's actions here: Recolor more is that step.
+  const ctx = useMemo<ActionContext>(() => ({ compare: !!before, leaveOut: ["recolor"] }), [before]);
   const opts = useMemo(() => ({ onCompare: () => setComparing((v) => !v) }), []);
   return (
     <article className="space-y-2 rounded-2xl border bg-background p-2.5 shadow-soft">
@@ -103,7 +105,7 @@ export function RecolorResult({ g, onMore }: { g: Generation; onMore: (url: stri
           <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" onClick={() => onMore(out.url)}>
             <Palette className="size-3.5" /> Recolor more
           </Button>
-          <TileActions g={g} index={g.outputs.indexOf(out)} ctx={ctx} opts={opts} tone="surface" className="min-w-0 flex-1 rounded-full bg-muted p-0.5" />
+          <TileActions g={g} index={g.outputs.indexOf(out)} ctx={ctx} opts={opts} tone="surface" className="basis-full rounded-full bg-muted p-0.5" />
         </div>
       )}
     </article>

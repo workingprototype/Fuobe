@@ -126,6 +126,29 @@ describe("result actions", () => {
     expect(ids(gen({ status: "failed" }), { runAgain: true })).not.toContain("run-again");
   });
 
+  it("leaves out the hand-off to the tool the result is shown in", () => {
+    expect(ids(gen())).toEqual(expect.arrayContaining(["recolor", "new-angle"]));
+    const recolor = ids(gen(), { leaveOut: ["recolor"] });
+    expect(recolor).not.toContain("recolor");
+    expect(recolor).toEqual(expect.arrayContaining(["new-angle", "download", "animate"]));
+    expect(ids(gen(), { leaveOut: ["new-angle"] })).not.toContain("new-angle");
+  });
+
+  it("Recolor and Any Angle results give the action strip a row of its own, without their own tool's hand-off", async () => {
+    const fs = await import("node:fs");
+    const read = (p: string) => fs.readFileSync(`${process.cwd()}/${p}`, "utf8");
+    for (const [file, own] of [
+      ["src/components/recolor/recolor-result.tsx", "recolor"],
+      ["src/components/any-angle/any-angle-tool.tsx", "new-angle"],
+    ] as const) {
+      const src = read(file);
+      const strip = src.match(/<TileActions [^>]*\/>/)?.[0] ?? "";
+      expect(strip, file).toMatch(/className="basis-full /);
+      expect(strip, file).not.toMatch(/flex-1/);
+      expect(src, file).toContain(`leaveOut: ["${own}"]`);
+    }
+  });
+
   it("hands a frame to the picture studios by the links they read", () => {
     const url = "/api/files/frame.png";
     const list = frameHandOffs(url);

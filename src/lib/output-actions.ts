@@ -122,6 +122,8 @@ export interface ActionContext {
   copyImage?: boolean;
   /** The view can run the same request again (a studio feed). */
   runAgain?: boolean;
+  /** Left out: the hand-off to the tool the result is shown in (it has its own button for that step). */
+  leaveOut?: readonly OutputActionId[];
 }
 
 /** A draft's one-tap 1080p render: a new paid run, said before the tap (left out while placeholders are on). */
@@ -155,6 +157,12 @@ const KINETIC_MODEL = "local-motion";
 
 /** Every action for output `index` of `g`, in display order. */
 export function outputActions(g: Generation, index: number, ctx: ActionContext = {}): OutputAction[] {
+  const all = everyAction(g, index, ctx);
+  const out = ctx.leaveOut;
+  return out?.length ? all.filter((a) => !out.includes(a.id)) : all;
+}
+
+function everyAction(g: Generation, index: number, ctx: ActionContext): OutputAction[] {
   const o = g.outputs[index];
   if (!o) return [];
   const name = downloadName(g, o, index);
