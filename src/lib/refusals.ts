@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { plainErrorMessage } from "./network-error";
 
 /**
  * Refusals that open their own card (watchGuestRefusals in ./api: "Create a free account", "Connect your GPU"). The
@@ -32,5 +33,5 @@ export type NextStep = { label: string; run: () => void };
 export function toastError(e: unknown, fallback?: string): void {
   if (refusalShown(e)) return;
   const next = (e as { next?: NextStep } | null)?.next;
-  toast.error((e as Error).message || fallback, next ? { action: { label: next.label, onClick: next.run } } : undefined);
+  toast.error(plainErrorMessage(e, fallback), next ?{ action: { label: next.label, onClick: next.run } } : undefined);
 }

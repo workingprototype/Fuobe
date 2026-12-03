@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { OAuthButtons, PROVIDER_LABEL } from "@/components/oauth-buttons";
 import { welcomePath } from "@/lib/after-signup";
 import { announceAuthChange, rememberViewer, signOut, useStatus, useViewer, type OAuthProviderId } from "@/lib/api";
+import { fetchWithin } from "@/lib/fetch-within";
+import { LOGIN_WAIT_MS, loginFailure } from "@/lib/login-failure";
 import { safeNext } from "@/lib/safe-redirect";
 import { cn } from "@/lib/utils";
 
@@ -95,7 +97,19 @@ export function LoginForm() {
     setOauthError(null);
     const url = mode === "signup" ? "/api/auth/signup" : "/api/auth/login";
     const body = mode === "owner" ? { password } : { email, password };
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // A dropped connection or a server that never answers: words and the button back, never a spinner that stays.
+    const fail = (outcome: Parameters<typeof loginFailure>[1]) => {
+      const f = loginFailure(mode, outcome);
+      setError(f.message);
+      setTaken(f.taken);
+      setBusy(false);
+    };
+    let res: Response;
+    try {
+      res = await fetchWithin(url, LOGIN_WAIT_MS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch (e) {
+      return fail({ thrown: e });
+    }
     if (res.ok) {
       // Only a page on this site: never bounce to another origin after signing in.
       const after = safeNext(params.get("next"), window.location.origin);
@@ -107,10 +121,17 @@ export function LoginForm() {
       window.location.assign(dest);
       return;
     }
-    setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? (mode === "signup" ? "Something went wrong. Try again in a moment." : "We couldn't log you in. Try again in a moment."));
-    setTaken(mode === "signup" && res.status === 409);
-    setBusy(false);
+    fail({ status: res.status, error: ((await res.json().catch(() => ({}))) as { error?: unknown }).error });
   };
+
+  // Back to this page from the next one (the browser's page cache keeps it as it was): the button works again.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   if (viewer.isPending) {
     return (

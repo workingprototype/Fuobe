@@ -9,6 +9,7 @@ import { ConnectChoice } from "@/components/gpu/connect-choice";
 import type { FindReason } from "@/components/gpu/computer-runner";
 import { takeGpuRetry } from "@/hooks/use-gpu";
 import { KeyInstead } from "@/components/keys/your-keys";
+import { OAuthButtons, PROVIDER_LABEL } from "@/components/oauth-buttons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -82,6 +83,8 @@ export function GuestPrompt() {
     was.current = who?.signedIn ? (who.owner ? "owner" : "account") : null;
   }, [who]);
   const [signedOut, setSignedOut] = useState<"owner" | "account" | null>(null);
+  // Continue with Google or GitHub: the providers this studio set up.
+  const oauth = who?.oauth ?? [];
   // The owner's own refused run (never an account's: theirs has "Add your key" of its own).
   const ownerRun = !!who?.owner && action === "run" && !reason;
   const keyOnly = ownerRun && needs === "key";
@@ -255,9 +258,13 @@ export function GuestPrompt() {
                     ? guestWords.body
                     : viewer?.hosted && kept && action === "run"
                       ? KEPT_RUN_WORDS
-                      : "You're browsing as a guest. Sign up with an email and a password to generate, upload and keep your work."}
+                      : oauth.length
+                        ? `You're browsing as a guest. Continue with ${oauth.map((p) => PROVIDER_LABEL[p]).join(" or ")}, or sign up with an email, to generate, upload and keep your work.`
+                        : "You're browsing as a guest. Sign up with an email and a password to generate, upload and keep your work."}
                 </DialogDescription>
               </DialogHeader>
+              {/* Google or GitHub, when this studio has them: one press, and back here after. */}
+              <OAuthButtons providers={oauth} next={card?.here ?? "/"} mode="signup" size="sm" />
               <DialogFooter className={guestWords ? "flex-wrap gap-2 sm:justify-start" : "gap-2 sm:justify-start"}>
                 <Button asChild>
                   <Link href={signInHref("signup", card?.here)} onClick={close}>
