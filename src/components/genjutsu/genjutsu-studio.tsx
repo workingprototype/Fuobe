@@ -20,7 +20,7 @@ import { useSubmitGuard } from "@/components/shorts/hooks";
 import { ClipBar, ClipDrop, costText, Field, Segmented, tabKeys } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
 import { Feed } from "@/components/studio/feed";
-import { fileToList, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
+import { fileToList, MediaSlot, uploadHeld, type SlotValue } from "@/components/studio/media-slot";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { SketchEditor, type Stroke } from "@/components/studio/sketch-editor";
 import { VideoTrimmer, type TrimRange, type VideoTrimmerHandle } from "@/components/studio/video-trimmer";
@@ -28,7 +28,7 @@ import { openInStudio } from "@/components/swap-studio/hooks";
 import { limitMb, useClipLimit } from "@/lib/clip-limit";
 import { ExampleRow } from "@/components/studio/example-row";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
-import { useEngine, useGenerations, useIsOwner, useModelAccess, usePlaceName, useSoundLive, useStatus } from "@/lib/api";
+import { askToSignUp, useEngine, useGenerations, useHydrated, useIsOwner, useModelAccess, usePlaceName, useSoundLive, useStatus } from "@/lib/api";
 import { CHARACTER_SWAP, cutsInPart, cutWarning, partWords, seedProblem, type CharacterChoice, type CharacterOptions } from "@/lib/catalog/character-swap";
 import {
   chooseMaker,
@@ -76,13 +76,13 @@ import { againWhere, placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
 import { refusalShown, toastError } from "@/lib/refusals";
 import { cleanDescription } from "@/lib/character-description";
-import { CharacterControls, CharacterFacts, qualityOff } from "./character-panel";
+import { CharacterAdvanced, CharacterControls, CharacterFacts, qualityOff } from "./character-panel";
 import { voiceFirstDefault } from "@/lib/av/voice-first";
 import { useVoiceFirstLive, useVoiceFirstShown } from "@/components/audio-tools/voice-first-switch";
 import { ORIGINAL_SOUND_FEATURE, originalSoundDefault, originalSoundOn, type OriginalSound } from "@/lib/av/original-sound";
 import { OriginalSoundPicker } from "@/components/av/original-sound-picker";
 import { useDescribeCharacter, useDescribeScene, useGenjutsuEstimate, useGenjutsuRun, useTranscribeClip, waitForGeneration, type GenjutsuBody } from "./hooks";
-import { FinishFields, FrameCompare, LightPicker, More, OnlyYou, PERSON_COLOURS, PictureSteps, roleForTap, SceneEditFields, WhoBecomesWho } from "./openjutsu-panels";
+import { FinishFields, FinishMore, FrameCompare, GroupMore, LightPicker, OnlyYou, PERSON_COLOURS, PictureSteps, roleForTap, SceneEditFields, SceneMore, SeedField, WhoBecomesWho } from "./openjutsu-panels";
 import { OwnSetupChip, OwnSetupMark, useOwnSetupPress } from "@/components/own-setup";
 import { ownSetupItem } from "@/lib/own-setup";
 import { LookPicker, type LookSource } from "./look-picker";
@@ -92,6 +92,13 @@ import { ModeExample, ModeExampleRow } from "./mode-example";
 import { ReshootFields } from "./reshoot-fields";
 import { RESHOOT, type ReshootOptions } from "@/lib/catalog/reshoot";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Disclosure } from "@/components/ui/disclosure";
+import { LearnMore } from "@/components/ui/learn-more";
+import { HoldFilesForGuests } from "@/components/studio/hold-files";
+import { uploadKept } from "@/components/studio/guest-draft";
+import { PENDING_WORDS, readDraft, restoredDraft, saveDraft, type DraftValue } from "@/lib/guest-draft";
+import { dropHeld, holdFile, readHeld } from "@/lib/held-files";
+import { advancedContents, characterChanged, finishChanged, GENJUTSU_DRAFT_PATH, groupChanged, pictureChanged, readForm, savedClip, sceneChanged, type AdvancedExtra, type GenjutsuDraft, type GenjutsuFormState } from "@/lib/genjutsu-form";
 import { examplesOf, MARKED_NOTE, OWN_CHARACTER_FIELDS, partLimits, sameRecipe, toRecipe, type GenjutsuExampleCard, type ModeExamples } from "@/lib/examples/genjutsu";
 
 /** The upload box's line: the mode's own window (Character swap: 5–15 s of one shot), and the clip size the viewer may upload. */
@@ -352,7 +359,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
       const r = await openInStudio({
         engine,
         clip: clip && !clip.uploading && clip.url ? { url: clip.url, name: clip.name, ...(clip.size ? { size: clip.size } : {}), duration: clip.info?.duration ?? clip.browserDuration, width: clip.info?.width ?? clip.browserWidth, height: clip.info?.height ?? clip.browserHeight } : null,
-        image: refs.find((x) => !x.uploading)?.ref ?? null,
+        image: refs.find((x) => !x.uploading && !x.held)?.ref ?? null,
         description: character.description,
       });
       if (r.problem) toast.error(r.problem, { description: "The project is open: add the clip there." });
@@ -401,6 +408,8 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     }
   };
   const fillClipWords = async () => {
+    // A guest's kept clip: listening to it is for an account.
+    if (clip?.held) return askToSignUp("run");
     if (!clip?.url || !range) return;
     const url = clip.url;
     const part = { start: range.startTime, end: range.endTime };
@@ -610,6 +619,10 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     }
   }
 
+  // A guest's clip and pictures kept in this browser until sign-up (src/lib/held-files.ts): shown, not uploaded yet.
+  const heldAny = !!clip?.held || refs.some((r) => r.held) || custom.some((r) => r.held);
+  const heldRefs = new Set([...refs, ...custom].filter((x) => x.held).map((x) => x.ref));
+  const sharedRefs = references.filter((r) => !heldRefs.has(r));
   const setup: GenjutsuSetup = {
     mode,
     engine,
@@ -620,7 +633,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     ...(mode === "swap" && subject.trim() ? { subject: subject.trim() } : {}),
     ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
     ...(effLook ? { look: effLook } : {}),
-    ...(references.length ? { references } : {}),
+    ...(sharedRefs.length ? { references: sharedRefs } : {}),
     ...(isCharacter && Object.keys(character).length ? { character } : {}),
     ...(sceneEdit ? { object: { ...objectEdit, action } } : {}),
     ...(mode === "picture" ? { picture: { ...(picture.light ? { light: picture.light } : {}), ...(picture.ownPerson ? { ownPerson: true } : {}), ...(picture.keepCrop ? { keepCrop: true } : {}), ...(picture.adjust ? { adjust: picture.adjust } : {}) } } : {}),
@@ -636,6 +649,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
   }
 
   const reset = () => {
+    if (clip?.held) void dropHeld(clip.held);
     source.clear();
     setRange(null);
     setPendingLength(null);
@@ -648,14 +662,14 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     }
   };
 
-  const uploaded = !!clip?.url && !clip.uploading && !clip.error && !!duration && !!range;
+  const uploaded = (!!clip?.url || !!clip?.held) && !clip.uploading && !clip.error && !!duration && !!range;
   const clicks = points.filter((p) => p.label !== "negative").length;
   const problem =
     uploaded && maker
       ? genjutsuProblem({
           mode,
           maker,
-          source: { url: clip.url!, duration, fps: clip.info?.fps, width: size.width, height: size.height, hasAudio: clip.info?.hasAudio },
+          source: { url: clip.url ?? "", duration, fps: clip.info?.fps, width: size.width, height: size.height, hasAudio: clip.info?.hasAudio },
           range: { start: range.startTime, end: range.endTime },
           references: references.length,
           target,
@@ -679,6 +693,121 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
   // The whole setup, as the header copies it (gj2: with the seed, the part's length and the sound) and as an example compares.
   const partNow = range ? Math.round((range.endTime - range.startTime) * 1000) / 1000 : (pendingLength?.length ?? undefined);
   const fullSetup: GenjutsuSetup = { ...setup, ...(seedNumber !== undefined && !seedProblem(seedNumber) ? { seed: seedNumber } : {}), ...(partNow ? { length: partNow } : {}), originalSound };
+
+  // The form is kept for this tab (src/lib/genjutsu-form.ts): every mode's words and settings, the part, the clip and the
+  // pictures come back after a reload and after a sign-up. A guest's clip and pictures are kept in this browser until
+  // then (held-files), and go up as the new account's own files once back.
+  const hydrated = useHydrated();
+  const status = useStatus().data;
+  const guestHolds = hydrated && status?.viewer?.kind === "guest" && !!status.viewer.hosted;
+  const who = status ? (status.viewer?.kind ?? "account") : undefined;
+  const [formBack, setFormBack] = useState(false);
+  // The saved clip and pictures, until who is looking is known (then they come back), and a kept clip being read.
+  const [keptFiles, setKeptFiles] = useState<{ clip: DraftValue | null; refs: DraftValue[]; range?: TrimRange } | null>(null);
+  const [restoring, setRestoring] = useState<DraftValue | null>(null);
+  const heldUp = useRef<string | null>(null);
+  useEffect(() => {
+    const kept = readDraft<GenjutsuDraft>(GENJUTSU_DRAFT_PATH);
+    if (kept) {
+      const f = readForm(kept.form, GENJUTSU_MODES.map((m) => m.id));
+      const p = new URLSearchParams(window.location.search);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read this tab's kept form once mounted
+      if (f.mode && !p.has("mode") && !p.has("example") && modeOpen(f.mode, open)) setModeState(f.mode);
+      if (f.targets) setTargets(f.targets);
+      if (f.subject !== undefined) setSubject(f.subject);
+      if (f.prompts) setPrompts(f.prompts);
+      if (f.picked) setPicked(f.picked);
+      if (f.tier) setTier(f.tier);
+      if (f.quality) setQuality(f.quality);
+      if (f.lookChoice) setLookSource(f.lookChoice);
+      if (f.look !== undefined) setLook(f.look);
+      if (f.customRefs?.length) setCustom(f.customRefs.map(asSlot));
+      if (f.words !== undefined) setWords(f.words);
+      if (f.charQuality) setCharQuality(f.charQuality);
+      if (f.character) setCharacter(f.character);
+      if (f.seed !== undefined) setSeed(f.seed);
+      if (f.seedFor !== undefined) setSeedFor(f.seedFor);
+      if (f.longPart !== undefined) setLongPart(f.longPart);
+      if (f.action) setAction(f.action);
+      if (f.objectEdit) setObjectEdit(f.objectEdit);
+      if (f.picture) setPicture({ ...f.picture, stage: "frame" });
+      if (f.finish && !p.has("tool")) setFinish(f.finish);
+      if (f.reshoot) setReshoot(f.reshoot);
+      if (f.soundAsked !== undefined) setOriginalSound(f.soundAsked);
+      // A link's own clip or picture wins over the kept ones.
+      const clipBack = p.has("video") ? null : savedClip(kept.slots?.clip);
+      const refsBack = p.has("image") || p.has("setup") ? [] : (kept.refs ?? []).filter((v) => !!v && (!!v.held || v.ref.startsWith("/api/files/")));
+      if (clipBack || refsBack.length) setKeptFiles({ clip: clipBack, refs: refsBack, ...(clipBack && f.range && { range: f.range }) });
+    }
+    setFormBack(true);
+    // Once, as the page opens; a link's own values (read after this) win.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!who || !keptFiles) return;
+    const { clip: c, refs: r, range: rg } = keptFiles;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the kept files come back once who is looking is known
+    setKeptFiles(null);
+    const account = who === "account";
+    const { draft, held } = restoredDraft({ slots: {}, refs: r }, account);
+    if (draft.refs.length) setRefs(draft.refs as SlotValue[]);
+    const swap = (id: string | undefined, v: SlotValue | null) => id && setRefs((xs) => (v ? xs.map((x) => (x.id === id ? { ...v, id } : x)) : xs.filter((x) => x.id !== id)));
+    if (account) void uploadKept(held as SlotValue[], uploadHeld, { lost: () => {}, swap });
+    else for (const v of held as SlotValue[]) void readHeld(v.held!).then((file) => swap(v.id, file ? { ...v, preview: URL.createObjectURL(file) } : null));
+    if (account && (held.length || c?.held)) toast(PENDING_WORDS.ask, { id: "gj-draft-back" });
+    if (!c) return;
+    if (!c.held) {
+      source.adopt(c.ref, c.name);
+      if (rg) setRange(rg);
+      return;
+    }
+    setRestoring(c);
+    void readHeld(c.held).then((file) => {
+      setRestoring(null);
+      if (!file) return void (account && toast(`Add ${c.name ? `“${c.name}”` : "your clip"} again: it wasn't kept through sign-up.`));
+      const err = source.pick(file, account ? {} : { held: c.held });
+      if (err) return void toast.error(err);
+      if (account) heldUp.current = c.held!;
+      if (rg) setRange(rg);
+    });
+  }, [who, keptFiles, source]);
+  // A kept clip, uploaded as the account's own: the browser's copy goes.
+  useEffect(() => {
+    if (heldUp.current && clip?.url) {
+      void dropHeld(heldUp.current);
+      heldUp.current = null;
+    }
+  }, [clip?.url]);
+  const formNow: GenjutsuFormState = {
+    mode,
+    targets,
+    subject,
+    prompts,
+    picked,
+    tier,
+    quality,
+    lookChoice,
+    look,
+    customRefs: ready(custom).filter((r) => r.startsWith("/api/files/")),
+    words,
+    charQuality,
+    character,
+    seed,
+    seedFor,
+    longPart,
+    action,
+    objectEdit,
+    picture: { light: picture.light, ownPerson: picture.ownPerson, keepCrop: picture.keepCrop, adjust: picture.adjust, renderer: picture.renderer, motionDetail: picture.motionDetail },
+    finish,
+    reshoot,
+    soundAsked,
+    range,
+  };
+  const clipNow: DraftValue | null = clip?.held ? { ref: "", preview: "", kind: "video", name: clip.name, held: clip.held } : clip?.url && !clip.error ? { ref: clip.url, preview: clip.url, kind: "video", name: clip.name } : (restoring ?? keptFiles?.clip ?? null);
+  const savedNow = JSON.stringify({ slots: { clip: clipNow }, refs: keptFiles ? keptFiles.refs : refs, form: formNow });
+  useEffect(() => {
+    if (formBack) saveDraft(GENJUTSU_DRAFT_PATH, JSON.parse(savedNow) as GenjutsuDraft & Record<string, unknown>);
+  }, [formBack, savedNow]);
   // This mode's example for this viewer (none: no card), and whether the form still holds it.
   const mine = examplesOf(shownExamples, mode, open);
   const example = mine[Math.min(exampleAt[mode] ?? 0, Math.max(0, mine.length - 1))];
@@ -686,7 +815,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
   const exampleInUse = !!example && exampleIn === example.id && sameRecipe(toRecipe(fullSetup), example.load.recipe);
   const exampleOnlyYou = !!example && owner && !example.load.needs.every((f) => !!live?.[f]);
   const body: GenjutsuBody | null =
-    uploaded && maker && !problem && !refs.some((r) => r.uploading) && !custom.some((r) => r.uploading)
+    uploaded && maker && !problem && !heldAny && !refs.some((r) => r.uploading) && !custom.some((r) => r.uploading)
       ? {
           engine,
           mode,
@@ -741,6 +870,8 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
 
   /** Generate (the form as it is), or Run again (`again`: that run's own request, with a new seed). */
   const start = (again?: Run, newSeed = false) => {
+    // A guest's kept clip and pictures: the free account first; the form and the files stay for after it.
+    if (!again && heldAny && !blocker) return void askToSignUp("run");
     if (!again && (blocker || !body)) return void toast(blocker ?? "Not ready yet", { id: "genjutsu-blocker" });
     const base = again?.body ?? body!;
     const b = again || newSeed ? { ...base, seed: Math.floor(Math.random() * 2 ** 31) } : base;
@@ -897,12 +1028,32 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
 
   const modeInfo = getMode(mode);
   const hint = modeHint(mode, open);
+  const defaultMaker = "maker" in livePick ? livePick.maker.id : undefined;
+  const showResolution = (!isCharacter || !maker?.h3) && mode !== "finish" && !(mode === "picture" && pictureStage === "frame");
+  const extra: AdvancedExtra = group ? "group" : isCharacter ? (maker?.h3 ? "character" : null) : sceneEdit ? "scene" : mode === "picture" && pictureStage === "video" ? "picture" : mode === "finish" && finish.tool === "faces" ? "finish" : mode === "reshoot" ? "reshoot" : null;
+  // The seed field: Character swap's own, the Openjutsu modes', or any mode's once a setup or an example brought one.
+  const seedField = isCharacter && !group ? "character" : extra && extra !== "character" ? "mode" : seedShown ? "any" : null;
+  const soundShown = clip?.info?.hasAudio !== false && mode !== "picture" && mode !== "reshoot";
+  const soundDefault = originalSoundOn(originalSoundDefault({ replacesPerson: isCharacter, engine: soundEngine, live: soundLiveNow }), soundEngine);
+  const advancedChanged =
+    [
+      !!maker && !!picked[choiceKey] && maker.id !== defaultMaker,
+      !!maker?.pair && (maker.tier ?? tier) !== "standard",
+      // Reshoot starts on 480p when picked here, on the usual 720p from a link: both are its own.
+      showResolution && quality !== GENJUTSU.defaultQuality && !(mode === "reshoot" && quality === RESHOOT.defaultQuality),
+      isCharacter && !group && !!maker?.h3 && charQuality !== CHARACTER_SWAP.defaultQuality,
+      !!seedField && seed.trim() !== "",
+      soundShown && originalSound !== soundDefault,
+    ].filter(Boolean).length +
+    (extra === "character" ? characterChanged(character, engine === "open") : extra === "group" ? groupChanged(character) : extra === "scene" ? sceneChanged(objectEdit) : extra === "picture" ? pictureChanged(picture) : extra === "finish" ? finishChanged(finish) : 0);
+  const advancedNames = advancedContents({ model: !!maker, quality: !!maker?.pair || extra === "character", resolution: showResolution, extra, seed: !!seedField, sound: soundShown });
   const tabs = <ModeTabsRow modes={GENJUTSU_MODES.filter((m) => modeOpen(m.id, open))} mode={mode} onMode={setMode} mark={(m) => (modeOpen(m, (f) => !!live?.[f]) ? undefined : owner ? <OnlyYou /> : <OwnSetupMark setup={modeSetup(m)} />)} />;
 
   return (
+    <HoldFilesForGuests>
     <ToolShell title="Genjutsu" tabs={tabs} fadeKey={mode} header={<SetupCode setup={fullSetup} onPaste={(s) => apply(s)} />} wide>
       {!clip && (
-        <ToolHero title={modeInfo.label} subtitle={`${hint} Free on your own ComfyUI.`}>
+        <ToolHero title={modeInfo.label} subtitle={<LearnMore as="span" text={`${hint} Free on your own ComfyUI.`} className="text-[13px]" />}>
           {isCharacter && (
             <Link href="/character-swap" className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-brand-text hover:underline">
               Whole clips, shot by shot? Open in Character Swap Studio
@@ -919,9 +1070,11 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
             accept={GENJUTSU.accept}
             limits={limits(mode, clipMax)}
             onFile={(f) => {
-              const err = source.pick(f);
-              if (err) toast.error(err);
-              else setRange(null);
+              const held = guestHolds ? nanoid(10) : undefined;
+              const err = source.pick(f, { held });
+              if (err) return void toast.error(err);
+              setRange(null);
+              if (held) void holdFile(held, f);
             }}
             onLibrary={(url, name) => {
               source.adopt(url, name);
@@ -1113,9 +1266,9 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
             <Panel id="gj-side" className="space-y-4 lg:sticky lg:top-[calc(var(--chrome-top)+1rem)]">
               {mode === "picture" && <PictureSteps stage={pictureStage} />}
               {example && <ModeExampleRow key={example.id} card={example} owner={owner} canUse inUse={exampleInUse} onlyYou={exampleOnlyYou} onUse={() => pickExample(example)} />}
-              <p className="text-[13px] text-pretty text-muted-foreground">{hint}</p>
+              <LearnMore text={hint} className="text-[13px] text-pretty" />
 
-              {mode === "finish" && <FinishFields value={finish} onChange={setFinish} open={open} mark={mark} seed={seed} onSeed={setSeed} />}
+              {mode === "finish" && <FinishFields value={finish} onChange={setFinish} open={open} mark={mark} />}
 
               {mode === "picture" && pictureStage === "frame" && (
                 <>
@@ -1139,34 +1292,6 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
                       className={cn("resize-none text-[13px]", describing && "animate-pulse")}
                     />
                   </Field>
-                  <More>
-                    <Field label="Motion detail">
-                      <Segmented
-                        label="Motion detail"
-                        value={String(picture.motionDetail ?? 0)}
-                        onChange={(v) => setPicture({ ...picture, motionDetail: (Number(v) || undefined) as PictureOptions["motionDetail"] })}
-                        options={[
-                          { value: "0", label: "Match the video" },
-                          { value: "512", label: "512" },
-                          { value: "768", label: "768" },
-                        ]}
-                      />
-                    </Field>
-                    <Field label="Renderer" hint={mark("picture-h3-renderer")}>
-                      <Segmented
-                        label="Renderer"
-                        value={picture.renderer ?? "solar"}
-                        onChange={(renderer) => setPicture({ ...picture, renderer: renderer === "solar" ? undefined : renderer })}
-                        options={[
-                          { value: "solar", label: "Standard" },
-                          { value: "h3", label: "H3" },
-                        ]}
-                      />
-                    </Field>
-                    <Field label="Seed" htmlFor="gj-pic-seed" hint="Blank: a new one each time">
-                      <Input id="gj-pic-seed" inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} className="h-11 text-[13px]" />
-                    </Field>
-                  </More>
                 </>
               )}
 
@@ -1202,13 +1327,11 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
                   mark={mark}
                   painted={!!paint}
                   target={target}
-                  seed={seed}
-                  onSeed={setSeed}
                 />
               )}
               {sceneEdit && marked.target && objectEdit.target && <p className="-mt-2 text-[12px] text-muted-foreground">{MARKED_NOTE}</p>}
 
-              {mode === "reshoot" && <ReshootFields value={reshoot} onChange={setReshoot} open={open} mark={mark} seed={seed} onSeed={setSeed} />}
+              {mode === "reshoot" && <ReshootFields value={reshoot} onChange={setReshoot} open={open} mark={mark} />}
 
               {group && (
                 <WhoBecomesWho
@@ -1217,8 +1340,6 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
                   onChange={setCharacter}
                   onTap={frame ? (i) => setTapFor(i) : null}
                   oneByOne={{ show: refs.length === 2 && open("group-swap-one-by-one"), mark: mark("group-swap-one-by-one") }}
-                  seed={seed}
-                  onSeed={setSeed}
                 />
               )}
 
@@ -1239,19 +1360,11 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
               {isCharacter && !group && (
                 <CharacterControls
                   engine={engine}
-                  maker={maker}
                   target={target}
                   value={character}
                   onChange={setCharacter}
-                  quality={charQuality}
-                  onQuality={setCharQuality}
-                  seed={seed}
-                  onSeed={setSeed}
-                  seedProblem={seedProblem(seedNumber)}
                   // Everyone sees it: an account describes on its own GPU, a guest is offered the free account first.
                   describe={{ run: () => void describeCharacter(), busy: describingCharacter, blocked: refs.some((r) => !r.uploading) ? null : "Add your character's picture to describe it" }}
-                  words={{ run: () => void fillClipWords(), busy: listening, blocked: clip?.url && !clip.uploading && range ? null : "Add the clip first" }}
-                  voiceFirst={voiceFirstShown ? { on: cleanFirst, onChange: setVoiceFirst, seconds: duration } : undefined}
                 />
               )}
 
@@ -1270,61 +1383,114 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
                 </Field>
               )}
 
-              {maker && options.length > 1 && (
-                <Field label="Model">
-                  <MakerList
-                    options={options}
-                    value={maker.pair && maker.tier === "high" ? maker.pair : maker.id}
-                    onChange={pickMaker}
-                    mark={(m) => (m.features && !m.features.some((f) => !!live?.[f]) ? mark(m.features[0]) : undefined)}
-                  />
-                </Field>
-              )}
-              {maker && options.length <= 1 && (
-                <p className="text-[12px] text-muted-foreground">
-                  <SourceBadge source={maker.source} /> <span className="font-medium text-foreground">{maker.label}</span> · {maker.note}
-                </p>
-              )}
+              {advancedNames.length > 0 && (
+                <Disclosure id="genjutsu.advanced" label="Advanced" contents={advancedNames} changed={advancedChanged} triggerClassName="text-[13px]" contentClassName="space-y-4 pt-3">
+                  {maker && options.length > 1 && (
+                    <Field label="Model">
+                      <MakerList
+                        options={options}
+                        value={maker.pair && maker.tier === "high" ? maker.pair : maker.id}
+                        onChange={pickMaker}
+                        mark={(m) => (m.features && !m.features.some((f) => !!live?.[f]) ? mark(m.features[0]) : undefined)}
+                      />
+                    </Field>
+                  )}
+                  {maker && options.length <= 1 && (
+                    <p className="text-[12px] text-muted-foreground">
+                      <SourceBadge source={maker.source} /> <span className="font-medium text-foreground">{maker.label}</span> · {maker.note}
+                    </p>
+                  )}
 
-              {maker?.pair && (
-                <Field label="Quality" hint={(maker.tier ?? tier) === "standard" ? "Standard: the cheaper, faster tier" : "High: the full Original"}>
-                  <Segmented
-                    label="Quality"
-                    value={maker.tier ?? tier}
-                    onChange={setTier}
-                    options={[
-                      { value: "standard" as const, label: "Standard" },
-                      { value: "high" as const, label: "High" },
-                    ]}
-                  />
-                </Field>
-              )}
+                  {maker?.pair && (
+                    <Field label="Quality" hint={(maker.tier ?? tier) === "standard" ? "Standard: the cheaper, faster tier" : "High: the full Original"}>
+                      <Segmented
+                        label="Quality"
+                        value={maker.tier ?? tier}
+                        onChange={setTier}
+                        options={[
+                          { value: "standard" as const, label: "Standard" },
+                          { value: "high" as const, label: "High" },
+                        ]}
+                      />
+                    </Field>
+                  )}
 
-              {(!isCharacter || !maker?.h3) && mode !== "finish" && !(mode === "picture" && pictureStage === "frame") && (
-                <Field label="Resolution" hint={maker ? upFirst(resolutionWords(maker, quality)) : undefined}>
-                  {/* What renders is what shows as picked: a model that stops at 480p shows 480p, not the 720p asked for. */}
-                  <Segmented
-                    label="Resolution"
-                    value={(maker && GENJUTSU.qualities.find((q) => q === qualityFor(maker, quality))) || quality}
-                    onChange={setQuality}
-                    options={resolutionOptions}
-                  />
-                </Field>
-              )}
+                  {showResolution && (
+                    <Field label="Resolution" hint={maker ? upFirst(resolutionWords(maker, quality)) : undefined}>
+                      {/* What renders is what shows as picked: a model that stops at 480p shows 480p, not the 720p asked for. */}
+                      <Segmented
+                        label="Resolution"
+                        value={(maker && GENJUTSU.qualities.find((q) => q === qualityFor(maker, quality))) || quality}
+                        onChange={setQuality}
+                        options={resolutionOptions}
+                      />
+                    </Field>
+                  )}
 
-              {seedShown && (
-                <Field label="Seed" htmlFor="gj-any-seed" hint="Blank: a new one each time">
-                  <Input id="gj-any-seed" inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, "").slice(0, 15))} className="h-11 text-[13px]" />
-                </Field>
-              )}
+                  {isCharacter && !group && (
+                    <CharacterAdvanced
+                      engine={engine}
+                      maker={maker}
+                      value={character}
+                      onChange={setCharacter}
+                      quality={charQuality}
+                      onQuality={setCharQuality}
+                      seed={seed}
+                      onSeed={setSeed}
+                      seedProblem={seedProblem(seedNumber)}
+                      words={{ run: () => void fillClipWords(), busy: listening, blocked: (clip?.url || clip?.held) && !clip.uploading && range ? null : "Add the clip first" }}
+                      voiceFirst={voiceFirstShown ? { on: cleanFirst, onChange: setVoiceFirst, seconds: duration } : undefined}
+                    />
+                  )}
+                  {group && <GroupMore value={character} onChange={setCharacter} />}
+                  {sceneEdit && <SceneMore value={objectEdit} onChange={setObjectEdit} action={action} />}
+                  {extra === "finish" && <FinishMore value={finish} onChange={setFinish} />}
+                  {extra === "picture" && (
+                    <>
+                      <Field label="Motion detail">
+                        <Segmented
+                          label="Motion detail"
+                          value={String(picture.motionDetail ?? 0)}
+                          onChange={(v) => setPicture({ ...picture, motionDetail: (Number(v) || undefined) as PictureOptions["motionDetail"] })}
+                          options={[
+                            { value: "0", label: "Match the video" },
+                            { value: "512", label: "512" },
+                            { value: "768", label: "768" },
+                          ]}
+                        />
+                      </Field>
+                      <Field label="Renderer" hint={mark("picture-h3-renderer")}>
+                        <Segmented
+                          label="Renderer"
+                          value={picture.renderer ?? "solar"}
+                          onChange={(renderer) => setPicture({ ...picture, renderer: renderer === "solar" ? undefined : renderer })}
+                          options={[
+                            { value: "solar", label: "Standard" },
+                            { value: "h3", label: "H3" },
+                          ]}
+                        />
+                      </Field>
+                    </>
+                  )}
 
-              {clip?.info?.hasAudio !== false && mode !== "picture" && mode !== "reshoot" && <OriginalSoundPicker engine={soundEngine} value={originalSound} onChange={setOriginalSound} />}
+                  {seedField === "mode" && <SeedField seed={seed} onSeed={setSeed} />}
+                  {seedField === "any" && (
+                    <Field label="Seed" htmlFor="gj-any-seed" hint="Blank: a new one each time">
+                      <Input id="gj-any-seed" inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, "").slice(0, 15))} className="h-11 text-[13px]" />
+                    </Field>
+                  )}
+
+                  {soundShown && <OriginalSoundPicker engine={soundEngine} value={originalSound} onChange={setOriginalSound} />}
+                </Disclosure>
+              )}
 
               <div className="space-y-3 border-t pt-3">
                 <div className="flex items-center gap-2">
                   <div className="min-w-0 flex-1" aria-live="polite">
                     {blocker ? (
                       <p className="text-[13px] text-muted-foreground">{blocker}</p>
+                    ) : heldAny ? (
+                      <p className="text-[13px] text-muted-foreground">Sign up free to run it. Your clip and settings come with you.</p>
                     ) : (
                       <>
                         <p className="flex items-center gap-1.5 text-[15px] font-semibold tabular-nums">
@@ -1428,6 +1594,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
         </AlertDialogContent>
       </AlertDialog>
     </ToolShell>
+    </HoldFilesForGuests>
   );
 }
 

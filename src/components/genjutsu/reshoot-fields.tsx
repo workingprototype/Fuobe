@@ -24,8 +24,9 @@ export function ReshootFields({
   onChange: (o: ReshootOptions) => void;
   open: FeatureCheck;
   mark: FeatureMark;
-  seed: string;
-  onSeed: (s: string) => void;
+  /** Its own seed field (left out where the page shows the seed elsewhere). */
+  seed?: string;
+  onSeed?: (s: string) => void;
 }) {
   const choices = RESHOOT_CHOICES.filter((c) => open(reshootFeature(c.id)));
   const info = RESHOOT_CHOICES.find((c) => c.id === value.choice) ?? RESHOOT_CHOICES[0];
@@ -70,9 +71,11 @@ export function ReshootFields({
         <Switch checked={!!value.painted} onCheckedChange={(on) => set({ painted: on || undefined })} aria-label="My picture is the first frame, already changed" />
         My picture is the part&apos;s first frame, already changed
       </label>
-      <Field label="Seed" htmlFor="rs-seed" hint="Blank: a new one each time">
-        <Input id="rs-seed" inputMode="numeric" value={seed} onChange={(e) => onSeed(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} className="h-11 text-[13px]" />
-      </Field>
+      {onSeed && (
+        <Field label="Seed" htmlFor="rs-seed" hint="Blank: a new one each time">
+          <Input id="rs-seed" inputMode="numeric" value={seed ?? ""} onChange={(e) => onSeed(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} className="h-11 text-[13px]" />
+        </Field>
+      )}
     </div>
   );
 }

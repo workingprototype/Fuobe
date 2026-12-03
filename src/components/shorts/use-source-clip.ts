@@ -34,6 +34,8 @@ export interface SourceClip {
   browserDuration?: number;
   browserWidth?: number;
   browserHeight?: number;
+  /** A guest's clip kept in this browser until sign-up (src/lib/held-files.ts): shown here, not uploaded. */
+  held?: string;
 }
 
 const VIDEO_TYPE = /^video\/(mp4|quicktime|webm|x-m4v)$/;
@@ -68,12 +70,17 @@ export function useSourceClip(maxBytes: number) {
   useEffect(() => release, []);
 
   const pick = useCallback(
-    (file: File): string | null => {
+    (file: File, opts: { held?: string } = {}): string | null => {
       const problem = checkClipFile(file, maxBytes);
       if (problem) return problem;
       release();
       const local = URL.createObjectURL(file);
       objectUrl.current = local;
+      // Kept for after sign-up: the page plays it and reads its frames; nothing is uploaded yet.
+      if (opts.held) {
+        setClip({ name: file.name, size: file.size, preview: local, progress: 0, uploading: false, held: opts.held });
+        return null;
+      }
       const ctrl = new AbortController();
       abort.current = ctrl;
       setClip({ name: file.name, size: file.size, preview: local, progress: 0, uploading: true });

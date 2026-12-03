@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, MapPin, X } from "lucide-react";
+import { Check, MapPin, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,20 +29,6 @@ export type FeatureMark = (f: GenjutsuFeature) => React.ReactNode;
 /** Each character's colour: the number badge and the pin on the frame. */
 export const PERSON_COLOURS = ["#e11d48", "#2563eb", "#16a34a", "#d97706"] as const;
 
-/** A part of the panel that opens on a tap (More). */
-export function More({ children, label = "More" }: { children: React.ReactNode; label?: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-xl border">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center justify-between px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {label}
-        <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
-      </button>
-      {open && <div className="space-y-3 border-t px-3 py-3">{children}</div>}
-    </div>
-  );
-}
-
 function SwitchRow({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="flex min-h-11 items-center gap-3 text-[13px]">
@@ -70,8 +56,6 @@ export function WhoBecomesWho({
   onChange,
   onTap,
   oneByOne,
-  seed,
-  onSeed,
 }: {
   refs: SlotValue[];
   value: CharacterOptions;
@@ -80,8 +64,6 @@ export function WhoBecomesWho({
   onTap: ((i: number) => void) | null;
   /** The Render choice shows (exactly 2 characters, and it is open to this viewer). */
   oneByOne: { show: boolean; mark?: React.ReactNode };
-  seed: string;
-  onSeed: (s: string) => void;
 }) {
   const people = value.people ?? [];
   const setRole = (i: number, role: string) => {
@@ -132,35 +114,41 @@ export function WhoBecomesWho({
           <p className="text-[12px] text-muted-foreground">One by one draws each person on their own pass. Sharper, about twice as long.</p>
         </Field>
       )}
-      <More>
-        <SwitchRow label="Hats and big hair" hint="A little slower" checked={!!value.hats} onChange={(on) => onChange({ ...value, hats: on || undefined })} />
-        <SwitchRow
-          label="Mouths follow the sound"
-          hint="Off for music clips where nobody sings"
-          checked={value.mouthsFollowSound !== false}
-          onChange={(on) => onChange({ ...value, mouthsFollowSound: on ? undefined : false })}
-        />
-        <Field label="Edge">
-          <Segmented label="Edge" value={value.edge ?? "normal"} onChange={(edge) => onChange({ ...value, edge: edge === "normal" ? undefined : edge })} options={EDGES} />
-        </Field>
-        <Field label="Motion detail">
-          <Segmented
-            label="Motion detail"
-            value={value.motionDetail === 768 ? "high" : "standard"}
-            onChange={(v) => onChange({ ...value, motionDetail: v === "high" ? 768 : undefined })}
-            options={[
-              { value: "standard", label: "Standard" },
-              { value: "high", label: "High" },
-            ]}
-          />
-        </Field>
-        <SeedField seed={seed} onSeed={onSeed} />
-      </More>
     </div>
   );
 }
 
-function SeedField({ seed, onSeed }: { seed: string; onSeed: (s: string) => void }) {
+/** Group swap's settings under Advanced: hats, mouths, edge and motion detail. */
+export function GroupMore({ value, onChange }: { value: CharacterOptions; onChange: (c: CharacterOptions) => void }) {
+  return (
+    <div className="space-y-3">
+      <SwitchRow label="Hats and big hair" hint="A little slower" checked={!!value.hats} onChange={(on) => onChange({ ...value, hats: on || undefined })} />
+      <SwitchRow
+        label="Mouths follow the sound"
+        hint="Off for music clips where nobody sings"
+        checked={value.mouthsFollowSound !== false}
+        onChange={(on) => onChange({ ...value, mouthsFollowSound: on ? undefined : false })}
+      />
+      <Field label="Edge">
+        <Segmented label="Edge" value={value.edge ?? "normal"} onChange={(edge) => onChange({ ...value, edge: edge === "normal" ? undefined : edge })} options={EDGES} />
+      </Field>
+      <Field label="Motion detail">
+        <Segmented
+          label="Motion detail"
+          value={value.motionDetail === 768 ? "high" : "standard"}
+          onChange={(v) => onChange({ ...value, motionDetail: v === "high" ? 768 : undefined })}
+          options={[
+            { value: "standard", label: "Standard" },
+            { value: "high", label: "High" },
+          ]}
+        />
+      </Field>
+    </div>
+  );
+}
+
+/** The seed of the Openjutsu modes (blank: a new one each time). */
+export function SeedField({ seed, onSeed }: { seed: string; onSeed: (s: string) => void }) {
   return (
     <Field label="Seed" htmlFor="oj-seed" hint="Blank: a new one each time">
       <Input id="oj-seed" inputMode="numeric" value={seed} onChange={(e) => onSeed(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} className="h-11 text-[13px]" />
@@ -185,8 +173,6 @@ export function SceneEditFields({
   mark,
   painted,
   target,
-  seed,
-  onSeed,
   removeLink,
 }: {
   value: ObjectEdit;
@@ -198,8 +184,6 @@ export function SceneEditFields({
   mark: FeatureMark;
   painted: boolean;
   target: "type" | "paint" | "click" | undefined;
-  seed: string;
-  onSeed: (s: string) => void;
   /** "For a quick clean-up, Video tools → Remove object." (shown when that tool is the better one). */
   removeLink?: boolean;
 }) {
@@ -245,23 +229,29 @@ export function SceneEditFields({
           <SwitchRow label="Keep its shape" hint="The new one follows the old outline" checked={!!value.keepShape} onChange={(on) => set({ keepShape: on || undefined })} />
         </>
       )}
-      <More>
-        <Field label="Edge">
-          <Segmented label="Edge" value={value.edge ?? "normal"} onChange={(edge) => set({ edge: edge === "normal" ? undefined : edge })} options={EDGES} />
-        </Field>
-        <Field label="Motion detail">
-          <Segmented
-            label="Motion detail"
-            value={value.motionDetail === 768 ? "high" : "standard"}
-            onChange={(v) => set({ motionDetail: v === "high" ? 768 : undefined })}
-            options={[
-              { value: "standard", label: "Standard" },
-              { value: "high", label: "High" },
-            ]}
-          />
-        </Field>
-        <SeedField seed={seed} onSeed={onSeed} />
-      </More>
+    </div>
+  );
+}
+
+/** Scene edit's settings under Advanced: edge and motion detail. */
+export function SceneMore({ value, onChange, action }: { value: ObjectEdit; onChange: (o: ObjectEdit) => void; action: SceneAction }) {
+  const set = (o: Partial<ObjectEdit>) => onChange({ ...value, ...o, action });
+  return (
+    <div className="space-y-3">
+      <Field label="Edge">
+        <Segmented label="Edge" value={value.edge ?? "normal"} onChange={(edge) => set({ edge: edge === "normal" ? undefined : edge })} options={EDGES} />
+      </Field>
+      <Field label="Motion detail">
+        <Segmented
+          label="Motion detail"
+          value={value.motionDetail === 768 ? "high" : "standard"}
+          onChange={(v) => set({ motionDetail: v === "high" ? 768 : undefined })}
+          options={[
+            { value: "standard", label: "Standard" },
+            { value: "high", label: "High" },
+          ]}
+        />
+      </Field>
     </div>
   );
 }
@@ -434,15 +424,11 @@ export function FinishFields({
   onChange,
   open,
   mark,
-  seed,
-  onSeed,
 }: {
   value: FinishOptions;
   onChange: (f: FinishOptions) => void;
   open: FeatureCheck;
   mark: FeatureMark;
-  seed: string;
-  onSeed: (s: string) => void;
 }) {
   const tools = ([
     { value: "faces" as const, label: "Fix faces", feature: "finish-faces" as const },
@@ -470,21 +456,6 @@ export function FinishFields({
               ]}
             />
           </Field>
-          <More>
-            <Field label="Section length">
-              <Segmented
-                label="Section length"
-                value={String(value.chunkSeconds ?? 6.5)}
-                onChange={(v) => set({ chunkSeconds: Number(v) as 4 | 6.5 | 10 })}
-                options={[
-                  { value: "4", label: "4 s" },
-                  { value: "6.5", label: "6.5 s" },
-                  { value: "10", label: "10 s" },
-                ]}
-              />
-            </Field>
-            <SeedField seed={seed} onSeed={onSeed} />
-          </More>
         </>
       ) : (
         <>
@@ -507,6 +478,24 @@ export function FinishFields({
         </>
       )}
     </div>
+  );
+}
+
+/** Fix faces' setting under Advanced: the section length. */
+export function FinishMore({ value, onChange }: { value: FinishOptions; onChange: (f: FinishOptions) => void }) {
+  return (
+    <Field label="Section length">
+      <Segmented
+        label="Section length"
+        value={String(value.chunkSeconds ?? 6.5)}
+        onChange={(v) => onChange({ ...value, chunkSeconds: Number(v) as 4 | 6.5 | 10 })}
+        options={[
+          { value: "4", label: "4 s" },
+          { value: "6.5", label: "6.5 s" },
+          { value: "10", label: "10 s" },
+        ]}
+      />
+    </Field>
   );
 }
 
