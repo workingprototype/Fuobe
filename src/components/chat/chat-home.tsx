@@ -14,6 +14,7 @@ import { askToSignUp, useHydrated, useIsGuest, useViewer } from "@/lib/api";
 import { BUILT_IN_CHARACTERS, CHAT_KINDS, isChatKind, MANGO_CHILLI, STARTERS, WRITE_TOOLS, workshopFormat, writeTool, type CharacterCard, type ChatKind, type PlayFormat, type WriteTool } from "@/lib/chat/catalog";
 import { playMessage, toolMessage } from "@/lib/chat/prompt";
 import { toastError } from "@/lib/refusals";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { RailButton } from "@/components/assist/shell";
 import { CharacterBuilder } from "./character-builder";
@@ -74,16 +75,19 @@ export function ChatHome() {
     return signedIn;
   };
 
-  const go = async (s: Parameters<typeof start>[0]) => {
-    if (!gate()) return;
+  /** Start a chat and open it: false when it didn't start (the words stay in the box). */
+  const go = async (s: Parameters<typeof start>[0]): Promise<boolean> => {
+    if (!gate()) return false;
     setStarting(true);
     try {
       const t = await start(s);
       router.push(`/chat/${t.id}`);
+      return true;
     } catch (e) {
       if ((e as { code?: string }).code === "mature-off") setChilli(true);
       else toastError(e);
       setStarting(false);
+      return false;
     }
   };
 
@@ -193,13 +197,15 @@ export function ChatHome() {
             <div className="mt-4">
               <ChatComposer
                 key={kind}
+                draftKey={`chat-home:${kind}`}
                 large
                 autoFocus={signedIn}
                 mature={mature}
                 placeholder={k.placeholder}
                 disabled={starting}
                 busy={starting}
-                onSend={(text, image) => go({ kind, text, image })}
+                // A guest's message stays in the box (and in this tab) through sign-up.
+                onSend={(text, image) => gate() && go({ kind, text, image })}
                 footer={signedIn ? <EngineLine me={me.data} /> : known && guest ? <span className="px-1 text-[12.5px] text-muted-foreground">Free with an account</span> : null}
               />
             </div>
@@ -278,7 +284,9 @@ export function ChatHome() {
           await go({ kind: "write", tool: tool.id, text: toolMessage(tool.id, values, tone) });
         }}
       />
-      <PlayDialog play={play} onOpenChange={(o) => !o && setPlay(null)} onStart={async (input, image) => (play ? go({ kind: "play", play: play.id, text: playMessage(play.id, input), image }) : undefined)} />
+      <PlayDialog play={play} onOpenChange={(o) => !o && setPlay(null)} onStart={async (input, image) => {
+          if (play) await go({ kind: "play", play: play.id, text: playMessage(play.id, input), image });
+        }} />
       <CharacterBuilder
         open={building.open}
         editing={building.editing}
@@ -326,7 +334,7 @@ function CharacterShelf({
       </button>
       {shown
         ? shown.map((c) => (
-            <div key={c.id} className={cn("group relative shrink-0 snap-start", row && "w-[42vw] max-w-[180px] sm:w-auto sm:max-w-none")}>
+            <div key={c.id} className={cn("group relative shrink-0 snap-start", REVEAL_GROUP, row && "w-[42vw] max-w-[180px] sm:w-auto sm:max-w-none")}>
               {/* The card keeps its rounded frame; only the picture inside it zooms on hover. */}
               <button
                 type="button"
@@ -353,7 +361,7 @@ function CharacterShelf({
                 <button
                   type="button"
                   onClick={() => onEdit(c)}
-                  className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                  className={cn("absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm after:absolute after:-inset-1.5 after:content-['']", HOVER_REVEAL)}
                   aria-label={`Edit ${c.name}`}
                 >
                   <Pencil className="size-3.5" />

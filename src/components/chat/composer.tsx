@@ -1,12 +1,15 @@
 "use client";
 
 import { ArrowUp, ImagePlus, Loader2, Square, X } from "lucide-react";
-import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { uploadFile } from "@/lib/api";
 import { CHAT_LIMITS } from "@/lib/chat/catalog";
+import { clearComposerDraft } from "@/lib/chat/composer-draft";
+import { useEnterToSend } from "@/lib/enter-key";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
+import { useComposerDraft } from "./use-composer-draft";
 
 export interface ComposerHandle {
   focus: () => void;
@@ -14,13 +17,16 @@ export interface ComposerHandle {
 }
 
 /**
- * Fuobe Chat's message box: Enter sends, Shift+Enter starts a new line, one picture can go with a message (picked,
- * pasted or dropped). While a reply is written the send button stops it.
+ * Fuobe Chat's message box: Enter sends, Shift+Enter starts a new line (on a touch screen Enter starts a new line and
+ * the button sends), one picture can go with a message (picked, pasted or dropped). While a reply is written the send
+ * button stops it. `draftKey`: what is typed is kept in this tab until it is sent.
+ *
+ * `onSend` returning false (or a promise of false, or throwing) means the message didn't go: the box keeps it.
  */
 export const ChatComposer = forwardRef<
   ComposerHandle,
   {
-    onSend: (text: string, image: string | null) => void | Promise<void>;
+    onSend: (text: string, image: string | null) => void | boolean | Promise<void | boolean>;
     onStop?: () => void;
     busy?: boolean;
     disabled?: boolean;
@@ -30,12 +36,21 @@ export const ChatComposer = forwardRef<
     footer?: ReactNode;
     large?: boolean;
     mature?: boolean;
+    draftKey?: string;
+    /** Keys of the box's own, before Enter: true when handled. `text` is what the box holds. */
+    onKey?: (e: KeyboardEvent<HTMLTextAreaElement>, text: string) => boolean;
   }
->(function ChatComposer({ onSend, onStop, busy, disabled, placeholder, pictures = true, autoFocus, footer, large, mature }, ref) {
+>(function ChatComposer({ onSend, onStop, busy, disabled, placeholder, pictures = true, autoFocus, footer, large, mature, draftKey, onKey }, ref) {
   const [text, setText] = useState("");
   const [image, setImage] = useState<{ preview: string; url?: string } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
+
+  useComposerDraft(draftKey, { text, files: image?.url ? [{ url: image.url, kind: "image" }] : [] }, (d) => {
+    setText(d.text);
+    const kept = pictures ? d.files.find((f) => f.kind === "image") : undefined;
+    setImage(kept ? { preview: kept.url, url: kept.url } : null);
+  });
 
   useImperativeHandle(ref, () => ({
     focus: () => input.current?.focus(),
@@ -66,14 +81,28 @@ export const ChatComposer = forwardRef<
   const uploading = !!image && !image.url;
   const ready = !disabled && !busy && !uploading && (text.trim().length > 0 || !!image?.url);
 
-  const send = async () => {
+  const send = () => {
     if (!ready) return;
     const t = text.trim();
-    const img = image?.url ?? null;
+    const kept = image;
+    let sent: ReturnType<typeof onSend>;
+    try {
+      sent = onSend(t, kept?.url ?? null);
+    } catch {
+      return;
+    }
+    if (sent === false) return;
     setText("");
     setImage(null);
-    await onSend(t, img);
+    if (draftKey) clearComposerDraft(draftKey);
+    // It didn't go after all: back in the box, unless something new was typed meanwhile.
+    const back = () => {
+      setText((cur) => cur || t);
+      setImage((cur) => cur ?? kept);
+    };
+    if (sent instanceof Promise) sent.then((ok) => ok === false && back(), back);
   };
+  const enter = useEnterToSend(send);
 
   return (
     <div
@@ -90,11 +119,19 @@ export const ChatComposer = forwardRef<
     >
       {image && (
         <div className="px-2 pt-1.5 pb-1">
-          <div className="relative size-16 overflow-hidden rounded-xl border bg-muted">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={image.preview} alt="" className="size-full object-cover" />
+          {/* The picture is clipped on its own, so the remove button's tap area can reach past the corner. */}
+          <div className="relative size-16">
+            <div className="size-full overflow-hidden rounded-xl border bg-muted">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image.preview} alt="" className="size-full object-cover" />
+            </div>
             {uploading && <Loader2 className="absolute inset-0 m-auto size-4 animate-spin text-white drop-shadow" />}
-            <button type="button" onClick={() => setImage(null)} className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/70 text-white" aria-label="Remove picture">
+            <button
+              type="button"
+              onClick={() => setImage(null)}
+              className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/70 text-white after:absolute after:-inset-1.5 after:content-[''] pointer-coarse:after:-inset-3"
+              aria-label="Remove picture"
+            >
               <X className="size-3" />
             </button>
           </div>
@@ -114,11 +151,10 @@ export const ChatComposer = forwardRef<
           }
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void send();
-          }
+          if (onKey?.(e, text)) return;
+          enter.onEnter(e);
         }}
+        enterKeyHint={enter.enterKeyHint}
         placeholder={placeholder}
         rows={1}
         aria-label="Message"
@@ -162,7 +198,7 @@ export const ChatComposer = forwardRef<
             size="icon"
             className={cn("size-10 shrink-0 rounded-full", mature && "bg-[linear-gradient(135deg,#ffb020,#e8352b)] text-white hover:opacity-90")}
             disabled={!ready}
-            onClick={() => void send()}
+            onClick={send}
             aria-label="Send"
           >
             {uploading ? <Loader2 className="animate-spin" /> : <ArrowUp />}

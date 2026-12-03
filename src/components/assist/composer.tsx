@@ -10,9 +10,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { uploadFile } from "@/lib/api";
 import { insertSlash, pickSlash, slashQuery, slashSkills, type SkillSummary } from "@/lib/assist";
 import type { MediaKind } from "@/lib/catalog/types";
+import { clearComposerDraft } from "@/lib/chat/composer-draft";
+import { useEnterToSend } from "@/lib/enter-key";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useEdgeFade } from "@/components/studio/use-edge-fade";
+import { useComposerDraft } from "@/components/chat/use-composer-draft";
 import { SkillIcon } from "./skill-icon";
 
 interface Attachment {
@@ -23,8 +26,9 @@ interface Attachment {
 }
 
 /**
- * Assist's prompt box: attachments (pick, paste, drop), Enter to send, and `/` to load a skill —
- * typing `/` at the start opens the skill menu (↑↓ to move, Enter or Tab to pick, Esc to close).
+ * Assist's prompt box: attachments (pick, paste, drop), Enter to send (a new line on a touch screen, where the button
+ * sends), and `/` to load a skill — typing `/` at the start opens the skill menu (↑↓ to move, Enter or Tab to pick, Esc
+ * to close). `draftKey`: what is typed (and the files uploaded with it) is kept in this tab until it is sent.
  */
 export function AssistComposer({
   onSend,
@@ -34,6 +38,7 @@ export function AssistComposer({
   footer,
   skills,
   initialText = "",
+  draftKey,
 }: {
   onSend: (text: string, attachments: string[]) => Promise<void>;
   disabled?: boolean;
@@ -43,6 +48,7 @@ export function AssistComposer({
   /** Skills this chat can load (for the `/` menu). */
   skills?: SkillSummary[];
   initialText?: string;
+  draftKey?: string;
 }) {
   const [text, setText] = useState(initialText);
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -57,6 +63,16 @@ export function AssistComposer({
   const listId = useId();
   const uploading = files.some((f) => !f.url);
   const ready = text.trim().length > 0 && !uploading && !sending && !disabled;
+
+  useComposerDraft(
+    draftKey,
+    { text, files: files.flatMap((f) => (f.url ? [{ url: f.url, kind: f.kind }] : [])) },
+    (d) => {
+      setText(d.text);
+      setFiles(d.files.map((f) => ({ id: nanoid(6), kind: f.kind, url: f.url, preview: f.url })));
+    },
+    !!initialText,
+  );
 
   // Local previews (object URLs) are released once the upload settles, when removed, and on unmount.
   const blobs = useRef(new Set<string>());
@@ -141,12 +157,14 @@ export function AssistComposer({
       await onSend(text.trim(), files.map((f) => f.url!));
       setText("");
       setFiles([]);
+      if (draftKey) clearComposerDraft(draftKey);
     } catch (e) {
       toastError(e);
     } finally {
       setSending(false);
     }
   };
+  const enter = useEnterToSend(() => void send());
 
   return (
     <div
@@ -203,17 +221,25 @@ export function AssistComposer({
       {files.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2 px-1 pt-1">
           {files.map((f) => (
-            <div key={f.id} className="relative size-14 overflow-hidden rounded-lg border bg-muted">
-              {f.kind === "image" ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={f.preview} alt="" className="size-full object-cover" />
-              ) : f.kind === "video" ? (
-                <video src={f.preview} muted className="size-full object-cover" />
-              ) : (
-                <AudioLines className="m-auto mt-4 size-5 text-muted-foreground" />
-              )}
+            // The file is clipped on its own, so the remove button's tap area can reach past the corner.
+            <div key={f.id} className="relative size-14">
+              <div className="size-full overflow-hidden rounded-lg border bg-muted">
+                {f.kind === "image" ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={f.preview} alt="" className="size-full object-cover" />
+                ) : f.kind === "video" ? (
+                  <video src={f.preview} muted className="size-full object-cover" />
+                ) : (
+                  <AudioLines className="m-auto mt-4 size-5 text-muted-foreground" />
+                )}
+              </div>
               {!f.url && <Loader2 className="absolute inset-0 m-auto size-4 animate-spin text-foreground" />}
-              <button onClick={() => remove(f)} className="absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-foreground/80 text-background" aria-label="Remove attachment">
+              <button
+                type="button"
+                onClick={() => remove(f)}
+                className="absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-foreground/80 text-background after:absolute after:-inset-2 after:content-[''] pointer-coarse:after:-inset-3.5"
+                aria-label="Remove attachment"
+              >
                 <X className="size-2.5" />
               </button>
             </div>
@@ -228,7 +254,7 @@ export function AssistComposer({
               <span key={n} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-brand-faint pr-1 pl-1 text-[12px] font-medium text-brand-text">
                 <SkillIcon name={s.name} icon={s.icon} size="sm" className="size-5" />
                 {s.title}
-                <button type="button" onClick={() => unuse(n)} className="grid size-5 place-items-center rounded-full hover:bg-brand-faint-hover" aria-label={`Don't use ${s.title}`}>
+                <button type="button" onClick={() => unuse(n)} className="relative grid size-5 place-items-center rounded-full after:absolute after:-inset-1 after:content-[''] hover:bg-brand-faint-hover pointer-coarse:after:-inset-3" aria-label={`Don't use ${s.title}`}>
                   <X className="size-3" />
                 </button>
               </span>
@@ -265,11 +291,9 @@ export function AssistComposer({
               return;
             }
           }
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void send();
-          }
+          enter.onEnter(e);
         }}
+        enterKeyHint={enter.enterKeyHint}
         rows={1}
         placeholder={placeholder}
         aria-label="Message"

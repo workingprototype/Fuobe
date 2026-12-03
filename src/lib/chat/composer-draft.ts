@@ -1,0 +1,84 @@
+import type { MediaKind } from "@/lib/catalog/types";
+
+/**
+ * A message box's words not sent yet, with the files already uploaded for them: kept in this tab's sessionStorage per
+ * box (`scope`), so a reload, a sign-up or a trip to another page brings them back. A file still uploading is left out.
+ */
+export interface ComposerDraft {
+  text: string;
+  files: { url: string; kind: MediaKind }[];
+}
+
+export const COMPOSER_DRAFT_PREFIX = "fuobe:composer-draft:";
+export const composerDraftKey = (scope: string) => `${COMPOSER_DRAFT_PREFIX}${scope}`;
+
+const KINDS: readonly MediaKind[] = ["image", "video", "audio"];
+
+function store(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Nothing worth keeping: no words (spaces don't count) and no files. */
+export function emptyDraft(d: ComposerDraft): boolean {
+  return !d.text.trim() && d.files.length === 0;
+}
+
+/** A stored value read back, or null when it is empty or not a draft. Only uploaded files (an address) come back. */
+export function parseComposerDraft(raw: string | null | undefined): ComposerDraft | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { text?: unknown; files?: unknown };
+    const text = typeof v.text === "string" ? v.text : "";
+    const files = (Array.isArray(v.files) ? v.files : []).flatMap((f) => {
+      const { url, kind } = (f ?? {}) as { url?: unknown; kind?: unknown };
+      return typeof url === "string" && /^(\/|https?:)/.test(url) && KINDS.includes(kind as MediaKind) ? [{ url, kind: kind as MediaKind }] : [];
+    });
+    const d = { text, files };
+    return emptyDraft(d) ? null : d;
+  } catch {
+    return null;
+  }
+}
+
+export function readComposerDraft(scope: string): ComposerDraft | null {
+  try {
+    return parseComposerDraft(store()?.getItem(composerDraftKey(scope)));
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the draft for this box (an empty one is taken out). Never throws: a full or blocked storage keeps nothing. */
+export function saveComposerDraft(scope: string, d: ComposerDraft): void {
+  try {
+    const s = store();
+    if (!s) return;
+    if (emptyDraft(d)) s.removeItem(composerDraftKey(scope));
+    else s.setItem(composerDraftKey(scope), JSON.stringify({ text: d.text, files: d.files }));
+  } catch {}
+}
+
+export function clearComposerDraft(scope: string): void {
+  try {
+    store()?.removeItem(composerDraftKey(scope));
+  } catch {}
+}
+
+/**
+ * What a key press in a chat's message box does while one can change the last message:
+ * - Esc while changing it: stop changing it and empty the box;
+ * - Up in an empty box (no modifier keys): change the last message.
+ */
+export function editKey(
+  e: { key: string; shiftKey?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; isComposing?: boolean },
+  s: { editing: boolean; empty: boolean; canEditLast: boolean },
+): "cancel" | "edit-last" | null {
+  if (e.isComposing) return null;
+  if (e.key === "Escape" && s.editing) return "cancel";
+  if (e.key === "ArrowUp" && s.empty && !s.editing && s.canEditLast && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) return "edit-last";
+  return null;
+}

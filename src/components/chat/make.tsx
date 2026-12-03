@@ -28,21 +28,27 @@ export function MakeBox({ owner, guest }: { owner: boolean; guest: boolean }) {
   const [studio, setStudio] = useState<MakeStudio>("image");
   const [busy, setBusy] = useState(false);
 
-  const make = async (text: string) => {
-    if (!text.trim()) return;
+  /** False when nothing started (the words stay in the box). */
+  const make = async (text: string): Promise<boolean> => {
+    if (!text.trim()) return false;
     if (!owner) {
-      if (guest) return askToSignUp("run");
+      if (guest) {
+        askToSignUp("run");
+        return false;
+      }
       router.push(makeItHref({ studio, prompt: text }));
-      return;
+      return true;
     }
     setBusy(true);
     try {
       const t = await actions.start({ text, engine, autoApprove: false });
       if ((t as { note?: string }).note) toast((t as { note?: string }).note);
       router.push(`/chat/make?c=${t.id}`);
+      return true;
     } catch (e) {
       toastError(e);
       setBusy(false);
+      return false;
     }
   };
 
@@ -55,7 +61,9 @@ export function MakeBox({ owner, guest }: { owner: boolean; guest: boolean }) {
         busy={busy}
         disabled={busy}
         placeholder="Describe what to make: a three-shot watch ad, a product photo, a theme song…"
-        onSend={(text) => make(text)}
+        draftKey="chat-make"
+        // A guest's words stay in the box (and in this tab) through sign-up.
+        onSend={(text) => (guest && !owner ? (askToSignUp("run"), false) : make(text))}
         footer={
           owner ? (
             <span className="px-1 text-[12.5px] text-muted-foreground">Shows you the plan, then runs it</span>
