@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure, writeOpen } from "@/components/ui/disclosure";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,6 +34,7 @@ import {
 } from "@/lib/catalog/content-factory";
 import { GENRES, type EpisodeAspect, type FacelessGenre, type NarratorVoice, type PickerData } from "@/lib/catalog/faceless";
 import { starterShown, type StarterCardData, type StarterFill } from "@/lib/starters/types";
+import { contentFactoryChanged } from "@/lib/studio-advanced";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { ApiError, discardDraft, useCreateSeries, useGenerateSeries, useRereadSeries, useSeries, useSeriesEstimate, useSeriesList, useUpdateSeries, type SeriesAsk } from "./hooks";
@@ -41,6 +43,7 @@ import { BriefCard, ClaudeDialog, PresetGrid, ReferenceCard, SeriesPriceLine } f
 /** The clip being read stays in the composer across reloads (this browser only). */
 const DRAFT_KEY = "fuobe.content-factory.draft";
 const DEFAULT_PRESET = "what-if";
+const ADVANCED = "content-factory.advanced";
 
 const readDraft = () => {
   try {
@@ -86,6 +89,8 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
   const [aspect, setAspect] = useState<EpisodeAspect>("9:16");
   const [voice, setVoice] = useState<NarratorVoice | undefined>(undefined);
   const [review, setReview] = useState(false);
+  // The genre and animation the brief brought: Advanced counts a change from these.
+  const [look, setLook] = useState<{ genre: FacelessGenre; animation: AnimationStyleId }>({ genre: "storytelling", animation: "fully-animated" });
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState<{ message: string; upload: boolean } | null>(null);
@@ -136,6 +141,7 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
     setAnimation(brief.animation);
     setAspect(brief.aspect);
     if (!view && preset) setGenre(preset.genre);
+    setLook((l) => ({ animation: brief.animation, genre: !view && preset ? preset.genre : l.genre }));
   }
 
   // The examples under the prompt rotate while it's empty.
@@ -241,6 +247,17 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
   };
 
   const busy = create.isPending || generate.isPending;
+  const changed = contentFactoryChanged({ genre, animation, episodes, voice, review, mode }, look);
+  // The open engine clones the narrator's voice: one has to be picked, and the narrator sits under Advanced.
+  const needsNarrator = mode === "here" && engine === "open" && voice?.kind !== "sample";
+  const showNarrator = () => {
+    writeOpen(ADVANCED, true);
+    requestAnimationFrame(() => {
+      const chip = document.getElementById(ids.voice)?.querySelector<HTMLElement>("button");
+      chip?.scrollIntoView({ block: "center", behavior: "smooth" });
+      chip?.focus({ preventScroll: true });
+    });
+  };
   const est = estimate.data;
 
   return (
@@ -258,22 +275,8 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
           <p className="mx-auto mt-2 max-w-[600px] text-body text-muted-foreground">Show it a reference, say what to make, and get a whole series: script, narrator, pictures, motion, music and captions that follow the same pacing and look.</p>
 
           <div className="mt-7 rounded-[20px] border bg-background p-3 text-left shadow-soft transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-4 focus-within:ring-brand-faint sm:rounded-composer sm:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Segmented
-                label="Generate with"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { value: "here", label: "Generate here", hint: "Fuobe makes the episodes now" },
-                  // Handing the brief to Claude Code needs Fuobe's own MCP server: the owner's.
-                  ...(!owner ? [] : [{ value: "claude" as const, label: "Generate in Claude", hint: "Copy a prompt for Claude Code with Fuobe's MCP server" }]),
-                ]}
-              />
-              <span className="text-[12px] text-muted-foreground">{mode === "claude" ? "Claude writes them and runs Fuobe over MCP" : engine === "open" ? "Makes the episodes now, on your ComfyUI" : "Makes the episodes now, with your providers"}</span>
-            </div>
-
             {/* The reference: the brief every episode follows */}
-            <div className="mt-3 space-y-2">
+            <div className="space-y-2">
               {view?.reference ? (
                 <ReferenceCard
                   reference={view.reference}
@@ -393,36 +396,6 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-3">
-              <Select value={genre} onValueChange={(v) => setGenre(v as FacelessGenre)}>
-                <SelectTrigger aria-label="Genre" className={chipTrigger()}>
-                  <SelectValue>{GENRES.find((g) => g.id === genre)?.label}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {GENRES.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      <span className="flex flex-col">
-                        <span>{g.label}</span>
-                        <span className="text-[12px] text-muted-foreground">{g.hint}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={animation} onValueChange={(v) => setAnimation(v as AnimationStyleId)}>
-                <SelectTrigger aria-label="Animation style" className={chipTrigger()}>
-                  <SelectValue>{ANIMATION_STYLES.find((a) => a.id === animation)?.label}</SelectValue>
-                </SelectTrigger>
-                <SelectContent className="max-w-[min(92vw,380px)]">
-                  {ANIMATION_STYLES.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      <span className="flex flex-col whitespace-normal">
-                        <span>{a.label}</span>
-                        <span className="text-[12px] leading-snug text-muted-foreground">{engine === "open" ? a.openCopy : a.copy}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
               <Select value={String(length)} onValueChange={(v) => setLength(Number(v))}>
                 <SelectTrigger aria-label="Length of each episode" className={chipTrigger()}>
                   <SelectValue>{CF_LENGTHS.find((l) => l.value === length)?.label}</SelectValue>
@@ -435,17 +408,6 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
                   ))}
                 </SelectContent>
               </Select>
-              <div role="group" aria-label="Episodes" className="inline-flex h-8 items-center rounded-full bg-secondary">
-                <button type="button" onClick={() => setEpisodes((n) => Math.max(1, n - 1))} disabled={episodes <= 1} className="grid size-8 place-items-center rounded-full hover:bg-accent disabled:opacity-40" aria-label="Fewer episodes">
-                  <Minus className="size-3.5" />
-                </button>
-                <span className="min-w-[5.5rem] text-center text-[13px] font-medium tabular-nums" aria-live="polite">
-                  {episodes} episode{episodes === 1 ? "" : "s"}
-                </span>
-                <button type="button" onClick={() => setEpisodes((n) => Math.min(MAX_EPISODES, n + 1))} disabled={episodes >= MAX_EPISODES} className="grid size-8 place-items-center rounded-full hover:bg-accent disabled:opacity-40" aria-label="More episodes">
-                  <Plus className="size-3.5" />
-                </button>
-              </div>
               <Select value={aspect} onValueChange={(v) => setAspect(v as EpisodeAspect)}>
                 <SelectTrigger aria-label="Shape" className={chipTrigger()}>
                   <SelectValue>{aspect === "9:16" ? "9:16" : "16:9"}</SelectValue>
@@ -455,20 +417,91 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
                   <SelectItem value="16:9">Horizontal 16:9 · YouTube</SelectItem>
                 </SelectContent>
               </Select>
-              {mode === "here" && <NarratorChip engine={engine} voices={voices} value={voice ?? null} onChange={setVoice} />}
             </div>
+
+            <Disclosure
+              id={ADVANCED}
+              label="Advanced"
+              contents={["Genre", "animation", "episodes", ...(mode === "here" ? ["narrator", "review scripts"] : []), "Generate with"]}
+              changed={changed}
+              className="mt-2"
+              triggerClassName="px-1 text-[13px]"
+              contentClassName="space-y-3 pt-2"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Select value={genre} onValueChange={(v) => setGenre(v as FacelessGenre)}>
+                  <SelectTrigger aria-label="Genre" className={chipTrigger()}>
+                    <SelectValue>{GENRES.find((g) => g.id === genre)?.label}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {GENRES.map((g) => (
+                      <SelectItem key={g.id} value={g.id}>
+                        <span className="flex flex-col">
+                          <span>{g.label}</span>
+                          <span className="text-[12px] text-muted-foreground">{g.hint}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={animation} onValueChange={(v) => setAnimation(v as AnimationStyleId)}>
+                  <SelectTrigger aria-label="Animation style" className={chipTrigger()}>
+                    <SelectValue>{ANIMATION_STYLES.find((a) => a.id === animation)?.label}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="max-w-[min(92vw,380px)]">
+                    {ANIMATION_STYLES.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        <span className="flex flex-col whitespace-normal">
+                          <span>{a.label}</span>
+                          <span className="text-[12px] leading-snug text-muted-foreground">{engine === "open" ? a.openCopy : a.copy}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div role="group" aria-label="Episodes" className="inline-flex h-8 items-center rounded-full bg-secondary">
+                  <button type="button" onClick={() => setEpisodes((n) => Math.max(1, n - 1))} disabled={episodes <= 1} className="grid size-8 place-items-center rounded-full hover:bg-accent disabled:opacity-40" aria-label="Fewer episodes">
+                    <Minus className="size-3.5" />
+                  </button>
+                  <span className="min-w-[5.5rem] text-center text-[13px] font-medium tabular-nums" aria-live="polite">
+                    {episodes} episode{episodes === 1 ? "" : "s"}
+                  </span>
+                  <button type="button" onClick={() => setEpisodes((n) => Math.min(MAX_EPISODES, n + 1))} disabled={episodes >= MAX_EPISODES} className="grid size-8 place-items-center rounded-full hover:bg-accent disabled:opacity-40" aria-label="More episodes">
+                    <Plus className="size-3.5" />
+                  </button>
+                </div>
+                {mode === "here" && (
+                  <span id={ids.voice} className="contents">
+                    <NarratorChip engine={engine} voices={voices} value={voice ?? null} onChange={setVoice} />
+                  </span>
+                )}
+              </div>
+              {mode === "here" && (
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-muted-foreground">
+                  <Switch checked={review} onCheckedChange={setReview} aria-label="Review each script before it renders" />
+                  Review scripts first
+                </label>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Segmented
+                  label="Generate with"
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: "here", label: "Generate here", hint: "Fuobe makes the episodes now" },
+                    // Handing the brief to Claude Code needs Fuobe's own MCP server: the owner's.
+                    ...(!owner ? [] : [{ value: "claude" as const, label: "Generate in Claude", hint: "Copy a prompt for Claude Code with Fuobe's MCP server" }]),
+                  ]}
+                />
+                <span className="text-[12px] text-muted-foreground">{mode === "claude" ? "Claude writes them and runs Fuobe over MCP" : engine === "open" ? "Makes the episodes now, on your ComfyUI" : "Makes the episodes now, with your providers"}</span>
+              </div>
+            </Disclosure>
 
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
               {mode === "here" ? (
                 <SeriesPriceLine data={est} loading={estimate.isFetching} engine={engine} className="min-w-0 flex-1 basis-56" />
               ) : (
                 <p className="min-w-0 flex-1 basis-56 text-[12px] text-muted-foreground">Claude prices every episode and asks before it runs.</p>
-              )}
-              {mode === "here" && (
-                <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-muted-foreground">
-                  <Switch checked={review} onCheckedChange={setReview} aria-label="Review each script before it renders" />
-                  Review scripts first
-                </label>
               )}
               <Button onClick={() => void submit()} disabled={busy} className="ml-auto h-9 rounded-full px-4">
                 {busy ? <Loader2 className="animate-spin" /> : mode === "here" ? <ArrowRight /> : <Bot />}
@@ -478,6 +511,14 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
             {mode === "here" && est?.error && (
               <p role={tried ? "alert" : undefined} className={cn("mt-2 text-[12px]", tried ? "text-destructive" : "text-muted-foreground")}>
                 {est.error}
+                {needsNarrator && (
+                  <>
+                    {" "}
+                    <button type="button" onClick={showNarrator} className="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+                      Choose the narrator
+                    </button>
+                  </>
+                )}
               </p>
             )}
             {blocker && prompt.trim() && (
