@@ -11,6 +11,7 @@ import {
   keepListening,
   longestRunning,
   notificationText,
+  readyCue,
   runningJobs,
   seedWatch,
   SETTLE_MS,
@@ -23,7 +24,9 @@ import {
   type FinishedJob,
   type WatchState,
 } from "@/lib/job-watch";
+import { clearFaviconDot, showFaviconDot } from "@/lib/favicon-dot";
 import { notificationPermission, notificationsEnabled, useNotificationPrefs } from "@/lib/notification-prefs";
+import { claimCue, playChime, primeChimeOnGesture, readyCueOn, touchDevice, useReadyCue, vibrateReady } from "@/lib/ready-cue";
 import { failedRunHref, studioHrefFor } from "@/lib/run-trouble";
 
 /**
@@ -79,6 +82,17 @@ export function JobNotifications() {
       document.title = titleWithCount(document.title, 0);
     };
   }, [count, ready]);
+  // The tab's icon gets a dot while a result is ready and the tab is hidden (again on icons a page change puts back).
+  useEffect(() => {
+    if (!ready) return;
+    void showFaviconDot();
+    const observer = new MutationObserver(() => void showFaviconDot());
+    observer.observe(document.head, { childList: true });
+    return () => {
+      observer.disconnect();
+      clearFaviconDot();
+    };
+  }, [ready]);
   // Seen once the tab is shown again.
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && setReady(0);
@@ -156,10 +170,26 @@ export function JobNotifications() {
     [open, toastJob],
   );
 
+  // Sound and vibrate when a run is ready (Settings → Preferences): the browser lets sound start only after a tap or
+  // key press on the page, so the first one wakes it.
+  const cueOn = useReadyCue();
+  useEffect(() => (cueOn ? primeChimeOnGesture() : undefined), [cueOn]);
+  /** The chime (and a buzz on a phone on screen) in the one tab that tells of a ready job. */
+  const cue = useCallback(async (job: FinishedJob, visible: boolean) => {
+    if (!readyCueOn() || job.outcome !== "ready") return;
+    const leader = leadsStream();
+    const otherVisible = !visible && leader ? await anotherTabVisible() : false;
+    const c = readyCue({ enabled: readyCueOn(), outcome: job.outcome, visible, leader, otherVisible, touch: touchDevice() });
+    if (!(c.sound || c.vibrate) || !claimCue(job.key)) return;
+    if (c.sound) void playChime();
+    if (c.vibrate) vibrateReady();
+  }, []);
+
   /** A finished job: on screen, a toast unless this page shows it already; hidden, the title's "(1 ready)" and a notification. */
   const announce = useCallback(
     (job: FinishedJob) => {
       const visible = document.visibilityState === "visible";
+      void cue(job, visible);
       if (!visible) {
         if (job.outcome === "ready") setReady((n) => n + 1);
         void notify(job);
@@ -167,7 +197,7 @@ export function JobNotifications() {
       }
       if (shouldToast({ visible, pathname: window.location.pathname, studioHref: studioHrefFor(job.generation), startedOn: job.startedOn })) toastJob(job);
     },
-    [notify, toastJob],
+    [cue, notify, toastJob],
   );
 
   const check = useCallback(() => {
@@ -219,10 +249,10 @@ export function JobNotifications() {
     return () => clearInterval(t);
   }, [busy, check]);
 
-  // Hidden for a while, a tab lets go of the stream; with notifications on it keeps listening until
+  // Hidden for a while, a tab lets go of the stream; with notifications (or the ready sound) on it keeps listening until
   // every job it watches has had its notification (one that just finished is still settling).
   useEffect(() => {
-    keepStreamWhileHidden(() => keepListening({ enabled: notificationsEnabled(), watched: watch.current, notifying: notifying.current }));
+    keepStreamWhileHidden(() => keepListening({ enabled: notificationsEnabled() || readyCueOn(), watched: watch.current, notifying: notifying.current }));
     return () => keepStreamWhileHidden(null);
   }, []);
 

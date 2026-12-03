@@ -187,6 +187,18 @@ export function shouldNotify(s: { enabled: boolean; permission: NotificationPerm
   return s.enabled && s.permission === "granted" && s.leader && s.hidden && !s.otherVisible;
 }
 
+/**
+ * The sound and buzz for a finished job ("Sound and vibrate when a run is ready"): only a ready one, and only in the tab
+ * that tells of it. On screen, that is this tab (its toast or its page); a touch screen buzzes too. Hidden, it is the
+ * stream's leader when no other Fuobe tab is on screen (the tab that sends the system notification); a hidden page
+ * never buzzes.
+ */
+export function readyCue(s: { enabled: boolean; outcome: FinishedJob["outcome"]; visible: boolean; leader: boolean; otherVisible: boolean; touch: boolean }): { sound: boolean; vibrate: boolean } {
+  if (!s.enabled || s.outcome !== "ready") return { sound: false, vibrate: false };
+  if (s.visible) return { sound: true, vibrate: s.touch };
+  return { sound: s.leader && !s.otherVisible, vibrate: false };
+}
+
 /** Whether to offer notifications now: once, while a job has been running a while, if the browser can still ask. */
 export function shouldOffer(s: { permission: NotificationPermission | "unsupported"; enabled: boolean; asked: boolean; visible: boolean; runningFor: number }): boolean {
   return s.permission !== "unsupported" && s.permission !== "denied" && !s.asked && !(s.enabled && s.permission === "granted") && s.visible && s.runningFor >= OFFER_AFTER_MS;

@@ -501,7 +501,7 @@ const ACCOUNT_SETTINGS: NavEntry[] = [
   { id: "account", href: "/settings#account", label: "Account", what: "Email, sign out, delete", kind: "settings", goals: [], keywords: "email sign out delete account", icon: "UserRound", visibility: ACCOUNT },
 ];
 
-/** Everyone's own preferences (theme, notifications, Pause previews): kept in their browser. */
+/** Everyone's own preferences (theme, notifications, the ready sound, Pause previews): kept in their browser. */
 const PREFERENCES: NavEntry = {
   id: "setting-preferences",
   href: "/settings#preferences",
@@ -509,7 +509,7 @@ const PREFERENCES: NavEntry = {
   what: "Theme, notifications and previews",
   kind: "settings",
   goals: [],
-  keywords: "notifications browser done alerts theme dark light system appearance pause previews autoplay",
+  keywords: "notifications browser done alerts sound chime vibrate ready theme dark light system appearance pause previews autoplay",
   icon: "SlidersHorizontal",
 };
 

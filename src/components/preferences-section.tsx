@@ -12,6 +12,7 @@ import { useHashAnchor } from "@/components/use-hash-anchor";
 import { useHydrated } from "@/lib/api";
 import { useNotificationPrefs } from "@/lib/notification-prefs";
 import { preferencesSummary } from "@/lib/settings-summary";
+import { playChime, setReadyCueOn, touchDevice, useReadyCue, vibrateReady } from "@/lib/ready-cue";
 import { cn } from "@/lib/utils";
 
 /** The theme choices, in the order they show. */
@@ -73,10 +74,37 @@ function PreviewsChoice() {
   );
 }
 
+/** The switch's words. */
+export const READY_CUE_LABEL = "Sound and vibrate when a run is ready";
+
+function ReadyCueChoice() {
+  const id = useId();
+  const on = useReadyCue();
+  return (
+    <div className="flex items-center gap-3">
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+        <span className="block text-[13px] font-medium">{READY_CUE_LABEL}</span>
+        <span className="block text-[12px] leading-snug text-muted-foreground">A soft chime when a run finishes, in one Fuobe tab, and a short buzz on a phone.</span>
+      </label>
+      <Switch
+        id={id}
+        checked={on}
+        onCheckedChange={(v) => {
+          setReadyCueOn(v);
+          // Turned on: a taste of it, right away.
+          if (!v) return;
+          void playChime();
+          if (touchDevice()) vibrateReady();
+        }}
+      />
+    </div>
+  );
+}
+
 /**
- * Settings → Preferences, for everyone (a guest, an account and the owner): the theme, browser notifications and
- * Pause previews. All of it is kept in this browser; nothing is sent to the server. `fold`: the owner's settings form,
- * where it folds like the sections around it.
+ * Settings → Preferences, for everyone (a guest, an account and the owner): the theme, browser notifications, the
+ * ready sound and Pause previews. All of it is kept in this browser; nothing is sent to the server. `fold`: the owner's
+ * settings form, where it folds like the sections around it.
  */
 export function PreferencesSection({ fold }: { fold?: boolean }) {
   const hydrated = useHydrated();
@@ -93,6 +121,7 @@ export function PreferencesSection({ fold }: { fold?: boolean }) {
         <p className={subHeading}>Notifications</p>
         <NotificationSettings />
       </div>
+      <ReadyCueChoice />
       <PreviewsChoice />
     </div>
   ) : (
