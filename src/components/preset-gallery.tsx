@@ -18,7 +18,7 @@ import { usePoolRules, useTryFree } from "@/hooks/use-pool-rules";
 import { presetOwnSetup } from "@/lib/pool-rules";
 import { OwnSetupChip } from "@/components/own-setup";
 import type { OwnSetup } from "@/lib/own-setup";
-import { useEngineMode, useStatus, useViewer } from "@/lib/api";
+import { useEngineMode, useHydrated, useStatus, useViewer } from "@/lib/api";
 import { categoryFrom, skippedInAll } from "@/lib/gallery-category";
 import { matchesSearch, previewFlip, readMoreTap, searchText, TAP_TO_READ, type PresetCardData } from "@/lib/preset-cards";
 import { cn } from "@/lib/utils";
@@ -441,12 +441,17 @@ export function PresetGallery({
     to?.focus();
   }, [list, view]);
   const listsScript = useMemo(() => galleryListsScript(presets.map((p) => p.id)), [presets]);
+  // What the top bar may have fetched already is read once hydrated: the page hydrates as the server drew it (none known).
+  const hydrated = useHydrated();
   // One fetch of the viewer's chips (the GPU pre-flight); each card gets one string.
-  const badges = useGpuBadges().data;
-  const viewer = useViewer().data;
+  const badgesData = useGpuBadges().data;
+  const viewerData = useViewer().data;
+  const statusData = useStatus().data;
+  const badges = hydrated ? badgesData : undefined;
+  const viewer = hydrated ? viewerData : undefined;
   const visitor = !!viewer && viewer.publicSignup && !viewer.owner;
   // Hosted runs: everything here runs without a GPU of one's own, so there is no "Connect your GPU to see" line.
-  const hosted = !!useStatus().data?.viewer?.hosted;
+  const hosted = hydrated && !!statusData?.viewer?.hosted;
 
   return (
     // The script below sets data-recents / data-favs before hydration.

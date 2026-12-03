@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { fadeInOnLoad, MOTION, newPlace, reducedMotion, revealOnScroll, tabRowOf } from "@/lib/ui-motion";
+import { EASE, fadeInOnLoad, MOTION, newPlace, reducedMotion, revealOnScroll, tabRowOf } from "@/lib/ui-motion";
 
 /** What a loading placeholder looks like in the page (route skeletons say aria-busy; the Skeleton primitive has its slot). */
 const SKELETON = '[aria-busy="true"], [data-slot="skeleton"], .animate-skeleton';
@@ -29,6 +29,20 @@ function isSkeleton(n: Node): boolean {
 function eachImage(n: Node, fn: (img: HTMLImageElement) => void) {
   if (n instanceof HTMLImageElement) fn(n);
   else if (n instanceof Element) n.querySelectorAll("img").forEach(fn);
+}
+
+/**
+ * Whether React has taken this node over (rendered or hydrated it: React keeps its fiber on the node). Server HTML that
+ * streams in on the first load isn't hydrated yet: an attribute written on it now would differ from what React
+ * hydrates, so it shows as the server drew it, like the first screen.
+ */
+function hydratedNode(n: Node): boolean {
+  return Object.keys(n).some((k) => k.startsWith("__reactFiber$"));
+}
+
+/** Content that replaces its skeleton rises in (motion-rise in motion.css), without touching its attributes. */
+function riseIn(n: HTMLElement) {
+  n.animate?.([{ opacity: 0, translate: "0 4px" }, {}], { duration: MOTION.base, easing: EASE.enter, fill: "backwards" });
 }
 
 /**
@@ -169,17 +183,20 @@ export function PageMotion() {
       }
       for (const r of records) {
         for (const n of r.addedNodes) {
-          eachImage(n, (img) => fadeInOnLoad(img, { offScreenOnly: !!p }));
+          const hydrated = hydratedNode(n);
+          if (hydrated) eachImage(n, (img) => fadeInOnLoad(img, { offScreenOnly: !!p }));
           if (n instanceof Element && (n.matches("[data-reveal]") || n.querySelector("[data-reveal]"))) scanReveals();
           if (p || !swapped.has(r.target) || !(n instanceof HTMLElement) || isSkeleton(n)) continue;
           if (n.closest(OWN_MOTION) || n.querySelector(OWN_MOTION)) continue;
-          n.dataset.motionReveal = "";
-          const done = (e: AnimationEvent) => {
-            if (e.target !== n) return;
-            n.removeEventListener("animationend", done);
-            delete n.dataset.motionReveal;
-          };
-          n.addEventListener("animationend", done);
+          if (hydrated) {
+            n.dataset.motionReveal = "";
+            const done = (e: AnimationEvent) => {
+              if (e.target !== n) return;
+              n.removeEventListener("animationend", done);
+              delete n.dataset.motionReveal;
+            };
+            n.addEventListener("animationend", done);
+          } else riseIn(n);
         }
       }
     });
