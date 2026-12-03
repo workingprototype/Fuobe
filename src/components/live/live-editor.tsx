@@ -26,6 +26,8 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { plainErrorMessage } from "@/lib/network-error";
+import { responseError, toastError } from "@/lib/refusals";
 import { CompareSlider } from "@/components/studio/compare-slider";
 import { SketchEditor, type SketchResult } from "@/components/studio/sketch-editor";
 import { Button } from "@/components/ui/button";
@@ -168,6 +170,10 @@ function trace(row: { slot: string; seq: number; sent: number; got: number; ms?:
   const t = (window as unknown as { __fuobeLiveTrace?: unknown[] }).__fuobeLiveTrace;
   if (Array.isArray(t) && t.length < 5000) t.push(row);
 }
+
+/** A picture that couldn't be added, or a save that didn't reach the Library, with no words of its own. */
+const ADD_WORDS = "We couldn't add the picture. Try again in a moment.";
+const SAVE_WORDS = "We couldn't save it to your Library. Try again in a moment.";
 
 export function LiveEditor(props: LiveEditorProps) {
   const { transport, variant } = props;
@@ -349,7 +355,7 @@ export function LiveEditor(props: LiveEditorProps) {
           setAspect(aspectOf(st.w, st.h));
         }
       } catch (e) {
-        toast.error((e as Error).message);
+        toastError(e, ADD_WORDS);
       } finally {
         if (alive) setBusy(null);
       }
@@ -437,7 +443,7 @@ export function LiveEditor(props: LiveEditorProps) {
     if (code === "missing-nodes") return setPhase({ s: "setup", facts: { ...(facts ?? { highvram: null, missing: [] }), nodes: 0 } });
     if (code === "offline" || code === "stopped") return;
     if (code === "session") return setPhase({ s: "error", message: "This live session ended. Reload the page to go on.", code });
-    toast.error(error);
+    toast.error(plainErrorMessage(error, "That change didn't come through. Try again in a moment."));
   };
 
   /**
@@ -756,7 +762,7 @@ export function LiveEditor(props: LiveEditorProps) {
           toast.message(compose ? "Press and hold the picture to see it before the words" : "Press and hold the picture to see the step before", { description: "The … menu compares with the original too." });
         }
       } catch (e) {
-        toast.error((e as Error).message);
+        toastError(e, "We couldn't keep this picture. Try again in a moment.");
       } finally {
         keepingRef.current = false;
         setKeeping(false);
@@ -883,7 +889,7 @@ export function LiveEditor(props: LiveEditorProps) {
           window.history.replaceState(null, "", u);
         }
       } catch (e) {
-        toast.error((e as Error).message);
+        toastError(e, ADD_WORDS);
       } finally {
         setBusy(null);
       }
@@ -912,7 +918,7 @@ export function LiveEditor(props: LiveEditorProps) {
       if (mirrorRef.current) mirrorOnNewBase();
       else if (normalize(textRef.current)) render("live", textRef.current, { urgent: true });
     } catch (e) {
-      toast.error((e as Error).message);
+      toastError(e, "We couldn't use that brush stroke. Try again in a moment.");
     }
   };
 
@@ -964,7 +970,7 @@ export function LiveEditor(props: LiveEditorProps) {
       if (m && !m.url) toast.error("Your files are full, so this picture can't be handed on. Download it instead.");
       return m?.url ?? null;
     } catch (e) {
-      toast.error((e as Error).message);
+      toastError(e, "We couldn't hand this picture on. Try again in a moment.");
       return null;
     } finally {
       keepingRef.current = false;
@@ -983,13 +989,18 @@ export function LiveEditor(props: LiveEditorProps) {
     const url = await handOn();
     if (!url) return open ? undefined : toast.error("Make a change first");
     const steps = [...s.path().filter((x) => x.text).map((x) => ({ text: x.text, seed: x.seed })), ...(open ? [{ text: open, seed: seedNow }] : [])];
-    const res = await fetch("/api/live/save", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ master: url, ...(s.original?.master.url && s.original.parent === null && s.original.text === "" && { original: s.original.master.url }), steps, ...(props.from && { from: props.from }) }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/live/save", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ master: url, ...(s.original?.master.url && s.original.parent === null && s.original.text === "" && { original: s.original.master.url }), steps, ...(props.from && { from: props.from }) }),
+      });
+    } catch (e) {
+      return toastError(e, SAVE_WORDS);
+    }
     if (res.ok) toast.success("Saved to your Library");
-    else toast.error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't save");
+    else toastError(responseError(res, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? SAVE_WORDS), SAVE_WORDS);
   };
 
   const canKeep = !!normalize(text) && phase.s === "ready" && !keeping && !mirror;

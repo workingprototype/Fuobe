@@ -29,6 +29,26 @@ const GONE_CHECK_MS = 4000;
 /** Staged pictures whose bytes this tab keeps in memory (older ones are read again from their file). */
 const COPIES_KEPT = 6;
 
+/**
+ * What a person reads when Live edit's server or ComfyUI answered with an error and no words of its own: plain words, no
+ * status codes. A picture too big to take (413) says so.
+ */
+export function liveFailWords(what: "start" | "add" | "render" | "comfy-add" | "comfy-render", status: number): string {
+  if (status === 413 && (what === "add" || what === "comfy-add")) return "This picture is too big to add. Try a smaller one.";
+  switch (what) {
+    case "start":
+      return "Live edit didn't start. Reload the page to try again.";
+    case "add":
+      return "We couldn't add the picture. Try again in a moment.";
+    case "render":
+      return "That change didn't come through. Try again in a moment.";
+    case "comfy-add":
+      return "ComfyUI didn't take the picture. Try again in a moment.";
+    case "comfy-render":
+      return "ComfyUI didn't take this change. Try again in a moment.";
+  }
+}
+
 export interface RenderReq {
   seq: number;
   slot: Slot;
@@ -146,7 +166,7 @@ export class ServerTransport implements LiveTransport {
   async open(): Promise<OpenResult> {
     const res = await fetch("/api/live/session", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     const j = (await res.json().catch(() => ({}))) as { sessionId?: string; mode?: "server" | "link"; seed?: number; nodes?: { version?: number; outdated?: boolean }; highvram?: boolean | null; missing?: string[]; error?: string; code?: string };
-    if (!res.ok || !j.sessionId) return { ok: false, error: j.error ?? `Live edit didn't start (${res.status})`, code: j.code };
+    if (!res.ok || !j.sessionId) return { ok: false, error: j.error ?? liveFailWords("start", res.status), code: j.code };
     if (this.closed) {
       this.end(j.sessionId);
       return { ok: false, error: "Closed", code: "closed" };
@@ -188,14 +208,14 @@ export class ServerTransport implements LiveTransport {
   async stageFile(url: string): Promise<StagedPicture> {
     const res = await fetch("/api/live/inputs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId: this.sessionId, file: url }) });
     const j = (await res.json().catch(() => ({}))) as { name?: string; width?: number; height?: number; sha256?: string; error?: string };
-    if (!res.ok || !j.name) throw new Error(j.error ?? `Couldn't add the picture (${res.status})`);
+    if (!res.ok || !j.name) throw new Error(j.error ?? liveFailWords("add", res.status));
     return { name: j.name, w: j.width ?? 0, h: j.height ?? 0, sha256: j.sha256 ?? "" };
   }
 
   async stageBytes(bytes: Uint8Array): Promise<StagedPicture> {
     const res = await fetch("/api/live/inputs", { method: "POST", headers: { "content-type": "image/png", "x-live-session": this.sessionId }, body: bytes as BodyInit });
     const j = (await res.json().catch(() => ({}))) as { name?: string; width?: number; height?: number; sha256?: string; error?: string };
-    if (!res.ok || !j.name) throw new Error(j.error ?? `Couldn't add the picture (${res.status})`);
+    if (!res.ok || !j.name) throw new Error(j.error ?? liveFailWords("add", res.status));
     return { name: j.name, w: j.width ?? 0, h: j.height ?? 0, sha256: j.sha256 ?? "" };
   }
 
@@ -214,7 +234,7 @@ export class ServerTransport implements LiveTransport {
       }
       if (!res.ok || !res.body) {
         const j = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-        return { ok: false, error: j.error ?? `The render failed (${res.status})`, code: j.code ?? (res.status === 410 ? "session" : undefined) };
+        return { ok: false, error: j.error ?? liveFailWords("render", res.status), code: j.code ?? (res.status === 410 ? "session" : undefined) };
       }
       const reader = res.body.getReader();
       const fr = new FrameReader();
@@ -432,7 +452,7 @@ export class ChannelTransport implements LiveTransport {
     form.append("type", "input");
     form.append("overwrite", "true");
     const res = await loopbackFetch(`${this.base}/upload/image`, { method: "POST", body: form });
-    if (!res.ok) throw fail(`ComfyUI refused the picture (${res.status})`, "failed");
+    if (!res.ok) throw fail(liveFailWords("comfy-add", res.status), "failed");
   }
 
   private async stage(bytes: Uint8Array, reread?: () => Promise<Uint8Array | null>): Promise<StagedPicture> {
@@ -628,7 +648,7 @@ export class ChannelTransport implements LiveTransport {
         const res = await this.post("/prompt", { prompt: graph, prompt_id: id, client_id: this.clientId, front: true });
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as { error?: { type?: string; message?: string } };
-          this.waiters.get(id)?.reject(body.error?.type === "missing_node_type" ? fail("Fuobe's live nodes aren't installed in ComfyUI", "missing-nodes") : fail(body.error?.message ?? `ComfyUI answered ${res.status}`, "failed"));
+          this.waiters.get(id)?.reject(body.error?.type === "missing_node_type" ? fail("Fuobe's live nodes aren't installed in ComfyUI", "missing-nodes") : fail(body.error?.message ?? liveFailWords("comfy-render", res.status), "failed"));
         } else job.onEvent({ type: "queued", pos: this.status.queue });
       } catch {
         this.waiters.get(id)?.reject(fail("Can't reach ComfyUI", "offline"));
