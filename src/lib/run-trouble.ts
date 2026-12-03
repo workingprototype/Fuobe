@@ -46,6 +46,11 @@ export function reuseHrefFor(g: Pick<Generation, "id" | "feature" | "kind" | "op
   return null;
 }
 
+/** A failed run's Open (its toast): its studio with the run loaded where that studio reads it, else the Library's list. */
+export function failedRunHref(g: Pick<Generation, "id" | "feature" | "kind" | "op">): string {
+  return reuseHrefFor(g) ?? "/library";
+}
+
 /** "Send a smaller copy": the run's file made smaller on the server; the run's request comes back with it, and the words to say. */
 export async function smallerCopyRequest(g: Pick<Generation, "id">): Promise<{ request: Generation["request"]; note: string }> {
   const res = await fetch(`/api/generations/${encodeURIComponent(g.id)}/smaller`, { method: "POST" });

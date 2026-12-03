@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { anotherTabVisible, keepStreamWhileHidden, leadsStream, useGenerationEvents, useRunningGenerations } from "@/lib/api";
@@ -23,7 +23,7 @@ import {
   type WatchState,
 } from "@/lib/job-watch";
 import { notificationPermission, notificationsEnabled, useNotificationPrefs } from "@/lib/notification-prefs";
-import { reuseHref, studioHrefFor } from "@/lib/run-trouble";
+import { failedRunHref, studioHrefFor } from "@/lib/run-trouble";
 
 /** The result viewer is its own chunk: it loads when a notification is clicked. */
 const Viewer = dynamic(() => import("@/components/studio/viewer").then((m) => m.Viewer));
@@ -42,6 +42,13 @@ export function JobNotifications() {
   const running = useRunningGenerations();
   const prefs = useNotificationPrefs();
   const [shown, setShown] = useState<Generation | null>(null);
+  // The viewer opened from a toast belongs to the page it opened on: another page closes it.
+  const pathname = usePathname();
+  const [shownOn, setShownOn] = useState(pathname);
+  if (shownOn !== pathname) {
+    setShownOn(pathname);
+    if (shown) setShown(null);
+  }
   const watch = useRef<WatchState>({});
   const latest = useRef(prefs);
   useEffect(() => {
@@ -73,11 +80,11 @@ export function JobNotifications() {
   }, []);
 
   // ---- finished jobs → a toast on screen, or a notification (leader tab, nobody looking)
-  /** A result opens in the viewer; a failed run opens in its studio, loaded, where its card says why. */
+  /** A result opens in the viewer; a failed run opens in its studio, loaded, where its card says why (else the Library). */
   const open = useCallback(
     async (job: FinishedJob) => {
       if (job.outcome === "failed") {
-        router.push(reuseHref(job.generation));
+        router.push(failedRunHref(job.generation));
         return;
       }
       try {
@@ -189,9 +196,14 @@ export function JobNotifications() {
     if (watch.current !== before && Object.values(watch.current).some((j) => j.quietSince != null && before[j.key]?.quietSince == null)) setTimeout(check, SETTLE_MS + 100);
   });
 
-  // Jobs already running when the page opened are watched too.
+  // Jobs already running when the page opened are watched too; one added to the list later (a run started here lands in
+  // it before its stream event does) was started on the page on screen.
+  const seeded = useRef(false);
   useEffect(() => {
-    if (running.data) watch.current = seedWatch(watch.current, running.data, Date.now());
+    if (!running.data) return;
+    const at = seeded.current && document.visibilityState === "visible" ? window.location.pathname : null;
+    seeded.current = true;
+    watch.current = seedWatch(watch.current, running.data, Date.now(), at);
   }, [running.data]);
 
   // While something runs: settle checks and the offer, every couple of seconds.
@@ -209,5 +221,6 @@ export function JobNotifications() {
     return () => keepStreamWhileHidden(null);
   }, []);
 
+  // Any close (asked, or a hand-off link followed from it) ends it: this frame stays on every page.
   return shown ? <Viewer generation={shown} index={0} onClose={() => setShown(null)} /> : null;
 }

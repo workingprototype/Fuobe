@@ -89,10 +89,13 @@ function forget(state: WatchState, id: string): WatchState {
   return next;
 }
 
-/** Start watching what's already running (the list loaded when the page opened). */
-export function seedWatch(state: WatchState, running: Generation[], now: number): WatchState {
+/**
+ * Start watching what's already running: the list loaded when the page opened, and runs added to it later (a run started
+ * here lands in it before its stream event does). `at`: the page on screen, for a run added after the page opened.
+ */
+export function seedWatch(state: WatchState, running: Generation[], now: number, at: string | null = null): WatchState {
   let next = state;
-  for (const g of running) if (isActive(g) && !(jobKey(g) in next && g.id in next[jobKey(g)].members)) next = upsert(next, g, now);
+  for (const g of running) if (isActive(g) && !(jobKey(g) in next && g.id in next[jobKey(g)].members)) next = upsert(next, g, now, at);
   return next;
 }
 

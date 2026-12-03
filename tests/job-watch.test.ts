@@ -220,6 +220,23 @@ describe("the in-app toast when a job finishes", () => {
     expect(hidden[h.id].startedOn).toBeUndefined();
   });
 
+  it("a run started on this page keeps that page when its own answer comes before its stream event", () => {
+    const g = gen();
+    // The page-load list: started before, no page.
+    let s = seedWatch({}, [], 0, null);
+    // The run's answer lands in the running list, then its stream event follows.
+    s = seedWatch(s, [g], 100, "/motions/orbit");
+    s = watchEvent(s, ev({ ...g, status: "running" }), 200, "/motions/orbit");
+    expect(s[g.id].startedOn).toBe("/motions/orbit");
+    s = watchEvent(s, ev({ ...g, status: "succeeded", outputs: [{ url: "/api/files/o.png", kind: "image" }] }), 1000, "/motions/orbit");
+    const done = dueJobs(s, 1000 + SETTLE_MS).done[0];
+    expect(done.startedOn).toBe("/motions/orbit");
+    expect(shouldToast({ visible: true, pathname: "/motions/orbit", studioHref: "/video", startedOn: done.startedOn })).toBe(false);
+    // Loaded with the page: no page.
+    const old = gen();
+    expect(seedWatch({}, [old], 0)[old.id].startedOn).toBeUndefined();
+  });
+
   it("knows a page and the pages under it", () => {
     expect(onPage("/video", "/video")).toBe(true);
     expect(onPage("/apps/headshot/123", "/apps/headshot")).toBe(true);
