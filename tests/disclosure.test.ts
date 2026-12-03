@@ -104,6 +104,19 @@ describe("the server-rendered part", () => {
     expect(changed).toContain("rounded-full bg-brand-text");
     expect(render()).not.toContain("bg-brand-text");
   });
+
+  it("heads a section: the button inside an h2, the name large and what is inside on its own line", () => {
+    const out = render({ heading: 2, label: "Paid API configuration", contents: "fal.ai key set · Automatic" });
+    expect(out).toMatch(/<h2 class="min-w-0"><button[^>]*aria-expanded="false"/);
+    expect(out).toContain('<span class="block text-[15px] font-semibold">Paid API configuration</span>');
+    expect(out).toMatch(/<span class="mt-0.5 block[^"]*">fal.ai key set · Automatic</span>/);
+    expect(out.replace(/<[^>]+>/g, "")).not.toContain("Paid API configuration ·");
+    const changed = render({ heading: 3, label: "Training", contents: "", changed: 1 });
+    expect(changed).toMatch(/<h3 class="min-w-0"><button/);
+    expect(changed.replace(/<[^>]+>/g, "")).toContain("Training1 changed");
+    // Without a heading, as before.
+    expect(render()).not.toMatch(/<h[23]/);
+  });
 });
 
 /** The elements the pre-paint script touches, as plain objects. */
@@ -123,7 +136,8 @@ function page(o: { state: "open" | "closed"; stored?: string; hash?: string; unt
   const trigger = el({ "data-state": o.state, "aria-expanded": String(o.state === "open") });
   const content = Object.assign(el({ "data-state": o.state, ...(o.state === "closed" ? { hidden: "" } : {}) }), { contains: (x: object) => inside.has(x) }, o.untilFound === false ? {} : { onbeforematch: null });
   const root = Object.assign(el({ "data-state": o.state }), {
-    querySelector: (sel: string) => (sel === ":scope>button" ? trigger : sel === ':scope>[data-slot="collapsible-content"]' ? content : null),
+    // The button is the part's own child, or its heading's (a section's part).
+    querySelector: (sel: string) => (sel === ":scope>button,:scope>h2>button,:scope>h3>button" ? trigger : sel === ':scope>[data-slot="collapsible-content"]' ? content : null),
   });
   const document = { currentScript: { parentElement: root }, getElementById: (id: string) => ids.get(id) ?? null };
   const localStorage = fakeStorage(o.stored === undefined ? {} : { [openKey("adv")]: o.stored });

@@ -76,7 +76,7 @@ export function disclosureLabel(label: string, contents?: string | readonly stri
  * is changed (it stays open).
  */
 export function disclosureScript(id: string, canClose: boolean): string {
-  return `(function(){try{var r=document.currentScript&&document.currentScript.parentElement;if(!r)return;var id=${JSON.stringify(id).replace(/</g, "\\u003c")};var v=localStorage.getItem(${JSON.stringify(OPEN_PREFIX)}+id);var t=r.querySelector(":scope>button"),c=r.querySelector(':scope>[data-slot="collapsible-content"]');if(!t||!c)return;var h="";try{h=decodeURIComponent(location.hash.slice(1))}catch(e){}var x=h&&document.getElementById(h);var o=h&&(h===id||(x&&c.contains(x)))||v==="1"?true:v==="0"&&${canClose ? "true" : "false"}?false:null;if(o===null)return;var s=o?"open":"closed";if(r.getAttribute("data-state")===s)return;r.setAttribute("data-state",s);t.setAttribute("data-state",s);t.setAttribute("aria-expanded",String(o));c.setAttribute("data-state",s);if(o)c.removeAttribute("hidden");else c.setAttribute("hidden","onbeforematch" in c?"until-found":"")}catch(e){}})()`;
+  return `(function(){try{var r=document.currentScript&&document.currentScript.parentElement;if(!r)return;var id=${JSON.stringify(id).replace(/</g, "\\u003c")};var v=localStorage.getItem(${JSON.stringify(OPEN_PREFIX)}+id);var t=r.querySelector(":scope>button,:scope>h2>button,:scope>h3>button"),c=r.querySelector(':scope>[data-slot="collapsible-content"]');if(!t||!c)return;var h="";try{h=decodeURIComponent(location.hash.slice(1))}catch(e){}var x=h&&document.getElementById(h);var o=h&&(h===id||(x&&c.contains(x)))||v==="1"?true:v==="0"&&${canClose ? "true" : "false"}?false:null;if(o===null)return;var s=o?"open":"closed";if(r.getAttribute("data-state")===s)return;r.setAttribute("data-state",s);t.setAttribute("data-state",s);t.setAttribute("aria-expanded",String(o));c.setAttribute("data-state",s);if(o)c.removeAttribute("hidden");else c.setAttribute("hidden","onbeforematch" in c?"until-found":"")}catch(e){}})()`;
 }
 
 export interface DisclosureProps {
@@ -92,6 +92,10 @@ export interface DisclosureProps {
   defaultOpen?: boolean;
   /** Before the words on the button. */
   icon?: ReactNode;
+  /** Heads a section: the button sits in an <h2> or <h3>, the label in a heading's size and what is inside on a line under it. */
+  heading?: 2 | 3;
+  /** The id of the section around it: an address ending in #<anchor> opens it too, and scrolls to the section. */
+  anchor?: string;
   onOpenChange?: (open: boolean) => void;
   className?: string;
   triggerClassName?: string;
@@ -100,7 +104,14 @@ export interface DisclosureProps {
   children: ReactNode;
 }
 
-export function Disclosure({ id, label, contents, changed = 0, defaultOpen = false, icon, onOpenChange, className, triggerClassName, contentClassName, children }: DisclosureProps) {
+/** The button alone, or inside the heading it is (a section's). */
+function wrapHeading(level: 2 | 3 | undefined, trigger: ReactNode): ReactNode {
+  if (level === 2) return <h2 className="min-w-0">{trigger}</h2>;
+  if (level === 3) return <h3 className="min-w-0">{trigger}</h3>;
+  return trigger;
+}
+
+export function Disclosure({ id, label, contents, changed = 0, defaultOpen = false, icon, heading, anchor, onOpenChange, className, triggerClassName, contentClassName, children }: DisclosureProps) {
   const stored = useStoredOpen(id);
   // Opened by itself (something changed inside, a link, find-in-page): until the person taps.
   const [forced, setForced] = useState(changed > 0);
@@ -121,13 +132,14 @@ export function Disclosure({ id, label, contents, changed = 0, defaultOpen = fal
     let frame = 0;
     const onHash = () => {
       const h = hashId(window.location.hash);
-      const target = h && h !== id ? document.getElementById(h) : null;
-      if (!h || (h !== id && !(target && el?.contains(target)))) return;
+      const mine = h === id || (!!anchor && h === anchor);
+      const target = h && !mine ? document.getElementById(h) : null;
+      if (!h || (!mine && !(target && el?.contains(target)))) return;
       setForced(true);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         stop?.();
-        const at = target ?? root.current;
+        const at = target ?? (h === anchor ? document.getElementById(anchor) : null) ?? root.current;
         stop = at ? keepInView(at) : undefined;
       });
     };
@@ -139,7 +151,7 @@ export function Disclosure({ id, label, contents, changed = 0, defaultOpen = fal
       cancelAnimationFrame(frame);
       stop?.();
     };
-  }, [id]);
+  }, [id, anchor]);
 
   // Closed: hidden="until-found" where the browser has it, so find-in-page reaches what is inside (React writes a
   // plain hidden; one the page's own script already set stays as it is).
@@ -161,22 +173,49 @@ export function Disclosure({ id, label, contents, changed = 0, defaultOpen = fal
       suppressHydrationWarning
       className={cn("min-w-0", className)}
     >
-      <CollapsibleTrigger
-        suppressHydrationWarning
-        className={cn(
-          "group/disclosure flex w-full min-w-0 items-center gap-1.5 rounded-md py-1 text-left text-[12px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11",
-          triggerClassName,
-        )}
-      >
-        {icon}
-        {/* The words wrap on a narrow screen (nothing inside goes unnamed), and "N changed" stays in one piece. */}
-        <span className="min-w-0 text-pretty">
-          {disclosureLabel(label, contents)}
-          {changed > 0 && <span className="whitespace-nowrap"> · {changed} changed</span>}
-        </span>
-        {changed > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-text" />}
-        <ChevronDown aria-hidden className="ml-auto size-3.5 shrink-0 transition-transform group-data-[state=open]/disclosure:rotate-180 motion-reduce:transition-none" />
-      </CollapsibleTrigger>
+      {wrapHeading(
+        heading,
+        <CollapsibleTrigger
+          suppressHydrationWarning
+          className={cn(
+            "group/disclosure flex w-full min-w-0 items-center gap-1.5 rounded-md py-1 text-left text-[12px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11",
+            heading && "gap-3 text-foreground hover:text-foreground",
+            triggerClassName,
+          )}
+        >
+          {icon}
+          {heading ? (
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">{label}</span>
+              {(disclosureLabel("", contents) || changed > 0) && (
+                <span className="mt-0.5 block text-[12.5px] font-normal text-pretty text-muted-foreground">
+                  {disclosureLabel("", contents)}
+                  {changed > 0 && (
+                    <span className="whitespace-nowrap">
+                      {disclosureLabel("", contents) ? " · " : ""}
+                      {changed} changed
+                    </span>
+                  )}
+                </span>
+              )}
+            </span>
+          ) : (
+            // The words wrap on a narrow screen (nothing inside goes unnamed), and "N changed" stays in one piece.
+            <span className="min-w-0 text-pretty">
+              {disclosureLabel(label, contents)}
+              {changed > 0 && <span className="whitespace-nowrap"> · {changed} changed</span>}
+            </span>
+          )}
+          {changed > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-text" />}
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              "ml-auto size-3.5 shrink-0 transition-transform group-data-[state=open]/disclosure:rotate-180 motion-reduce:transition-none",
+              heading && "size-4 text-muted-foreground",
+            )}
+          />
+        </CollapsibleTrigger>,
+      )}
       <CollapsibleContent ref={content} forceMount hidden={!open} suppressHydrationWarning>
         <div className={cn("pt-3", contentClassName)}>{children}</div>
       </CollapsibleContent>

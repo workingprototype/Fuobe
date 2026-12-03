@@ -366,10 +366,15 @@ function PublicSignup() {
   );
 }
 
+/** The password and API tokens as the server has them (the section's line reads them too). */
+export function useAuthStatus() {
+  return useQuery({ queryKey: ["auth"], queryFn: () => call<AuthStatus>("/api/auth/password", "GET") });
+}
+
 export function SecuritySettings() {
   const qc = useQueryClient();
   const router = useRouter();
-  const status = useQuery({ queryKey: ["auth"], queryFn: () => call<AuthStatus>("/api/auth/password", "GET") });
+  const status = useAuthStatus();
   // Admin tokens are revoked with the API tokens when everyone is signed out: the count includes the live ones.
   const admin = useQuery({ queryKey: ADMIN_TOKENS_KEY, queryFn: fetchAdminTokens, enabled: status.isSuccess });
   const liveAdmin = admin.data?.tokens.filter((t) => !isExpired(t)).length ?? 0;

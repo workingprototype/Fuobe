@@ -4,11 +4,14 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useId } from "react";
 import { NotificationSettings } from "@/components/notification-settings";
+import { SettingsSection } from "@/components/settings-section";
 import { setPreviewsPaused, usePreviewsPaused } from "@/components/preset-preview";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { useHashAnchor } from "@/components/use-hash-anchor";
 import { useHydrated } from "@/lib/api";
+import { useNotificationPrefs } from "@/lib/notification-prefs";
+import { preferencesSummary } from "@/lib/settings-summary";
 import { cn } from "@/lib/utils";
 
 /** The theme choices, in the order they show. */
@@ -72,13 +75,40 @@ function PreviewsChoice() {
 
 /**
  * Settings → Preferences, for everyone (a guest, an account and the owner): the theme, browser notifications and
- * Pause previews. All of it is kept in this browser; nothing is sent to the server.
+ * Pause previews. All of it is kept in this browser; nothing is sent to the server. `fold`: the owner's settings form,
+ * where it folds like the sections around it.
  */
-export function PreferencesSection() {
+export function PreferencesSection({ fold }: { fold?: boolean }) {
   const hydrated = useHydrated();
+  const { theme } = useTheme();
+  const notifications = useNotificationPrefs().enabled;
+  const paused = usePreviewsPaused();
   // Links to /settings#preferences, and the older /settings#notifications, land here once the section is drawn.
   useHashAnchor("preferences", hydrated);
   useHashAnchor("notifications", hydrated);
+  const controls = hydrated ? (
+    <div className="min-w-0 space-y-6">
+      <ThemeChoice />
+      <div id="notifications" className="scroll-mt-28 space-y-2 md:scroll-mt-20">
+        <p className={subHeading}>Notifications</p>
+        <NotificationSettings />
+      </div>
+      <PreviewsChoice />
+    </div>
+  ) : (
+    <div className="h-56" aria-hidden />
+  );
+  if (fold)
+    return (
+      <SettingsSection
+        id="preferences"
+        title="Preferences"
+        description="How Fuobe looks and lets you know when something is done. Saved in this browser."
+        summary={hydrated ? { text: preferencesSummary(themeChoice(theme), notifications, paused) } : undefined}
+      >
+        {controls}
+      </SettingsSection>
+    );
   return (
     <section
       id="preferences"
@@ -91,18 +121,7 @@ export function PreferencesSection() {
         </h2>
         <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">How Fuobe looks and lets you know when something is done. Saved in this browser.</p>
       </div>
-      {hydrated ? (
-        <div className="min-w-0 space-y-6">
-          <ThemeChoice />
-          <div id="notifications" className="scroll-mt-28 space-y-2 md:scroll-mt-20">
-            <p className={subHeading}>Notifications</p>
-            <NotificationSettings />
-          </div>
-          <PreviewsChoice />
-        </div>
-      ) : (
-        <div className="h-56" aria-hidden />
-      )}
+      {controls}
     </section>
   );
 }

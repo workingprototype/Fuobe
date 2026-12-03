@@ -14,9 +14,9 @@ const GROUPS = ["Sound", "Video", "Photos"] as const;
  * Settings → Uploads (the owner's): the fitting step's switches, grouped by kind of file. Each one saves at once
  * (PATCH /api/admin/site/uploads) and browsers pick it up when they next load the switches.
  */
-export function UploadSwitchesSettings() {
-  const qc = useQueryClient();
-  const q = useQuery({
+/** The switches as saved (the section's line reads them too). */
+export function useUploadSwitchesAdmin() {
+  return useQuery({
     queryKey: ADMIN_KEY,
     queryFn: async () => {
       const res = await fetch("/api/admin/site/uploads", { cache: "no-store" });
@@ -25,6 +25,11 @@ export function UploadSwitchesSettings() {
       return readUploadSwitches(body.switches);
     },
   });
+}
+
+export function UploadSwitchesSettings() {
+  const qc = useQueryClient();
+  const q = useUploadSwitchesAdmin();
   const save = useMutation({
     mutationFn: async (patch: Partial<UploadSwitches>) => {
       const res = await fetch("/api/admin/site/uploads", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });

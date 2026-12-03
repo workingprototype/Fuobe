@@ -77,3 +77,27 @@ export function useHashAnchor(id: string, ready: boolean): void {
     return el ? keepInView(el) : undefined;
   }, [id, ready]);
 }
+
+/**
+ * Goes to #id on the page that is open, as a plain link to it would: the parts that open on their address (Disclosure)
+ * hear it even when the address already ends in #id (the browser says nothing then), and the page scrolls to it.
+ */
+export function goToHash(id: string): void {
+  if (hashId(window.location.hash) !== id) {
+    window.location.hash = id;
+    return;
+  }
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  document.getElementById(id)?.scrollIntoView({ block: "start" });
+}
+
+/** The #id of `href` when it is on the page that is open (same path and query), else "". */
+export function samePageHash(href: string, here: Pick<Location, "href" | "pathname" | "search">): string {
+  let u: URL;
+  try {
+    u = new URL(href, here.href);
+  } catch {
+    return "";
+  }
+  return u.hash && u.pathname === here.pathname && u.search === here.search ? hashId(u.hash) : "";
+}

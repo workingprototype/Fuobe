@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CircleAlert, Cloud, Cpu, ExternalLink, Info, Layers, Link2, Loader2, RefreshCw, Scale } from "lucide-react";
+import { CheckCircle2, CircleAlert, Cloud, Cpu, ExternalLink, Info, Layers, Loader2, RefreshCw, Scale } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -17,7 +17,8 @@ import { PLACEHOLDER_SETTING, placeholdersOn } from "@/lib/demo-mode";
 import { AccountsChip } from "@/components/accounts-admin";
 import { ConnectField, useSettings, type PublicSetting } from "@/components/connect-field";
 import { KeyAccountDetails } from "@/components/keys/key-account-details";
-import { hashId, keepInView } from "@/components/use-hash-anchor";
+import { goToHash, hashId, keepInView } from "@/components/use-hash-anchor";
+import { isPlainClick } from "@/lib/use-tapped-tab";
 import { GetStarted } from "@/components/get-started";
 import { AboutLinks } from "@/components/owner-settings";
 import { LlmProviderSettings } from "@/components/llm-provider-settings";
@@ -28,41 +29,14 @@ import { AI_TOOLKIT_REPO, connectionSummary, DEFAULT_AI_TOOLKIT_URL, ENGINE_MODE
 import { cn } from "@/lib/utils";
 import { ConnectorSettings } from "@/components/assist/connectors-settings";
 import { PreferencesSection } from "@/components/preferences-section";
-import { SecuritySettings } from "@/components/security-settings";
+import { SecuritySettings, useAuthStatus } from "@/components/security-settings";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { AutoPatternsSetting, AutoTriggerModelsSetting } from "@/components/auto-patterns-setting";
-import { UploadSwitchesSettings } from "@/components/upload-switches-settings";
-
-function Section({
-  id,
-  title,
-  description,
-  inactive,
-  children,
-}: {
-  id: string;
-  title: string;
-  description: React.ReactNode;
-  /** Shown when the current engine mode doesn't use this section. */
-  inactive?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section id={id} aria-labelledby={`${id}-title`} className="grid scroll-mt-28 grid-cols-[minmax(0,1fr)] gap-6 border-b py-8 last:border-b-0 md:scroll-mt-20 md:grid-cols-[260px_minmax(0,1fr)]">
-      <div className="min-w-0">
-        <h2 id={`${id}-title`} className="group flex items-center gap-1.5 text-[15px] font-semibold">
-          {title}
-          <a href={`#${id}`} aria-label={`Link to ${title}`} className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100">
-            <Link2 className="size-3.5" />
-          </a>
-        </h2>
-        <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{description}</p>
-        {inactive && <p className="mt-2 inline-flex rounded-md bg-muted px-2 py-1 text-[12px] text-muted-foreground">{inactive}</p>}
-      </div>
-      <div className={cn("min-w-0 space-y-5", inactive && "opacity-55")}>{children}</div>
-    </section>
-  );
-}
+import { UploadSwitchesSettings, useUploadSwitchesAdmin } from "@/components/upload-switches-settings";
+import { SettingsSection as Section } from "@/components/settings-section";
+import { settingsSummaries, type EngineMode } from "@/lib/settings-summary";
+import { UPLOAD_SWITCH_KEYS } from "@/lib/av/upload-switches";
+import { useConnectors } from "@/components/assist/hooks";
 
 /** The jump row at the top of the owner's settings: each section's id and a short name, in page order. */
 export const SETTINGS_JUMPS = [
@@ -83,6 +57,17 @@ export const SETTINGS_JUMPS = [
   ["about", "About"],
 ] as const;
 
+/**
+ * A link to #id on this page clicked while the address already ends in it (its section was folded again since): the
+ * browser does nothing then, so the section is told to open all the same.
+ */
+function againToHash(e: React.MouseEvent<HTMLAnchorElement>) {
+  const id = hashId(new URL(e.currentTarget.href).hash);
+  if (!isPlainClick(e) || !id || hashId(window.location.hash) !== id) return;
+  e.preventDefault();
+  goToHash(id);
+}
+
 function JumpRow() {
   return (
     <nav aria-label="Settings sections" className="pt-5">
@@ -91,6 +76,7 @@ function JumpRow() {
           <li key={id} className="min-w-0">
             <a
               href={`#${id}`}
+              onClick={againToHash}
               className="inline-flex h-8 max-w-full items-center rounded-full border bg-background px-3 text-[12.5px] whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:px-3.5"
             >
               {label}
@@ -215,6 +201,7 @@ function StatusStrip({ status, onGuide, guideOpen }: { status?: StatusInfo; onGu
               <a
                 key={c.id}
                 href={c.href}
+                onClick={againToHash}
                 className={cn(
                   "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 text-[12px] whitespace-nowrap transition-colors hover:bg-accent",
                   c.unused && "opacity-60",
@@ -225,7 +212,7 @@ function StatusStrip({ status, onGuide, guideOpen }: { status?: StatusInfo; onGu
                 <span className="text-muted-foreground">{c.unused ? "Not used" : c.text}</span>
               </a>
             ))}
-            <a href="#engine" className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-secondary px-2.5 text-[12px] whitespace-nowrap transition-colors hover:bg-accent">
+            <a href="#engine" onClick={againToHash} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-secondary px-2.5 text-[12px] whitespace-nowrap transition-colors hover:bg-accent">
               <span className="text-muted-foreground">Engine</span>
               <span className="font-medium">{ENGINE_MODE_LABEL[status.engineMode]}</span>
             </a>
@@ -562,6 +549,10 @@ export function SettingsForm({ prices }: { prices?: string }) {
   // Deep links (/settings#comfyui) arrive while the form is still a skeleton, so the browser finds
   // no anchor: scroll to it once the sections exist, and keep it there while the page above it settles.
   const loaded = !settings.isLoading;
+  // What the folded sections say they are set to (each also loads its own, so these are shared answers).
+  const auth = useAuthStatus();
+  const uploads = useUploadSwitchesAdmin();
+  const connectors = useConnectors();
   useEffect(() => {
     const el = loaded ? document.getElementById(hashId(window.location.hash)) : null;
     return el ? keepInView(el) : undefined;
@@ -582,6 +573,31 @@ export function SettingsForm({ prices }: { prices?: string }) {
   // The guide opens by itself on a first run, and on request ("Setup guide") after that.
   const firstRun = showFirstRun(status);
   const guideOpen = !!status && (firstRun || (guide ?? askedByLink));
+  const enhancer = (get("enhanceProvider")?.value || "auto").replace(/^ollama$/, "local");
+  // The helper's "Use" as its picker names it.
+  const enhancerLabel =
+    enhancer === "free" ? `${status?.llm?.free?.label ?? "Free model"} (free)` : ({ anthropic: "Claude", local: "Local model only", none: "Offline rewriter" } as Record<string, string>)[enhancer] ?? "Automatic";
+  const gpuLine = status ? connectionSummary(status, place).find((c) => c.id === "comfyui") : undefined;
+  const sum = settingsSummaries({
+    mode: mode as EngineMode,
+    modeName: ENGINE_MODES.find((m) => m.value === mode)?.title ?? mode,
+    fal: !!get("falKey")?.isSet,
+    replicate: !!get("replicateToken")?.isSet,
+    cloudProvider: get("cloudProvider")?.value || "auto",
+    comfy: gpuLine && { ok: gpuLine.ok, label: gpuLine.label, text: gpuLine.text },
+    comfyUrl: hosted || onComputer ? undefined : get("comfyUrl")?.value || undefined,
+    lorasDir: get("comfyLorasDir")?.value || undefined,
+    civitai: !!get("civitaiKey")?.isSet,
+    hfToken: !!get("huggingfaceDownloadToken")?.isSet,
+    aiToolkitUrl: get("aiToolkitUrl")?.isSet ? get("aiToolkitUrl")?.value : undefined,
+    helper: { label: enhancerLabel, value: enhancer, ready: status ? !!status.providers.llm?.configured : undefined },
+    connectors: connectors.data?.length,
+    security: auth.data && { password: auth.data.enabled, tokens: auth.data.tokens.length },
+    uploads: uploads.data && { off: UPLOAD_SWITCH_KEYS.filter((k) => !uploads.data[k]).length, total: UPLOAD_SWITCH_KEYS.length },
+    placeholders: placeholdersOn(get("demoMode")?.value),
+    failureDetail: get("runFailureDetail")?.value ?? "full",
+    autoImageOwn: !!get("autoImagePatterns")?.isSet || !!get("autoTriggerModels")?.isSet,
+  });
 
   return (
     <div>
@@ -603,6 +619,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="engine"
+        summary={sum["engine"]}
         title="Engine mode"
         description="Choose what this install runs: fully open source, only paid APIs, or both side by side. The mode is enforced on the server, so a locked engine can't be used from the API either."
       >
@@ -612,6 +629,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="cloud"
+        summary={sum["cloud"]}
         title="Paid API configuration"
         description="One fal.ai key runs the Fuobe Originals in the cloud (Soul, DoP, Genjutsu, Cinema: open weights with their LoRAs) and the partner models: Nano Banana, Seedream, GPT Image, FLUX, Kling, Seedance, Veo 3.1, Wan, MiniMax, avatars and more. Replicate hosts a subset and is used as a fallback (or first, if you prefer it). Save & test checks a key before saving it."
         inactive={mode === "open" ? "Not used in Open source only mode" : undefined}
@@ -661,25 +679,17 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="comfyui"
+        summary={sum["comfyui"]}
         title="Open-source engine · ComfyUI"
-        description={
-          hosted ? (
-            <>
-              Run every open-source workflow on your own graphics card. See{" "}
-              <a href={WORKFLOWS_ON_GITHUB} target="_blank" rel="noopener" className="text-brand-text underline-offset-2 hover:underline">
-                the ComfyUI workflows
-              </a>{" "}
-              for the models each one needs.
-            </>
-          ) : (
-            <>
-              Run every open-source workflow on your own GPU (or a rented one). Fuobe talks to ComfyUI&apos;s HTTP API and uploads inputs for you. See{" "}
-              <a href={WORKFLOWS_ON_GITHUB} target="_blank" rel="noopener" className="text-brand-text underline-offset-2 hover:underline">
-                the ComfyUI workflows
-              </a>{" "}
-              for the models each one needs.
-            </>
-          )
+        description={hosted ? "Run every open-source workflow on your own graphics card." : "Run every open-source workflow on your own GPU (or a rented one)."}
+        more={
+          <>
+            {hosted ? "" : "Fuobe talks to ComfyUI's HTTP API and uploads inputs for you. "}See{" "}
+            <a href={WORKFLOWS_ON_GITHUB} target="_blank" rel="noopener" className="text-brand-text underline-offset-2 hover:underline">
+              the ComfyUI workflows
+            </a>{" "}
+            for the models each one needs.
+          </>
         }
         inactive={mode === "cloud" ? "Not used in Paid APIs only mode" : undefined}
       >
@@ -688,6 +698,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="loras"
+        summary={sum["loras"]}
         title="LoRAs · looks, motions, effects and adapters"
         description="Looks, camera moves and effects add LoRA files to open models, on your GPU and in the cloud; an adapter is the LoRA an Original always loads (Fuobe Try-On's). Fuobe fetches the pinned version a run needs and shows each file's licence; what may run where is your call in Models & licences."
       >
@@ -701,14 +712,15 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="training"
+        summary={sum["training"]}
         title="Training · AI-Toolkit"
-        description={
+        description="Train Soul IDs and Fuobe looks (LoRAs) on your own GPU with AI-Toolkit: free, and the file stays yours."
+        more={
           <>
-            Train Soul IDs and Fuobe looks (LoRAs) on your own GPU with{" "}
+            Without it, train in the cloud on fal.ai, or download a training kit from the Train dialog.{" "}
             <a href={AI_TOOLKIT_REPO} target="_blank" rel="noreferrer" className="text-brand-text underline-offset-2 hover:underline">
-              AI-Toolkit
+              AI-Toolkit on GitHub
             </a>
-            : free, and the file stays yours. Without it, train in the cloud on fal.ai, or download a training kit from the Train dialog.
           </>
         }
         inactive={mode === "cloud" ? "Not used in Paid APIs only mode" : undefined}
@@ -734,6 +746,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="text-ai"
+        summary={sum["text-ai"]}
         title="AI helper · models and providers"
         description="The LLMs that write for Fuobe. Use (below) picks the one for the Enhance toggle, storyboards, translations and scripts, ad copy and brand research: Claude, a local model (Ollama, LM Studio, Unsloth Studio or another OpenAI-compatible server: fully open source), or the built-in offline rewriter. The Assist agent can also plan with the providers you add a key for (OpenAI, Gemini, DeepSeek, Kimi, GLM, OpenRouter and more). In Open source only mode, Automatic skips Claude. Save & test checks a key or address before saving it."
       >
@@ -741,7 +754,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
           id="setting-enhancer"
           label="Use"
           // "ollama" is the old name of "local".
-          value={(get("enhanceProvider")?.value || "auto").replace(/^ollama$/, "local")}
+          value={enhancer}
           onChange={set("enhanceProvider")}
           options={[
             {
@@ -768,16 +781,18 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="assist-connectors"
+        summary={sum["assist-connectors"]}
         title="Assist · connectors"
         description="Give Claude in Assist the tools of your other apps — docs, tasks, CRM, analytics — through their MCP servers (a URL and, usually, a token). Only Claude chats use them."
       >
         <ConnectorSettings claudeReady={!!get("anthropicKey")?.isSet} />
       </Section>
 
-      <PreferencesSection />
+      <PreferencesSection fold />
 
       <Section
         id="security"
+        summary={sum["security"]}
         title="Security"
         description="Protect this studio with a password, and create API tokens for scripts and agents. Off by default for local use."
       >
@@ -786,6 +801,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="uploads"
+        summary={sum["uploads"]}
         title="Uploads · fit in the browser"
         description="When a file doesn't fit a tool, the visitor's browser can fix it before it is uploaded. Switch a step off if it causes trouble: that kind of file is then refused with the reason, as before, and the server's own checks still apply."
       >
@@ -794,6 +810,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="demo"
+        summary={sum["demo"]}
         title="Placeholder results"
         description="Off unless you turn it on. For giving a tour of this studio without keys or a GPU: runs cost nothing and make stand-in media instead of the real thing."
       >
@@ -817,6 +834,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="failed-runs"
+        summary={sum["failed-runs"]}
         title="Failed runs"
         description="What a person reads when a run of theirs on this studio's GPUs can't finish. The details are cleaned first: no folders, addresses, keys or prompt text, and nobody sees another person's."
       >
@@ -834,6 +852,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="auto-image"
+        summary={sum["auto-image"]}
         title="Auto image model"
         description="Auto is the Image studio's first pick on the open engine: MiniMax H3 Image first for every picture, then Krea 2 Realism, or MOSS-Image for lettering, posters and logos; Qwen-Image 2.1 for edits. MiniMax H3 Image runs where the GPU has about 32 GB and its files; elsewhere Auto starts on the next model. When a model is switched off, can't run or fails, the next one makes the same run, at no extra charge. Prompts that match the lines below go to the models set for them below, in order, and their run details name the line."
         inactive={mode === "cloud" ? "Not used in Paid APIs only mode" : undefined}
@@ -844,6 +863,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
 
       <Section
         id="models"
+        summary={sum["models"]}
         title="Models & licences"
         description="Every model, LoRA and node pack with its licence, as information. Everything is on: switch off a model, a whole kind of licence (say, all non-commercial ones), a provider or a node pack, and it leaves the pickers and is refused on the server."
       >
@@ -852,7 +872,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
         </Link>
       </Section>
 
-      <Section id="about" title="About" description="The open models, LoRAs and code Fuobe is built on, who made them and their licences, and Fuobe's own source code.">
+      <Section id="about" summary={sum.about} title="About" description="The open models, LoRAs and code Fuobe is built on, who made them and their licences, and Fuobe's own source code.">
         <AboutLinks owner />
       </Section>
     </div>
