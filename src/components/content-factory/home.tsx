@@ -247,11 +247,13 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
   };
 
   const busy = create.isPending || generate.isPending;
-  const changed = contentFactoryChanged({ genre, animation, episodes, voice, review, mode }, look);
-  // The open engine clones the narrator's voice: one has to be picked, and the narrator sits under Advanced.
-  const needsNarrator = mode === "here" && engine === "open" && voice?.kind !== "sample";
+  // The open engine clones the narrator's voice: one has to be picked, so there the narrator sits with the basics.
+  const narratorFirst = mode === "here" && engine === "open";
+  const needsNarrator = narratorFirst && voice?.kind !== "sample";
+  // Advanced counts only what sits in it.
+  const changed = contentFactoryChanged({ genre, animation, episodes, voice: narratorFirst ? undefined : voice, review, mode }, look);
   const showNarrator = () => {
-    writeOpen(ADVANCED, true);
+    if (!narratorFirst) writeOpen(ADVANCED, true);
     requestAnimationFrame(() => {
       const chip = document.getElementById(ids.voice)?.querySelector<HTMLElement>("button");
       chip?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -419,10 +421,17 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
               </Select>
             </div>
 
+            {narratorFirst && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span id={ids.voice} className="contents">
+                  <NarratorChip engine={engine} voices={voices} value={voice ?? null} onChange={setVoice} />
+                </span>
+              </div>
+            )}
             <Disclosure
               id={ADVANCED}
               label="Advanced"
-              contents={["Genre", "animation", "episodes", ...(mode === "here" ? ["narrator", "review scripts"] : []), "Generate with"]}
+              contents={["Genre", "animation", "episodes", ...(mode === "here" ? [...(narratorFirst ? [] : ["narrator"]), "review scripts"] : []), "Generate with"]}
               changed={changed}
               className="mt-2"
               triggerClassName="px-1 text-[13px]"
@@ -470,7 +479,7 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
                     <Plus className="size-3.5" />
                   </button>
                 </div>
-                {mode === "here" && (
+                {mode === "here" && !narratorFirst && (
                   <span id={ids.voice} className="contents">
                     <NarratorChip engine={engine} voices={voices} value={voice ?? null} onChange={setVoice} />
                   </span>
