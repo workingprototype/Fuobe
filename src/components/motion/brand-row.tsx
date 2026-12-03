@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import { useCallback, useId, useState, useSyncExternalStore } from "react";
 import { POPULAR_FONTS } from "@/components/brand/fields";
 import { MediaSlot, type SlotValue } from "@/components/studio/media-slot";
+import { Disclosure } from "@/components/ui/disclosure";
 import type { BrandKit } from "@/lib/catalog/marketing";
 import type { TemplateBrand } from "@/lib/motion/template";
 import { cn } from "@/lib/utils";
@@ -113,69 +113,64 @@ function FontInput({ label, value, onChange }: { label: string; value: string; o
   );
 }
 
+/** What the Brand row holds, named on its button. */
+export const BRAND_CONTENTS = ["Name", "colours", "fonts", "logo"] as const;
+
 export function BrandRow({ value, onChange, kits, kitId, onKit }: { value: TemplateBrand; onChange: (b: TemplateBrand) => void; kits?: BrandKit[]; kitId?: string | null; onKit?: (id: string | null) => void }) {
-  const [open, setOpen] = useState(false);
   const set = (p: Partial<TemplateBrand>) => onChange({ ...value, ...p });
   const [c1, c2 = c1] = value.colors;
   // While a logo uploads the tile shows it; once stored, the brand takes its address.
   const [pending, setPending] = useState<SlotValue | null>(null);
   const logoSlot: SlotValue | null = pending?.uploading ? pending : value.logo ? { ref: value.logo, preview: value.logo, kind: "image" } : null;
   return (
-    <div className="min-w-0 rounded-2xl border">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-2xl px-3 py-2 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring">
+    <Disclosure
+      id="kinetic.brand"
+      label="Brand"
+      contents={kits && kits.length > 0 && onKit ? ["Brand kit", ...BRAND_CONTENTS] : BRAND_CONTENTS}
+      icon={
         <span className="flex shrink-0 -space-x-1.5" aria-hidden>
           <span className="size-5 rounded-full border-2 border-background" style={{ background: c1 }} />
           <span className="size-5 rounded-full border-2 border-background" style={{ background: c2 }} />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[12px] font-medium text-muted-foreground">Brand</span>
-          <span className="block truncate text-[14px] font-medium" style={{ fontFamily: `"${value.fonts.heading}", system-ui` }}>
-            {value.name || "Your brand"}
-          </span>
-        </span>
-        <span className="hidden truncate text-[12px] text-muted-foreground sm:block">
-          {value.fonts.heading} · {value.fonts.body}
-        </span>
-        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="min-w-0 space-y-3 border-t px-3 pt-3 pb-3">
-          {kits && kits.length > 0 && onKit && (
-            <label className="block min-w-0 space-y-1">
-              <span className="text-[12px] font-medium text-muted-foreground">Brand kit</span>
-              <select value={kitId ?? ""} onChange={(e) => onKit(e.target.value || null)} className={field}>
-                <option value="">None</option>
-                {kits.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="block min-w-0 space-y-1">
-            <span className="text-[12px] font-medium text-muted-foreground">Name</span>
-            {/* A sample brand's lockup goes once the name changes: it spells the sample's name. */}
-            <input value={value.name} onChange={(e) => set({ name: e.target.value.slice(0, 120), ...(value.logo?.startsWith("/previews/") && { logo: null }) })} className={field} aria-label="Brand name" />
-          </label>
-          <div className="grid min-w-0 grid-cols-2 gap-2">
-            <Swatch label="Main colour" value={c1} onChange={(v) => set({ colors: [v, c2] })} />
-            <Swatch label="Second colour" value={c2} onChange={(v) => set({ colors: [c1, v] })} />
-          </div>
-          <div className="grid min-w-0 grid-cols-2 gap-2">
-            <FontInput label="Heading font" value={value.fonts.heading} onChange={(v) => set({ fonts: { ...value.fonts, heading: v } })} />
-            <FontInput label="Body font" value={value.fonts.body} onChange={(v) => set({ fonts: { ...value.fonts, body: v } })} />
-          </div>
-          <div className="flex min-w-0 items-center gap-3">
-            <MediaSlot label="Logo" kind="image" value={logoSlot} onChange={(v) => {
-                setPending(v);
-                if (!v) set({ logo: null });
-                else if (!v.uploading && v.ref.startsWith("/api/files/")) set({ logo: v.ref });
-              }} />
-            <p className="min-w-0 text-[12px] text-muted-foreground">Logo · a PNG or SVG with a clear background reads best</p>
-          </div>
-        </div>
+      }
+      className="rounded-2xl border"
+      triggerClassName="min-h-11 gap-2.5 rounded-2xl px-3 py-2 text-[13px] text-foreground hover:bg-accent/50"
+      contentClassName="min-w-0 space-y-3 border-t px-3 pt-3 pb-3"
+    >
+      {kits && kits.length > 0 && onKit && (
+        <label className="block min-w-0 space-y-1">
+          <span className="text-[12px] font-medium text-muted-foreground">Brand kit</span>
+          <select value={kitId ?? ""} onChange={(e) => onKit(e.target.value || null)} className={field}>
+            <option value="">None</option>
+            {kits.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
-    </div>
+      <label className="block min-w-0 space-y-1">
+        <span className="text-[12px] font-medium text-muted-foreground">Name</span>
+        {/* A sample brand's lockup goes once the name changes: it spells the sample's name. */}
+        <input value={value.name} onChange={(e) => set({ name: e.target.value.slice(0, 120), ...(value.logo?.startsWith("/previews/") && { logo: null }) })} className={field} aria-label="Brand name" />
+      </label>
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+        <Swatch label="Main colour" value={c1} onChange={(v) => set({ colors: [v, c2] })} />
+        <Swatch label="Second colour" value={c2} onChange={(v) => set({ colors: [c1, v] })} />
+      </div>
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+        <FontInput label="Heading font" value={value.fonts.heading} onChange={(v) => set({ fonts: { ...value.fonts, heading: v } })} />
+        <FontInput label="Body font" value={value.fonts.body} onChange={(v) => set({ fonts: { ...value.fonts, body: v } })} />
+      </div>
+      <div className="flex min-w-0 items-center gap-3">
+        <MediaSlot label="Logo" kind="image" value={logoSlot} onChange={(v) => {
+            setPending(v);
+            if (!v) set({ logo: null });
+            else if (!v.uploading && v.ref.startsWith("/api/files/")) set({ logo: v.ref });
+          }} />
+        <p className="min-w-0 text-[12px] text-muted-foreground">Logo · a PNG or SVG with a clear background reads best</p>
+      </div>
+    </Disclosure>
   );
 }

@@ -212,7 +212,7 @@ try {
     await gp.locator("[data-kinetic-save=frame]").click();
     check(await gp.getByText(/Create a free account/).first().waitFor({ timeout: 10_000 }).then(() => true, () => false), `guest ${name}: Save frame opens the sign-up card`);
     await closeAll(gp);
-    await gp.getByRole("button", { name: "More" }).click();
+    await gp.getByRole("button", { name: "More", exact: true }).click();
     await gp.getByRole("menuitem", { name: "Versions" }).click();
     await gp.locator("[data-kinetic-sheet=versions]").waitFor();
     await layout(gp, `guest ${name}`, "versions sheet");
@@ -291,7 +291,7 @@ try {
   await layout(op, "owner 1440", "export sheet");
   await closeAll(op);
   // A version, a change, and Restore asks first; Undo brings the change back.
-  await op.getByRole("button", { name: "More" }).click();
+  await op.getByRole("button", { name: "More", exact: true }).click();
   await op.getByRole("menuitem", { name: "Versions" }).click();
   rec = op.waitForResponse((r) => r.url().endsWith("/api/generations/local") && r.request().method() === "POST", { timeout: 120_000 });
   await op.locator("[data-kinetic-save=version]").click();
@@ -303,7 +303,7 @@ try {
   await op.getByRole("radio", { name: "Springy", exact: true }).click();
   const changed = await recipeKeyOf(op);
   check(changed !== versionKey, "owner: a change after the version");
-  await op.getByRole("button", { name: "More" }).click();
+  await op.getByRole("button", { name: "More", exact: true }).click();
   await op.getByRole("menuitem", { name: "Versions" }).click();
   await op.locator("[data-kinetic-restore]").first().click();
   check(await op.getByText("Keep what you have?").waitFor({ timeout: 5000 }).then(() => true, () => false), "owner: Restore asks first");
@@ -403,7 +403,7 @@ try {
       }
       if (kind === "version") {
         await closeAll(bp);
-        await bp.getByRole("button", { name: "More" }).click();
+        await bp.getByRole("button", { name: "More", exact: true }).click();
         await bp.getByRole("menuitem", { name: "Versions" }).click();
       }
       rec = bp.waitForResponse((r) => r.url().endsWith("/api/generations/local") && r.request().method() === "POST", { timeout: 240_000 });

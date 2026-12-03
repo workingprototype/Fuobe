@@ -10,10 +10,11 @@ import { SizeChips } from "@/components/motion/easy-chips";
 import { shortenLine, TemplateFields } from "@/components/motion/fields";
 import { useReducedMotion, useScene } from "@/components/motion/player";
 import { CoverArt } from "@/components/template-cover";
+import { Disclosure } from "@/components/ui/disclosure";
 import { useIsGuest, useIsOwner } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
-import { KINETIC_SCENES, normalizeKinetic, restingTime, templateOf, type KineticEntry } from "@/lib/motion/kinetic-catalog";
-import { brandOf, clearTiming, docFiles, docFrom, docWords, easyValue, hasTiming, setBrand, setDuration, setEasy, setField, setProduct, setSize, type KineticDoc } from "@/lib/motion/kinetic-doc";
+import { KINETIC_SCENES, normalizeKinetic, restingTime, startRecipe, templateOf, type KineticEntry } from "@/lib/motion/kinetic-catalog";
+import { brandOf, clearTiming, docFiles, docFrom, docWords, easyValue, hasTiming, kineticMore, MORE_EASY, setBrand, setDuration, setEasy, setField, setProduct, setSize, type KineticDoc } from "@/lib/motion/kinetic-doc";
 import { recipeKey, type Recipe } from "@/lib/motion/recipe";
 import type { ScenePlan } from "@/lib/motion/scene";
 import { exportSize, type SizePreset } from "@/lib/motion/sizes";
@@ -218,7 +219,10 @@ export function Editor({ editor, doc, entry, onBack, onScene, missing }: { edito
     editor.apply((d) => setBrand(d, b), { gesture: true });
     if (!owner) setStored(b);
   };
-  const easyGroups = t.easy ?? [];
+  const easyGroups = (t.easy ?? []).filter((g) => !MORE_EASY.includes(g.id));
+  // Pace, Align and Length sit under "More", counted against the scene's opening recipe.
+  const start = useMemo(() => startRecipe(entry), [entry]);
+  const more = kineticMore(doc, entry, start, mode === "easy");
   const sizes = templateSizes(t);
   const lengths = templateLengths(t);
   const busy = jobLine(jobs.job);
@@ -281,7 +285,14 @@ export function Editor({ editor, doc, entry, onBack, onScene, missing }: { edito
         </div>
       )}
       <SizeChips sizes={sizes} value={(typeof r.size === "string" ? r.size : "custom") as SizePreset} onChange={(s) => editor.apply((d) => setSize(d, s))} />
-      {lengths.max > lengths.min && <SliderField label="Length" unit="s" display={(v) => `${v} s`} value={r.duration} min={lengths.min} max={lengths.max} step={lengths.max - lengths.min <= 2 ? 0.5 : 1} onChange={(v) => editor.apply((d) => setDuration(d, v), { gesture: true })} onEnd={editor.end} />}
+      {more.names.length > 0 && (
+        <Disclosure id="kinetic.more" label="More" contents={more.names} changed={more.changed} triggerClassName="text-[13px]" contentClassName="space-y-5 pt-3">
+          {more.groups.map((g) => (
+            <Choices key={g.id} label={g.label} choices={g.choices} value={easyValue(doc, entry, g.id)} onChange={(c) => editor.apply((d) => setEasy(d, entry, g.id, c))} />
+          ))}
+          {more.length && <SliderField label="Length" unit="s" display={(v) => `${v} s`} value={r.duration} min={lengths.min} max={lengths.max} step={lengths.max - lengths.min <= 2 ? 0.5 : 1} onChange={(v) => editor.apply((d) => setDuration(d, v), { gesture: true })} onEnd={editor.end} />}
+        </Disclosure>
+      )}
       {mode === "pro" && <ProPanels doc={doc} entry={entry} editor={editor} time={time} />}
       {mode === "pro" && plan && !desk && <Timeline plan={plan} doc={doc} time={time} editor={editor} onGroup={setGroup} />}
     </div>

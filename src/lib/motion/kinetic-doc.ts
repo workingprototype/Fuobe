@@ -7,7 +7,8 @@ import { entryForRecipe, startRecipe, templateOf, type KineticEntry } from "./ki
 import { tidyRecipe } from "./edit";
 import type { Recipe, VideoLayer } from "./recipe";
 import type { SizeSpec } from "./sizes";
-import type { TemplateBrand } from "./template";
+import type { EasyGroup } from "@/lib/catalog/marketing";
+import { templateLengths, type TemplateBrand } from "./template";
 
 export interface KineticDoc {
   recipe: Recipe;
@@ -64,6 +65,22 @@ export function easyValue(d: KineticDoc, e: KineticEntry, group: string): string
   if (group === "mark" && isEndCard(d.recipe)) return d.recipe.brand.logo ? "logo" : d.logo ? "name" : String(d.recipe.controls?.mark ?? "logo");
   const v = d.recipe.controls?.[group];
   return typeof v === "string" ? v : g.choices[0].id;
+}
+
+/** The Easy choices that sit under the editor's "More", with Length. */
+export const MORE_EASY: readonly string[] = ["pace", "align"];
+
+/**
+ * The editor's "More": the Easy choices it holds (Pace, Align: Easy only, where the scene has them), whether Length is
+ * there (a scene with a range), their names, and how many differ from the scene's opening recipe `start`.
+ */
+export function kineticMore(d: KineticDoc, e: KineticEntry, start: Recipe, easy: boolean): { groups: EasyGroup[]; length: boolean; names: string[]; changed: number } {
+  const groups = easy ? (templateOf(e).easy ?? []).filter((g) => MORE_EASY.includes(g.id)) : [];
+  const lengths = templateLengths(templateOf(e));
+  const length = lengths.max > lengths.min;
+  const from = docFrom(start);
+  const changed = groups.filter((g) => easyValue(d, e, g.id) !== easyValue(from, e, g.id)).length + (length && d.recipe.duration !== start.duration ? 1 : 0);
+  return { groups, length, names: [...groups.map((g) => g.label), ...(length ? ["Length"] : [])], changed };
 }
 
 export function brandOf(d: KineticDoc): TemplateBrand {

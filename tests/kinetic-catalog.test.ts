@@ -128,3 +128,29 @@ describe("the Kinetic scene catalogue", () => {
     expect(normalizeKinetic(card)?.recipe.size).toEqual({ w: 720, h: 1280 });
   });
 });
+
+describe("the editor's More (Pace, Align, Length)", () => {
+  it("holds Pace and Align where the scene has them, and Length, and counts what differs from the scene's start", async () => {
+    const { docFrom, kineticMore, setDuration, setEasy, MORE_EASY } = await import("@/lib/motion/kinetic-doc");
+    const e = entryBySlug("kinetic-headline")!;
+    const start = startRecipe(e);
+    const doc = docFrom(start);
+    const m = kineticMore(doc, e, start, true);
+    expect(m.names).toEqual(["Pace", "Align", "Length"]);
+    expect(m.changed).toBe(0);
+    // Look stays outside (a basic).
+    expect(MORE_EASY).not.toContain("look");
+    const pace = m.groups.find((g) => g.id === "pace")!;
+    const other = pace.choices.find((c) => c.id !== (start.controls?.pace ?? pace.choices[0].id))!.id;
+    const paced = setEasy(doc, e, "pace", other);
+    expect(kineticMore(paced, e, start, true).changed).toBe(1);
+    const lengths = templateLengths(templateOf(e));
+    const longer = setDuration(paced, lengths.max);
+    expect(kineticMore(longer, e, start, true).changed).toBe(2);
+    // Pro: only Length is under More, and only it counts.
+    expect(kineticMore(longer, e, start, false)).toMatchObject({ names: ["Length"], changed: 1 });
+    // A scene with no Align: Pace and Length.
+    const big = entryBySlug("big-number")!;
+    expect(kineticMore(docFrom(startRecipe(big)), big, startRecipe(big), true).names).toEqual(["Pace", "Length"]);
+  });
+});
