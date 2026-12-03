@@ -20,7 +20,7 @@ import { useSubmitGuard } from "@/components/shorts/hooks";
 import { ClipBar, ClipDrop, costText, Field, Segmented, tabKeys } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
 import { Feed } from "@/components/studio/feed";
-import { fileToList, MediaSlot, uploadHeld, type SlotValue } from "@/components/studio/media-slot";
+import { fileToListOrHold, holdInList, MediaSlot, uploadHeld, type SlotValue } from "@/components/studio/media-slot";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { SketchEditor, type Stroke } from "@/components/studio/sketch-editor";
 import { VideoTrimmer, type TrimRange, type VideoTrimmerHandle } from "@/components/studio/video-trimmer";
@@ -28,7 +28,7 @@ import { openInStudio } from "@/components/swap-studio/hooks";
 import { limitMb, useClipLimit } from "@/lib/clip-limit";
 import { ExampleRow } from "@/components/studio/example-row";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
-import { askToSignUp, useEngine, useGenerations, useHydrated, useIsOwner, useModelAccess, usePlaceName, useSoundLive, useStatus } from "@/lib/api";
+import { askToSignUp, useEngine, useGenerations, useHydrated, useIsOwner, useModelAccess, usePlaceName, useSoundLive, useStatus, useViewer } from "@/lib/api";
 import { CHARACTER_SWAP, cutsInPart, cutWarning, partWords, seedProblem, type CharacterChoice, type CharacterOptions } from "@/lib/catalog/character-swap";
 import {
   chooseMaker,
@@ -96,9 +96,9 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { LearnMore } from "@/components/ui/learn-more";
 import { HoldFilesForGuests } from "@/components/studio/hold-files";
 import { uploadKept } from "@/components/studio/guest-draft";
-import { PENDING_WORDS, readDraft, restoredDraft, saveDraft, type DraftValue } from "@/lib/guest-draft";
+import { clearDraft, PENDING_WORDS, readDraft, restoredDraft, saveDraft, type DraftValue } from "@/lib/guest-draft";
 import { dropHeld, holdFile, readHeld } from "@/lib/held-files";
-import { advancedContents, characterChanged, finishChanged, GENJUTSU_DRAFT_PATH, groupChanged, pictureChanged, readForm, savedClip, sceneChanged, type AdvancedExtra, type GenjutsuDraft, type GenjutsuFormState } from "@/lib/genjutsu-form";
+import { advancedContents, characterChanged, draftViewer, finishChanged, GENJUTSU_DRAFT_PATH, groupChanged, lookSlots, pictureChanged, restorePlan, sceneChanged, type AdvancedExtra, type GenjutsuDraft, type GenjutsuFormState } from "@/lib/genjutsu-form";
 import { examplesOf, MARKED_NOTE, OWN_CHARACTER_FIELDS, partLimits, sameRecipe, toRecipe, type GenjutsuExampleCard, type ModeExamples } from "@/lib/examples/genjutsu";
 
 /** The upload box's line: the mode's own window (Character swap: 5–15 s of one shot), and the clip size the viewer may upload. */
@@ -623,6 +623,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
   const heldAny = !!clip?.held || refs.some((r) => r.held) || custom.some((r) => r.held);
   const heldRefs = new Set([...refs, ...custom].filter((x) => x.held).map((x) => x.ref));
   const sharedRefs = references.filter((r) => !heldRefs.has(r));
+  const sharedLook = effLook?.kind === "custom" ? { ...effLook, images: effLook.images.filter((r) => !heldRefs.has(r)) } : effLook;
   const setup: GenjutsuSetup = {
     mode,
     engine,
@@ -632,7 +633,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     ...(target ? { target } : {}),
     ...(mode === "swap" && subject.trim() ? { subject: subject.trim() } : {}),
     ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
-    ...(effLook ? { look: effLook } : {}),
+    ...(sharedLook ? { look: sharedLook } : {}),
     ...(sharedRefs.length ? { references: sharedRefs } : {}),
     ...(isCharacter && Object.keys(character).length ? { character } : {}),
     ...(sceneEdit ? { object: { ...objectEdit, action } } : {}),
@@ -650,6 +651,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
 
   const reset = () => {
     if (clip?.held) void dropHeld(clip.held);
+    dropHeldUp();
     source.clear();
     setRange(null);
     setPendingLength(null);
@@ -683,6 +685,8 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
           ...(mode === "picture" ? { picture: { ...picture, stage: pictureStage, ...(frameUrl ? { frame: frameUrl } : {}) } } : {}),
           ...(mode === "finish" ? { finish } : {}),
           ...(mode === "reshoot" ? { reshoot, quality } : {}),
+          // A guest's kept clip is read by the server once it is uploaded, after sign-up.
+          ...(clip.held ? { unread: true } : {}),
         })
       : null;
   // What of the clip's sound goes back where it's put back: Everything until the split has passed a real run, then Music & effects only when a character is swapped on your GPU.
@@ -699,85 +703,96 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
   // then (held-files), and go up as the new account's own files once back.
   const hydrated = useHydrated();
   const status = useStatus().data;
+  const me = useViewer().data;
   const guestHolds = hydrated && status?.viewer?.kind === "guest" && !!status.viewer.hosted;
-  const who = status ? (status.viewer?.kind ?? "account") : undefined;
+  // Who the kept form is for: it comes back only to them (a guest's goes with them into the account they sign up as).
+  const viewer = draftViewer(hydrated && !!status, status?.viewer?.kind, me?.account?.email);
+  // The address as the page opened (the link's ?image and ?setup leave it once read).
+  const [openedAt] = useState(() => (typeof window === "undefined" ? "" : window.location.search));
   const [formBack, setFormBack] = useState(false);
-  // The saved clip and pictures, until who is looking is known (then they come back), and a kept clip being read.
-  const [keptFiles, setKeptFiles] = useState<{ clip: DraftValue | null; refs: DraftValue[]; range?: TrimRange } | null>(null);
+  // A kept clip being read, and a kept clip uploading as the new account's own: the draft names it until it is up.
   const [restoring, setRestoring] = useState<DraftValue | null>(null);
-  const heldUp = useRef<string | null>(null);
+  const [heldUp, setHeldUp] = useState<{ held: string; name?: string } | null>(null);
+  const dropHeldUp = () => {
+    if (heldUp) void dropHeld(heldUp.held);
+    setHeldUp(null);
+  };
   useEffect(() => {
-    const kept = readDraft<GenjutsuDraft>(GENJUTSU_DRAFT_PATH);
-    if (kept) {
-      const f = readForm(kept.form, GENJUTSU_MODES.map((m) => m.id));
-      const p = new URLSearchParams(window.location.search);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- read this tab's kept form once mounted
-      if (f.mode && !p.has("mode") && !p.has("example") && modeOpen(f.mode, open)) setModeState(f.mode);
-      if (f.targets) setTargets(f.targets);
-      if (f.subject !== undefined) setSubject(f.subject);
-      if (f.prompts) setPrompts(f.prompts);
-      if (f.picked) setPicked(f.picked);
-      if (f.tier) setTier(f.tier);
-      if (f.quality) setQuality(f.quality);
-      if (f.lookChoice) setLookSource(f.lookChoice);
-      if (f.look !== undefined) setLook(f.look);
-      if (f.customRefs?.length) setCustom(f.customRefs.map(asSlot));
-      if (f.words !== undefined) setWords(f.words);
-      if (f.charQuality) setCharQuality(f.charQuality);
-      if (f.character) setCharacter(f.character);
-      if (f.seed !== undefined) setSeed(f.seed);
-      if (f.seedFor !== undefined) setSeedFor(f.seedFor);
-      if (f.longPart !== undefined) setLongPart(f.longPart);
-      if (f.action) setAction(f.action);
-      if (f.objectEdit) setObjectEdit(f.objectEdit);
-      if (f.picture) setPicture({ ...f.picture, stage: "frame" });
-      if (f.finish && !p.has("tool")) setFinish(f.finish);
-      if (f.reshoot) setReshoot(f.reshoot);
-      if (f.soundAsked !== undefined) setOriginalSound(f.soundAsked);
-      // A link's own clip or picture wins over the kept ones.
-      const clipBack = p.has("video") ? null : savedClip(kept.slots?.clip);
-      const refsBack = p.has("image") || p.has("setup") ? [] : (kept.refs ?? []).filter((v) => !!v && (!!v.held || v.ref.startsWith("/api/files/")));
-      if (clipBack || refsBack.length) setKeptFiles({ clip: clipBack, refs: refsBack, ...(clipBack && f.range && { range: f.range }) });
-    }
+    if (!viewer || formBack) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- this tab's kept form comes back once, when who is looking is known
     setFormBack(true);
-    // Once, as the page opens; a link's own values (read after this) win.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    if (!who || !keptFiles) return;
-    const { clip: c, refs: r, range: rg } = keptFiles;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the kept files come back once who is looking is known
-    setKeptFiles(null);
-    const account = who === "account";
-    const { draft, held } = restoredDraft({ slots: {}, refs: r }, account);
-    if (draft.refs.length) setRefs(draft.refs as SlotValue[]);
-    const swap = (id: string | undefined, v: SlotValue | null) => id && setRefs((xs) => (v ? xs.map((x) => (x.id === id ? { ...v, id } : x)) : xs.filter((x) => x.id !== id)));
-    if (account) void uploadKept(held as SlotValue[], uploadHeld, { lost: () => {}, swap });
-    else for (const v of held as SlotValue[]) void readHeld(v.held!).then((file) => swap(v.id, file ? { ...v, preview: URL.createObjectURL(file) } : null));
-    if (account && (held.length || c?.held)) toast(PENDING_WORDS.ask, { id: "gj-draft-back" });
+    const plan = restorePlan(
+      readDraft<GenjutsuDraft>(GENJUTSU_DRAFT_PATH),
+      new URLSearchParams(openedAt),
+      viewer,
+      GENJUTSU_MODES.map((m) => m.id),
+    );
+    if (!plan) return clearDraft(GENJUTSU_DRAFT_PATH);
+    const { form: f, clip: c } = plan;
+    if (f.mode && modeOpen(f.mode, open)) setModeState(f.mode);
+    if (f.targets) setTargets(f.targets);
+    if (f.subject !== undefined) setSubject(f.subject);
+    if (f.prompts) setPrompts(f.prompts);
+    if (f.picked) setPicked(f.picked);
+    if (f.tier) setTier(f.tier);
+    if (f.quality) setQuality(f.quality);
+    if (f.lookChoice) setLookSource(f.lookChoice);
+    if (f.look !== undefined) setLook(f.look);
+    if (f.words !== undefined) setWords(f.words);
+    if (f.charQuality) setCharQuality(f.charQuality);
+    if (f.character) setCharacter(f.character);
+    if (f.seed !== undefined) setSeed(f.seed);
+    if (f.seedFor !== undefined) setSeedFor(f.seedFor);
+    if (f.longPart !== undefined) setLongPart(f.longPart);
+    if (f.action) setAction(f.action);
+    if (f.objectEdit) setObjectEdit(f.objectEdit);
+    // A link's first frame (?frame) keeps its step.
+    if (f.picture) setPicture((x) => ({ ...x, ...f.picture }));
+    if (f.finish) setFinish(f.finish);
+    if (f.reshoot) setReshoot(f.reshoot);
+    if (f.soundAsked !== undefined) setOriginalSound(f.soundAsked);
+    // The pictures: an account (back from sign-up) uploads a guest's kept ones as its own; a guest sees them again.
+    const account = viewer !== "guest";
+    const restoreList = (vals: DraftValue[], setList: (update: (xs: SlotValue[]) => SlotValue[]) => void) => {
+      if (!vals.length) return 0;
+      const { draft, held } = restoredDraft({ slots: {}, refs: vals.map((v) => ({ ...v, id: v.id ?? nanoid(8) })) }, account);
+      setList(() => draft.refs as SlotValue[]);
+      const swap = (id: string | undefined, v: SlotValue | null) => id && setList((xs) => (v ? xs.map((x) => (x.id === id ? { ...v, id } : x)) : xs.filter((x) => x.id !== id)));
+      if (account) void uploadKept(held as SlotValue[], uploadHeld, { lost: () => {}, swap });
+      else for (const v of held as SlotValue[]) void readHeld(v.held!).then((file) => swap(v.id, file ? { ...v, preview: URL.createObjectURL(file) } : null));
+      return held.length;
+    };
+    const heldPictures = restoreList(plan.refs, setRefs) + restoreList(plan.looks, setCustom);
+    if (account && (heldPictures || c?.held)) toast(PENDING_WORDS.ask, { id: "gj-draft-back" });
     if (!c) return;
     if (!c.held) {
       source.adopt(c.ref, c.name);
-      if (rg) setRange(rg);
+      if (f.range) setRange(f.range);
       return;
     }
+    const keptId = c.held;
     setRestoring(c);
-    void readHeld(c.held).then((file) => {
+    void readHeld(keptId).then((file) => {
       setRestoring(null);
       if (!file) return void (account && toast(`Add ${c.name ? `“${c.name}”` : "your clip"} again: it wasn't kept through sign-up.`));
-      const err = source.pick(file, account ? {} : { held: c.held });
-      if (err) return void toast.error(err);
-      if (account) heldUp.current = c.held!;
-      if (rg) setRange(rg);
+      const err = source.pick(file, account ? {} : { held: keptId });
+      if (err) {
+        // It can't be added here (too long, too large): the browser's copy goes.
+        void dropHeld(keptId);
+        return void toast.error(err);
+      }
+      if (account) setHeldUp({ held: keptId, name: c.name });
+      if (f.range) setRange(f.range);
     });
-  }, [who, keptFiles, source]);
+  }, [viewer, formBack, openedAt, open, source]);
   // A kept clip, uploaded as the account's own: the browser's copy goes.
+  const upUrl = heldUp && clip?.url;
   useEffect(() => {
-    if (heldUp.current && clip?.url) {
-      void dropHeld(heldUp.current);
-      heldUp.current = null;
-    }
-  }, [clip?.url]);
+    if (!upUrl || !heldUp) return;
+    void dropHeld(heldUp.held);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the kept copy is done with once the upload is in
+    setHeldUp(null);
+  }, [upUrl, heldUp]);
   const formNow: GenjutsuFormState = {
     mode,
     targets,
@@ -788,7 +803,6 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     quality,
     lookChoice,
     look,
-    customRefs: ready(custom).filter((r) => r.startsWith("/api/files/")),
     words,
     charQuality,
     character,
@@ -803,8 +817,14 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
     soundAsked,
     range,
   };
-  const clipNow: DraftValue | null = clip?.held ? { ref: "", preview: "", kind: "video", name: clip.name, held: clip.held } : clip?.url && !clip.error ? { ref: clip.url, preview: clip.url, kind: "video", name: clip.name } : (restoring ?? keptFiles?.clip ?? null);
-  const savedNow = JSON.stringify({ slots: { clip: clipNow }, refs: keptFiles ? keptFiles.refs : refs, form: formNow });
+  const clipNow: DraftValue | null = clip?.held
+    ? { ref: "", preview: "", kind: "video", name: clip.name, held: clip.held }
+    : clip?.url && !clip.error
+      ? { ref: clip.url, preview: clip.url, kind: "video", name: clip.name }
+      : heldUp
+        ? { ref: "", preview: "", kind: "video", name: heldUp.name, held: heldUp.held }
+        : restoring;
+  const savedNow = JSON.stringify({ slots: { clip: clipNow, ...lookSlots(custom) }, refs, form: formNow, who: viewer });
   useEffect(() => {
     if (formBack) saveDraft(GENJUTSU_DRAFT_PATH, JSON.parse(savedNow) as GenjutsuDraft & Record<string, unknown>);
   }, [formBack, savedNow]);
@@ -1012,7 +1032,10 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const shown = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0 && !(el as HTMLButtonElement).disabled;
       const first = (sel: string) => [...document.querySelectorAll(sel)].find(shown);
-      const emptyField = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#gj-side input:not([type]), #gj-side input[type=text], #gj-side textarea")].find((el) => shown(el) && !el.value.trim());
+      const emptyField = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#gj-side input:not([type]), #gj-side input[type=text], #gj-side textarea")].find(
+        // Advanced holds optional settings only: never the next step.
+        (el) => shown(el) && !el.value.trim() && !el.closest("[data-disclosure]"),
+      );
       const target = !clip
         ? first("#gj-clip-drop button, #gj-clip-drop [role=button], #gj-clip-drop input:not([type=file])")
         : (missingPhotos ? first("#gj-refs button") : undefined) ?? emptyField ?? first("#gj-generate");
@@ -1046,7 +1069,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
       soundShown && originalSound !== soundDefault,
     ].filter(Boolean).length +
     (extra === "character" ? characterChanged(character, engine === "open") : extra === "group" ? groupChanged(character) : extra === "scene" ? sceneChanged(objectEdit) : extra === "picture" ? pictureChanged(picture) : extra === "finish" ? finishChanged(finish) : 0);
-  const advancedNames = advancedContents({ model: !!maker, quality: !!maker?.pair || extra === "character", resolution: showResolution, extra, seed: !!seedField, sound: soundShown });
+  const advancedNames = advancedContents({ open: engine === "open", anchor: !!maker?.h3?.anchor, model: !!maker, quality: !!maker?.pair || extra === "character", resolution: showResolution, extra, seed: !!seedField, sound: soundShown });
   const tabs = <ModeTabsRow modes={GENJUTSU_MODES.filter((m) => modeOpen(m.id, open))} mode={mode} onMode={setMode} mark={(m) => (modeOpen(m, (f) => !!live?.[f]) ? undefined : owner ? <OnlyYou /> : <OwnSetupMark setup={modeSetup(m)} />)} />;
 
   return (
@@ -1073,10 +1096,12 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
               const held = guestHolds ? nanoid(10) : undefined;
               const err = source.pick(f, { held });
               if (err) return void toast.error(err);
+              dropHeldUp();
               setRange(null);
               if (held) void holdFile(held, f);
             }}
             onLibrary={(url, name) => {
+              dropHeldUp();
               source.adopt(url, name);
               setRange(null);
             }}
@@ -1233,7 +1258,18 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
                 >
                   <div className={cn("flex flex-wrap gap-2", isCharacter && maxRefs > 1 && "grid grid-cols-2 sm:flex")}>
                     {refs.slice(0, maxRefs).map((r) => (
-                      <MediaSlot key={r.id} label="Reference" kind="image" value={r} onChange={(v) => setRefs((xs) => (v ? xs.map((x) => (x.id === r.id ? { ...v, id: r.id } : x)) : xs.filter((x) => x.id !== r.id)))} size="lg" />
+                      <MediaSlot
+                        key={r.id}
+                        label="Reference"
+                        kind="image"
+                        value={r}
+                        onChange={(v) => {
+                          if (!v && r.held) void dropHeld(r.held);
+                          setRefs((xs) => (v ? xs.map((x) => (x.id === r.id ? { ...v, id: r.id } : x)) : xs.filter((x) => x.id !== r.id)));
+                        }}
+                        onFile={guestHolds ? (f) => holdInList(f, setRefs, "image", r) : undefined}
+                        size="lg"
+                      />
                     ))}
                     {refs.length < maxRefs && (
                       <MediaSlot
@@ -1241,7 +1277,7 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
                         kind="image"
                         value={null}
                         onChange={(v) => v && setRefs((xs) => [...xs, { ...v, id: v.id ?? nanoid(8) }])}
-                        onFile={(f) => fileToList(f, setRefs, "image")}
+                        onFile={(f) => fileToListOrHold(f, setRefs, "image", guestHolds)}
                         size="lg"
                         required
                       />

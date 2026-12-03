@@ -2,16 +2,17 @@
 
 import { Search } from "lucide-react";
 import { nanoid } from "nanoid";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { CuratedCover } from "@/components/moodboards/cards";
 import { curatedLook } from "@/components/moodboards/logic";
-import { fileToList, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
+import { fileToListOrHold, holdInList, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
 import { LookCard } from "@/components/shorts/preset-card";
 import { tabKeys } from "@/components/shorts/ui";
 import { GENJUTSU, type GenjutsuLook } from "@/lib/catalog/genjutsu";
 import { coveredFirst, SHORTS_PRESETS, shortsPreview } from "@/lib/catalog/shorts";
 import { SOUL_LOOK_CARDS } from "@/lib/catalog/soul-cards";
+import { HoldFilesCtx, dropHeld } from "@/lib/held-files";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 
@@ -41,6 +42,8 @@ export function LookPicker({
   onWords: (w: string) => void;
 }) {
   const [q, setQ] = useState("");
+  // A guest's pictures stay in this browser until sign-up (hosted runs on).
+  const hold = useContext(HoldFilesCtx);
   const tabs: { id: LookSource; label: string }[] = [
     { id: "fuobe", label: "Looks" },
     { id: "soul", label: "Soul looks" },
@@ -134,10 +137,20 @@ export function LookPicker({
           <p className="text-[12px] text-muted-foreground">Up to {GENJUTSU.maxLookImages} images of the look you want — stills, paintings, frames from a film. Every frame takes their colours, textures and style.</p>
           <div className="flex flex-wrap gap-2">
             {custom.map((v) => (
-              <MediaSlot key={v.id} label="Look image" kind="image" value={v} onChange={(nv) => onCustom((xs) => (nv ? xs.map((x) => (x.id === v.id ? { ...nv, id: v.id } : x)) : xs.filter((x) => x.id !== v.id)))} />
+              <MediaSlot
+                key={v.id}
+                label="Look image"
+                kind="image"
+                value={v}
+                onChange={(nv) => {
+                  if (!nv && v.held) void dropHeld(v.held);
+                  onCustom((xs) => (nv ? xs.map((x) => (x.id === v.id ? { ...nv, id: v.id } : x)) : xs.filter((x) => x.id !== v.id)));
+                }}
+                onFile={hold ? (f) => holdInList(f, onCustom, "image", v) : undefined}
+              />
             ))}
             {custom.length < GENJUTSU.maxLookImages && (
-              <MediaSlot label={custom.length ? "Add image" : "Add an image"} kind="image" value={null} onChange={(v) => v && onCustom((xs) => [...xs, { ...v, id: v.id ?? nanoid(8) }])} onFile={(f) => fileToList(f, onCustom, "image")} />
+              <MediaSlot label={custom.length ? "Add image" : "Add an image"} kind="image" value={null} onChange={(v) => v && onCustom((xs) => [...xs, { ...v, id: v.id ?? nanoid(8) }])} onFile={(f) => fileToListOrHold(f, onCustom, "image", hold)} />
             )}
           </div>
           <Input value={words} onChange={(e) => onWords(e.target.value)} maxLength={300} placeholder="In a few words (optional) — e.g. “grainy 70s film, warm and faded”" aria-label="Describe your look" className="h-8 text-[13px]" />

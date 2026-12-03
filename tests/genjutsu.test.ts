@@ -165,6 +165,21 @@ describe("Genjutsu: checks", () => {
     );
     expect(genjutsuProblem({ ...base, mode: "swap", maker: maker(ORIGINALS.swap, "open"), source: { ...clip, fps: undefined }, target: "type", subject: "the cup" })).toMatch(/frame rate/);
   });
+
+  it("a guest's clip kept in the browser (not read by the server yet) isn't held back for its frame rate", () => {
+    const kept = { ...clip, url: "", fps: undefined };
+    for (const [mode, id, more] of [
+      ["swap", ORIGINALS.swapLite, { target: "paint" as const, mask: true }],
+      ["swap", ORIGINALS.swap, { target: "type" as const, subject: "the cup" }],
+      ["restyle", ORIGINALS.restyle, { look: { kind: "preset" as const, id: "x" } }],
+    ] as const) {
+      const c = { ...base, mode, maker: maker(id), source: kept, ...more };
+      expect(genjutsuProblem(c as Parameters<typeof genjutsuProblem>[0]), id).toMatch(/frame rate/);
+      expect(genjutsuProblem({ ...c, unread: true } as Parameters<typeof genjutsuProblem>[0]), id).toBeNull();
+    }
+    // The other checks still say what is missing.
+    expect(genjutsuProblem({ ...base, mode: "swap", maker: maker(ORIGINALS.swapLite), source: kept, target: "paint", mask: true, references: 0, unread: true })).not.toBeNull();
+  });
 });
 
 describe("Genjutsu: plans", () => {

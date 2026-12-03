@@ -61,7 +61,8 @@ function standInLocks(): Navigator {
 
 const draftLib = await import("@/lib/guest-draft");
 const held = await import("@/lib/held-files");
-const { heldSlot, uploadHeld } = await import("@/components/studio/media-slot");
+const { fileToListOrHold, heldSlot, holdInList, uploadHeld } = await import("@/components/studio/media-slot");
+type SlotValue = import("@/components/studio/media-slot").SlotValue;
 const { heldToDrop } = await import("@/components/studio/attachments");
 const { uploadKept } = await import("@/components/studio/guest-draft");
 const { useAskBeforeUpload } = await import("@/lib/api");
@@ -259,6 +260,26 @@ describe("a guest's files, kept in this browser", () => {
     expect((await held.readHeld("k2"))?.name).toBe("me.png");
     // Over the size limit: not kept.
     expect(heldSlot({ size: 300 * 1024 * 1024, name: "big.png", type: "image/png" } as File, "k3")).toBeNull();
+  });
+
+  it("a photo added to a list (references, a look's pictures) is kept, not uploaded; one put in its place drops the old copy", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    let list: SlotValue[] = [];
+    const setList = (u: (xs: SlotValue[]) => SlotValue[]) => void (list = u(list));
+    fileToListOrHold(png("a.png"), setList, "image", true);
+    expect(list).toHaveLength(1);
+    const first = list[0]!;
+    expect(first).toMatchObject({ kind: "image", name: "a.png", ref: PLACEHOLDER.image });
+    expect(first.held).toBeTruthy();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await vi.waitFor(async () => expect((await held.readHeld(first.held!))?.name).toBe("a.png"));
+    holdInList(png("b.png"), setList, "image", first);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: first.id, name: "b.png" });
+    expect(list[0]!.held).not.toBe(first.held);
+    await vi.waitFor(async () => expect(await held.readHeld(first.held!)).toBeNull());
+    expect((await held.readHeld(list[0]!.held!))?.name).toBe("b.png");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("go up as the new account's own files, and the kept copy is dropped", async () => {

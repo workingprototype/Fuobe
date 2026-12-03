@@ -125,6 +125,23 @@ export function heldSlot(file: File, id: string, kind?: MediaKind): SlotValue | 
 }
 
 /**
+ * A guest's file kept in a list held in React state (reference photos, a look's pictures): added at the end, or in place
+ * of `replace` (whose kept copy goes). Nothing changes for a file over the size limit (said in a toast).
+ */
+export function holdInList(file: File, setList: (update: (xs: SlotValue[]) => SlotValue[]) => void, kind?: MediaKind, replace?: SlotValue): void {
+  const v = heldSlot(file, nanoid(8), kind);
+  if (!v) return;
+  if (replace?.held) void dropHeld(replace.held);
+  setList((xs) => (replace ? xs.map((x) => (x.id === replace.id ? { ...v, id: replace.id } : x)) : [...xs, v]));
+}
+
+/** A file added to such a list: kept in this browser with `hold` (a guest, hosted runs on), else uploaded. */
+export function fileToListOrHold(file: File, setList: (update: (xs: SlotValue[]) => SlotValue[]) => void, kind: MediaKind | undefined, hold: boolean): void {
+  if (hold) holdInList(file, setList, kind);
+  else fileToList(file, setList, kind);
+}
+
+/**
  * Upload a guest's kept file now that it has an account: the value as the server keeps it, or null when the file is gone
  * or the upload was refused (said in a toast). The kept copy is dropped once it is uploaded.
  */

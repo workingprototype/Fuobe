@@ -1284,6 +1284,8 @@ export interface GenjutsuCheck {
   finish?: FinishOptions;
   reshoot?: ReshootOptions;
   quality?: string;
+  /** The clip is kept in this browser until sign-up: the server hasn't read it yet, so its frame rate is checked once it is uploaded. */
+  unread?: boolean;
 }
 
 /** The first thing that stops a request on one of the Openjutsu makers, in words, or null. */
@@ -1358,7 +1360,7 @@ export function genjutsuProblem(c: GenjutsuCheck): string | null {
     if (Math.min(w, h) < m.sides.min) return `${m.label} needs a clip at least ${m.sides.min} px on each side (this one is ${w}×${h}) — pick another model`;
     if (Math.max(w, h) > m.sides.max) return `${m.label} takes clips up to ${m.sides.max} px on a side (this one is ${w}×${h})`;
   }
-  if (m.window && !c.source.fps) return "Couldn't read this clip's frame rate — save it as an MP4 (H.264) and try again";
+  if (m.window && !c.source.fps && !c.unread) return "Couldn't read this clip's frame rate — save it as an MP4 (H.264) and try again";
   if (m.maxFps && c.source.fps && c.source.fps > m.maxFps + 0.01) {
     const others = makersFor(m.engine, c.mode, target).filter((x) => x.id !== m.id);
     const words = TARGET_LABELS[c.mode].type?.label;
