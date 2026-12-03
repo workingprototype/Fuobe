@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDown, Loader2, RotateCcw, Shuffle, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
+import { Loader2, RotateCcw, Shuffle, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useLikelyVisitor, useTextHelper } from "@/lib/api";
@@ -225,6 +225,12 @@ function OptionNote({ text }: { text: string | null }) {
   return text ? <p className="text-[12px] leading-snug text-muted-foreground">{text}</p> : null;
 }
 
+/** What Advanced holds, as its button names it: "Model settings, seed, negative prompt". */
+export function advancedContents(sliders: boolean, negative: boolean): string {
+  const text = [sliders && "model settings", "seed", negative && "negative prompt"].filter(Boolean).join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export interface SettingsPanelProps {
   model?: ModelDef;
   op?: Operation;
@@ -325,7 +331,6 @@ function FormatChoices({ formats, value, onChange, via }: { formats: VideoFormat
 function SettingsBody({ model, op, shape, params: p, setP, setExtra, negativePrompt, setNegativePrompt, kind, enhancing, onRewrite, opNote, extras, onFormat, formatVia, onReset }: SettingsPanelProps) {
   const opts = model?.options ?? {};
   const d = model?.defaults ?? {};
-  const [advanced, setAdvanced] = useState(p.seed !== undefined || !!negativePrompt);
   const visitor = useLikelyVisitor();
   // "Rewrite my prompt now": the owner's AI helper, or for a visitor the studio's free helper.
   const helper = useTextHelper();
@@ -463,63 +468,66 @@ function SettingsBody({ model, op, shape, params: p, setP, setExtra, negativePro
           )}
         </div>
       )}
-      {shape.sliders && model && (
-        <Section label="Model settings">
-          <SliderControls model={model} values={p.extra ?? {}} onChange={setExtra} />
-        </Section>
-      )}
-      <Collapsible open={advanced} onOpenChange={setAdvanced}>
-        <CollapsibleTrigger className="flex w-full items-center gap-1.5 rounded-md text-[12px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
-          <Sparkles className="size-3.5" /> Advanced
-          <ChevronDown className={cn("ml-auto size-3.5 transition-transform", advanced && "rotate-180")} />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="space-y-3 pt-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-              <span>Seed</span>
-              <label className={cn("flex items-center gap-2", !takes.seed && "cursor-not-allowed opacity-60")}>
-                Random
-                <Switch checked={!takes.seed || p.seed === undefined} disabled={!takes.seed} onCheckedChange={(r) => setP({ seed: r ? undefined : Math.floor(Math.random() * 1e9) })} aria-label="Random seed" />
-              </label>
+      {/* The model's own sliders, the seed and the negative prompt: one tap away, open by itself when one is changed. */}
+      <Disclosure
+        id="composer.advanced"
+        label="Advanced"
+        contents={advancedContents(!!(shape.sliders && model), !!opts.negativePrompt)}
+        changed={hiddenChanges(p, negativePrompt, model)}
+        icon={<Sparkles aria-hidden className="size-3.5 shrink-0" />}
+        triggerClassName="py-0"
+        contentClassName="space-y-3 pt-3"
+      >
+        {shape.sliders && model && (
+          <Section label="Model settings">
+            <SliderControls model={model} values={p.extra ?? {}} onChange={setExtra} />
+          </Section>
+        )}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+            <span>Seed</span>
+            <label className={cn("flex items-center gap-2", !takes.seed && "cursor-not-allowed opacity-60")}>
+              Random
+              <Switch checked={!takes.seed || p.seed === undefined} disabled={!takes.seed} onCheckedChange={(r) => setP({ seed: r ? undefined : Math.floor(Math.random() * 1e9) })} aria-label="Random seed" />
+            </label>
+          </div>
+          {/* A model that takes no seed here (Nano Banana Pro, Seedance 2.5): every run is new, and it says so. */}
+          {!takes.seed && model && <p className="text-[12px] leading-snug text-muted-foreground">{model.name} picks its own seed here, so each run comes out new.</p>}
+          {takes.seed && p.seed !== undefined && (
+            <div className="flex gap-1.5">
+              <SeedInput value={p.seed} onChange={(seed) => setP({ seed })} />
+              <Button variant="secondary" size="icon" className="size-8" onClick={() => setP({ seed: Math.floor(Math.random() * 1e9) })} aria-label="New random seed">
+                <Shuffle className="size-3.5" />
+              </Button>
             </div>
-            {/* A model that takes no seed here (Nano Banana Pro, Seedance 2.5): every run is new, and it says so. */}
-            {!takes.seed && model && <p className="text-[12px] leading-snug text-muted-foreground">{model.name} picks its own seed here, so each run comes out new.</p>}
-            {takes.seed && p.seed !== undefined && (
-              <div className="flex gap-1.5">
-                <SeedInput value={p.seed} onChange={(seed) => setP({ seed })} />
-                <Button variant="secondary" size="icon" className="size-8" onClick={() => setP({ seed: Math.floor(Math.random() * 1e9) })} aria-label="New random seed">
-                  <Shuffle className="size-3.5" />
-                </Button>
-              </div>
+          )}
+        </div>
+        {opts.negativePrompt && (
+          <div className="space-y-1.5">
+            <span className="text-[12px] text-muted-foreground">Negative prompt</span>
+            <textarea
+              value={negativePrompt}
+              onChange={(e) => setNegativePrompt(e.target.value)}
+              rows={3}
+              disabled={!takes.negativePrompt}
+              aria-label="Negative prompt"
+              placeholder="blurry, low quality, extra fingers…"
+              className="w-full resize-none rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
+            />
+            {/* The route sends no negative prompt (Qwen Image Edit on fal, Kandinsky 6.0): said, never dropped without a word. */}
+            {!takes.negativePrompt && model && (
+              <p className="text-[12px] leading-snug text-muted-foreground">{model.name} doesn&apos;t read a negative prompt here: describe only what you want in the prompt.</p>
             )}
           </div>
-          {opts.negativePrompt && (
-            <div className="space-y-1.5">
-              <span className="text-[12px] text-muted-foreground">Negative prompt</span>
-              <textarea
-                value={negativePrompt}
-                onChange={(e) => setNegativePrompt(e.target.value)}
-                rows={3}
-                disabled={!takes.negativePrompt}
-                aria-label="Negative prompt"
-                placeholder="blurry, low quality, extra fingers…"
-                className="w-full resize-none rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
-              />
-              {/* The route sends no negative prompt (Qwen Image Edit on fal, Kandinsky 6.0): said, never dropped without a word. */}
-              {!takes.negativePrompt && model && (
-                <p className="text-[12px] leading-snug text-muted-foreground">{model.name} doesn&apos;t read a negative prompt here: describe only what you want in the prompt.</p>
-              )}
-            </div>
-          )}
-          {model && (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              {model.name} via {model.engine === "open" ? "ComfyUI" : [...new Set(model.routes.map((r) => r.provider))].join(" / ")}
-              {op ? ` · ${OPERATION_LABELS[op]}` : ""}
-              {opNote ? ` · ${opNote}` : ""}
-            </p>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+        )}
+        {model && (
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            {model.name} via {model.engine === "open" ? "ComfyUI" : [...new Set(model.routes.map((r) => r.provider))].join(" / ")}
+            {op ? ` · ${OPERATION_LABELS[op]}` : ""}
+            {opNote ? ` · ${opNote}` : ""}
+          </p>
+        )}
+      </Disclosure>
       {onReset && (
         <div className="flex justify-end border-t pt-3">
           <button
