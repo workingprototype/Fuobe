@@ -82,7 +82,10 @@ export function StudioChrome({ covers, children }: { covers: NavCovers; children
             {/* usePathname: inside Suspense, like ChromeState. */}
             <PageMotion />
           </Suspense>
-          <JobNotifications />
+          {/* usePathname: inside Suspense, so the page still prerenders. */}
+          <Suspense fallback={null}>
+            <JobNotifications />
+          </Suspense>
         </SearchPaletteProvider>
       </SkillBuilderProvider>
     </NavUiProvider>
