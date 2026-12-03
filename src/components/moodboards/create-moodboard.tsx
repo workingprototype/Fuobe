@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DetailTip } from "@/components/ui/detail-tip";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { LibraryGrid } from "@/components/studio/media-slot";
@@ -15,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useMoodboardActions } from "./hooks";
 import { loadImage, pixelsOf, renderCollages } from "./images";
-import { colorFeature, COPY, imageProblem, moodboardError, MOODBOARD_LIMITS, representativeOrder, suggestMoodboardName, type Moodboard } from "./logic";
+import { boardMaking, colorFeature, COPY, imageProblem, moodboardError, MOODBOARD_LIMITS, representativeOrder, suggestMoodboardName, type Moodboard } from "./logic";
 import { placeholdersOn } from "@/lib/demo-mode";
 
 interface Item {
@@ -149,16 +150,7 @@ export function CreateMoodboardDialog({ open, onOpenChange, onCreated }: { open:
   const st = status.data;
   const fal = !!st?.providers.fal?.configured;
   const demo = placeholdersOn(st?.demoMode);
-  const how =
-    engine === "open"
-      ? `Open source: collages for Qwen-Image-Edit from the ${n} most representative images`
-      : !st
-        ? `Cloud: a Recraft style from the ${n} most representative images`
-        : demo
-          ? `Cloud: a Recraft style from the ${n} most representative images · placeholder, free`
-          : fal
-            ? `Cloud: Recraft V4 Styles saves a style and draws the cover from the ${n} most representative images · ≈ $0.04 on fal`
-            : `Cloud: no fal key, so no saved Recraft style — the ${n} most representative images are used as references`;
+  const how = boardMaking(engine, n, !st ? "unknown" : demo ? "placeholder" : fal ? "style" : "references");
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
@@ -273,7 +265,15 @@ export function CreateMoodboardDialog({ open, onOpenChange, onCreated }: { open:
         </label>
 
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[12px] text-muted-foreground">{items.length < MOODBOARD_LIMITS.min ? COPY.tooFew : how}</p>
+          <p className="text-[12px] text-muted-foreground">
+            {items.length < MOODBOARD_LIMITS.min ? (
+              COPY.tooFew
+            ) : (
+              <>
+                {how.text} <DetailTip tip={how.tip} />
+              </>
+            )}
+          </p>
           <Button onClick={submit} disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} Create moodboard
           </Button>

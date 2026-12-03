@@ -155,6 +155,42 @@ export function moodboardStatus(g: Pick<Generation, "status" | "progress" | "err
 }
 
 // ---------------------------------------------------------------------------
+// Plain words, with the model names kept for a tooltip
+
+/** A line in plain words and, for its info tip, which model or tool does it. */
+export interface PlainLine {
+  text: string;
+  tip?: string;
+}
+
+/** A board card's second line. */
+export function boardLine(m: Pick<Moodboard, "status" | "error" | "lora" | "styleId" | "engine">): PlainLine {
+  if (m.status === "failed") return { text: m.error ?? "Failed" };
+  if (m.lora?.status === "ready") return { text: `Trained as a look · @${m.lora.handle}`, tip: "A style LoRA for Fuobe Soul" };
+  if (m.lora?.status === "training") return { text: "Learning your style…" };
+  if (m.styleId) return { text: "Style saved", tip: "Saved as a Recraft V4 style" };
+  if (m.engine === "open") return { text: "Open source · made into collages", tip: "2×2 collages of its images, for Qwen-Image-Edit" };
+  return { text: "Cloud · your images guide the style", tip: "Its most representative images, as style references" };
+}
+
+/**
+ * What making a board does on this engine, from its `n` best images. `cloud`: what Cloud can do here (unknown while the
+ * status loads, a placeholder run, a saved style with a fal key, or references without one).
+ */
+export function boardMaking(engine: Engine, n: number, cloud: "unknown" | "placeholder" | "style" | "references"): PlainLine {
+  const best = `the ${n} images that show it best`;
+  if (engine === "open") return { text: `Open source: ${best} become collages that guide each picture`, tip: "Collages for Qwen-Image-Edit" };
+  if (cloud === "references") return { text: `Cloud: ${best} guide each picture. Add a fal key to save the style too`, tip: "Saving a style uses Recraft V4 Styles on fal" };
+  const tip = "A Recraft V4 style";
+  if (cloud === "placeholder") return { text: `Cloud: saves the style from ${best} · placeholder, free`, tip };
+  if (cloud === "style") return { text: `Cloud: saves the style and draws a cover from ${best} · about $0.04`, tip: "Recraft V4 Styles on fal" };
+  return { text: `Cloud: saves the style from ${best}`, tip };
+}
+
+/** What "applied whole" means for a Fuobe Soul look. */
+export const WHOLE_LOOK_TIP = "Its LoRAs and its words, together";
+
+// ---------------------------------------------------------------------------
 // Which images represent the board
 
 /** A small colour signature per image: a normalised 3×3×3 RGB histogram (27 numbers summing to 1). */

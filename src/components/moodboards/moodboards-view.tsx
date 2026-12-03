@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { DetailTip } from "@/components/ui/detail-tip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { useEngine } from "@/lib/api";
@@ -30,7 +31,7 @@ import { BoardCover, CuratedCover, StatusBadge } from "./cards";
 import { CreateMoodboardDialog } from "./create-moodboard";
 import { TrainBoardDialog } from "./train-board";
 import { useCuratedSet, useMoodboardActions, useMoodboards } from "./hooks";
-import { COPY, CURATED_TABS, inCuratedTab, MOODBOARD_LIMITS, type Moodboard } from "./logic";
+import { boardLine, COPY, CURATED_TABS, inCuratedTab, MOODBOARD_LIMITS, WHOLE_LOOK_TIP, type Moodboard } from "./logic";
 
 /**
  * ?create=1 opens the Create dialog once (links from the Image studio and Home); the parameter is
@@ -58,6 +59,7 @@ function BoardCard({ m, onRename, onDelete }: { m: Moodboard; onRename: () => vo
   // Settings can lock one engine: then there's no other engine to rebuild for.
   const [, , mode] = useEngine();
   const ready = m.status === "complete";
+  const line = boardLine(m);
   return (
     <div className="group/board min-w-0">
       <div className="relative">
@@ -122,18 +124,9 @@ function BoardCard({ m, onRename, onDelete }: { m: Moodboard; onRename: () => vo
         <p className="min-w-0 truncate text-[13.5px] font-medium">{m.name}</p>
         <p className="shrink-0 text-[12px] text-muted-foreground tabular-nums">{m.images.length} images</p>
       </div>
-      <p className="truncate px-0.5 text-[12px] text-muted-foreground">
-        {m.status === "failed"
-          ? (m.error ?? "Failed")
-          : m.lora?.status === "ready"
-            ? `Style LoRA ready · @${m.lora.handle}`
-            : m.lora?.status === "training"
-              ? "Learning your style…"
-              : m.styleId
-                ? "Recraft style saved"
-                : m.engine === "open"
-                  ? "Open source · collages"
-                  : "Cloud · style references"}
+      <p className="flex min-w-0 items-center gap-1 px-0.5 text-[12px] text-muted-foreground">
+        <span className="min-w-0 truncate">{line.text}</span>
+        <DetailTip tip={line.tip} />
       </p>
     </div>
   );
@@ -283,7 +276,7 @@ export function MoodboardsView() {
           </div>
           {!curated.length && <p className="py-16 text-center text-[14px] text-muted-foreground">No presets match “{q}”</p>}
           <p className="mt-6 text-[12.5px] text-muted-foreground">
-            Curated looks are Fuobe Soul looks: Fuobe Soul applies each one whole (its LoRAs and words), free on your GPU or in the cloud. Other models get the look in words.
+            Curated looks are Fuobe Soul looks: Fuobe Soul applies each one whole <DetailTip tip={WHOLE_LOOK_TIP} />, free on your GPU or in the cloud. Other models get the look in words.
           </p>
         </>
       )}

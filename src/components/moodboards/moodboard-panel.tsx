@@ -4,6 +4,7 @@ import { Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { DetailTip } from "@/components/ui/detail-tip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { MoodboardPick } from "@/lib/catalog/palettes";
@@ -12,7 +13,7 @@ import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { BoardCover, CuratedCover, StatusBadge } from "./cards";
 import { CreateMoodboardDialog } from "./create-moodboard";
 import { useCuratedSet, useMoodboards } from "./hooks";
-import { COPY, CURATED_TABS, curatedPick, inCuratedTab, toPick } from "./logic";
+import { COPY, CURATED_TABS, curatedPick, inCuratedTab, toPick, WHOLE_LOOK_TIP } from "./logic";
 
 const SETS = [
   ["soul-v2", "Soul 2.0"],
@@ -166,7 +167,7 @@ export function MoodboardPanel({ value, onPick }: { value?: MoodboardPick; onPic
         </div>
       )}
       <p className="text-[11.5px] text-muted-foreground">
-        Fuobe Soul applies a curated look whole (its LoRAs and words); other models get the look in words, or your board&apos;s images as style references.{" "}
+        Fuobe Soul applies a curated look whole <DetailTip tip={WHOLE_LOOK_TIP} />; other models get the look in words, or your board&apos;s images as style references.{" "}
         <Link href="/moodboards" className="text-brand-text underline underline-offset-2">
           Manage moodboards
         </Link>

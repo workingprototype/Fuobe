@@ -3,6 +3,7 @@
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DetailTip } from "@/components/ui/detail-tip";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MANUAL_DEFAULT, MAX_COLORS, MAX_COLORS_RECRAFT, NAME_MAX, paletteError, randomPalettes, suggestName, withBackground } from "@/lib/catalog/palettes";
@@ -94,7 +95,7 @@ export function PaletteEditor({ value, onChange, onSave, saving }: { value: Pale
           </button>
         </div>
         <p className="text-[11.5px] text-muted-foreground">
-          {value.colors.length}/{MAX_COLORS} colors · Recraft uses the first {MAX_COLORS_RECRAFT}
+          {value.colors.length}/{MAX_COLORS} colors · some models use only the first {MAX_COLORS_RECRAFT} <DetailTip tip={`Recraft uses the first ${MAX_COLORS_RECRAFT}`} />
         </p>
       </section>
 

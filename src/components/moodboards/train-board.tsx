@@ -5,12 +5,15 @@ import { Cloud, Cpu, GraduationCap, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DetailTip } from "@/components/ui/detail-tip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { trainingSettingsHref, type TrainingTarget } from "@/lib/catalog/training";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useMoodboardActions } from "./hooks";
 import type { Moodboard } from "./logic";
+
+const TRAIN_TIP = "Trains a style LoRA on Z-Image Turbo";
 
 type Target = TrainingTarget & { blocker: string | null; demo: boolean };
 
@@ -35,8 +38,8 @@ export function TrainBoardDialog({ board, open, onOpenChange }: { board: Moodboa
             <GraduationCap className="size-5" /> {retrain ? "Retrain" : "Train"} “{board.name}” as a look
           </DialogTitle>
           <DialogDescription>
-            Its {Math.min(board.images.length, 80)} images become a style LoRA. On Fuobe Soul the LoRA is the whole look, on your GPU and in the cloud, instead of
-            reference images.
+            Fuobe learns the look from its {Math.min(board.images.length, 80)} images <DetailTip tip={TRAIN_TIP} />. On Fuobe Soul the trained look is the whole style, on
+            your GPU and in the cloud, instead of reference images.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
