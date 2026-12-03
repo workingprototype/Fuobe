@@ -54,7 +54,8 @@ describe("Settings", () => {
 
   it("gives everyone Preferences, the owner's form included, and keeps #notifications working", () => {
     expect(read("src/components/owner-settings.tsx")).toContain("<PreferencesSection />");
-    expect(read("src/components/settings-form.tsx")).toContain("<PreferencesSection />");
+    // The owner's form folds it like the sections around it.
+    expect(read("src/components/settings-form.tsx")).toContain("<PreferencesSection fold />");
     expect(read("src/components/settings-form.tsx")).not.toContain('id="notifications"');
     expect(read("src/components/preferences-section.tsx")).toContain('id="notifications"');
   });
