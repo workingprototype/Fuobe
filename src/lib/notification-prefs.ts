@@ -35,6 +35,16 @@ export function notificationPermission(): Permission {
   return Notification.permission;
 }
 
+/**
+ * What to say where this browser has no notifications: the owner (running their own copy) gets how to turn them on;
+ * everyone else, what keeps them posted instead.
+ */
+export function noNotificationsWords(owner: boolean): { title: string; body: string } {
+  return owner
+    ? { title: "This browser can't show notifications here", body: "Open Fuobe over https:// or on localhost to turn them on. The tab title still shows how many jobs are running." }
+    : { title: "The tab title keeps you posted", body: "It shows how many of your jobs are running while Fuobe is open." };
+}
+
 export const notificationsEnabled = () => read(ENABLED_KEY) === "on" && notificationPermission() === "granted";
 
 function subscribe(cb: () => void) {

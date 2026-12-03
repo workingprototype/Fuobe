@@ -6,18 +6,21 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useHydrated } from "@/lib/api";
-import { useNotificationPrefs } from "@/lib/notification-prefs";
+import { noNotificationsWords, useNotificationPrefs } from "@/lib/notification-prefs";
+import { useViewerKind } from "@/components/nav/nav-ui";
 
 /** Settings → Preferences → Notifications: this browser's opt-in for "your job is done" notifications. */
 export function NotificationSettings() {
   const id = useId();
   const hydrated = useHydrated();
   const { enabled, permission, setEnabled } = useNotificationPrefs();
+  const owner = useViewerKind() === "owner";
   if (!hydrated) return <div className="h-14" aria-hidden />;
   if (permission === "unsupported") {
+    const words = noNotificationsWords(owner);
     return (
       <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] leading-relaxed text-muted-foreground">
-        This browser can&apos;t show notifications here. Open Fuobe over https:// or on localhost to turn them on. The tab title still shows how many jobs are running.
+        {words.title}. {words.body}
       </p>
     );
   }

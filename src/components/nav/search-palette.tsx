@@ -32,7 +32,7 @@ import {
   type ViewerKind,
 } from "@/lib/nav-model";
 import { isExternal, isThemeAction, navSearchEntries, searchNav, type NavHit, type SearchResult } from "@/lib/nav-search";
-import { useNotificationPrefs } from "@/lib/notification-prefs";
+import { noNotificationsWords, useNotificationPrefs } from "@/lib/notification-prefs";
 import { studioHrefFor } from "@/lib/run-trouble";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
@@ -86,6 +86,7 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
   const { resolvedTheme, setTheme } = useTheme();
   const { openShortcuts } = useSearchPalette();
   const notifications = useNotificationPrefs();
+  const owner = useViewerKind() === "owner";
   const [viewing, setViewing] = useState<Generation | null>(null);
   // Set when the palette closes onto something else (a page, the viewer): focus stays with that.
   const leaving = useRef(false);
@@ -96,7 +97,7 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
       if (isThemeAction(href)) return setTheme(resolvedTheme === "dark" ? "light" : "dark");
       if (href === SYSTEM_THEME_ACTION) return setTheme("system");
       if (href === SIGN_OUT_ACTION) return void signOut();
-      if (href === NOTIFICATIONS_ACTION) return toggleNotifications(notifications);
+      if (href === NOTIFICATIONS_ACTION) return toggleNotifications(notifications, owner);
       if (href === SHORTCUTS_ACTION) {
         leaving.current = true;
         return openShortcuts();
@@ -107,7 +108,7 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
       if (id === "signup" || id === "login") return router.push(signInHref(id, `${location.pathname}${location.search}`));
       router.push(href);
     },
-    [onClose, router, resolvedTheme, setTheme, notifications, openShortcuts],
+    [onClose, router, resolvedTheme, setTheme, notifications, owner, openShortcuts],
   );
   const openRecent = useCallback(
     (g: Generation) => {
@@ -165,9 +166,10 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
 }
 
 /** Turns this browser's job-done notifications on (asking the browser first) or off, and says how it went. */
-function toggleNotifications({ enabled, permission, setEnabled }: ReturnType<typeof useNotificationPrefs>) {
+function toggleNotifications({ enabled, permission, setEnabled }: ReturnType<typeof useNotificationPrefs>, owner: boolean) {
   if (permission === "unsupported") {
-    toast("This browser can't show notifications here", { description: "Open Fuobe over https:// or on localhost to turn them on." });
+    const words = noNotificationsWords(owner);
+    toast(words.title, { description: words.body });
     return;
   }
   void setEnabled(!enabled).then((on) => {

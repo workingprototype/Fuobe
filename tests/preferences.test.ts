@@ -50,3 +50,19 @@ describe("Settings", () => {
     expect(toast).not.toContain("Settings → Notifications");
   });
 });
+
+describe("a browser with no notifications", () => {
+  it("tells visitors what keeps them posted, and only the owner how to turn them on", async () => {
+    const { noNotificationsWords } = await import("@/lib/notification-prefs");
+    const visitor = noNotificationsWords(false);
+    expect(`${visitor.title} ${visitor.body}`).not.toMatch(/localhost|https?:|can't|cannot|not supported/i);
+    expect(visitor.title).toMatch(/tab title/i);
+    expect(noNotificationsWords(true).body).toMatch(/https:\/\/ or on localhost/);
+    // Both places use the words by viewer, never their own copy of the owner's.
+    for (const f of ["src/components/notification-settings.tsx", "src/components/nav/search-palette.tsx"]) {
+      const src = read(f);
+      expect(src, f).toContain("noNotificationsWords(owner)");
+      expect(src, f).not.toMatch(/localhost/);
+    }
+  });
+});
