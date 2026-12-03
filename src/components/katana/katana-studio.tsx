@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Disclosure } from "@/components/ui/disclosure";
+import { LearnMore } from "@/components/ui/learn-more";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,6 +27,7 @@ import { formatCueTime } from "@/lib/av/cue-edit";
 import { againKeys, detectCutIndices, KATANA_LIMITS, katanaProgress, katanaStage, motionModel, MOTION_MODELS, nearestAspect, OPEN_KEYFRAME_PHOTOS, planSegments, refineCut, refineTimes, type KatanaJobView, type Segment } from "@/lib/av/katana";
 import { keepOffered, offered } from "@/lib/model-access";
 import type { ExampleRowData } from "@/lib/examples/types";
+import { katanaChanged } from "@/lib/studio-advanced";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { usePoolRun } from "@/components/studio/pool-price";
@@ -163,7 +166,10 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
 
   return (
     <ToolShell title="Katana">
-      <ToolHero title="Recreate the edit. Make it yours." subtitle="Drop a reference edit and up to 5 photos of your subject — Katana rebuilds it shot for shot, at the original cut times, with the original sound." />
+      <ToolHero
+        title="Recreate the edit. Make it yours."
+        subtitle={<LearnMore as="span" text="Drop a reference edit and up to 5 photos of your subject." className="text-[13px]">Katana rebuilds it shot for shot, at the original cut times, with the original sound.</LearnMore>}
+      />
       <div className="mx-auto mt-8 grid max-w-[1040px] gap-4 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
         <div className="min-w-0 space-y-3">
           <MediaDrop
@@ -261,47 +267,63 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
               {photos.length < KATANA_LIMITS.maxPhotos && <MediaSlot label={photos.length ? "Add photo" : "Add your subject"} kind="image" value={null} onChange={(v) => v && setPhotos((xs) => [...xs, { ...v, id: v.id ?? nanoid(8) }])} onFile={(f) => fileToList(f, setPhotos, "image")} size="lg" required />}
             </div>
             <p className="mt-2 flex items-start gap-1.5 text-[12px] text-muted-foreground">
-              <Users className="mt-0.5 size-3.5 shrink-0" /> A person, a product or an outfit. Clear, well-lit photos from a couple of angles work best.
+              <Users className="mt-0.5 size-3.5 shrink-0" />
+              <LearnMore as="span" text="A person, a product or an outfit. Clear, well-lit photos from a couple of angles work best." />
             </p>
             {engine === "open" && <p className="mt-1 text-[12px] text-muted-foreground">We use your first {OPEN_KEYFRAME_PHOTOS} photos.</p>}
           </Panel>
-          <Panel title="Instructions (optional)">
-            <Textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value.slice(0, KATANA_LIMITS.maxInstructions))}
-              placeholder="Anything to pay attention to, e.g. “keep the red jacket, swap the guitar for my product”"
-              className="min-h-20 resize-none text-[14px]"
-              aria-label="Instructions"
-            />
-            <p className="mt-1 text-right font-mono text-[11px] text-muted-foreground">
-              {instructions.length}/{KATANA_LIMITS.maxInstructions}
-            </p>
-          </Panel>
-          <Panel title="Motion">
-            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-              <Label htmlFor="katana-model" className="text-[13px] sm:w-20">
-                Model
-              </Label>
-              <Select value={m.id} onValueChange={setModelId}>
-                <SelectTrigger id="katana-model" className="h-9 w-full rounded-full sm:w-auto sm:min-w-0 sm:flex-1">
-                  {/* The name alone here: the menu says each model's seconds. */}
-                  <SelectValue>{m.label}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {motionModels.map((x) => (
-                    <SelectItem key={x.id} value={x.id}>
-                      {x.label} · {x.min}–{x.max} s
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="mt-3 flex items-center gap-2">
-              <Switch id="katana-audio" checked={keepAudio} onCheckedChange={setKeepAudio} />
-              <Label htmlFor="katana-audio" className="text-[13px]">
-                Keep the reference&apos;s soundtrack
-              </Label>
-            </div>
+          <Panel>
+            <Disclosure
+              id="katana.advanced"
+              label="Advanced"
+              contents={["Instructions", "model", "soundtrack"]}
+              changed={katanaChanged({ instructions, picked: m.id, defaultModel: motionModels[0].id, keepAudio })}
+              triggerClassName="text-[13px] font-semibold text-foreground"
+              contentClassName="space-y-4"
+            >
+              <div>
+                <Label htmlFor="katana-instructions" className="mb-1.5 text-[13px]">
+                  Instructions (optional)
+                </Label>
+                <Textarea
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value.slice(0, KATANA_LIMITS.maxInstructions))}
+                  placeholder="Anything to pay attention to, e.g. “keep the red jacket, swap the guitar for my product”"
+                  className="min-h-20 resize-none text-[14px]"
+                  id="katana-instructions"
+                />
+                <p className="mt-1 text-right font-mono text-[11px] text-muted-foreground">
+                  {instructions.length}/{KATANA_LIMITS.maxInstructions}
+                </p>
+              </div>
+              <div>
+                <h3 className="mb-2 text-[13px] font-semibold">Motion</h3>
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+                  <Label htmlFor="katana-model" className="text-[13px] sm:w-20">
+                    Model
+                  </Label>
+                  <Select value={m.id} onValueChange={setModelId}>
+                    <SelectTrigger id="katana-model" className="h-9 w-full rounded-full sm:w-auto sm:min-w-0 sm:flex-1">
+                      {/* The name alone here: the menu says each model's seconds. */}
+                      <SelectValue>{m.label}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {motionModels.map((x) => (
+                        <SelectItem key={x.id} value={x.id}>
+                          {x.label} · {x.min}–{x.max} s
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="mt-3 flex items-center gap-2">
+                  <Switch id="katana-audio" checked={keepAudio} onCheckedChange={setKeepAudio} />
+                  <Label htmlFor="katana-audio" className="text-[13px]">
+                    Keep the reference&apos;s soundtrack
+                  </Label>
+                </div>
+              </div>
+            </Disclosure>
           </Panel>
           <div className="flex items-center gap-3 pt-1">
             <p className="flex-1 text-[13px] text-muted-foreground">

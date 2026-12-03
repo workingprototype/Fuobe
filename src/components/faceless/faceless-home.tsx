@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EngineSwitch } from "@/components/studio/engine-switch";
@@ -14,6 +15,7 @@ import { StarterSection, useStarters } from "@/components/starters/starter-secti
 import { useEngine, useIsOwner } from "@/lib/api";
 import { GENRE_IDEAS, GENRES, MAX_IDEA, MAX_SCRIPT, wordCount, youtubeKind, YOUTUBE_ERROR, type FacelessGenre } from "@/lib/catalog/faceless";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
+import { facelessStartChanged } from "@/lib/studio-advanced";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { ChannelCard, EmptyChannels } from "./cards";
@@ -135,57 +137,68 @@ export function FacelessHome({ starters: given = [] }: { starters?: StarterCardD
                 </button>
               ))}
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-3">
-              <div className="flex h-8 min-w-0 flex-1 basis-56 items-center gap-1.5 rounded-full bg-secondary px-3">
-                <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
-                <label htmlFor={refId} className="sr-only">
-                  Reference (YouTube link)
-                </label>
-                <input
-                  id={refId}
-                  value={reference}
-                  onChange={(e) => {
-                    setReference(e.target.value);
-                    if (refError) checkRef(e.target.value);
-                  }}
-                  onBlur={() => checkRef(reference)}
-                  placeholder="Reference: a YouTube channel, video or playlist"
-                  aria-invalid={!!refError}
-                  aria-describedby={refError ? `${refId}-err` : undefined}
-                  className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle-foreground"
-                />
-              </div>
-              {script ? (
-                <span className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-brand-faint pr-1 pl-3 text-[13px] font-medium text-brand-text">
-                  <FileText className="size-3.5 shrink-0" />
-                  <span className="truncate">
-                    {script.name} · {wordCount(script.text)} words
+            <div className="mt-2 flex flex-wrap items-start gap-2 border-t pt-3">
+              {/* A reference channel and a script of your own: other ways in, one tap away. */}
+              <Disclosure
+                id="faceless.start"
+                label="More ways to start"
+                contents={["reference", "upload script"]}
+                changed={facelessStartChanged({ reference, script })}
+                className="min-w-0 flex-1 basis-48"
+                triggerClassName="min-h-9 text-[13px]"
+                contentClassName="flex flex-wrap items-center gap-2 pt-2"
+              >
+                <div className="flex h-8 min-w-0 flex-1 basis-56 items-center gap-1.5 rounded-full bg-secondary px-3">
+                  <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
+                  <label htmlFor={refId} className="sr-only">
+                    Reference (YouTube link)
+                  </label>
+                  <input
+                    id={refId}
+                    value={reference}
+                    onChange={(e) => {
+                      setReference(e.target.value);
+                      if (refError) checkRef(e.target.value);
+                    }}
+                    onBlur={() => checkRef(reference)}
+                    placeholder="Reference: a YouTube channel, video or playlist"
+                    aria-invalid={!!refError}
+                    aria-describedby={refError ? `${refId}-err` : undefined}
+                    className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle-foreground"
+                  />
+                </div>
+                {script ? (
+                  <span className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-brand-faint pr-1 pl-3 text-[13px] font-medium text-brand-text">
+                    <FileText className="size-3.5 shrink-0" />
+                    <span className="truncate">
+                      {script.name} · {wordCount(script.text)} words
+                    </span>
+                    <button type="button" onClick={() => setScript(null)} className="grid size-6 place-items-center rounded-full hover:bg-brand-faint-hover" aria-label="Remove the script">
+                      <X className="size-3.5" />
+                    </button>
                   </span>
-                  <button type="button" onClick={() => setScript(null)} className="grid size-6 place-items-center rounded-full hover:bg-brand-faint-hover" aria-label="Remove the script">
-                    <X className="size-3.5" />
+                ) : (
+                  <button type="button" onClick={() => file.current?.click()} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-secondary px-3 text-[13px] font-medium hover:bg-accent">
+                    <Upload className="size-3.5" /> Upload script
                   </button>
-                </span>
-              ) : (
-                <button type="button" onClick={() => file.current?.click()} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-secondary px-3 text-[13px] font-medium hover:bg-accent">
-                  <Upload className="size-3.5" /> Upload script
-                </button>
-              )}
-              <input
-                ref={file}
-                type="file"
-                accept=".txt,.md,text/plain,text/markdown"
-                hidden
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!f) return;
-                  const text = (await f.text()).trim();
-                  if (text.length > MAX_SCRIPT) return void toast.error("That script is too long to narrate. Shorten it and try again.");
-                  if (!text) return void toast.error("That file is empty");
-                  setScript({ name: f.name, text });
-                }}
-              />
-              <Button onClick={submit} disabled={create.isPending} className="ml-auto h-9 rounded-full px-4">
+                )}
+                <input
+                  ref={file}
+                  type="file"
+                  accept=".txt,.md,text/plain,text/markdown"
+                  hidden
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!f) return;
+                    const text = (await f.text()).trim();
+                    if (text.length > MAX_SCRIPT) return void toast.error("That script is too long to narrate. Shorten it and try again.");
+                    if (!text) return void toast.error("That file is empty");
+                    setScript({ name: f.name, text });
+                  }}
+                />
+              </Disclosure>
+              <Button onClick={submit} disabled={create.isPending} className="ml-auto h-9 shrink-0 rounded-full px-4">
                 {create.isPending ? <Loader2 className="animate-spin" /> : <ArrowRight />}
                 {create.isPending ? "Creating…" : "Next"}
               </Button>

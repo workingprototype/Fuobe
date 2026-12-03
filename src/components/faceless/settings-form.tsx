@@ -1,10 +1,10 @@
 "use client";
 
 import { songLength } from "@/lib/lyrics";
-import { AtSign, ChevronDown, Film, Images, Plus, X } from "lucide-react";
+import { AtSign, Film, Images, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Disclosure } from "@/components/ui/disclosure";
 import { fileToList, SlotPreview, type SlotValue } from "@/components/studio/media-slot";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useElements, useLikelyVisitor, useModelAccess } from "@/lib/api";
@@ -19,6 +19,7 @@ import {
   type EpisodeSettings,
   type PickerData,
 } from "@/lib/catalog/faceless";
+import { episodeAdvancedChanged } from "@/lib/studio-advanced";
 import { cn } from "@/lib/utils";
 import { ClipBed } from "./clip-bed";
 import { Section, Segmented, ToggleRow } from "./controls";
@@ -149,6 +150,18 @@ export function EpisodeSettingsForm({
   // The music bed's model (Advanced), with the longest bed each makes; one switched off in Settings leaves the list.
   const beds = keepOffered((picker.musicModels ?? []).filter((m) => m.engine === value.engine), (m) => offered(access, m.id, value.engine));
   const bed = beds.find((m) => m.id === value.musicModel) ?? beds.find((m) => m.id === ENGINE_MODELS[value.engine].music) ?? beds[0];
+  // Under Advanced: what is offered here, and how much of it differs from what runs by default.
+  const showVideo = videos.length > 1;
+  const showMusic = value.music && beds.length > 1;
+  const showQuality = !!video && video.resolutions.length > 1;
+  const defaultVideo = videos.find((m) => m.id === ENGINE_MODELS[value.engine].video) ?? videos[0];
+  const defaultBed = beds.find((m) => m.id === ENGINE_MODELS[value.engine].music) ?? beds[0];
+  const defaultResolution = DEFAULT_RESOLUTION[video?.id ?? ""]?.[value.animation] ?? video?.resolutions[0];
+  const advancedChanged = episodeAdvancedChanged({
+    video: showVideo ? [value.videoModel, defaultVideo?.id] : undefined,
+    music: showMusic ? [value.musicModel, defaultBed?.id] : undefined,
+    quality: showQuality ? [value.resolution && video?.resolutions.includes(value.resolution) ? value.resolution : undefined, defaultResolution] : undefined,
+  });
   return (
     <div className="space-y-7">
       {kind === "faceless" && (
@@ -245,45 +258,47 @@ export function EpisodeSettingsForm({
         </Section>
       )}
 
-      <Collapsible>
-        <CollapsibleTrigger className="group/adv inline-flex items-center gap-1 rounded text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-          <ChevronDown className="size-4 transition-transform group-data-[state=open]/adv:rotate-180" /> Advanced
-        </CollapsibleTrigger>
-        <CollapsibleContent className="mt-3 space-y-3">
-          {videos.length > 1 && (
-            <Section title="Video model">
-              <Segmented label="Video model" value={video?.id ?? ""} options={videos.map((m) => ({ value: m.id, label: m.name }))} onChange={(videoModel) => onChange({ videoModel, resolution: undefined })} />
-            </Section>
-          )}
-          {value.music && beds.length > 1 && (
-            <Section title="Music" hint={value.engine === "open" ? "Longer films play the bed again, with a soft crossfade." : "Longer films play the bed again from the start."}>
-              <Segmented
-                label="Music model"
-                value={bed?.id ?? ""}
-                options={beds.map((m) => ({ value: m.id, label: `${m.name} · up to ${songLength(m.maxSeconds)}` }))}
-                onChange={(musicModel) => onChange({ musicModel })}
-              />
-            </Section>
-          )}
-          {video && video.resolutions.length > 1 && (
-            <Section title="Quality" hint={frames ? "The size the camera moves render at: no model runs, larger sizes take longer and more memory." : undefined}>
-              <Segmented label="Quality" value={resolution ?? ""} options={video.resolutions.map((r) => {
-                  // A quality the clips are made at differently: muted, with why and the one they are made at.
-                  const fit = video.madeAt?.[r];
-                  return { value: r, label: r, unavailable: fit && { why: fit.why, fix: { label: `Use ${fit.made}`, run: () => onChange({ resolution: fit.made }) } } };
-                })}
-                onChange={(r) => onChange({ resolution: r })}
-              />
-            </Section>
-          )}
-          <p className="text-[12px] text-muted-foreground">
-            {value.engine === "cloud"
-              ? `Pictures: Nano Banana Pro · ${frames ? "Camera: Ken Burns zoom (fal), no video model" : `Video: ${video?.name ?? "Gemini Omni Flash"}`} · Voice: ElevenLabs v4 (Chatterbox for your own voice), timed word by word by ElevenLabs forced alignment · Music: ${bed?.name ?? "Sonilo"} · Subtitles: Auto Subtitle`
-              : `Pictures: Qwen-Image 2.1 (Krea 2 Style Reference or Qwen-Image 2.1 Turbo with your images) · ${frames ? "Camera: Ken Burns pan and zoom, scenes over 10 s in pieces" : `Video: ${video?.name ?? "MiniMax H3"}`} · Voice: Chatterbox, timed by Qwen3-ASR · Music: ${bed ? `${bed.name}, looped past ${songLength(bed.maxSeconds)}` : "ACE-Step, looped past 4 minutes"} · Subtitles: Qwen3-ASR + burn-in`}
-            {" "}Each scene is cut to where its lines are spoken.
-          </p>
-        </CollapsibleContent>
-      </Collapsible>
+      <Disclosure
+        id={`${kind}.advanced`}
+        label="Advanced"
+        contents={[showVideo && "Video model", showMusic && "music", showQuality && "quality", "models used"].filter((x): x is string => !!x)}
+        changed={advancedChanged}
+        triggerClassName="text-[13px]"
+        contentClassName="space-y-3"
+      >
+        {showVideo && (
+          <Section title="Video model">
+            <Segmented label="Video model" value={video?.id ?? ""} options={videos.map((m) => ({ value: m.id, label: m.name }))} onChange={(videoModel) => onChange({ videoModel, resolution: undefined })} />
+          </Section>
+        )}
+        {showMusic && (
+          <Section title="Music" hint={value.engine === "open" ? "Longer films play the bed again, with a soft crossfade." : "Longer films play the bed again from the start."}>
+            <Segmented
+              label="Music model"
+              value={bed?.id ?? ""}
+              options={beds.map((m) => ({ value: m.id, label: `${m.name} · up to ${songLength(m.maxSeconds)}` }))}
+              onChange={(musicModel) => onChange({ musicModel })}
+            />
+          </Section>
+        )}
+        {video && showQuality && (
+          <Section title="Quality" hint={frames ? "The size the camera moves render at: no model runs, larger sizes take longer and more memory." : undefined}>
+            <Segmented label="Quality" value={resolution ?? ""} options={video.resolutions.map((r) => {
+                // A quality the clips are made at differently: muted, with why and the one they are made at.
+                const fit = video.madeAt?.[r];
+                return { value: r, label: r, unavailable: fit && { why: fit.why, fix: { label: `Use ${fit.made}`, run: () => onChange({ resolution: fit.made }) } } };
+              })}
+              onChange={(r) => onChange({ resolution: r })}
+            />
+          </Section>
+        )}
+        <p className="text-[12px] text-muted-foreground">
+          {value.engine === "cloud"
+            ? `Pictures: Nano Banana Pro · ${frames ? "Camera: Ken Burns zoom (fal), no video model" : `Video: ${video?.name ?? "Gemini Omni Flash"}`} · Voice: ElevenLabs v4 (Chatterbox for your own voice), timed word by word by ElevenLabs forced alignment · Music: ${bed?.name ?? "Sonilo"} · Subtitles: Auto Subtitle`
+            : `Pictures: Qwen-Image 2.1 (Krea 2 Style Reference or Qwen-Image 2.1 Turbo with your images) · ${frames ? "Camera: Ken Burns pan and zoom, scenes over 10 s in pieces" : `Video: ${video?.name ?? "MiniMax H3"}`} · Voice: Chatterbox, timed by Qwen3-ASR · Music: ${bed ? `${bed.name}, looped past ${songLength(bed.maxSeconds)}` : "ACE-Step, looped past 4 minutes"} · Subtitles: Qwen3-ASR + burn-in`}
+          {" "}Each scene is cut to where its lines are spoken.
+        </p>
+      </Disclosure>
     </div>
   );
 }
