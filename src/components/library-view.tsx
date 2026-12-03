@@ -478,6 +478,10 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
     setOpenIndex(f.i);
     go({ open: f.g.id }, { stay: true });
   };
+  /** An action in the viewer is going to another page: the viewer stays until the page changes. */
+  const leaveViewer = () => {
+    leaving.current = true;
+  };
   const closeViewer = () => {
     if (leaving.current) return;
     if (pushedOpen.current) {
@@ -1116,13 +1120,13 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
           generation={flat[pos].g}
           index={isLayered(flat[pos].g) ? open.index : flat[pos].i}
           onIndex={setOpenIndex}
-          onClose={closeViewer}
+          onClose={closeViewer} onLeave={leaveViewer}
           onReuse={reuseHrefFor(flat[pos].g) ? reuseRun : undefined}
           onPrev={pos > 0 ? () => step(flat[pos - 1]) : undefined}
           onNext={pos < flat.length - 1 ? () => step(flat[pos + 1]) : undefined}
         />
       ) : open && extra?.id === open.id ? (
-        <Viewer generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
+        <Viewer generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onLeave={leaveViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
       ) : null}
 
       {comparing && (

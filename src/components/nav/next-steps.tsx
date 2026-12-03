@@ -93,7 +93,10 @@ function StepLink({ step, variant, onNavigate }: { step: NextStep; variant: "row
     <Link
       href={step.href}
       prefetch={false}
-      onClick={onNavigate}
+      // A click that opens a new tab or window leaves this page where it is.
+      onClick={(e) => {
+        if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) onNavigate?.();
+      }}
       className={cn(
         "nav-row flex items-center",
         row ? "h-[52px] gap-2.5 rounded-[14px] border bg-card pr-4 pl-1.5 text-card-foreground nav-hover:border-border-strong" : "min-h-12 gap-2.5 rounded-[10px] px-1.5 py-1.5",

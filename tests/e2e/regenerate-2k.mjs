@@ -188,10 +188,14 @@ try {
         await page.waitForTimeout(800);
         await viewer.getByRole("button", { name: "More actions and details" }).tap();
       }
+      // The hand-offs beyond the first few are in "All N actions".
+      const allActions = page.getByRole("button", { name: /^All \d+ actions/ }).filter({ visible: true }).first();
+      if ((await allActions.isVisible().catch(() => false)) && (await allActions.getAttribute("aria-expanded")) !== "true") await allActions.click();
       const viewerItem = page
         .getByRole("button", { name: "Regenerate in 2K" })
         .or(page.getByRole("link", { name: "Regenerate in 2K" }))
-        .or(page.getByRole("menuitem", { name: "Regenerate in 2K" }));
+        .or(page.getByRole("menuitem", { name: "Regenerate in 2K" }))
+        .or(page.getByRole("option", { name: "Regenerate in 2K" }));
       const shown = await viewerItem
         .first()
         .waitFor({ timeout: 10_000 })

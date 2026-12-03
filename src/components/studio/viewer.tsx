@@ -48,12 +48,12 @@ function Row({ label, value, mono, center }: { label: string; value?: React.Reac
 }
 
 /**
- * Keys the viewer leaves alone: typing, browser shortcuts (⌘F, ⌘D…), held-down repeats, a focused
- * player, and keys meant for a picker or menu (the Review picker and ⋯ menus jump to the item you
- * type, R for Rejected, without preventDefault, so R would also Reuse and close the viewer).
+ * Keys the viewer leaves alone: typing, browser shortcuts (⌘F, ⌘D…), held-down repeats (a held arrow still pans a
+ * zoomed picture), a focused player, and keys meant for a picker or menu (the Review picker and ⋯ menus jump to the
+ * item you type, R for Rejected, without preventDefault, so R would also Reuse and close the viewer).
  */
-function ignoreKey(e: KeyboardEvent): boolean {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented) return true;
+function ignoreKey(e: KeyboardEvent, repeats = false): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.repeat && !repeats) || e.defaultPrevented) return true;
   const t = e.target as HTMLElement | null;
   if (!t) return false;
   if (t.isContentEditable || t.closest("input,textarea,select,[contenteditable],[role=combobox],[role=listbox],[role=menu]")) return true;
@@ -217,10 +217,13 @@ export function Viewer({
   onReuse,
   onIndex,
   onRunAgain,
+  onLeave,
 }: {
   generation: Generation;
   index: number;
   onClose: () => void;
+  /** An action is going to another page: the host lets it go (its own close then does nothing). Default: onClose. */
+  onLeave?: () => void;
   onPrev?: () => void;
   onNext?: () => void;
   onReuse?: (g: Generation) => void;
@@ -257,6 +260,15 @@ export function Viewer({
   const [drawer, setDrawer] = useState(false);
   // Save as element's form, opened from the side panel's list or the phone's sheet.
   const [saving, setSaving] = useState<"panel" | "sheet" | null>(null);
+  // The form opens beside the row it was chosen from (the list can be taller than the panel).
+  const lists = useRef<Partial<Record<"panel" | "sheet", HTMLDivElement | null>>>({});
+  const saveAnchor = useRef<{ getBoundingClientRect: () => DOMRect; contextElement?: Element } | null>(null);
+  const openSave = (where: "panel" | "sheet") => {
+    const box = lists.current[where];
+    const row = box?.querySelector<HTMLElement>(`[data-action="save-character"]`) ?? box;
+    saveAnchor.current = row ? { getBoundingClientRect: () => row.getBoundingClientRect(), contextElement: row } : null;
+    setSaving(where);
+  };
   // A video this browser can't decode (HEVC or 10-bit H.264 on some systems): shown as a file to download instead.
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
   // Closing plays the dialog's exit first; the owner hears onClose once it has gone (Radix calls onCloseAutoFocus then).
@@ -276,6 +288,7 @@ export function Viewer({
     back?.focus({ preventScroll: true });
   };
   const router = useRouter();
+  const leave = onLeave ?? onClose;
   const run = useActionRunner({ onReuse: onReuse && ((x) => (onReuse(x), onClose())), onCompare: () => setComparing((v) => !v), onDeleted: onClose, onRunAgain });
   const engineMode = useEngineMode();
   const visitor = useLikelyVisitor();
@@ -296,7 +309,8 @@ export function Viewer({
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (ignoreKey(e)) return;
+      const pan = zoomed.current && zoomApi.current ? arrowPan(e.key, e.shiftKey) : null;
+      if (ignoreKey(e, !!pan)) return;
       const { list, run, g, index, onPrev, onNext, canCompare } = latest.current;
       const act = (id: OutputAction["id"]) => {
         const a = list.find((x) => x.id === id);
@@ -306,7 +320,6 @@ export function Viewer({
         return true;
       };
       const k = e.key.toLowerCase();
-      const pan = zoomed.current && zoomApi.current ? arrowPan(e.key, e.shiftKey) : null;
       if (pan) zoomApi.current?.pan(pan[0], pan[1]);
       else if (e.key === "ArrowLeft" && onPrev) onPrev();
       else if (e.key === "ArrowRight" && onNext) onNext();
@@ -428,11 +441,11 @@ export function Viewer({
         destructive: a.destructive,
         aside: a.ownSetup && !owner ? <OwnSetupChip setup={a.ownSetup} short="always" className="min-w-0 shrink" /> : undefined,
         onSelect: () => {
-          if (a.id === "save-character") return setSaving(where);
+          if (a.id === "save-character") return openSave(where);
           if (a.href && a.download !== undefined) downloadUrl(a.href, a.download);
           else if (a.href) {
+            leave();
             router.push(a.href);
-            onClose();
           } else run(a, g, index);
           if (where === "sheet") setDrawer(false);
         },
@@ -457,13 +470,12 @@ export function Viewer({
       <div className="space-y-4">
         {lead.length > 0 && <div className={ACTION_GRID}>{lead.map((a, i) => actionButton(a, { variant: i === 0 ? "default" : "secondary", onDone: where === "sheet" ? () => setDrawer(false) : undefined }))}</div>}
         {/* Where this result can go next, with it attached (a layer is a part: it goes on from the Layers editor). */}
-        {!layered && <NextSteps g={g} index={index} variant="list" max={5} skip={primaryIds} onNavigate={onClose} />}
+        {!layered && <NextSteps g={g} index={index} variant="list" max={5} skip={primaryIds} onNavigate={leave} />}
         {layerList}
-        <PopoverAnchor asChild>
-          <div>
-            <ActionSet id={ALL_ACTIONS_ID} actions={listItems(where)} primary={[]} groups={OUTPUT_ACTION_GROUPS} />
-          </div>
-        </PopoverAnchor>
+        <div ref={(el) => void (lists.current[where] = el)}>
+          <ActionSet id={ALL_ACTIONS_ID} actions={listItems(where)} primary={[]} groups={OUTPUT_ACTION_GROUPS} />
+        </div>
+        <PopoverAnchor virtualRef={saveAnchor} />
       </div>
       {/* Opened from a list that moves focus around: only a click outside or Esc closes it. */}
       <PopoverContent align="end" collisionPadding={12} className="w-72" onFocusOutside={(e) => e.preventDefault()}>

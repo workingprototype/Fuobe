@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ActionSet, actionSections, allActionsLabel, OTHER_GROUP, pickPrimary, type ActionItem } from "@/components/ui/action-set";
+import { ActionSet, actionSections, allActionsLabel, matchesAction, OTHER_GROUP, pickPrimary, type ActionItem } from "@/components/ui/action-set";
 import type { Generation, OutputFile } from "@/lib/catalog/types";
 import { frameHandOffs, OUTPUT_ACTION_GROUPS, outputActionGroup, outputActions } from "@/lib/output-actions";
 
@@ -69,6 +69,14 @@ describe("the rendered set", () => {
     expect(out).toContain('placeholder="Find an action"');
     expect(out).toContain("cmdk-group-heading");
     expect(at(out, ">Bin</span>")).toBeGreaterThan(at(out, "cmdk-separator"));
+  });
+
+  it("finds an action by the words of its name or section, in any order", () => {
+    const relight = { label: "Relight", group: "Edit" };
+    expect(matchesAction(relight, "reli")).toBe(true);
+    expect(matchesAction(relight, "  EDIT  light ")).toBe(true);
+    expect(matchesAction(relight, "")).toBe(true);
+    expect(matchesAction(relight, "sound")).toBe(false);
   });
 
   it("has no list when the row holds them all", () => {

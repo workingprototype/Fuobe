@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useId, type ComponentType, type ReactNode } from "react";
+import { Fragment, useId, useState, type ComponentType, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -54,6 +54,12 @@ export function actionSections<T extends ActionItem>(actions: readonly T[], orde
   return { sections: names.map((name) => ({ name, items: byName.get(name)! })), destructive: actions.filter((a) => a.destructive) };
 }
 
+/** Whether an action is found by these words: each word is in its name or its section's, in any order. */
+export function matchesAction(a: Pick<ActionItem, "label" | "group">, query: string): boolean {
+  const text = `${a.label} ${a.group ?? ""}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => text.includes(w));
+}
+
 export const allActionsLabel = (n: number) => `All ${n} actions`;
 
 export interface ActionSetProps<T extends ActionItem> {
@@ -84,6 +90,7 @@ function ActionButton({ action: a, className }: { action: ActionItem; className?
       size="sm"
       disabled={a.disabled}
       aria-keyshortcuts={a.shortcut}
+      data-action={a.id}
       onClick={a.onSelect}
       className={cn("min-w-0 pointer-coarse:min-h-11", a.destructive && "text-destructive hover:text-destructive", className)}
     >
@@ -97,7 +104,10 @@ function ActionButton({ action: a, className }: { action: ActionItem; className?
 
 export function ActionSet<T extends ActionItem>({ id, actions, primary = 3, groups, filterAt = FILTER_AT, renderPrimary, className }: ActionSetProps<T>) {
   const row = pickPrimary(actions, primary);
-  const { sections, destructive } = actionSections(actions, groups);
+  // Found ones keep their sections and their order (the field filters, it never re-sorts).
+  const [search, setSearch] = useState("");
+  const shown = search.trim() ? actions.filter((a) => matchesAction(a, search)) : actions;
+  const { sections, destructive } = actionSections(shown, groups);
   const heading = useId();
   const listButton = "w-full justify-start";
   return (
@@ -106,8 +116,8 @@ export function ActionSet<T extends ActionItem>({ id, actions, primary = 3, grou
       {actions.length > row.length && (
         <Disclosure id={id} label={allActionsLabel(actions.length)}>
           {actions.length > filterAt ? (
-            <Command loop label="Actions" className="rounded-none! bg-transparent p-0">
-              <CommandInput placeholder="Find an action" aria-label="Find an action" />
+            <Command loop shouldFilter={false} label="Actions" className="rounded-none! bg-transparent p-0">
+              <CommandInput value={search} onValueChange={setSearch} placeholder="Find an action" aria-label="Find an action" />
               <CommandList className="max-h-none">
                 <CommandEmpty>Nothing by that name</CommandEmpty>
                 {sections.map((s) => (
@@ -166,7 +176,7 @@ function ListItem({ action: a }: { action: ActionItem }) {
   return (
     <CommandItem
       value={a.id}
-      keywords={[a.label, a.group ?? ""]}
+      data-action={a.id}
       disabled={a.disabled}
       onSelect={a.onSelect}
       className={cn("pointer-coarse:min-h-11", a.destructive && "text-destructive data-selected:text-destructive")}

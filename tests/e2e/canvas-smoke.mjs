@@ -90,7 +90,10 @@ try {
   await thumb.click();
   const viewer = page.getByRole("dialog");
   await viewer.waitFor();
-  await viewer.getByRole("button", { name: /delete|trash/i }).first().click();
+  // Delete is in the viewer's "All N actions" list (a list item, or a button when the list is short).
+  const allActions = viewer.getByRole("button", { name: /^All \d+ actions/ }).first();
+  if ((await allActions.getAttribute("aria-expanded")) !== "true") await allActions.click();
+  await viewer.getByRole("option", { name: /delete|trash/i }).or(viewer.getByRole("button", { name: /delete|trash/i })).first().click();
   await page.waitForTimeout(600);
   if (await viewer.count()) await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
