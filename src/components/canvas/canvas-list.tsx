@@ -3,16 +3,17 @@
 import { ArrowRight, Play, Copy, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { LearnMore } from "@/components/ui/learn-more";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { PageShell } from "@/components/page-shell";
+import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { CoverArt, CoverImg, useCoverPlayback } from "@/components/template-cover";
 import { useEngine, useHydrated, useIsAccount, useIsOwner, useLikelyVisitor, useModelAccess } from "@/lib/api";
 // Types only: the catalog (models, templates) stays on the server; the page passes slim template cards.
@@ -20,6 +21,7 @@ import type { CanvasSummary } from "@/lib/catalog/canvas";
 import { firstTemplates, moreTemplates, templateSections, type CanvasIntro, type TemplateCardData, type Viewing } from "@/lib/canvas-sections";
 import { timeAgo } from "@/lib/format";
 import { templateCover } from "@/lib/template-covers";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { SkillCanvases } from "./skill-canvases";
@@ -33,7 +35,7 @@ function CanvasCard({ c, onRename, onDelete }: { c: CanvasSummary; onRename: () 
   const router = useRouter();
   const { duplicate } = useCanvasActions();
   return (
-    <article className="group/card relative min-w-0">
+    <article className={cn(REVEAL_GROUP, "group/card relative min-w-0")}>
       <Link href={`/canvas/${c.id}`} className="block rounded-xl outline-none focus-visible:ring-4 focus-visible:ring-brand-faint">
         <div className="aspect-[16/10] overflow-hidden rounded-xl border bg-muted/50 transition-shadow group-hover/card:shadow-normal">
           {c.preview ? (
@@ -56,7 +58,10 @@ function CanvasCard({ c, onRename, onDelete }: { c: CanvasSummary; onRename: () 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="absolute right-0 bottom-5 grid size-8 place-items-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100 data-[state=open]:opacity-100"
+            className={cn(
+              HOVER_REVEAL,
+              "absolute right-0 bottom-5 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5",
+            )}
             aria-label={`Actions for ${c.name}`}
           >
             <MoreHorizontal className="size-4" />
@@ -99,9 +104,11 @@ function WhatsACanvas({ intro }: { intro?: CanvasIntro }) {
         <h2 id="whats-a-canvas" className="font-heading text-[22px] leading-tight">
           What&apos;s a canvas?
         </h2>
-        <p className="mt-1 text-[15px] text-pretty text-muted-foreground">
-          A board of connected steps: a photo goes in, an edit sets the scene, and the last step turns it into a moving shot. Change any step and run it again.
-        </p>
+        <LearnMore
+          id="canvas.whats-a-canvas"
+          className="mt-1 text-[15px] leading-normal text-pretty"
+          text="A board of connected steps: a photo goes in, an edit sets the scene, and the last step turns it into a moving shot. Change any step and run it again."
+        />
       </div>
       {intro && (
         <ol className="flex items-start gap-1.5 sm:gap-3" aria-label="One canvas, step by step">
@@ -180,7 +187,6 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
   const [creating, setCreating] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<CanvasSummary | null>(null);
   const [draft, setDraft] = useState("");
-  const [deleting, setDeleting] = useState<CanvasSummary | null>(null);
   const [seeAll, setSeeAll] = useState(false);
   const allTemplates = seeAll || askedTemplates;
   const gallery = useRef<HTMLElement>(null);
@@ -188,7 +194,28 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
   const access = useModelAccess();
   const viewing: Viewing = { visitor: !owner, hasCover: (id) => !!templateCover("canvas", id) };
 
-  const mine = owner ? (canvases.data ?? []) : [];
+  // A deleted board leaves the list at once; the delete is sent once its Undo has passed (or the page is left).
+  const refetchMine = canvases.refetch;
+  const sendDelete = useCallback(
+    (ids: string[], { leaving }: { leaving: boolean }) => {
+      for (const id of ids) {
+        if (leaving) void fetch(`/api/canvases/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+        else
+          void remove(id).catch((e) => {
+            toastError(e);
+            void refetchMine();
+          });
+      }
+    },
+    [remove, refetchMine],
+  );
+  const del = useDeleteWithUndo(sendDelete, {
+    toastId: "canvas-delete",
+    pendingText: (n) => (n === 1 ? "Canvas deleted" : `${n} canvases deleted`),
+    keptText: (n) => (n === 1 ? "Canvas kept" : `Kept all ${n}`),
+  });
+
+  const mine = owner ? (canvases.data ?? []).filter((c) => !del.waiting.has(c.id)) : [];
   const loadingMine = likelyOwner && (!owner || canvases.isPending);
   const hasBoards = mine.length > 0;
   const items = mine.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()));
@@ -313,7 +340,7 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
                       setDraft(c.name);
                       setRenaming(c);
                     }}
-                    onDelete={() => setDeleting(c)}
+                    onDelete={() => del.remove([c.id])}
                   />
                 ))}
               </div>
@@ -391,28 +418,6 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
           </form>
         </DialogContent>
       </Dialog>
-
-      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>The board is removed for good. Everything it made stays in your library.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                const c = deleting!;
-                setDeleting(null);
-                void remove(c.id).then(() => toast("Deleted", { duration: 1500 }), (e) => toastError(e));
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </PageShell>
   );
 }
