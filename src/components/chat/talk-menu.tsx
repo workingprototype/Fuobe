@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import type { ChatThreadSummary } from "@/lib/chat/types";
+import { dropFromLists } from "@/lib/query-lists";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { chatSend } from "./hooks";
@@ -29,23 +30,26 @@ import { chatSend } from "./hooks";
 /** The wait list of chats being deleted (left out of the lists until they go, or back with Undo). */
 export const CHAT_DELETES = "chat-threads";
 
+/** Send chats' deletes. Leaving the page, each goes with keepalive so it still arrives. */
+export function sendChatDeletes(qc: QueryClient, ids: string[], { leaving }: { leaving: boolean }) {
+  for (const id of ids) {
+    if (leaving) void fetch(`/api/chat/threads/${id}`, { method: "DELETE", keepalive: true });
+    else
+      chatSend(`/api/chat/threads/${id}`, "DELETE")
+        .then(() => qc.removeQueries({ queryKey: ["chat", "thread", id] }))
+        .catch((e) => toastError(e))
+        .finally(() => void qc.invalidateQueries({ queryKey: ["chat"] }));
+  }
+}
+
 /** Delete chats with a moment to undo: they leave the lists at once, then go for good. */
 export function useChatDelete() {
   const qc = useQueryClient();
   return useDeleteWithUndo(
-    (ids, { leaving }) => {
-      for (const id of ids) {
-        if (leaving) void fetch(`/api/chat/threads/${id}`, { method: "DELETE", keepalive: true });
-        else
-          chatSend(`/api/chat/threads/${id}`, "DELETE")
-            .then(() => qc.removeQueries({ queryKey: ["chat", "thread", id] }))
-            .catch((e) => toastError(e))
-            .finally(() => void qc.invalidateQueries({ queryKey: ["chat"] }));
-      }
-    },
+    (ids, o) => sendChatDeletes(qc, ids, o),
     {
       key: CHAT_DELETES,
-      hide: (ids) => qc.setQueriesData<{ items: ChatThreadSummary[] }>({ queryKey: ["chat", "threads"] }, (d) => (d ? { ...d, items: d.items.filter((t) => !ids.includes(t.id)) } : d)),
+      hide: (ids) => dropFromLists(qc, ["chat", "threads"], "items", ids),
       restore: () => void qc.invalidateQueries({ queryKey: ["chat", "threads"] }),
       pendingText: (n) => (n === 1 ? "Chat deleted" : `${n} chats deleted`),
       keptText: (n) => (n === 1 ? "Chat kept" : `All ${n} chats kept`),

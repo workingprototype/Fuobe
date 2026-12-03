@@ -31,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import type { AssistThreadSummary } from "@/lib/assist";
 import { cn } from "@/lib/utils";
+import { dropFromLists } from "@/lib/query-lists";
 import { toastError } from "@/lib/refusals";
 import { useSkillBuilder } from "@/components/skills/skill-builder-provider";
 import { useChatActions, useProjects } from "./hooks";
@@ -52,7 +53,7 @@ export function useAssistChatDelete() {
     },
     {
       key: ASSIST_DELETES,
-      hide: (ids) => qc.setQueriesData<{ threads: AssistThreadSummary[] }>({ queryKey: ["assist-chats"] }, (d) => (d ? { ...d, threads: d.threads.filter((t) => !ids.includes(t.id)) } : d)),
+      hide: (ids) => dropFromLists(qc, ["assist-chats"], "threads", ids),
       restore: () => void qc.invalidateQueries({ queryKey: ["assist-chats"] }),
       pendingText: (n) => (n === 1 ? "Chat deleted" : `${n} chats deleted`),
       keptText: (n) => (n === 1 ? "Chat kept" : `All ${n} chats kept`),

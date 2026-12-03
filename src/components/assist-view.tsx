@@ -169,7 +169,8 @@ export function AssistView({ starters: given = [], fills: givenFills = {} }: { s
     </Tooltip>
   );
 
-  if (id && view.isError) {
+  // A chat already on screen stays when one look for news fails; only a chat that is gone, or never loaded, shows the error.
+  if (id && view.isError && (!view.data || (view.error as { status?: number }).status === 404)) {
     // Only a chat the server says is gone reads as gone; any other failure offers to load it again.
     if ((view.error as { status?: number }).status !== 404) return <ErrorState error={view.error} retry={() => void view.refetch()} />;
     return (
