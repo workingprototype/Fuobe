@@ -27,9 +27,9 @@ export function useEdgeFade<T extends HTMLElement>() {
     el.addEventListener("scroll", measure, { passive: true });
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    // Chips come and go with the model: watch the content too.
+    // Chips come and go with the model, or show and hide with a "more" toggle: watch the content too.
     const mo = new MutationObserver(measure);
-    mo.observe(el, { childList: true, subtree: true });
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
     return () => {
       el.removeEventListener("scroll", measure);
       ro.disconnect();
