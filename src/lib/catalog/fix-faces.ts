@@ -32,6 +32,11 @@ export const FIX_FACES_DEMO = {
 
 export type FixFacesClip = { url: string; name?: string; duration?: number; width?: number; height?: number };
 
+/** A clip or face photo from Fix Faces' address: only a file of this site (a path here), never another host's. */
+export function fixFacesInput(v: string | null | undefined): string | null {
+  return v && /^\/(?![/\\])/.test(v) ? v : null;
+}
+
 /**
  * Fix Faces with a finished video in, and the picture it was made from as the face when it had one (an H3 video from a
  * start picture: the face the video was meant to have).

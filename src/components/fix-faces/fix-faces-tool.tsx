@@ -17,7 +17,7 @@ import { Feed } from "@/components/studio/feed";
 import type { SlotValue } from "@/components/studio/media-slot";
 import { Button } from "@/components/ui/button";
 import { askToSignUp, useAskBeforeUpload, useGenerations, useIsGuest } from "@/lib/api";
-import { FIX_FACES, FIX_FACES_DEMO, FIX_FACES_STYLES, type FixFacesStyle, fixFacesBody } from "@/lib/catalog/fix-faces";
+import { FIX_FACES, FIX_FACES_DEMO, FIX_FACES_STYLES, type FixFacesStyle, fixFacesBody, fixFacesInput } from "@/lib/catalog/fix-faces";
 import { pickFaceFrame } from "@/lib/fix-faces/face-frame";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
@@ -60,8 +60,8 @@ type Auto = { url: string; blob: Blob } | null;
 export function FixFacesTool({ app }: { app: { name: string; description: string } }) {
   // ?video=<url> (a finished result's "Fix faces"): opens on that clip; ?photo=<url> (an H3 video's start picture) is its face.
   const params = useSearchParams();
-  const asked = params.get("video");
-  const askedPhoto = params.get("photo");
+  const asked = fixFacesInput(params.get("video"));
+  const askedPhoto = fixFacesInput(params.get("photo"));
   const [clip, setClip] = useState<SlotValue | null>(asked ? { ref: asked, preview: asked, kind: "video", name: "video.mp4" } : null);
   const [meta, setMeta] = useState<Meta>({});
   const [photo, setPhoto] = useState<SlotValue | null>(askedPhoto ? { ref: askedPhoto, preview: askedPhoto, kind: "image", name: "face.jpg" } : null);

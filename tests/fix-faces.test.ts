@@ -91,6 +91,20 @@ describe("the Fix faces action on a finished video", () => {
   });
 });
 
+describe("Fix Faces' address", () => {
+  it("takes a clip or face only from this site, never from another host", async () => {
+    const { fixFacesInput } = await import("@/lib/catalog/fix-faces");
+    expect(fixFacesInput("/api/files/v.mp4")).toBe("/api/files/v.mp4");
+    expect(fixFacesInput("/samples/fix-faces/face.jpg")).toBe("/samples/fix-faces/face.jpg");
+    for (const bad of ["https://elsewhere.test/x.mp4", "//elsewhere.test/x.mp4", "/\\elsewhere.test/x.jpg", "javascript:alert(1)", "data:image/png;base64,AA", "", null, undefined])
+      expect(fixFacesInput(bad), String(bad)).toBeNull();
+    const fs = await import("node:fs");
+    const tool = fs.readFileSync(`${process.cwd()}/src/components/fix-faces/fix-faces-tool.tsx`, "utf8");
+    expect(tool).toContain('fixFacesInput(params.get("video"))');
+    expect(tool).toContain('fixFacesInput(params.get("photo"))');
+  });
+});
+
 describe("Fix faces after an H3 video", () => {
   const h3 = { modelId: "oss-minimax-h3", op: "i2v", feature: "studio", prompt: "She walks", inputs: { images: ["/api/files/start.png"] }, params: { duration: 5, seed: 7, extra: { fixFacesAfter: true } } } as never;
 
