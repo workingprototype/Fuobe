@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, ChevronRight, Loader2, Palette, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Loader2, Palette, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Segmented } from "@/components/faceless/controls";
 import { MediaDrop } from "@/components/av/media-drop";
 import { useRememberInput } from "@/components/av/remember-input";
@@ -13,9 +14,11 @@ import { FrameStage, type Frame } from "@/components/remove-object/frame-stage";
 import type { SlotValue } from "@/components/studio/media-slot";
 import { useOwnSetupPress } from "@/components/own-setup";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { ResponsivePanel } from "@/components/studio/responsive-panel";
 import { getModel } from "@/lib/catalog";
 import { askToSignUp, useAskBeforeUpload, useCreateGeneration, useGenerations, useIsGuest } from "@/lib/api";
-import { colourChip, ITEMS, normaliseHex, RECOLOR, recolorRequest, SWATCHES } from "@/lib/catalog/recolor";
+import { colourChip, itemChip, ITEMS, moreColoursChanged, normaliseHex, RECOLOR, recolorRequest, SWATCHES } from "@/lib/catalog/recolor";
 import type { GenerationRequest, PixelPoint } from "@/lib/catalog/types";
 import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
@@ -130,29 +133,93 @@ function ColourPicker({ picked, onPicked, custom, onCustom }: { picked: string[]
         {SWATCHES.map((s) => (
           <SwatchButton key={s.value} hex={s.hex} label={s.label} on={picked.includes(s.value)} onClick={() => toggle(s.value)} />
         ))}
+      </div>
+      <Disclosure id="recolor.more-colours" label="More colours" contents="Custom colour, colour code" changed={moreColoursChanged(picked, custom)} contentClassName="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2">
         <SwatchButton hex={custom} label="Custom" on={customOn} onClick={() => (customOn ? toggle(custom) : document.getElementById(pickerId)?.click())}>
           {!customOn && <Palette className="size-4 text-white mix-blend-difference" aria-hidden />}
         </SwatchButton>
-      </div>
-      <div className="flex items-center gap-2">
-        <label htmlFor={pickerId} className="text-[12px] text-muted-foreground">
-          Custom
-        </label>
-        <input id={pickerId} type="color" value={custom.toLowerCase()} onChange={(e) => setCustom(e.target.value)} className="h-8 w-10 cursor-pointer rounded-md border bg-background p-0.5" />
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={() => (normaliseHex(text) ? setCustom(text) : setText(custom))}
-          onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-          aria-label="Custom colour code"
-          inputMode="text"
-          spellCheck={false}
-          maxLength={7}
-          className="h-8 w-24 rounded-md border bg-background px-2 font-mono text-[13px] uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-        {customOn && <span className="truncate text-[12px] text-muted-foreground">{colourChip(custom)?.label}</span>}
-      </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <label htmlFor={pickerId} className="text-[12px] text-muted-foreground">
+            Custom
+          </label>
+          <input id={pickerId} type="color" value={custom.toLowerCase()} onChange={(e) => setCustom(e.target.value)} className="h-8 w-10 cursor-pointer rounded-md border bg-background p-0.5 pointer-coarse:h-11" />
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => (normaliseHex(text) ? setCustom(text) : setText(custom))}
+            onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+            aria-label="Custom colour code"
+            inputMode="text"
+            spellCheck={false}
+            maxLength={7}
+            className="h-8 w-24 rounded-md border bg-background px-2 font-mono text-[13px] uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+          />
+          {customOn && <span className="truncate text-[12px] text-muted-foreground">{colourChip(custom)?.label}</span>}
+        </div>
+      </Disclosure>
     </div>
+  );
+}
+
+/** "What is it: Auto": one chip naming the piece; it opens every choice (a popover, a sheet on phones). */
+function ItemPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <ResponsivePanel
+      open={open}
+      onOpenChange={setOpen}
+      title="What is it?"
+      description="Name the piece you tapped, or leave it on Auto."
+      align="start"
+      className="w-[min(92vw,320px)]"
+      trigger={
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          data-testid="recolor-item"
+          className="inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border bg-background px-3.5 text-[13px] font-medium outline-none transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:h-9"
+        >
+          <span className="truncate">{itemChip(value)}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        </button>
+      }
+    >
+      <div
+        className="grid grid-cols-2 gap-1.5"
+        role="radiogroup"
+        aria-label="What is it?"
+        onKeyDown={(e) => {
+          // Enter or Space keeps the focused choice and closes; the arrows move through the choices.
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            (document.activeElement as HTMLElement | null)?.click();
+            return setOpen(false);
+          }
+          radioKeys(e);
+        }}
+      >
+        {ITEMS.map((i) => (
+          <button
+            key={i.value}
+            type="button"
+            role="radio"
+            aria-checked={value === i.value}
+            tabIndex={radioTab(value === i.value)}
+            onClick={(e) => {
+              onChange(i.value);
+              // A tap or a click picks and closes (the arrow keys click too, and stay open).
+              if (e.detail > 0) setOpen(false);
+            }}
+            className={cn(
+              "h-11 rounded-full border px-3 text-[13px] transition outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9",
+              value === i.value ? "border-foreground bg-foreground text-background" : "bg-background text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {i.label}
+          </button>
+        ))}
+      </div>
+    </ResponsivePanel>
   );
 }
 
@@ -293,25 +360,7 @@ export function RecolorTool({ app }: { app: { name: string; description: string 
             </div>
           </Panel>
           <Panel className="space-y-5">
-            <Step title="What is it?">
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="What is it?">
-                {ITEMS.map((i) => (
-                  <button
-                    key={i.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={item === i.value}
-                    onClick={() => setItem(i.value)}
-                    className={cn(
-                      "h-8 rounded-full border px-3 text-[13px] transition outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      item === i.value ? "border-foreground bg-foreground text-background" : "bg-background text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {i.label}
-                  </button>
-                ))}
-              </div>
-            </Step>
+            <ItemPicker value={item} onChange={setItem} />
             <Step title="Colour" hint={`Pick up to ${RECOLOR.maxColours}. Each one is its own photo.`}>
               <ColourPicker picked={colours} onPicked={setColours} custom={custom} onCustom={setCustom} />
             </Step>

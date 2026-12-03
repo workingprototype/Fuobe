@@ -67,6 +67,12 @@ export const ITEMS: { value: string; label: string; words: string; find: string[
   { value: "shoes", label: "Shoes", words: "the shoes", find: ["shoe"] },
 ];
 
+/** The chip's words for the picked piece: "What is it: Auto". */
+export const itemChip = (value: string) => `What is it: ${ITEMS.find((i) => i.value === value)?.label ?? ITEMS[0].label}`;
+
+/** "More colours" (a custom colour and its code): 1 while the custom colour is picked. */
+export const moreColoursChanged = (picked: readonly string[], custom: string) => (picked.includes(custom) ? 1 : 0);
+
 /** What a "Leave out" tap takes away: whichever of these is under it (a hand, hair, a strap or a belt over the piece). */
 export const LEAVE_OUT = ["hand", "arm", "hair", "belt", "bag strap", "necklace"];
 

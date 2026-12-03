@@ -202,3 +202,22 @@ describe("Recolor from the Library", () => {
     expect(a).toMatchObject({ label: "Recolor", placement: "menu", href: "/apps/app-tap-to-recolor?image=%2Fapi%2Ffiles%2Fx.png" });
   });
 });
+
+describe("the Recolor panel", () => {
+  it("names the picked piece on one chip, every piece still listed", () => {
+    expect(R.itemChip("auto")).toBe("What is it: Auto");
+    expect(R.itemChip("jacket")).toBe("What is it: Jacket");
+    expect(R.itemChip("spaceship")).toBe("What is it: Auto");
+    const tool = fs.readFileSync(path.join(process.cwd(), "src/components/recolor/recolor-tool.tsx"), "utf8");
+    expect(tool).toContain("ITEMS.map(");
+    expect(R.ITEMS.map((i) => i.label)).toEqual(["Auto", "Dress", "Top", "Jacket", "Trousers", "Skirt", "Bag", "Shoes"]);
+  });
+
+  it("counts a picked custom colour under More colours", () => {
+    expect(R.moreColoursChanged(["emerald"], "#C98B93")).toBe(0);
+    expect(R.moreColoursChanged(["emerald", "#C98B93"], "#C98B93")).toBe(1);
+    expect(R.moreColoursChanged([], "#C98B93")).toBe(0);
+    const tool = fs.readFileSync(path.join(process.cwd(), "src/components/recolor/recolor-tool.tsx"), "utf8");
+    expect(tool).toContain('id="recolor.more-colours"');
+  });
+});
