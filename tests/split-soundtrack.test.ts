@@ -733,3 +733,11 @@ describe("the soundtrack while it uploads (the page's source)", () => {
     expect(p.now()).toMatchObject({ ref: "/api/files/uploads/a4.wav", name: "Newer.wav" });
   });
 });
+
+describe("the address after a hand-off from Clean up dialogue", () => {
+  it("drops ?preset= once a goal is picked or another soundtrack is added, so a reload keeps that choice", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "src/components/audio-tools/split-tool.tsx"), "utf8");
+    expect(src).toMatch(/const pickGoal = [^]*?setMixPreset\(mixPresetFor\(next\)\);\s*setAddressParams\(\{ preset: null \}\);/);
+    expect(src).toMatch(/<AddMedia\s+onPick=\{\(s\) => \{[^}]*?setAddressParams\(\{ preset: null \}\);\s*take\(s\);/);
+  });
+});

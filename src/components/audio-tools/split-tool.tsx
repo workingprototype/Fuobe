@@ -13,7 +13,7 @@ import { Feed } from "@/components/studio/feed";
 import { fileToSlot, type SlotValue } from "@/components/studio/media-slot";
 import { Segmented } from "@/components/faceless/controls";
 import { MediaDrop } from "@/components/av/media-drop";
-import { useRememberInput } from "@/components/av/remember-input";
+import { setAddressParams, useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
 import { useEngine, useGenerations, useIsAccount } from "@/lib/api";
@@ -663,9 +663,11 @@ export function SplitSoundtrackTool() {
   useRememberInput(source, { audio: "audio", video: "video" });
   // The mixer opens on the Clean dialogue preset only from Clean up dialogue ("Fine-tune in the mixer", or arriving
   // on the preset); picking Split into stems yourself opens it on the original mix.
+  // A choice of its own: the preset it arrived with leaves the address, so a reload keeps this choice.
   const pickGoal = (next: "split" | "clean") => {
     setGoal(next);
     setMixPreset(mixPresetFor(next));
+    setAddressParams({ preset: null });
   };
   const ready = source && !source.uploading && source.ref ? source : null;
   const readyRef = ready?.ref;
@@ -745,7 +747,14 @@ export function SplitSoundtrackTool() {
           />
         </div>
         {!source ? (
-          <AddMedia onPick={take} onUpdate={setSource} />
+          <AddMedia
+            onPick={(s) => {
+              // The preset came with the soundtrack handed over, not with this one.
+              setAddressParams({ preset: null });
+              take(s);
+            }}
+            onUpdate={setSource}
+          />
         ) : (
           <SourcePanel
             source={source}
