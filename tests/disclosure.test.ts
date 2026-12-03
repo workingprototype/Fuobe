@@ -205,4 +205,9 @@ describe("LearnMore", () => {
     expect(html(createElement(LearnMore, { text: "One sentence only." }))).not.toContain("<button");
     expect(html(createElement(LearnMore, { text: "A. B.", as: "span" }))).toMatch(/^<span/);
   });
+
+  it("takes the rest as children, links and all, and shows the text whole", () => {
+    const out = html(createElement(LearnMore, { text: "Lead one. Lead two." }, "Then ", createElement("a", { href: "/x" }, "this"), "."));
+    expect(out).toMatch(/^<p[^>]*>Lead one\. Lead two\.<span id="[^"]+" hidden=""> Then <a href="\/x">this<\/a>\.<\/span> <button/);
+  });
 });

@@ -446,7 +446,8 @@ export default function BlockoutBuilder({ initial, onClose, onDone, onChange }: 
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#161617]">
           <div className="flex items-center gap-2 px-3 py-2 text-white">
             <Clapperboard className="hidden size-4 shrink-0 sm:block" aria-hidden />
-            <div className="min-w-0 flex-1">
+            {/* Under 360 px the buttons take the row: the title (named for screen readers above) leaves room for them. */}
+            <div className="min-w-0 flex-1 max-[359px]:invisible">
               <p className="truncate text-[14px] font-medium">Blockout builder</p>
               <p className="truncate text-[11.5px] text-white/65">{mode === "edit" ? "Drag to orbit · click a piece to move it" : mode === "shot" ? "Through the shot camera" : "The camera's view beside the set seen from outside"}</p>
             </div>

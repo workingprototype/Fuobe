@@ -201,6 +201,7 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
   const videoInput = useRef<HTMLInputElement>(null);
   const depthInput = useRef<HTMLInputElement>(null);
   const refInput = useRef<HTMLInputElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [refsOpen, setRefsOpen] = useState(false);
   const elements = useElements();
   const images = useAssets(undefined, "image");
@@ -305,7 +306,16 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[100svh] w-full max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[92svh] sm:max-w-2xl">
+      <DialogContent
+        className="flex max-h-[100svh] w-full max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[92svh] sm:max-w-2xl"
+        onOpenAutoFocus={(e) => {
+          // Focus starts on the first choice (Build it here, or the blockout's own buttons), not on the help's More.
+          const first = body.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([type=hidden]):not([hidden]), select, textarea");
+          if (!first) return;
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }}
+      >
         <DialogHeader className="border-b px-4 pt-4 pb-3 text-left sm:px-5">
           <DialogTitle className="flex items-center gap-2 text-[16px]">
             <Box className="size-4" /> Blockout to film
@@ -314,7 +324,7 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
             <LearnMore as="span" id="cinema.blockout.about" text="A grey-box blockout sets the camera, blocking and timing. Your stills and beats say what it becomes." className="text-[12.5px]" />
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+        <div ref={body} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
           <section className={section} aria-label="Blockout">
             <h3 className={h3}>Blockout</h3>
             {!s ? (
@@ -325,8 +335,8 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
                     <span className="block text-[14px] font-medium">Build it here</span>
                     <span className="block text-[12.5px] text-muted-foreground">
                       {draft.scene
-                        ? `Boxes, a mannequin and a camera in your browser. Opens your blockout as you left it: ${draft.scene.prims.length} piece${draft.scene.prims.length === 1 ? "" : "s"}, ${fmt(draft.scene.duration)}.`
-                        : "Boxes, a mannequin and a camera in your browser. Starts from a corridor-and-door example."}
+                        ? `Opens your blockout as you left it: ${draft.scene.prims.length} piece${draft.scene.prims.length === 1 ? "" : "s"}, ${fmt(draft.scene.duration)}.`
+                        : "Boxes, a mannequin and a camera in your browser, from a corridor-and-door example."}
                     </span>
                   </span>
                 </button>
@@ -334,7 +344,7 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
                   {uploading === "video" ? <Loader2 className="mt-0.5 size-5 shrink-0 animate-spin" /> : <Upload className="mt-0.5 size-5 shrink-0 text-brand-text" />}
                   <span>
                     <span className="block text-[14px] font-medium">Upload a render</span>
-                    <span className="block text-[12.5px] text-muted-foreground">A grey-box video from Blender, Unreal, Cinema 4D… MP4 or MOV, up to {BLOCKOUT.maxSeconds} s.</span>
+                    <span className="block text-[12.5px] text-muted-foreground">A grey-box MP4 or MOV from Blender, Unreal or Cinema 4D, up to {BLOCKOUT.maxSeconds} s.</span>
                   </span>
                 </button>
               </div>
@@ -560,11 +570,14 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
               </div>
             ) : (
               <p className="rounded-xl bg-muted/60 p-3 text-[12.5px]">
-                <span className="font-medium">Your GPU (open source) · Free.</span> The blockout’s depth drives Wan 2.2 Fun VACE from a first frame drawn from your stills. It follows the depth and timing, not the dialogue or sound: add sound afterwards with{" "}
-                <Link href="/audio/video" className="underline underline-offset-2">
-                  Sound for video
-                </Link>
-                .
+                <span className="font-medium">Your GPU (open source) · Free.</span>{" "}
+                <LearnMore as="span" id="cinema.blockout.open-help" text="The blockout’s depth drives Wan 2.2 Fun VACE from a first frame drawn from your stills." className="text-[12.5px] leading-normal text-foreground">
+                  It follows the depth and timing, not the dialogue or sound: add sound afterwards with{" "}
+                  <Link href="/audio/video" className="underline underline-offset-2">
+                    Sound for video
+                  </Link>
+                  .
+                </LearnMore>
               </p>
             )}
           </section>
@@ -614,7 +627,7 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
               id="cinema.blockout.prompt"
               label={engine === "cloud" ? "Prompt (edit)" : "Prompt (first window)"}
               contents={promptMax < PROMPT_MAX && shownPrompt.length > promptMax ? `${shownPrompt.length} / ${promptMax} characters` : undefined}
-              changed={engine === "cloud" && draft.prompt !== null ? 1 : 0}
+              changed={(engine === "cloud" && draft.prompt !== null ? 1 : 0) + (promptMax < PROMPT_MAX && shownPrompt.length > promptMax ? 1 : 0)}
               contentClassName="space-y-2.5 pt-2"
             >
               {draft.prompt !== null && engine === "cloud" && (

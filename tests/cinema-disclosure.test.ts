@@ -58,6 +58,11 @@ describe("keptBlockout and readBlockout", () => {
   it("keeps nothing for an untouched draft", () => {
     expect(keptBlockout(base())).toBeNull();
   });
+  it("keeps another model, a picked Quality or Sound off on its own", () => {
+    expect(keptBlockout({ ...base(), modelId: "minimax-h3-max-3d" })?.modelId).toBe("minimax-h3-max-3d");
+    expect(keptBlockout({ ...base(), resolution: "1080p" })?.resolution).toBe("1080p");
+    expect(keptBlockout({ ...base(), audio: false })?.audio).toBe(false);
+  });
   it("keeps the builder's scene and words, and reads them back", () => {
     const d = { ...base(), scene: structuredClone(EXAMPLE_SCENE), style: "Cold torchlight" };
     const kept = keptBlockout(d)!;

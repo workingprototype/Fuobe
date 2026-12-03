@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useOpenState } from "@/components/ui/disclosure";
 import { cn } from "@/lib/utils";
 
@@ -13,10 +13,11 @@ export function splitFirstSentence(text: string): [string, string] {
 
 /**
  * Long help text as its first sentence, with "More" for the rest (and "Less" to fold it again). With an `id`, open or
- * closed is remembered like a Disclosure's.
+ * closed is remembered like a Disclosure's. With `children`, `text` is shown whole and the children are the rest (for a
+ * rest with a link in it).
  */
-export function LearnMore({ text, id, as: Tag = "p", className }: { text: string; id?: string; as?: "p" | "span" | "div"; className?: string }) {
-  const [first, rest] = splitFirstSentence(text);
+export function LearnMore({ text, id, as: Tag = "p", className, children }: { text: string; id?: string; as?: "p" | "span" | "div"; className?: string; children?: ReactNode }) {
+  const [first, rest]: [string, ReactNode] = children ? [text, children] : splitFirstSentence(text);
   const [local, setLocal] = useState(false);
   const [stored, setStored] = useOpenState(id ?? "", false);
   const open = id ? stored : local;

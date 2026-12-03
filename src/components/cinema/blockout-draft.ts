@@ -1,4 +1,5 @@
 import { normalizeScene, REF_ROLES, type RefRole } from "@/lib/blockout";
+import { BLOCKOUT_MODELS } from "@/lib/catalog/cinema";
 import type { BlockoutBeat, BlockoutDraft, BlockoutRefItem, BlockoutSource } from "./blockout-panel";
 
 /** How many of Blockout to film's Advanced settings differ from their defaults: words in a field, Quality, Sound off. */
@@ -10,12 +11,13 @@ export function blockoutAdvancedChanged(d: Pick<BlockoutDraft, "style" | "sounds
 
 /**
  * The blockout draft as this browser keeps it with the prompt draft: what has landed (a reference still uploading is
- * left out), or null when there is nothing to keep.
+ * left out), or null when there is nothing to keep. Another model, a picked Quality or Sound off is kept on its own too.
  */
 export function keptBlockout(d: BlockoutDraft): BlockoutDraft | null {
   const refs = d.refs.filter((r) => r.url && !r.uploading).map((r) => ({ id: r.id, url: r.url, role: r.role, ...(r.name ? { name: r.name } : {}) }));
   const empty = !d.source && !d.scene && !d.beats.length && !refs.length && ![d.style, d.sounds, d.avoid, d.constraints].some((w) => w.trim()) && d.prompt === null;
-  return empty ? null : { ...d, refs };
+  const picked = d.modelId !== BLOCKOUT_MODELS.cloud[0] || d.resolution !== undefined || !d.audio;
+  return empty && !picked ? null : { ...d, refs };
 }
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);

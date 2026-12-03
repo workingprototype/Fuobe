@@ -273,11 +273,35 @@ function Workspace({ data, items, loading }: { data: ProjectView; items: CinemaG
   const [builder, setBuilder] = useState<BlockoutScene | null>(null);
   // The builder's scene goes into the draft (and so is kept) a moment after each change, not only when it closes.
   const sceneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pendingScene = useRef<BlockoutScene | null>(null);
   useEffect(() => () => clearTimeout(sceneTimer.current), []);
   const keepScene = (scene: BlockoutScene) => {
     clearTimeout(sceneTimer.current);
-    sceneTimer.current = setTimeout(() => setBlockout((d) => (d.scene === scene ? d : { ...d, scene })), 800);
+    pendingScene.current = scene;
+    sceneTimer.current = setTimeout(() => {
+      pendingScene.current = null;
+      setBlockout((d) => (d.scene === scene ? d : { ...d, scene }));
+    }, 800);
   };
+  // A reload or a closed tab right after a change: the draft and the builder's latest scene are written at once.
+  const latest = useRef({ draft, blockout });
+  useEffect(() => {
+    latest.current = { draft, blockout };
+  });
+  useEffect(() => {
+    const flush = () => {
+      const { draft: d, blockout: b } = latest.current;
+      const scene = pendingScene.current;
+      saveDraft(id, d, scene ? { ...b, scene } : b);
+    };
+    const onHidden = () => document.visibilityState === "hidden" && flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, [id]);
   const [dropping, setDropping] = useState(false);
   const promptRef = useRef<PromptInputHandle>(null);
   const studio = useStudioGenerations(id, view.kind === "studio");
@@ -750,11 +774,13 @@ function Workspace({ data, items, loading }: { data: ProjectView; items: CinemaG
           onChange={keepScene}
           onClose={(scene) => {
             clearTimeout(sceneTimer.current);
+            pendingScene.current = null;
             setBlockout((d) => ({ ...d, scene }));
             setBuilder(null);
           }}
           onDone={(built, scene) => {
             clearTimeout(sceneTimer.current);
+            pendingScene.current = null;
             setBlockout((d) => withBuilt(d, built, scene));
             setBuilder(null);
             setBlockoutOpen(true);
