@@ -169,7 +169,11 @@ export function Disclosure({ id, label, contents, changed = 0, defaultOpen = fal
         )}
       >
         {icon}
-        <span className="min-w-0 truncate">{disclosureLabel(label, contents, changed)}</span>
+        {/* The words wrap on a narrow screen (nothing inside goes unnamed), and "N changed" stays in one piece. */}
+        <span className="min-w-0 text-pretty">
+          {disclosureLabel(label, contents)}
+          {changed > 0 && <span className="whitespace-nowrap"> · {changed} changed</span>}
+        </span>
         {changed > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-text" />}
         <ChevronDown aria-hidden className="ml-auto size-3.5 shrink-0 transition-transform group-data-[state=open]/disclosure:rotate-180 motion-reduce:transition-none" />
       </CollapsibleTrigger>

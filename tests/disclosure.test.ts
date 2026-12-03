@@ -97,7 +97,10 @@ describe("the server-rendered part", () => {
     expect(open).not.toMatch(/hidden=""/);
     const changed = render({ changed: 2 });
     expect(changed).toContain('aria-expanded="true"');
-    expect(changed).toContain("Advanced · Seed, negative prompt · 2 changed");
+    // The words wrap rather than being cut off, and "2 changed" stays in one piece on a narrow screen.
+    expect(changed.replace(/<[^>]+>/g, "")).toContain("Advanced · Seed, negative prompt · 2 changed");
+    expect(changed).toContain('<span class="whitespace-nowrap"> · 2 changed</span>');
+    expect(changed).not.toContain("truncate");
     expect(changed).toContain("rounded-full bg-brand-text");
     expect(render()).not.toContain("bg-brand-text");
   });
