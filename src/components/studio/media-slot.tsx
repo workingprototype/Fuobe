@@ -392,82 +392,86 @@ export function MediaSlot({
   const dim = size === "lg" ? "size-20" : "size-14";
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div
-          data-slot-key={slotKey}
-          className={cn("group/slot relative shrink-0 rounded-xl", dim)}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setOver(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f && !refused()) handleFile(f);
-          }}
-        >
-          {value ? (
-            <div className="size-full overflow-hidden rounded-xl border bg-muted">
-              {/* A tap shows it larger (Esc or Close goes back to the tile). */}
-              <button ref={viewButton} type="button" onClick={() => setViewing(true)} aria-label={`View ${label}${value.name ? `: ${value.name}` : ""}`} className="block size-full cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <SlotPreview value={value} />
-              </button>
-              <SlotLightbox value={value} label={label} open={viewing} onOpenChange={setViewing} back={viewButton} />
-              {caption && (
-                <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-xl bg-black/50 px-1 py-px text-center text-[10px] leading-tight font-medium text-white">
-                  {slotCaption(label)}
-                </span>
-              )}
-              {value.uploading && (
-                <div className="absolute inset-0 grid place-items-center rounded-xl bg-background/60" role="status" aria-label="Uploading">
-                  <Loader2 className="size-4 animate-spin" />
-                </div>
-              )}
-              <button
-                onClick={() => onChange(null)}
-                className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background shadow-soft"
-                aria-label={`Remove ${label}`}
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => refused() || input.current?.click()}
-              aria-label={`${label}${required ? " (required)" : ""}: upload`}
-              className={cn(
-                "flex size-full flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-border-strong text-muted-foreground transition-colors hover:border-primary hover:bg-brand-faint hover:text-brand-text",
-                over && "border-primary bg-brand-faint text-brand-text",
-              )}
-            >
-              {over ? <Upload className="size-4" /> : <KindIcon kind={kind} className="size-4" />}
-              <span className="line-clamp-2 max-w-full px-1 text-center text-[10px] leading-[1.1] font-medium">{label}</span>
-            </button>
-          )}
-          {!value && <LibraryPicker kind={kind} onPick={onChange} />}
-          <input
-            ref={input}
-            type="file"
-            accept={accept ?? ACCEPT[kind]}
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) handleFile(f);
-              e.target.value = "";
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div
+            data-slot-key={slotKey}
+            className={cn("group/slot relative shrink-0 rounded-xl", dim)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setOver(true);
             }}
-          />
-        </div>
-      </TooltipTrigger>
-      <TooltipContent>
-        {label}
-        {required ? " (required)" : " (optional)"} — click, drop or paste
-      </TooltipContent>
-    </Tooltip>
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setOver(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f && !refused()) handleFile(f);
+            }}
+          >
+            {value ? (
+              <div className="size-full overflow-hidden rounded-xl border bg-muted">
+                {/* A tap shows it larger (Esc or Close goes back to the tile). */}
+                <button ref={viewButton} type="button" onClick={() => setViewing(true)} aria-label={`View ${label}${value.name ? `: ${value.name}` : ""}`} className="block size-full cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <SlotPreview value={value} />
+                </button>
+                {caption && (
+                  <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-xl bg-black/50 px-1 py-px text-center text-[10px] leading-tight font-medium text-white">
+                    {slotCaption(label)}
+                  </span>
+                )}
+                {value.uploading && (
+                  <div className="absolute inset-0 grid place-items-center rounded-xl bg-background/60" role="status" aria-label="Uploading">
+                    <Loader2 className="size-4 animate-spin" />
+                  </div>
+                )}
+                <button
+                  onClick={() => onChange(null)}
+                  className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background shadow-soft"
+                  aria-label={`Remove ${label}`}
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => refused() || input.current?.click()}
+                aria-label={`${label}${required ? " (required)" : ""}: upload`}
+                className={cn(
+                  "flex size-full flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-border-strong text-muted-foreground transition-colors hover:border-primary hover:bg-brand-faint hover:text-brand-text",
+                  over && "border-primary bg-brand-faint text-brand-text",
+                )}
+              >
+                {over ? <Upload className="size-4" /> : <KindIcon kind={kind} className="size-4" />}
+                <span className="line-clamp-2 max-w-full px-1 text-center text-[10px] leading-[1.1] font-medium">{label}</span>
+              </button>
+            )}
+            {!value && <LibraryPicker kind={kind} onPick={onChange} />}
+            <input
+              ref={input}
+              type="file"
+              accept={accept ?? ACCEPT[kind]}
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleFile(f);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        </TooltipTrigger>
+        <TooltipContent>
+          {label}
+          {required ? " (required)" : " (optional)"} — click, drop or paste
+        </TooltipContent>
+      </Tooltip>
+      {/* Beside the tooltip's trigger, not in it: events in the portalled dialog would reach the trigger (its tooltip
+          would open over the dialog and take the first Escape), and a file dropped on it would land in the slot. */}
+      {value && <SlotLightbox value={value} label={label} open={viewing} onOpenChange={setViewing} back={viewButton} />}
+    </>
   );
 }

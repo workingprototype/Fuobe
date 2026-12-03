@@ -259,13 +259,13 @@ export function PresetChip({ type, value, onChange, engine }: { type: "motion" |
           </Chip>
         </PopoverTrigger>
         <PopoverContent className={cn(POPOVER_HEIGHT, "w-[min(92vw,460px)] p-2")} align="start" side={side} collisionPadding={12} aria-label={type === "motion" ? "Camera motions" : "Effects"}
-          // The search takes the focus with a keyboard and mouse; on touch it waits for a tap (no keyboard over the covers).
+          // The search takes the focus with a keyboard and mouse; on touch the picker itself does (a screen reader goes
+          // into it), and the search waits for a tap (no keyboard over the covers).
           onOpenAutoFocus={(e) => {
-            if (window.matchMedia("(pointer: coarse)").matches) return e.preventDefault();
-            const search = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>("input[type=search]");
-            if (!search) return;
+            const to = pickerFocus(e.currentTarget as HTMLElement | null, window.matchMedia("(pointer: coarse)").matches);
+            if (!to) return;
             e.preventDefault();
-            search.focus({ preventScroll: true });
+            to.focus({ preventScroll: true });
           }}
         >
           <PresetGrid
@@ -285,6 +285,12 @@ export function PresetChip({ type, value, onChange, engine }: { type: "motion" |
       </Popover>
     </ClearableChip>
   );
+}
+
+/** Where focus goes as a motion or effect picker opens: its search, or on touch the picker itself (null: Radix's own). */
+export function pickerFocus(box: Pick<HTMLElement, "querySelector"> | null, coarse: boolean): HTMLElement | null {
+  if (!box) return null;
+  return coarse ? (box as HTMLElement) : box.querySelector<HTMLInputElement>("input[type=search]");
 }
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
