@@ -1,9 +1,8 @@
 "use client";
 
-import { AtSign, GraduationCap, Loader2, Pencil, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import { GraduationCap, Loader2, Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
-import { NotFoundState, PageState } from "@/components/empty-state";
+import { ErrorState, NotFoundState } from "@/components/empty-state";
 import { ElementDialog } from "@/components/elements-view";
 import { StudioSkeleton } from "@/components/skeletons";
 import { StudioPage } from "@/components/studio/studio-page";
@@ -63,22 +62,7 @@ export function ElementStudio({ id }: { id: string }) {
     return missing ? (
       <NotFoundState title="No such element">It may have been deleted. Your other characters, places and props are on the Elements page.</NotFoundState>
     ) : (
-      <PageState
-        icon={AtSign}
-        title="Couldn’t load this element"
-        actions={
-          <>
-            <Button onClick={() => void q.refetch()}>
-              <RotateCcw /> Try again
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/elements">All elements</Link>
-            </Button>
-          </>
-        }
-      >
-        {(q.error as Error).message}
-      </PageState>
+      <ErrorState error={q.error} retry={() => void q.refetch()} />
     );
   }
   if (!config || !el) return <StudioSkeleton />;

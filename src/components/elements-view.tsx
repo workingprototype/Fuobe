@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, AudioLines, Check, Copy, GraduationCap, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AtSign, AudioLines, Check, Clapperboard, Copy, GraduationCap, Image as ImageIcon, Loader2, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
@@ -43,6 +43,7 @@ import { ElementThumb } from "@/components/element-thumb";
 import { isLegacySoulId, SOUL_ID_PHOTOS } from "@/lib/catalog/training";
 import { copyText } from "@/lib/clipboard";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { voiceOrigin } from "@/lib/voice-design";
@@ -56,6 +57,10 @@ const TIPS: Record<ElementKind, string> = {
 };
 
 const MAX_PHOTOS = MAX_ELEMENT_PHOTOS;
+
+/** A guest's or an account's words: where elements are saved, and what to do here. */
+const VISITOR_SAVE = "You save elements in your own copy of Fuobe. Here, add your photos straight to a prompt.";
+const VISITOR_WAY = "Add your photos straight to a prompt in Image or Video, and they guide the picture.";
 
 /** Each kind's own examples in the name and description fields. */
 const EXAMPLES: Record<ElementKind, { name: string; description: string }> = {
@@ -324,7 +329,7 @@ function HandleCopy({ handle }: { handle: string }) {
       className="inline-flex items-center gap-1 rounded-md px-1 text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       title="Copy handle"
     >
-      @{handle} {done ? <Check className="size-3" /> : <Copy className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />}
+      @{handle} {done ? <Check className="size-3" /> : <Copy className={cn(HOVER_REVEAL, "size-3")} />}
     </button>
   );
 }
@@ -353,7 +358,7 @@ function ElementCard({ el }: { el: StudioElement }) {
   const del = useDeleteElement();
   const Icon = ELEMENT_ICONS[el.kind];
   return (
-    <div className="group relative overflow-hidden rounded-xl border bg-background transition-shadow hover:shadow-normal">
+    <div className={cn(REVEAL_GROUP, "relative overflow-hidden rounded-xl border bg-background transition-shadow hover:shadow-normal")}>
       {el.kind === "voice" ? (
         <div className="grid aspect-square place-items-center bg-gradient-to-br from-brand-faint to-muted p-4">
           <AudioLines className="size-10 text-brand-text" />
@@ -397,7 +402,10 @@ function ElementCard({ el }: { el: StudioElement }) {
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <button
-            className="absolute top-2 right-2 grid size-8 place-items-center rounded-lg bg-background/80 text-muted-foreground backdrop-blur transition outline-none group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring sm:opacity-0"
+            className={cn(
+              HOVER_REVEAL,
+              "absolute top-2 right-2 grid size-8 place-items-center rounded-lg bg-background/80 text-muted-foreground backdrop-blur outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11",
+            )}
             aria-label={`Delete ${el.name}`}
           >
             <Trash2 className="size-4" />
@@ -454,7 +462,7 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
         description="Characters, locations, props and styles you can reuse. Save one once, then type @ in any image or video prompt, and it looks the same every time."
       >
         {visitor ? (
-          <SelfHostNote className="max-w-xs">Saving elements runs on your own Fuobe install.</SelfHostNote>
+          <SelfHostNote className="max-w-xs">{VISITOR_SAVE}</SelfHostNote>
         ) : (
           <Button onClick={() => setOpen(true)}>
             <Plus /> New element
@@ -496,9 +504,22 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
           <AtSign className="mx-auto size-8 text-brand-text" />
           <p className="mt-3 font-heading text-[22px]">{tab === "all" ? "No elements yet" : `No ${elementKindInfo(tab).plural.toLowerCase()} yet`}</p>
           <p className="mx-auto mt-1 max-w-md text-[14px] text-muted-foreground">
-            Save a person, a place or a product from a few photos. Then write “@Maya walking into @Rooftop_bar” in any prompt.
+            {visitor ? VISITOR_WAY : "Save a person, a place or a product from a few photos. Then write “@Maya walking into @Rooftop_bar” in any prompt."}
           </p>
-          {!visitor && (
+          {visitor ? (
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button asChild variant="outline">
+                <Link href="/image">
+                  <ImageIcon /> Open Image
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/video">
+                  <Clapperboard /> Open Video
+                </Link>
+              </Button>
+            </div>
+          ) : (
             <Button className="mt-5" variant="outline" onClick={() => setOpen(true)}>
               <Plus /> New element
             </Button>
