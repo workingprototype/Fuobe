@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { publicSignup } from "@/server/auth";
 import { authorizeUrl, callbackUrl, isOAuthProvider, newState, oauthEnabled, siteOrigin, STATE_COOKIE, STATE_MS, STATE_PATH } from "@/server/oauth";
-import { safeNext } from "@/lib/safe-redirect";
+import { safeNext, shortNext } from "@/lib/safe-redirect";
 
 /**
  * Continue with Google or GitHub: sends the browser to the provider to sign in, with a new state kept in a short-lived
@@ -19,7 +19,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/auth/oauth/[
   }
   const url = new URL(request.url);
   const site = siteOrigin(request);
-  const next = safeNext(url.searchParams.get("next"), site);
+  const next = shortNext(safeNext(url.searchParams.get("next"), site));
   const { state, cookie } = newState(provider, next, callbackUrl(site, provider), url.searchParams.get("mode") === "signup" ? "signup" : "login");
   (await cookies()).set(STATE_COOKIE, cookie, {
     httpOnly: true,

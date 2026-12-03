@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { GitHubMark } from "@/components/github-mark";
 import { GoogleMark } from "@/components/google-mark";
 import type { OAuthProviderId } from "@/lib/api";
+import { shortNext } from "@/lib/safe-redirect";
 import { cn } from "@/lib/utils";
 
 export const PROVIDER_LABEL: Record<OAuthProviderId, string> = { google: "Google", github: "GitHub" };
@@ -13,7 +14,8 @@ export const PROVIDER_LABEL: Record<OAuthProviderId, string> = { google: "Google
 /** Where "Continue with …" goes: the provider's sign-in, then back to `next` (a path on this site). */
 export function oauthHref(p: OAuthProviderId, next: string, mode: "signup" | "login"): string {
   const q = new URLSearchParams({ mode });
-  if (next !== "/") q.set("next", next);
+  const back = shortNext(next);
+  if (back !== "/") q.set("next", back);
   return `/api/auth/oauth/${p}?${q}`;
 }
 

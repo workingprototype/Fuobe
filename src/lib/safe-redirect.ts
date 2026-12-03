@@ -15,3 +15,18 @@ export function safeNext(next: string | null | undefined, origin: string): strin
     return "/";
   }
 }
+
+/** The longest `next` a Google or GitHub sign-in carries (it rides in a cookie, and browsers drop ones over about 4 KB). */
+export const OAUTH_NEXT_MAX = 1500;
+
+/**
+ * A `next` short enough for a sign-in cookie: as it is when short, else without its `?prompt=` (a guest's draft, prompt
+ * included, is kept in the browser for that page), else its path alone.
+ */
+export function shortNext(next: string, max = OAUTH_NEXT_MAX): string {
+  if (next.length <= max) return next;
+  const u = new URL(next, "http://x");
+  u.searchParams.delete("prompt");
+  const kept = `${u.pathname}${u.search}${u.hash}`;
+  return kept.length <= max ? kept : u.pathname.length <= max ? u.pathname : "/";
+}
