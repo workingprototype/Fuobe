@@ -994,6 +994,16 @@ function StudioDraft({ config, header, tabs, initialRefs, initialPrompt, example
     setStart((s) => ({ key, epoch: s.epoch + 1 }));
     adoptRef.current(key);
   }, []);
+  // A hand-off to this same studio (Continue from last frame in its own feed) draws it anew: the focus, left on nothing,
+  // goes to the composer that now holds the picture.
+  useEffect(() => {
+    if (!start.epoch) return;
+    const id = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) document.querySelector<HTMLElement>("[data-composer] textarea")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [start.epoch]);
   // The picked camera motion or effect goes into the address (a reload or a shared link opens on it). HandoffSync
   // takes that address as applied first: it isn't a hand-off, so the draft isn't rebuilt.
   const ownRef = useRef<(key: string) => void>(() => {});

@@ -286,5 +286,8 @@ describe("the Library viewer's close and the address", () => {
     expect(lib.match(/<Viewer\s+key=\{viewerKey\}/g)?.length).toBe(2);
     const viewer = fs.readFileSync(path.join(process.cwd(), "src/components/studio/viewer.tsx"), "utf8");
     expect(viewer).toMatch(/window\.location\.pathname === leftFrom\.current\) giveFocusBack\(\);/);
+    // A same-studio hand-off redraws the studio: the focus left on nothing goes to its composer.
+    const studio = fs.readFileSync(path.join(process.cwd(), "src/components/studio/studio-page.tsx"), "utf8");
+    expect(studio).toMatch(/if \(!at \|\| at === document\.body\) document\.querySelector<HTMLElement>\("\[data-composer\] textarea"\)\?\.focus\(\{ preventScroll: true \}\);\s+\}\);\s+return \(\) => cancelAnimationFrame\(id\);\s+\}, \[start\.epoch\]\);/);
   });
 });
