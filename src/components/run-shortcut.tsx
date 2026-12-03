@@ -2,7 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { useShortcuts } from "@/components/nav/shortcut-registry";
 import { isRunShortcut, RUN_SHORTCUT_OFF, useModKey } from "@/lib/keys";
+import { RUN_SHORTCUTS } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,6 +13,8 @@ import { cn } from "@/lib/utils";
  * (data-hotkeys-off).
  */
 export function useRunShortcut(onRun: () => void, enabled: boolean) {
+  // Listed in the keyboard shortcuts while the tool is mounted.
+  useShortcuts(RUN_SHORTCUTS);
   const run = useRef(onRun);
   useEffect(() => {
     run.current = onRun;

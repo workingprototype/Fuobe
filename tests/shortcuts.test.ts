@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { GLOBAL_SHORTCUTS, keyLabel, keySpoken, routeShortcuts, shortcutGroups, type ShortcutGroup } from "@/lib/shortcuts";
+import { COMPOSER_SHORTCUTS, GLOBAL_SHORTCUTS, keyLabel, keySpoken, routeShortcuts, RUN_SHORTCUTS, shortcutGroups, type ShortcutGroup } from "@/lib/shortcuts";
 
 const { questionOpens, shortcutsOpener, slashOpens } = await import("@/components/nav/search-context");
 const { addShortcuts } = await import("@/components/nav/shortcut-registry");
@@ -86,10 +86,22 @@ describe("what the sheet lists", () => {
 
   it("puts the page's keys first, by route", () => {
     expect(ids(routeShortcuts("/library"))).toEqual(["library", "viewer"]);
-    expect(ids(routeShortcuts("/"))).toEqual(["composer", "viewer"]);
-    expect(ids(routeShortcuts("/image"))).toEqual(["composer", "viewer"]);
-    expect(ids(routeShortcuts("/video"))).toEqual(["composer", "viewer"]);
-    for (const p of ["/settings", "/settings/models", "/chat", "/canvas", "/studios"]) expect(routeShortcuts(p), p).toEqual([]);
+    expect(ids(routeShortcuts("/"))).toEqual(["viewer"]);
+    expect(ids(routeShortcuts("/image"))).toEqual(["viewer"]);
+    expect(ids(routeShortcuts("/video"))).toEqual(["viewer"]);
+    for (const p of ["/settings", "/settings/models", "/chat", "/canvas", "/studios", "/live-edit"]) expect(routeShortcuts(p), p).toEqual([]);
+  });
+
+  it("lists the prompt box's keys only where the composer is on the page, and a tool's Run where it has one", () => {
+    // No page lists the prompt box by its route: /virality and the audio tools have none.
+    for (const p of ["/", "/image", "/virality", "/kinetic", "/audio/split", "/apps/app-fix-faces"]) expect(ids(shortcutGroups(p)), p).not.toContain("composer");
+    expect(ids(shortcutGroups("/image", [COMPOSER_SHORTCUTS]))).toEqual(["composer", "viewer", "everywhere"]);
+    // Several Run shortcuts mounted at once: listed once.
+    expect(ids(shortcutGroups("/audio/split", [RUN_SHORTCUTS, RUN_SHORTCUTS]))).toEqual(["tool", "viewer", "everywhere"]);
+    expect(RUN_SHORTCUTS.items.map((s) => s.keys.map((x) => keyLabel(x, "Ctrl")).join())).toEqual(["Ctrl+Enter"]);
+    const read = (p: string) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+    expect(read("src/components/studio/composer.tsx")).toContain("useShortcuts(COMPOSER_SHORTCUTS)");
+    expect(read("src/components/run-shortcut.tsx")).toContain("useShortcuts(RUN_SHORTCUTS)");
   });
 
   it("lets a page's own group replace the route's one with the same id, and add new ones", () => {

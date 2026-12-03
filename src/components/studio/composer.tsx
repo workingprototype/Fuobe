@@ -69,6 +69,8 @@ import {
 import { EXAMPLE_PARAM } from "@/lib/examples/types";
 import { EDIT_LAYOUT_PARAM } from "@/lib/output-actions";
 import { REUSE_PARAM } from "@/lib/run-trouble";
+import { COMPOSER_SHORTCUTS } from "@/lib/shortcuts";
+import { useShortcuts } from "@/components/nav/shortcut-registry";
 import { ExactOrbitControls } from "@/components/exact-orbit-controls";
 import { useFlyAround } from "@/components/fly-around-run";
 import { exactDefaults, takesExact, type ExactOrbit } from "@/lib/exact-orbit";
@@ -372,6 +374,8 @@ function slotButton(root: HTMLElement | null, key: string) {
 }
 
 export function Composer({ docked }: { docked: boolean }) {
+  // Its keys are in the keyboard shortcuts while it is on the page.
+  useShortcuts(COMPOSER_SHORTCUTS);
   const { config, draft: typed, setDraft, setSlot } = useStudio();
   const catalog = useCatalog();
   const presetUrl = usePresetUrl();

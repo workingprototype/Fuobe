@@ -36,7 +36,8 @@ export const GLOBAL_SHORTCUTS: ShortcutGroup = {
   ],
 };
 
-const COMPOSER: ShortcutGroup = {
+/** The studio composer's keys: it lists them while it is mounted (components/studio/composer.tsx). */
+export const COMPOSER_SHORTCUTS: ShortcutGroup = {
   id: "composer",
   title: "Prompt box",
   items: [
@@ -78,32 +79,46 @@ const LIBRARY: ShortcutGroup = {
   ],
 };
 
-/** Pages whose prompt box is the studio composer: Home, and the create pages and studios except those with their own. */
-const OWN_COMPOSER = new Set(["chat", "canvas", "live-edit"]);
+/** A tool's Run key (useRunShortcut): it lists it while the tool is mounted. */
+export const RUN_SHORTCUTS: ShortcutGroup = {
+  id: "tool",
+  title: "This tool",
+  items: [{ keys: [k("Enter", { mod: true })], what: "Run" }],
+};
 
-function hasComposer(pathname: string): boolean {
+/** Pages with keys of their own that are not the studio's: their prompt box and results are their own. */
+const OWN_KEYS = new Set(["chat", "canvas", "live-edit"]);
+
+/** Home, and the create pages and studios with a feed of results that opens in the viewer. */
+function hasFeed(pathname: string): boolean {
   if (pathname === "/") return true;
   const e = activeEntry(pathname, new URLSearchParams());
-  return !!e && (e.kind === "create" || e.kind === "studio" || e.kind === "tool") && !OWN_COMPOSER.has(e.id) && !OWN_COMPOSER.has(e.parent ?? "");
+  return !!e && (e.kind === "create" || e.kind === "studio") && !OWN_KEYS.has(e.id) && !OWN_KEYS.has(e.parent ?? "");
 }
 
 const isLibrary = (pathname: string) => pathname === "/library" || pathname.startsWith("/library/");
 
-/** The page's own groups by route, before any a page adds while mounted. */
+/** The page's own groups by route, before any a page adds while mounted (the composer and a tool's Run add theirs). */
 export function routeShortcuts(pathname: string): ShortcutGroup[] {
   if (isLibrary(pathname)) return [LIBRARY, VIEWER];
-  if (hasComposer(pathname)) return [COMPOSER, VIEWER];
+  if (hasFeed(pathname)) return [VIEWER];
   return [];
 }
 
+/** The order of the page's groups: where you type first, then the page, then the viewer; others after, as added. */
+const RANK: Record<string, number> = { composer: 0, tool: 1, library: 2, viewer: 3 };
+const rank = (g: ShortcutGroup) => RANK[g.id] ?? 4;
+
 /**
  * What the sheet lists on `pathname`: the page's groups first (a group a page added replaces the route's group with the
- * same id), then the keys that work everywhere.
+ * same id, and is listed once however many times it was added), then the keys that work everywhere.
  */
 export function shortcutGroups(pathname: string, added: readonly ShortcutGroup[] = []): ShortcutGroup[] {
-  const ids = new Set(added.map((g) => g.id));
-  const page = [...routeShortcuts(pathname).filter((g) => !ids.has(g.id)), ...added].filter((g) => g.items.length);
-  return [...page, GLOBAL_SHORTCUTS];
+  const byId = new Map<string, ShortcutGroup>();
+  for (const g of routeShortcuts(pathname)) byId.set(g.id, g);
+  for (const g of added) byId.set(g.id, g);
+  const page = [...byId.values()].filter((g) => g.items.length);
+  return [...page.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map(({ g }) => g), GLOBAL_SHORTCUTS];
 }
 
 /** A key as this keyboard writes it: "Ctrl+Shift+Enter" on a PC, "⇧⌘Enter" on a Mac, "Shift+C" and "⇧C" without mod. */
