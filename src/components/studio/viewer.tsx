@@ -35,6 +35,7 @@ import { ReviewSelect } from "@/components/library/review";
 import { PlaceholderChip } from "@/components/demo-mode";
 import { NextSteps } from "@/components/nav/next-steps";
 import { AiTag, useAiTag } from "./ai-tag";
+import { showOpenResult } from "@/lib/open-result";
 
 
 /** One line of the details; `center` lines the label up with a control (the Review picker) instead of a text value's first line. */
@@ -464,6 +465,43 @@ export function Viewer({
           if (where === "sheet") setDrawer(false);
         },
       }));
+
+  // The search palette's "In this result": these actions, run as the rows of All N actions run them (Copy prompt too;
+  // Review lives in the details). The side panel's rows on a laptop, the sheet's on a phone.
+  const fromPalette = useRef<(id: OutputActionId) => void>(() => {});
+  useEffect(() => {
+    fromPalette.current = (id) => {
+      const a = list.find((x) => x.id === id);
+      if (!a) return;
+      if (a.id === "copy-prompt") return run(a, g, index);
+      const panel = lists.current.panel;
+      const where = panel && panel.getClientRects().length > 0 ? "panel" : "sheet";
+      if (a.id === "save-character" && where === "sheet") {
+        setDrawer(true);
+        requestAnimationFrame(() => requestAnimationFrame(() => openSave("sheet")));
+        return;
+      }
+      listItems(where)
+        .find((i) => i.id === id)
+        ?.onSelect();
+    };
+  });
+  useEffect(() => {
+    const first: OutputActionId[] = viewerPrimary(g, index, list).filter((id) => id !== "download" && id !== "favorite");
+    const ordered = [...first.flatMap((id) => list.filter((a) => a.id === id)), ...list.filter((a) => !first.includes(a.id))].filter((a) => a.id !== "review");
+    return showOpenResult({
+      title: userTitle(g),
+      actions: ordered.map((a) => ({
+        id: a.id,
+        label: a.id === "favorite" ? (g.favorite ? "Favorited" : "Favorite") : a.id === "save-character" ? "Save as element" : a.label,
+        group: a.group,
+        shortcut: VIEWER_SHORTCUTS[a.id],
+        destructive: a.destructive,
+        icon: ACTION_ICONS[a.id],
+      })),
+      run: (id) => fromPalette.current(id),
+    });
+  }, [g, index, list]);
 
   const layerList = layered && (
     <LayerList

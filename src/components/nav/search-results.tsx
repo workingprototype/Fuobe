@@ -8,6 +8,7 @@ import type { Generation } from "@/lib/catalog/types";
 import { userTitle } from "@/lib/library";
 import type { NavEntry } from "@/lib/nav-model";
 import type { NavHit } from "@/lib/nav-search";
+import type { OpenResultAction } from "@/lib/open-result";
 import { cn } from "@/lib/utils";
 import { CoverThumb } from "./cover-thumb";
 
@@ -239,6 +240,29 @@ export function RecentRow({ g, onOpen, running }: { g: Generation; onOpen: (g: G
           {g.modelName}
         </span>
       </span>
+    </CommandPrimitive.Item>
+  );
+}
+
+/** An action of the result open in the viewer ("In this result"): its icon, its name, its section and its key. */
+export function ResultActionRow({ action: a, onRun }: { action: OpenResultAction; onRun: (id: OpenResultAction["id"]) => void }) {
+  const Icon = a.icon;
+  return (
+    <CommandPrimitive.Item
+      value={`result-action:${a.id}`}
+      onSelect={() => onRun(a.id)}
+      className={cn("group/hit flex h-11 min-w-0 cursor-pointer items-center gap-3 rounded-[10px] pr-3 pl-2 text-[14px]", selected, a.destructive && "text-destructive")}
+    >
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-muted text-muted-foreground">
+        {Icon ? <Icon className="size-4" /> : null}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-medium">{a.label}</span>
+      {a.group && <span className="shrink-0 truncate pl-2 text-[12px] text-muted-foreground max-sm:hidden">{a.group}</span>}
+      {a.shortcut && (
+        <kbd className="hidden h-[22px] min-w-[22px] shrink-0 place-items-center rounded-md border border-b-2 bg-secondary px-1.5 font-sans text-[11px] text-foreground [@media(hover:hover)]:grid">
+          {a.shortcut}
+        </kbd>
+      )}
     </CommandPrimitive.Item>
   );
 }

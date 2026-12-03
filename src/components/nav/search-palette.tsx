@@ -40,7 +40,10 @@ import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { exploredEntry, useRecent } from "./explore-tracker";
 import { useViewerKind } from "./nav-ui";
 import { fetchPaletteIndex, PALETTE_INDEX_KEY, useSearchPalette, type PaletteScope, type PaletteSession } from "./search-context";
-import { AlsoTile, BestRow, HitRow, RecentRow, sectionHeading, StudioTile } from "./search-results";
+import { AlsoTile, BestRow, HitRow, RecentRow, ResultActionRow, sectionHeading, StudioTile } from "./search-results";
+import { currentOpenResult, resultActionHits, useOpenResult } from "@/lib/open-result";
+import type { OutputActionId } from "@/lib/output-actions";
+import { goToHash, samePageHash } from "@/components/use-hash-anchor";
 
 /*
  * The search palette: one field that finds every studio, tool, app, camera motion, effect, model, setting and recent
@@ -91,6 +94,8 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
   const [viewing, setViewing] = useState<Generation | null>(null);
   // Set when the palette closes onto something else (a page, the viewer): focus stays with that.
   const leaving = useRef(false);
+  // An action of the result open in the viewer, run once the palette has closed and focus is back in the viewer.
+  const pendingAction = useRef<OutputActionId | null>(null);
 
   const pick = useCallback(
     (href: string, id?: string) => {
@@ -105,6 +110,9 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
       }
       if (isExternal(href)) return void window.open(href, "_blank", "noopener,noreferrer");
       leaving.current = true;
+      // A section of this page (Settings → Paid APIs while on Settings): as a link to it, so a folded section opens.
+      const hash = samePageHash(href, window.location);
+      if (hash) return goToHash(hash);
       // Signing up or in comes back to this page.
       if (id === "signup" || id === "login") return router.push(signInHref(id, withoutInputs(`${location.pathname}${location.search}`)));
       router.push(href);
@@ -119,17 +127,27 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
     },
     [onClose],
   );
+  const runAction = useCallback(
+    (id: OutputActionId) => {
+      pendingAction.current = id;
+      onClose();
+    },
+    [onClose],
+  );
   // Dismissed (Esc, Cancel, a click outside, Ctrl+K again): focus goes back where it was (the field you were typing
   // in, the search button), not to the top of the page.
   const restoreFocus = useCallback(
     (e: Event) => {
       e.preventDefault();
       const el = takeReturn();
+      const act = pendingAction.current;
+      pendingAction.current = null;
       if (leaving.current) {
         leaving.current = false;
         return;
       }
       returnFocus(el);
+      if (act) currentOpenResult()?.run(act);
     },
     [takeReturn],
   );
@@ -153,7 +171,7 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
             <DialogPrimitive.Description className="sr-only">
               Find a studio, a tool, an app, a camera motion, an effect, a model, a setting or a recent creation, or browse every studio.
             </DialogPrimitive.Description>
-            <PaletteBody key={session.id} initialQuery={session.query ?? ""} initialGroup={session.group} initialScope={session.scope} onPick={pick} onOpenRecent={openRecent} onClose={onClose} />
+            <PaletteBody key={session.id} initialQuery={session.query ?? ""} initialGroup={session.group} initialScope={session.scope} onPick={pick} onOpenRecent={openRecent} onRunAction={runAction} onClose={onClose} />
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
@@ -258,6 +276,7 @@ export function PaletteBody({
   initialScope,
   onPick,
   onOpenRecent,
+  onRunAction,
   onClose,
 }: {
   initialQuery: string;
@@ -266,6 +285,8 @@ export function PaletteBody({
   initialScope?: PaletteScope;
   onPick: (href: string, id?: string) => void;
   onOpenRecent: (g: Generation) => void;
+  /** Runs an action of the result open in the viewer. */
+  onRunAction?: (id: OutputActionId) => void;
   onClose: () => void;
 }) {
   const [q, setQ] = useState(initialQuery);
@@ -306,12 +327,15 @@ export function PaletteBody({
   const here = useMemo(() => exploredEntry(pathname, new URLSearchParams(typeof window === "undefined" ? "" : window.location.search))?.id, [pathname]);
   const studiosOpened = useMemo(() => (!scoped && group === "all" ? recentStudios(opened, kind, undefined, here) : []), [scoped, group, opened, kind, here]);
   const jump = jumpBackIn(running.data ?? [], recentItems);
+  // A result open in the viewer: its actions come first ("In this result"), all that match what is typed.
+  const openResult = useOpenResult();
+  const actionHits = openResult && onRunAction ? resultActionHits(openResult.actions, q) : [];
 
-  const best = startValue(searching, result, recentItems, tiles, studiosOpened);
+  const best = searching && actionHits[0] ? `result-action:${actionHits[0].id}` : startValue(searching, result, recentItems, tiles, studiosOpened);
   const [moved, setMoved] = useState<{ q: string; group: Group; value: string } | null>(null);
   const selected = moved?.q === q && moved.group === group ? moved.value : best;
 
-  const total = result.best.length + result.also.length + result.groups.reduce((n, g) => n + g.hits.length, 0) + (searching ? recentItems.length : 0);
+  const total = actionHits.length + result.best.length + result.also.length + result.groups.reduce((n, g) => n + g.hits.length, 0) + (searching ? recentItems.length : 0);
   const announce = useDebounced(searching ? (total ? `${total} result${total === 1 ? "" : "s"}` : "No results") : "", 300);
 
   const pickHit = (h: NavHit) => onPick(h.href, h.id);
@@ -425,6 +449,18 @@ export function PaletteBody({
       )}
 
       <CommandPrimitive.List ref={list} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pb-3 outline-none max-md:px-3", searching ? "pt-3.5" : "pt-1")}>
+        {actionHits.length > 0 && openResult && onRunAction && (
+          <CommandPrimitive.Group
+            heading={searching ? "In this result" : `In this result · ${openResult.actions.length} actions`}
+            className={cn("mb-3 border-b pb-3", !searching && "pt-2", sectionHeading)}
+          >
+            <div className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-2">
+              {actionHits.map((a) => (
+                <ResultActionRow key={a.id} action={a} onRun={onRunAction} />
+              ))}
+            </div>
+          </CommandPrimitive.Group>
+        )}
         {searching && (
           <>
             {total === 0 && (
