@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, AudioLines, Check, Clapperboard, Copy, GraduationCap, Image as ImageIcon, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AtSign, AudioLines, Check, Clapperboard, Copy, GraduationCap, Image as ImageIcon, Loader2, Mic, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
@@ -61,6 +61,7 @@ const MAX_PHOTOS = MAX_ELEMENT_PHOTOS;
 /** A guest's or an account's words: where elements are saved, and what to do here. */
 const VISITOR_SAVE = "You save elements in your own copy of Fuobe. Here, add your photos straight to a prompt.";
 const VISITOR_WAY = "Add your photos straight to a prompt in Image or Video, and they guide the picture.";
+const VISITOR_VOICE_WAY = "Describe a voice in a few words and hear it, or make speech and songs in Audio.";
 
 /** Each kind's own examples in the name and description fields. */
 const EXAMPLES: Record<ElementKind, { name: string; description: string }> = {
@@ -504,9 +505,26 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
           <AtSign className="mx-auto size-8 text-brand-text" />
           <p className="mt-3 font-heading text-[22px]">{tab === "all" ? "No elements yet" : `No ${elementKindInfo(tab).plural.toLowerCase()} yet`}</p>
           <p className="mx-auto mt-1 max-w-md text-[14px] text-muted-foreground">
-            {visitor ? VISITOR_WAY : "Save a person, a place or a product from a few photos. Then write “@Maya walking into @Rooftop_bar” in any prompt."}
+            {visitor
+              ? tab === "voice"
+                ? VISITOR_VOICE_WAY
+                : VISITOR_WAY
+              : "Save a person, a place or a product from a few photos. Then write “@Maya walking into @Rooftop_bar” in any prompt."}
           </p>
-          {visitor ? (
+          {visitor && tab === "voice" ? (
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button asChild variant="outline">
+                <Link href="/audio/design">
+                  <AudioLines /> Design a voice
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/audio">
+                  <Mic /> Open Audio
+                </Link>
+              </Button>
+            </div>
+          ) : visitor ? (
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <Button asChild variant="outline">
                 <Link href="/image">
