@@ -50,7 +50,7 @@ function Groups({ groups }: { groups: ShortcutGroup[] }) {
 
 const TITLE = "Keyboard shortcuts";
 
-export function ShortcutsSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ShortcutsSheet({ open, onOpenChange, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; onCloseAutoFocus?: (e: Event) => void }) {
   const pathname = usePathname();
   const added = useAddedShortcuts();
   const mobile = useIsMobile();
@@ -59,7 +59,7 @@ export function ShortcutsSheet({ open, onOpenChange }: { open: boolean; onOpenCh
   if (mobile)
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="bottom" className="max-h-[88svh] gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
+        <SheetContent side="bottom" onCloseAutoFocus={onCloseAutoFocus} className="max-h-[88svh] gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <SheetHeader className="pr-12 pb-2">
             <SheetTitle className="font-sans text-[15px] font-semibold">{TITLE}</SheetTitle>
             <SheetDescription>{description}</SheetDescription>
@@ -72,7 +72,7 @@ export function ShortcutsSheet({ open, onOpenChange }: { open: boolean; onOpenCh
     );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(720px,calc(100dvh-4rem))] overflow-y-auto sm:max-w-3xl">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="max-h-[min(720px,calc(100dvh-4rem))] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{TITLE}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

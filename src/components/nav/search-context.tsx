@@ -96,16 +96,42 @@ export function questionOpens(e: KeyLike, doc: DocLike = pageDoc()): boolean {
   return quietKey(e, "?", doc) && !doc?.querySelector("[data-own-shortcuts]");
 }
 
+type DomLike = Pick<Document, "querySelector" | "body">;
+
+/**
+ * What gets focus back when the shortcuts sheet closes, from what has focus as it opens: that element, or, inside a
+ * menu or sheet that is closing (the account menu, the You sheet), the button that opened it. Null for the page itself.
+ */
+export function shortcutsOpener(active: Element | null, doc: DomLike): Element | null {
+  if (!active || active === doc.body) return null;
+  const box = active.closest('[role="menu"], [role="dialog"]');
+  if (!box) return active;
+  return box.id ? doc.querySelector(`[aria-controls="${box.id.replace(/["\\]/g, "\\$&")}"]`) : null;
+}
+
 export function SearchPaletteProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<PaletteSession>({ open: false, id: 0 });
   // The palette's code is fetched (and mounted, closed) the first time it's warmed or opened, never before.
   const [loaded, setLoaded] = useState(false);
   // The shortcuts sheet: undefined until first wanted (its code loads then).
   const [shortcuts, setShortcuts] = useState<boolean | undefined>(undefined);
-  const openShortcuts = useCallback(() => setShortcuts(true), []);
   const openRef = useRef(false);
   /** What had focus when the palette opened: it gets focus back when the palette closes without going anywhere. */
   const returnTo = useRef<Element | null>(null);
+  /** What opened the shortcuts sheet: it gets focus back when the sheet closes. */
+  const shortcutsReturn = useRef<Element | null>(null);
+  const openShortcuts = useCallback(() => {
+    // From the palette: what had focus before the palette opened.
+    shortcutsReturn.current = returnTo.current ?? (typeof document === "undefined" ? null : shortcutsOpener(document.activeElement, document));
+    setShortcuts(true);
+  }, []);
+  const shortcutsClosed = useCallback((e: Event) => {
+    const el = shortcutsReturn.current;
+    shortcutsReturn.current = null;
+    if (!(el instanceof HTMLElement) || !el.isConnected) return;
+    e.preventDefault();
+    el.focus({ preventScroll: true });
+  }, []);
   const client = useQueryClient();
 
   const warm = useCallback(() => {
@@ -151,12 +177,12 @@ export function SearchPaletteProvider({ children }: { children: React.ReactNode 
       }
       if (!openRef.current && questionOpens(e)) {
         e.preventDefault();
-        setShortcuts(true);
+        openShortcuts();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, close]);
+  }, [open, close, openShortcuts]);
 
   const api = useMemo<SearchPaletteApi>(() => ({ isOpen: session.open, open, close, warm, openShortcuts }), [session.open, open, close, warm, openShortcuts]);
 
@@ -164,7 +190,7 @@ export function SearchPaletteProvider({ children }: { children: React.ReactNode 
     <Ctx.Provider value={api}>
       {children}
       {loaded && <SearchPalette session={session} onClose={close} takeReturn={takeReturn} />}
-      {shortcuts !== undefined && <ShortcutsSheet open={shortcuts} onOpenChange={setShortcuts} />}
+      {shortcuts !== undefined && <ShortcutsSheet open={shortcuts} onOpenChange={setShortcuts} onCloseAutoFocus={shortcutsClosed} />}
     </Ctx.Provider>
   );
 }

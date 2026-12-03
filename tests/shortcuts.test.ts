@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GLOBAL_SHORTCUTS, keyLabel, keySpoken, routeShortcuts, shortcutGroups, type ShortcutGroup } from "@/lib/shortcuts";
 
-const { questionOpens, slashOpens } = await import("@/components/nav/search-context");
+const { questionOpens, shortcutsOpener, slashOpens } = await import("@/components/nav/search-context");
 const { addShortcuts } = await import("@/components/nav/shortcut-registry");
 
 const el = (inside: string[] = []) => ({ closest: (sel: string) => (inside.some((s) => sel.includes(s)) ? {} : null) }) as unknown as EventTarget;
@@ -27,6 +27,25 @@ describe("the ? key", () => {
     expect(questionOpens(key("?", { defaultPrevented: true }), noDialog)).toBe(false);
     expect(questionOpens(key("?", { isComposing: true }), noDialog)).toBe(false);
     expect(questionOpens(key("?"), dialogOpen)).toBe(false);
+  });
+
+  it("gives focus back to what opened the sheet: the button, or the menu's or sheet's own button when opened from one", () => {
+    const body = { closest: () => null } as unknown as Element;
+    const trigger = { id: "avatar" } as unknown as Element;
+    const menu = { id: "radix-menu-1" } as unknown as Element;
+    const doc = { body, querySelector: (sel: string) => (sel === '[aria-controls="radix-menu-1"]' ? trigger : null) } as unknown as Document;
+    const button = { closest: () => null } as unknown as Element;
+    expect(shortcutsOpener(button, doc)).toBe(button);
+    const row = { closest: (sel: string) => (sel.includes('[role="menu"]') ? menu : null) } as unknown as Element;
+    expect(shortcutsOpener(row, doc)).toBe(trigger);
+    const loose = { closest: () => ({ id: "" }) } as unknown as Element;
+    expect(shortcutsOpener(loose, doc)).toBeNull();
+    expect(shortcutsOpener(body, doc)).toBeNull();
+    expect(shortcutsOpener(null, doc)).toBeNull();
+    const src = fs.readFileSync(path.join(__dirname, "..", "src/components/nav/search-context.tsx"), "utf8");
+    expect(src).toContain("onCloseAutoFocus={shortcutsClosed}");
+    const sheet = fs.readFileSync(path.join(__dirname, "..", "src/components/nav/shortcuts-sheet.tsx"), "utf8");
+    expect(sheet.match(/onCloseAutoFocus=\{onCloseAutoFocus\}/g)).toHaveLength(2);
   });
 
   it("leaves the key to a page that shows its own shortcuts (Live edit), so only one list opens", () => {
