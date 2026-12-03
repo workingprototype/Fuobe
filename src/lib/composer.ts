@@ -346,12 +346,20 @@ export function clipBlocker(
   return tool ? wholeClipProblem(tool, facts, ramBytes) : null;
 }
 
-/** How many settings differ from their defaults beyond what the summary shows (seed, negative prompt, sliders). */
-export function hiddenChanges(params: GenParams, negativePrompt: string, model?: Pick<ModelDef, "options">): number {
+/**
+ * How many settings differ from their defaults beyond what the summary shows (seed, negative prompt, sliders). `shown`:
+ * count only what a place shows (Advanced holds no negative prompt for a model without one, and a seed it ignores).
+ */
+export function hiddenChanges(
+  params: GenParams,
+  negativePrompt: string,
+  model?: Pick<ModelDef, "options">,
+  shown: { seed?: boolean; negativePrompt?: boolean; sliders?: boolean } = {},
+): number {
   let n = 0;
-  if (params.seed !== undefined) n++;
-  if (negativePrompt.trim()) n++;
-  for (const s of model?.options.sliders ?? []) {
+  if (shown.seed !== false && params.seed !== undefined) n++;
+  if (shown.negativePrompt !== false && negativePrompt.trim()) n++;
+  for (const s of shown.sliders === false ? [] : (model?.options.sliders ?? [])) {
     const v = params.extra?.[s.param];
     if (typeof v === "number" && v !== s.default) n++;
   }

@@ -473,7 +473,7 @@ function SettingsBody({ model, op, shape, params: p, setP, setExtra, negativePro
         id="composer.advanced"
         label="Advanced"
         contents={advancedContents(!!(shape.sliders && model), !!opts.negativePrompt)}
-        changed={hiddenChanges(p, negativePrompt, model)}
+        changed={hiddenChanges(p, negativePrompt, model, { seed: !!takes.seed, negativePrompt: !!opts.negativePrompt, sliders: !!shape.sliders })}
         icon={<Sparkles aria-hidden className="size-3.5 shrink-0" />}
         triggerClassName="py-0"
         contentClassName="space-y-3 pt-3"

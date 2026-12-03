@@ -124,6 +124,10 @@ describe("settings summary", () => {
     expect(hiddenChanges({}, "", m)).toBe(0);
     expect(hiddenChanges({ seed: 4, extra: { [slider.param]: slider.default } }, "  ", m)).toBe(1);
     expect(hiddenChanges({ seed: 4, extra: { [slider.param]: slider.min } }, "blurry", m)).toBe(3);
+    // Advanced counts only what it shows: no negative prompt field, a seed the model ignores.
+    expect(hiddenChanges({ seed: 4, extra: { [slider.param]: slider.min } }, "blurry", m, { negativePrompt: false })).toBe(2);
+    expect(hiddenChanges({ seed: 4 }, "blurry", m, { seed: false, negativePrompt: false })).toBe(0);
+    expect(hiddenChanges({ extra: { [slider.param]: slider.min } }, "", m, { sliders: false })).toBe(0);
   });
 });
 
