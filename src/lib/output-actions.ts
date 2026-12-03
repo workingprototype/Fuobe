@@ -467,6 +467,16 @@ export function nextSteps(g: Generation, index: number, max = 3, ctx: Pick<Actio
   const o = g.outputs[index];
   if (!o || g.status !== "succeeded") return [];
   const all = outputActions(g, index, ctx);
+  return nextStepOrder(g, index, all)
+    .map((id) => all.find((a) => a.id === id && a.href))
+    .filter((a): a is OutputAction => !!a)
+    .slice(0, max);
+}
+
+/** The next steps' ids for output `index`, best first, as `all` (its actions) offers them. */
+function nextStepOrder(g: Generation, index: number, all: readonly Pick<OutputAction, "id">[]): OutputActionId[] {
+  const o = g.outputs[index];
+  if (!o) return [];
   // A clip with a grade still to apply (a Fuobe DoP colour-grade effect) offers it first.
   const sounded = o.kind === "video" && !!g.op && SOUNDED_VIDEO_OPS.has(g.op);
   const video: OutputActionId[] | undefined = sounded
@@ -483,16 +493,49 @@ export function nextSteps(g: Generation, index: number, max = 3, ctx: Pick<Actio
   const image: OutputActionId[] | undefined = o.kind === "image" && g.feature === "edit" ? ["animate", "relight", "upscale"] : NEXT_STEPS[o.kind];
   // A song: its song tools first (where they're offered), then Split soundtrack.
   const song: OutputActionId[] = ["extend-song", "remix-song", "song-stems", "split-soundtrack"];
-  const order: OutputActionId[] =
-    o.kind === "video"
-      ? [...(gradeOf(o) ? (["grade"] as const) : []), ...(withRegen(video) ?? [])]
-      : o.kind === "audio" && g.op && SONG_OPS.has(g.op) && all.some((a) => a.id === "extend-song")
-        ? song
-        : (image ?? []);
-  return order
-    .map((id) => all.find((a) => a.id === id && a.href))
-    .filter((a): a is OutputAction => !!a)
-    .slice(0, max);
+  return o.kind === "video"
+    ? [...(gradeOf(o) ? (["grade"] as const) : []), ...(withRegen(video) ?? [])]
+    : o.kind === "audio" && g.op && SONG_OPS.has(g.op) && all.some((a) => a.id === "extend-song")
+      ? song
+      : (image ?? []);
+}
+
+/**
+ * The viewer's first actions for output `index`, by what it is (the rest are one tap away under "All N actions"):
+ * a picture's Animate, Edit, Upscale (an Edit result's Compare, Animate, Relight, Upscale), a clip's Extend, Upscale and
+ * its sound (its grade first when it has one to apply, its 2K finish when offered), a sound's Lipsync, Change voice,
+ * Split soundtrack (a song's own tools first), then Download and Favorite. Only ids `list` has.
+ */
+export function viewerPrimary(g: Pick<Generation, "op" | "feature" | "deletedAt" | "outputs">, index: number, list: readonly Pick<OutputAction, "id">[]): OutputActionId[] {
+  const o = g.outputs[index];
+  const has = (id: OutputActionId) => list.some((a) => a.id === id);
+  let ids: OutputActionId[] = [];
+  if (g.deletedAt) ids = ["restore"];
+  else if (o?.kind === "image") ids = g.feature === "edit" ? ["compare", "animate", "relight", "upscale"] : ["animate", "edit", "upscale"];
+  else if (o?.kind === "video") {
+    const sounded = !!g.op && SOUNDED_VIDEO_OPS.has(g.op);
+    ids = [...(gradeOf(o) ? (["grade"] as const) : []), "extend", "upscale", sounded ? "split-soundtrack" : "add-sound", "rerender-2k", "regenerate"];
+  } else if (o?.kind === "audio") ids = g.op && SONG_OPS.has(g.op) && has("extend-song") ? ["extend-song", "remix-song", "split-soundtrack"] : ["lipsync", "voice-change", "split-soundtrack"];
+  else if (o?.kind === "text") ids = ["copy-text", "download-txt", "download-srt", "download-vtt"];
+  else if (o?.kind === "model3d") ids = ["view-3d", "download-splat"];
+  return [...new Set<OutputActionId>(["remix-kinetic", ...ids, "download", "favorite"])].filter(has);
+}
+
+export interface MenuSections {
+  /** Up to three next steps, best first. */
+  next: OutputAction[];
+  /** The rest in their sections (OUTPUT_ACTION_GROUPS order). */
+  sections: { name: OutputActionGroup; items: OutputAction[] }[];
+  /** Listed last, after a line. */
+  destructive: OutputAction[];
+}
+
+/** A result's ⋯ menu: "Next" first (the best next steps in `list`), then every other action in its labelled section. */
+export function menuSections(g: Generation, index: number, list: readonly OutputAction[], max = 3): MenuSections {
+  const next = g.status === "succeeded" ? nextStepOrder(g, index, list).map((id) => list.find((a) => a.id === id && a.href && !a.destructive)).filter((a): a is OutputAction => !!a).slice(0, max) : [];
+  const rest = list.filter((a) => !a.destructive && !next.includes(a));
+  const sections = OUTPUT_ACTION_GROUPS.map((name) => ({ name, items: rest.filter((a) => (a.group ?? GROUP_OF[a.id]) === name) })).filter((s) => s.items.length > 0);
+  return { next, sections, destructive: list.filter((a) => a.destructive) };
 }
 
 /** The grade a clip still asks for (meta.grade: a Fuobe DoP colour-grade effect), as a Color grading preset. */

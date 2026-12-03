@@ -54,7 +54,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -69,7 +69,9 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -88,7 +90,7 @@ import { ELEMENT_KINDS, type ElementKind } from "@/lib/catalog/elements";
 import { OPERATION_LABELS, type Generation, type OutputFile } from "@/lib/catalog/types";
 import { downloadName, userTitle } from "@/lib/library";
 import { toSrt, toVtt } from "@/lib/cues";
-import { cuesOf, outputActions, textOf, type ActionContext, type OutputAction, type OutputActionId } from "@/lib/output-actions";
+import { cuesOf, menuSections, outputActions, textOf, type ActionContext, type OutputAction, type OutputActionId } from "@/lib/output-actions";
 import { cn } from "@/lib/utils";
 import { copyImageWithToast, copyWithToast, useCanCopyImage } from "@/lib/clipboard";
 import { enhanceRequest, rerenderRequest } from "@/lib/catalog/regenerate";
@@ -540,7 +542,10 @@ export function TileActions({
   );
 }
 
-/** The ⋯ menu. On touch screens tiles show only this (every action is inside). */
+/**
+ * The ⋯ menu: "Next" (the best next steps) first, then every other action under its section's name, a destructive one
+ * last after a line. On touch screens tiles show only this (every action is inside).
+ */
 export function ActionMenu({
   g,
   index,
@@ -562,8 +567,9 @@ export function ActionMenu({
 }) {
   const actions = useGenerationActions();
   const owner = useIsOwner();
-  const destructive = list.filter((a) => a.destructive);
-  const rest = list.filter((a) => !a.destructive);
+  const { next, sections, destructive } = menuSections(g, index, list);
+  const groups = [...(next.length ? [{ name: "Next", items: next }] : []), ...sections];
+  const heading = useId();
   // Focus goes back to ⋯ when the menu closes, except when it hands over to the Save-as-element popover.
   const handingOff = useRef(false);
   const item = (a: OutputAction) => {
@@ -632,8 +638,16 @@ export function ActionMenu({
           handingOff.current = false;
         }}
       >
-        {rest.map(item)}
-        {destructive.length > 0 && <DropdownMenuSeparator />}
+        {groups.map((s, i) => (
+          <DropdownMenuGroup key={s.name} aria-labelledby={`${heading}-${i}`}>
+            {i > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuLabel id={`${heading}-${i}`} className="text-[11px]">
+              {s.name}
+            </DropdownMenuLabel>
+            {s.items.map(item)}
+          </DropdownMenuGroup>
+        ))}
+        {destructive.length > 0 && groups.length > 0 && <DropdownMenuSeparator />}
         {destructive.map(item)}
       </DropdownMenuContent>
     </DropdownMenu>
