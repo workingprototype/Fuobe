@@ -267,7 +267,9 @@ export function Viewer({
   const saveAnchor = useRef<{ getBoundingClientRect: () => DOMRect; contextElement?: Element } | null>(null);
   const openSave = (where: "panel" | "sheet") => {
     const box = lists.current[where];
-    const row = box?.querySelector<HTMLElement>(`[data-action="save-character"]`) ?? box;
+    // From the search palette the row can sit in the folded All actions list, with no box: then beside the list.
+    const found = box?.querySelector<HTMLElement>(`[data-action="save-character"]`);
+    const row = found && found.getClientRects().length > 0 ? found : box;
     saveAnchor.current = row ? { getBoundingClientRect: () => row.getBoundingClientRect(), contextElement: row } : null;
     setSaving(where);
   };
