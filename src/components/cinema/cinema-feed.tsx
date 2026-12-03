@@ -63,6 +63,7 @@ import { useEngineMode, useIsOwner } from "@/lib/api";
 import { finishedTakes, finishIn2k } from "@/lib/catalog/regenerate";
 import { OwnSetupChip, useOwnSetupPress } from "@/components/own-setup";
 import { useSubmitGuard } from "@/components/shorts/hooks";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { copyWithToast } from "@/lib/clipboard";
 import { toastError } from "@/lib/refusals";
@@ -409,7 +410,7 @@ function TileView({
     <span
       className={cn(
         "absolute top-2 left-2 z-10 transition-opacity",
-        selected || selecting ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover/tile:opacity-100 sm:group-focus-within/tile:opacity-100",
+        selected || selecting ? "opacity-100" : HOVER_REVEAL,
       )}
       onClick={(e) => {
         e.stopPropagation();
@@ -422,7 +423,7 @@ function TileView({
   if (layout === "list") {
     return (
       <div
-        className={cn("group/tile relative flex items-center gap-3 rounded-xl border p-2 transition-colors", selected ? "border-primary bg-brand-faint" : "hover:bg-accent")}
+        className={cn(REVEAL_GROUP, "group/tile relative flex items-center gap-3 rounded-xl border p-2 transition-colors", selected ? "border-primary bg-brand-faint" : "hover:bg-accent")}
         draggable={!u.tile}
         onDragStart={(e) => e.dataTransfer.setData("application/x-cinema-takes", JSON.stringify(dragIds()))}
       >
@@ -479,6 +480,7 @@ function TileView({
       draggable={!u.tile}
       onDragStart={(e) => e.dataTransfer.setData("application/x-cinema-takes", JSON.stringify(dragIds()))}
       className={cn(
+        REVEAL_GROUP,
         "group/tile relative overflow-hidden rounded-xl bg-muted",
         layout === "masonry" && "mb-3 break-inside-avoid",
         selected && "ring-2 ring-primary ring-offset-2 ring-offset-background",
@@ -498,7 +500,7 @@ function TileView({
         )}
       </div>
       {g.status === "succeeded" && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-black/65 to-transparent p-2 pt-8 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within/tile:opacity-100 sm:group-hover/tile:opacity-100">
+        <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-black/65 to-transparent p-2 pt-8", HOVER_REVEAL)}>
           <div className="flex min-w-0 flex-wrap gap-1">
             {step && <Badge>{step}</Badge>}
             {/* The length it was made at (a route that rounds 5 s to 7 s says 7s). */}

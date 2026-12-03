@@ -18,6 +18,7 @@ import { formatUsd } from "./money";
 import { timeAgo } from "@/lib/format";
 import type { ExampleRowData } from "@/lib/examples/types";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { copyWithToast } from "@/lib/clipboard";
 import { useCinemaProjects, useUpdateProject } from "./hooks";
@@ -49,7 +50,7 @@ function ProjectCard({ project, onSettings, query = "" }: { project: CinemaProje
   const update = useUpdateProject(project.id);
   const href = `/cinema/${project.id}${query}`;
   return (
-    <div className="group/card relative animate-fade-up">
+    <div className={cn(REVEAL_GROUP, "group/card relative animate-fade-up")}>
       <Link href={href} className="card-motion block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <div className="relative aspect-video overflow-hidden rounded-xl bg-muted">
           <Cover project={project} className="card-zoom" />
@@ -78,7 +79,7 @@ function ProjectCard({ project, onSettings, query = "" }: { project: CinemaProje
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white opacity-100 backdrop-blur transition-opacity hover:bg-black/65 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100 data-[state=open]:opacity-100"
+            className={cn("absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65 data-[state=open]:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5", HOVER_REVEAL)}
             aria-label={`${project.name} actions`}
           >
             <MoreHorizontal className="size-4" />
