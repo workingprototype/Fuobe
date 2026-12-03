@@ -43,6 +43,7 @@ export function FavouriteButton({ on, name, onToggle, className }: { on: boolean
       type="button"
       aria-pressed={on}
       aria-label={label}
+      data-fav=""
       title={on ? "In your favourites" : "Add to favourites"}
       onClick={(e) => {
         e.preventDefault();

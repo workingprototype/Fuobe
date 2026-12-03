@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { Cloud, Cpu, Heart, Lock, Search, Sparkles, X } from "lucide-react";
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStoredList } from "@/components/studio/stored-list";
-import { FAVOURITES_TAB, galleryFrom, galleryQuery, gridStep, pickIn, RECENT_PRESETS } from "@/lib/preset-lists";
+import { FAVOURITE_PRESETS, FAVOURITES_TAB, galleryFrom, galleryQuery, gridStep, pickIn, RECENT_PRESETS } from "@/lib/preset-lists";
 import { CardPending, IntentLink } from "@/components/intent-link";
 import { PRESET_ICONS } from "@/components/preset-icons";
 import { FavouriteButton, useFavouritePresets } from "@/components/preset-favourite";
@@ -262,6 +262,30 @@ function LeadingCard({ card }: { card: LinkCard }) {
 }
 
 /** The presets this browser ran last (newest first), as small cards above the tabs. */
+/**
+ * Before the first paint, marks the gallery's box when this browser keeps recents or favourites among its presets
+ * (data-recents, data-favs): their row and tab have their room from the start, so nothing moves once they show.
+ */
+export function galleryListsScript(ids: readonly string[]): string {
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+  return `(function(){try{var r=document.currentScript&&document.currentScript.parentElement;if(!r)return;var ids={};${json(ids)}.forEach(function(i){ids[i]=1});function has(k){try{var l=JSON.parse(localStorage.getItem(k)||"[]");return Array.isArray(l)&&l.some(function(x){return ids[x]===1})}catch(e){return false}}if(has(${json(RECENT_PRESETS)}))r.setAttribute("data-recents","");if(has(${json(FAVOURITE_PRESETS)}))r.setAttribute("data-favs","")}catch(e){}})()`;
+}
+
+/** The room the Recently used row takes, before it shows (one card's height, unseen). */
+function RecentRoom() {
+  return (
+    <div aria-hidden className="invisible hidden min-w-0 space-y-1 [[data-recents]_&]:block">
+      <p className="text-[12px] font-medium">Recently used</p>
+      <div className="flex gap-1 pb-1">
+        <span className="flex w-28 shrink-0 flex-col gap-1 p-1">
+          <span className="aspect-[4/3] w-full" />
+          <span className="truncate px-0.5 text-[12px] font-medium">&nbsp;</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function RecentRow({ presets, href }: { presets: PresetCardData[]; href: string }) {
   return (
     <section aria-labelledby="recently-used" className="min-w-0 space-y-1">
@@ -329,7 +353,7 @@ export function PresetGallery({
   const favList = useMemo(() => pickIn(favs, presets), [favs, presets]);
   const recentList = useMemo(() => pickIn(recents, presets).slice(0, 8), [recents, presets]);
   const favSet = useMemo(() => new Set(favs), [favs]);
-  // The Favourites tab goes with its last favourite.
+  // The Favourites tab goes with its last favourite (a link to it with none opens All).
   const view = cat === FAVOURITES_TAB && !favList.length ? "All" : cat;
   // The view goes in the address (replaced, not added), so Back from a card returns to it.
   useEffect(() => {
@@ -350,7 +374,9 @@ export function PresetGallery({
   const query = useDeferredValue(q.trim().toLowerCase());
 
   const index = useMemo(() => presets.map((p) => [p, searchText(p)] as const), [presets]);
-  const cats = useMemo(() => [...(favList.length ? [FAVOURITES_TAB] : []), "All", ...categories], [categories, favList.length]);
+  // Favourites is always in the row, shown once it holds one (before the first paint too: data-favs), so the row
+  // doesn't move.
+  const cats = useMemo(() => [FAVOURITES_TAB, "All", ...categories], [categories]);
   const list = useMemo(() => {
     const fits = ([p, text]: (typeof index)[number]) => (!query || matchesSearch(text, query)) && (runsOn === "all" || p[runsOn]);
     // Favourites in the order they were hearted (newest first).
@@ -383,6 +409,34 @@ export function PresetGallery({
     all[to].focus();
     all[to].scrollIntoView({ block: "nearest" });
   };
+  // A heart taken off in Favourites takes its card away: the focus goes to the heart now in its place (or the one
+  // before), or to All once the last has gone, and the tab stays All after that.
+  const root = useRef<HTMLDivElement>(null);
+  const refocus = useRef<number | null>(null);
+  const favState = useRef({ view, list, favSet, favCount: favList.length });
+  useEffect(() => {
+    favState.current = { view, list, favSet, favCount: favList.length };
+  });
+  const onFavourite = useCallback(
+    (id: string) => {
+      const s = favState.current;
+      if (s.view === FAVOURITES_TAB && s.favSet.has(id)) {
+        refocus.current = s.list.findIndex((p) => p.id === id);
+        if (s.favCount <= 1) setCat("All");
+      }
+      toggleFav(id);
+    },
+    [toggleFav],
+  );
+  useLayoutEffect(() => {
+    const at = refocus.current;
+    if (at == null) return;
+    refocus.current = null;
+    const hearts = [...(grid.current?.querySelectorAll<HTMLElement>("[data-fav]") ?? [])];
+    const to = view === FAVOURITES_TAB && hearts.length ? hearts[Math.min(at, hearts.length - 1)] : root.current?.querySelector<HTMLElement>('[data-cat="All"]');
+    to?.focus();
+  }, [list, view]);
+  const listsScript = useMemo(() => galleryListsScript(presets.map((p) => p.id)), [presets]);
   // One fetch of the viewer's chips (the GPU pre-flight); each card gets one string.
   const badges = useGpuBadges().data;
   const viewer = useViewer().data;
@@ -391,7 +445,8 @@ export function PresetGallery({
   const hosted = !!useStatus().data?.viewer?.hosted;
 
   return (
-    <div className="space-y-4">
+    <div ref={root} className="space-y-4" data-recents={recentList.length ? "" : undefined} data-favs={favList.length ? "" : undefined}>
+      <script type={typeof window === "undefined" ? "text/javascript" : "text/plain"} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: listsScript }} />
       <div className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative w-full sm:w-80">
@@ -437,7 +492,7 @@ export function PresetGallery({
             to see what runs on it.
           </p>
         )}
-        {recentList.length > 0 && <RecentRow presets={recentList} href={href} />}
+        {recentList.length > 0 ? <RecentRow presets={recentList} href={href} /> : <RecentRoom />}
         <TabRow
           role="group"
           aria-label="Categories"
@@ -449,12 +504,13 @@ export function PresetGallery({
               key={c}
               type="button"
               aria-pressed={view === c}
+              data-cat={c}
               onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
               onClick={(e) => {
                 setCat(c);
                 e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
               }}
-              className={TAB_PILL}
+              className={cn(TAB_PILL, c === FAVOURITES_TAB && !favList.length && "hidden [[data-favs]_&]:inline-flex")}
               {...onAttr(view === c)}
             >
               {c === FAVOURITES_TAB && <Heart className="size-3.5 fill-current" aria-hidden />}
@@ -479,7 +535,7 @@ export function PresetGallery({
                 gpuName={badges?.gpu}
                 setup={presetOwnSetup(rules, p)}
                 favourite={favSet.has(p.id)}
-                onFavourite={toggleFav}
+                onFavourite={onFavourite}
               />
             ))}
           </div>

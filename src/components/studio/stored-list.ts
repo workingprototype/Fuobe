@@ -7,7 +7,8 @@ const listeners = new Map<string, Set<() => void>>();
 const cache = new Map<string, { raw: string | null; value: string[] }>();
 const EMPTY: string[] = [];
 
-function read(key: string): string[] {
+/** The list stored under this key (the same array until it changes; the shared empty one when there is none). */
+export function readStoredList(key: string): string[] {
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(key);
@@ -17,7 +18,9 @@ function read(key: string): string[] {
   let value = EMPTY;
   try {
     const parsed = raw ? JSON.parse(raw) : [];
-    value = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : EMPTY;
+    const list = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : EMPTY;
+    // Nothing stored is the server's own value: no re-render after hydration.
+    value = list.length ? list : EMPTY;
   } catch {}
   cache.set(key, { raw, value });
   return value;
@@ -43,10 +46,10 @@ export function useStoredList(key: string): [string[], (update: (prev: string[])
         window.removeEventListener("storage", onStorage);
       };
     },
-    () => read(key),
+    () => readStoredList(key),
     () => EMPTY,
   );
-  const update = useCallback((fn: (prev: string[]) => string[]) => writeStoredList(key, fn(read(key))), [key]);
+  const update = useCallback((fn: (prev: string[]) => string[]) => writeStoredList(key, fn(readStoredList(key))), [key]);
   return [value, update];
 }
 
