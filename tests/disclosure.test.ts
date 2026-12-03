@@ -109,7 +109,7 @@ describe("the server-rendered part", () => {
     const out = render({ heading: 2, label: "Paid API configuration", contents: "fal.ai key set · Automatic" });
     expect(out).toMatch(/<h2 class="min-w-0"><button[^>]*aria-expanded="false"/);
     expect(out).toContain('<span class="block text-[15px] font-semibold">Paid API configuration</span>');
-    expect(out).toMatch(/<span class="mt-0.5 block[^"]*">fal.ai key set · Automatic</span>/);
+    expect(out).toMatch(/<span class="mt-0\.5 block[^"]*">fal\.ai key set · Automatic<\/span>/);
     expect(out.replace(/<[^>]+>/g, "")).not.toContain("Paid API configuration ·");
     const changed = render({ heading: 3, label: "Training", contents: "", changed: 1 });
     expect(changed).toMatch(/<h3 class="min-w-0"><button/);
