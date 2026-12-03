@@ -126,3 +126,15 @@ export function directorPicks(s: DirectorSettings, mode: CinemaMode): number {
   const emotions = Object.keys(s.emotions ?? {}).length > 0;
   return [film, camera, !!s.palette, !!s.lighting, emotions].filter(Boolean).length;
 }
+
+/** How many of the Director's groups behind "Director · N more" are set (palette, lighting, emotions): any opens it. */
+export function directorMoreSet(s: DirectorSettings): number {
+  return [!!s.palette, !!s.lighting, Object.keys(s.emotions ?? {}).length > 0].filter(Boolean).length;
+}
+
+/** The generation settings in one line, for the Settings chip ("16:9 · 5s · 720p · ×2 · Silent"). */
+export function settingsLine(o: { aspect: string; seconds?: number | null; resolution: string; batch?: number; multiShot?: boolean; silent?: boolean }): string {
+  return [o.aspect, o.seconds != null ? `${o.seconds}s` : null, o.resolution, o.batch && o.batch > 1 ? `×${o.batch}` : null, o.multiShot ? "Multi-shot" : null, o.silent ? "Silent" : null]
+    .filter(Boolean)
+    .join(" · ");
+}

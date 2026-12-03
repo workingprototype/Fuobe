@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { disclosureLabel, useOpenState } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -53,7 +54,7 @@ import { MoveChips, MovePicker, prefetchMoves } from "./camera-moves";
 import { ExactOrbitControls } from "@/components/exact-orbit-controls";
 import { exactDefaults, takesExact } from "@/lib/exact-orbit";
 import { CameraChip, EmotionChip, FilmSetupChip, LightingChip, PaletteChip } from "./director-panel";
-import { directorPicks, draftToInput, withMoves, type BarAction, type CinemaDraft, type RefItem } from "./draft";
+import { directorMoreSet, directorPicks, draftToInput, settingsLine, withMoves, type BarAction, type CinemaDraft, type RefItem } from "./draft";
 import { useCinemaGenerate, useCinemaPriceCheck } from "./hooks";
 import { usePoolRun } from "@/components/studio/pool-price";
 import { useRunViewer } from "@/components/studio/run-place-chip";
@@ -516,7 +517,7 @@ export function PromptBar(props: PromptBarProps) {
   const videoTiers = videoResolutionsFor(model);
   // 2K on your GPU finishes with Open-H3 Regenerate: a 48 GB card, said with the tier (own-setup.ts).
   const twoKSetup = ownSetupOnly("regenerate:h3-2k");
-  // Secondary settings: inline on wide bars, in one Settings popover on narrow ones.
+  // Secondary settings: in one Settings popover at every width, its chip naming them ("16:9 · 5s · 720p").
   const settingsItems: { label: string; node: React.ReactNode }[] = [
     {
       label: "Aspect ratio",
@@ -581,15 +582,14 @@ export function PromptBar(props: PromptBarProps) {
         ]
       : []),
   ];
-  const settingsSummary = [
-    draft.aspect[draft.mode],
-    video && action !== "edit" ? `${effectiveDuration ?? draft.duration}s` : null,
-    draft.resolution[draft.mode],
-    draft.batch > 1 && action === "generate" ? `×${draft.batch}` : null,
-    video && draft.multiShot.mode !== "off" && action === "generate" ? "Multi-shot" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const settingsSummary = settingsLine({
+    aspect: draft.aspect[draft.mode],
+    seconds: video && action !== "edit" ? (effectiveDuration ?? draft.duration) : null,
+    resolution: draft.resolution[draft.mode],
+    batch: action === "generate" ? draft.batch : 1,
+    multiShot: video && draft.multiShot.mode !== "off" && action === "generate",
+    silent: video && model.options.audio === true && !draft.audio,
+  });
   // The live cost sits next to Generate at every width (short on narrow bars). On this studio's GPUs: the price check's
   // words ("Free · ready in about 2 min"), or the label of what runs on the account's own GPU.
   const onSite = !!pool && !pool.refused;
@@ -605,8 +605,9 @@ export function PromptBar(props: PromptBarProps) {
         ? "Runs on your own GPU"
         : "Estimated cost of this run, billed by the provider to your key";
 
-  // The Director's Panel chips: their own row from sm up; on phones one "Director" chip opens them in a sheet.
-  const directorChips = (
+  // The Director's Panel chips: their own row from sm up (Film setup, Camera and Cast, then the rest behind "Director ·
+  // N more"); on phones one "Director" chip opens all of them in a sheet.
+  const filmChips = (
     <>
       <FilmSetupChip settings={settings} onChange={onSettings} mode={draft.mode} />
       <CameraChip
@@ -620,22 +621,34 @@ export function PromptBar(props: PromptBarProps) {
         badges={moveBadges}
         civitai={context.civitai}
       />
+    </>
+  );
+  const lookChips = (
+    <>
       <PaletteChip settings={settings} onChange={onSettings} engine={engine} saved={props.palettes} onSave={props.onPalettes} />
       <LightingChip settings={settings} onChange={onSettings} />
       <EmotionChip settings={settings} onChange={onSettings} characters={characters} />
-      <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden />
-      {/* Cast and Location open their own dialog: the phone sheet closes first. */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button type="button" onClick={() => {
-              setDirectorOpen(false);
-              props.onCast();
-            }} className={cn(chip, chipIdle)} aria-label="Soul Cast: build a character">
-            <UserRoundPlus className="size-3.5" /> Cast
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>Soul Cast: build an AI actor and save it as a character</TooltipContent>
-      </Tooltip>
+    </>
+  );
+  const divider = <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden />;
+  // Cast, Location, Blockout and World open their own dialog: the phone sheet closes first.
+  const castChip = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" onClick={() => {
+            setDirectorOpen(false);
+            props.onCast();
+          }} className={cn(chip, chipIdle)} aria-label="Soul Cast: build a character">
+          <UserRoundPlus className="size-3.5" /> Cast
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>Soul Cast: build an AI actor and save it as a character</TooltipContent>
+    </Tooltip>
+  );
+  const blockoutOn = draft.mode === "video" && !!props.onBlockout;
+  const worldOn = draft.mode === "video" && !!props.onWorld;
+  const buildChips = (
+    <>
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" onClick={() => {
@@ -647,7 +660,7 @@ export function PromptBar(props: PromptBarProps) {
         </TooltipTrigger>
         <TooltipContent>Soul Location: keep every scene in the same world</TooltipContent>
       </Tooltip>
-      {draft.mode === "video" && props.onBlockout && (
+      {blockoutOn && (
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="button" onClick={() => {
@@ -660,7 +673,7 @@ export function PromptBar(props: PromptBarProps) {
           <TooltipContent>Blockout to film: a grey box from Blender or built here sets the camera and timing</TooltipContent>
         </Tooltip>
       )}
-      {draft.mode === "video" && props.onWorld && (
+      {worldOn && (
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="button" onClick={() => {
@@ -679,6 +692,19 @@ export function PromptBar(props: PromptBarProps) {
       )}
     </>
   );
+  // "Director · N more": Palette, Lighting, Emotions, Location, Blockout and World one tap away. Open or closed is
+  // remembered; it opens by itself while a palette, a light or an emotion is set (until the person taps it).
+  const moreSet = directorMoreSet(settings);
+  const moreCount = 4 + (blockoutOn ? 1 : 0) + (worldOn ? 1 : 0);
+  const [moreStored, setMoreStored] = useOpenState("cinema.director", false);
+  const [moreForced, setMoreForced] = useState(moreSet > 0);
+  const [moreSeen, setMoreSeen] = useState(moreSet);
+  if (moreSet !== moreSeen) {
+    setMoreSeen(moreSet);
+    if (moreSet > moreSeen) setMoreForced(true);
+  }
+  const moreOpen = moreForced || moreStored;
+  const moreId = useId();
   const picks = directorPicks(settings, draft.mode);
   // A cinematic still needs camera, lens and focal length: the folded chip warns as the Camera chip does.
   const cameraNeeded = draft.mode === "image" && draft.imageTool === "still" && (!settings.camera || !settings.lens || !settings.focal);
@@ -811,11 +837,34 @@ export function PromptBar(props: PromptBarProps) {
       {/* Director's Panel */}
       {/* Narrow bars scroll this row (with faded edges where more chips hide); wide ones wrap it. Phones fold it into the Director chip below. */}
       <div ref={directorRow} style={directorFade} className="scrollbar-none -mx-0.5 flex items-center gap-1.5 overflow-x-auto px-1 pb-1.5 max-sm:hidden @min-[760px]:flex-wrap @min-[760px]:overflow-visible" role="group" aria-label="Director's Panel">
-        {directorChips}
+        {filmChips}
+        {divider}
+        {castChip}
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          aria-controls={moreId}
+          aria-label={disclosureLabel("Director", `${moreCount} more`, moreOpen ? 0 : moreSet)}
+          onClick={() => {
+            setMoreForced(false);
+            setMoreStored(!moreOpen);
+          }}
+          className={cn(chip, chipIdle, "pr-2.5")}
+        >
+          <Clapperboard className="size-3.5" aria-hidden />
+          {disclosureLabel("Director", `${moreCount} more`)}
+          {moreSet > 0 && !moreOpen && <span className="size-1.5 rounded-full bg-brand-text" aria-hidden />}
+          <ChevronDown className={cn("size-3 opacity-60 transition-transform motion-reduce:transition-none", moreOpen && "rotate-180")} aria-hidden />
+        </button>
+        <span id={moreId} className="contents" hidden={!moreOpen}>
+          {lookChips}
+          {divider}
+          {buildChips}
+        </span>
       </div>
 
-      {/* Generation settings. Narrow bars (phones, a bar squeezed by the side panel) wrap this row and
-          fold the secondary settings into one Settings popover, so nothing hides off-screen. */}
+      {/* Generation settings. Narrow bars (phones, a bar squeezed by the side panel) wrap this row; the secondary
+          settings sit in one Settings popover at every width, so nothing hides off-screen. */}
       <div className="flex items-end gap-2">
         {/* Phones: one row that scrolls (faded at the edge), so the bar is the prompt plus one line of chips. */}
         <div ref={settingsRow} style={settingsFade} className="scrollbar-none -my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-1 sm:flex-wrap sm:overflow-visible">
@@ -838,7 +887,11 @@ export function PromptBar(props: PromptBarProps) {
               }
             >
               <div role="group" aria-label="Director's Panel" className="flex flex-wrap gap-1.5">
-                {directorChips}
+                {filmChips}
+                {lookChips}
+                {divider}
+                {castChip}
+                {buildChips}
               </div>
             </ResponsivePanel>
           </span>
@@ -936,10 +989,9 @@ export function PromptBar(props: PromptBarProps) {
             />
           )}
 
-          <div className="hidden @min-[760px]:contents">{settingsItems.map((s) => s.node)}</div>
           <Popover>
             <PopoverTrigger asChild>
-              <button type="button" className={cn(chip, chipIdle, "max-w-full @min-[760px]:hidden")} aria-label={`Settings: ${settingsSummary}`}>
+              <button type="button" className={cn(chip, chipIdle, "max-w-full")} aria-label={`Settings: ${settingsSummary}`}>
                 <SlidersHorizontal className="size-3.5 shrink-0" />
                 <span className="truncate">{settingsSummary}</span>
               </button>
