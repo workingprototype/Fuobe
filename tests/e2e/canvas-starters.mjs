@@ -118,7 +118,7 @@ try {
       // ---- The owner makes a board; then their boards lead
       if (persona === "owner" && size === "1440") {
         await page.goto(`${app}/canvas`, { waitUntil: "load" });
-        await page.locator("#templates article", { hasText: "Pearl Earring" }).getByRole("button", { name: "Use template" }).click();
+        await page.locator("#templates article:visible", { hasText: "Pearl Earring" }).getByRole("button", { name: "Use template" }).click();
         await page.waitForURL(/\/canvas\/(?!start)[^/?]+$/, { timeout: 60_000 });
         await page.getByText("Set the scene").first().waitFor({ timeout: 60_000 }).catch(() => {});
         check(`${tag}: Use template opens the board with its steps`, /Set the scene/.test(await text()));
@@ -127,7 +127,7 @@ try {
         await page.getByRole("heading", { name: "Your canvases" }).waitFor();
         const h2 = await page.evaluate(() => [...document.querySelectorAll("h2")].map((h) => h.textContent?.trim()));
         check(`${tag}: with a board, their boards lead and one template row sits below`, h2[0] === "Your canvases" && h2[1] === "Start from a template" && !h2.includes("What's a canvas?"), h2.join(" | "));
-        check(`${tag}: the row has three cards and See all templates`, (await page.locator("#templates article").count()) === 3 && (await page.getByRole("button", { name: "See all templates" }).count()) === 1);
+        check(`${tag}: the row has three cards and See all templates`, (await page.locator("#templates article:visible").count()) === 3 && (await page.getByRole("button", { name: "See all templates" }).count()) === 1);
         await shot("canvas-with-boards");
         await page.getByRole("button", { name: "See all templates" }).click();
         check(`${tag}: See all templates opens the sections`, (await page.getByRole("heading", { name: "Effect films" }).count()) === 1);

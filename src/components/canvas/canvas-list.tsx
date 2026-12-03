@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure, useOpenState } from "@/components/ui/disclosure";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -154,6 +155,9 @@ function MineSkeleton({ className }: { className?: string }) {
   );
 }
 
+/** Under a person's own boards: every template, one tap past the first row (remembered open or closed). */
+const ALL_TEMPLATES = "canvas.templates";
+
 /** A grid of template cards; `row`: one short row, a snap scroller on a phone. */
 function CardGrid({ items, row, card }: { items: TemplateCardData[]; row?: boolean; card: (t: TemplateCardData) => React.ReactNode }) {
   return (
@@ -188,8 +192,7 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
   const [creating, setCreating] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<CanvasSummary | null>(null);
   const [draft, setDraft] = useState("");
-  const [seeAll, setSeeAll] = useState(false);
-  const allTemplates = seeAll || askedTemplates;
+  const [allOpen, setAllOpen] = useOpenState(ALL_TEMPLATES);
   const gallery = useRef<HTMLElement>(null);
   const skillsRef = useRef<HTMLElement>(null);
   const access = useModelAccess();
@@ -226,11 +229,12 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
   const hasBoards = mine.length > 0;
   const items = mine.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()));
 
-  // ?tab=templates (a board's "Browse templates"): the full gallery, scrolled to.
+  // ?tab=templates (a board's "Browse templates"): the full gallery, open and scrolled to.
   useEffect(() => {
     if (!askedTemplates) return;
+    if (hasBoards) setAllOpen(true);
     gallery.current?.scrollIntoView({ block: "start" });
-  }, [askedTemplates, hasBoards]);
+  }, [askedTemplates, hasBoards, setAllOpen]);
 
   // ?tab=skills: the skills that run by themselves, scrolled to.
   useEffect(() => {
@@ -356,16 +360,17 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
           </section>
           <section id="templates" ref={gallery} aria-labelledby="templates-title" className="mt-12 scroll-mt-20">
             {galleryHeading("Start from a template")}
-            {allTemplates ? (
-              fullGallery
-            ) : (
-              <>
-                <CardGrid items={firstTemplates(templates, viewing)} row card={card} />
-                <Button variant="secondary" className="mt-4 rounded-full" onClick={() => setSeeAll(true)}>
-                  See all templates
-                </Button>
-              </>
-            )}
+            {/* The first row, until every template shows below (where it is too). */}
+            {!allOpen && <CardGrid items={firstTemplates(templates, viewing)} row card={card} />}
+            <Disclosure
+              id={ALL_TEMPLATES}
+              label="See all templates"
+              className={cn(!allOpen && "mt-4")}
+              triggerClassName="h-9 w-fit gap-2 rounded-full bg-secondary px-4 text-[13px] text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] hover:text-secondary-foreground pointer-coarse:min-h-11"
+              contentClassName="pt-6"
+            >
+              {fullGallery}
+            </Disclosure>
           </section>
         </>
       ) : (
