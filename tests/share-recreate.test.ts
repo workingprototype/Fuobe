@@ -19,9 +19,10 @@ describe("recreateHref", () => {
     expect(q(recreateHref({ kind: "image", op: "t2i" }, "  a red coat & hat  "))).toEqual({ prompt: "a red coat & hat" });
   });
 
-  it("a picture or a clip made another way opens Image or Video; a piece no studio makes from words gives null", () => {
-    expect(path(recreateHref({ kind: "image", op: "grade" }, "warm"))).toBe("/image");
-    expect(path(recreateHref({ kind: "video", op: "lipsync" }, "sing"))).toBe("/video");
+  it("a piece no studio makes from its words alone gives null (Recreate copies the prompt then)", () => {
+    for (const op of ["grade", "relight", "inpaint", "upscale-image", "reframe", "avatar", "face-swap"] as const) expect(recreateHref({ kind: "image", op }, "warm"), op).toBeNull();
+    for (const op of ["lipsync", "motion", "motion-transfer", "upscale-video", "v2v"] as const) expect(recreateHref({ kind: "video", op }, "sing"), op).toBeNull();
+    expect(recreateHref({ kind: "image" }, "no run kind")).toBeNull();
     expect(recreateHref({ kind: "audio", op: "v2a" }, "footsteps")).toBeNull();
     expect(recreateHref({ kind: "model3d" }, "a chair")).toBeNull();
     expect(recreateHref({ kind: "text" }, "a poem")).toBeNull();
@@ -31,7 +32,7 @@ describe("recreateHref", () => {
   it("names the model only when it is in the catalog and the studio makes with it", () => {
     expect(q(recreateHref({ kind: "image", op: "t2i", modelId: "flux" }, "x", true))).toEqual({ prompt: "x", model: "flux" });
     expect(q(recreateHref({ kind: "image", op: "t2i", modelId: "my-own" }, "x", false))).toEqual({ prompt: "x" });
-    expect(q(recreateHref({ kind: "image", op: "grade", modelId: "local-color-grade" }, "x", true))).toEqual({ prompt: "x" });
+    expect(q(recreateHref({ kind: "video", op: "flf2v", modelId: "flux" }, "x", true))).toEqual({ prompt: "x" });
     expect(q(recreateHref({ kind: "audio", op: "music", modelId: "oss-ace-step" }, "x", true))).toEqual({ prompt: "x", model: "oss-ace-step" });
   });
 

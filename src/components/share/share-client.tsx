@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * "Recreate in your Fuobe": opens the studio that makes this kind of piece with the prompt filled in (`href`, from
  * recreateHref), with Copy prompt beside it. A piece no studio makes from words alone copies the prompt instead.
  */
-export function RecreateButton({ prompt, model, href, className }: { prompt: string; model: string; href?: string; className?: string }) {
+export function RecreateButton({ prompt, model, title, href, className }: { prompt: string; model: string; title: string; href?: string; className?: string }) {
   const copy = () => void copyWithToast(prompt, href ? "Prompt copied" : `Prompt copied: paste it into a Fuobe studio with ${model}`);
   if (!href) {
     return (
@@ -27,7 +27,7 @@ export function RecreateButton({ prompt, model, href, className }: { prompt: str
           <Sparkles /> Recreate in your Fuobe
         </Link>
       </Button>
-      <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" onClick={copy} aria-label="Copy the prompt">
+      <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" onClick={copy} aria-label={`Copy prompt for ${title} (made with ${model})`}>
         <Copy /> Copy prompt
       </Button>
     </>

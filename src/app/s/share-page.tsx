@@ -6,10 +6,10 @@ import { Carousel, RecreateButton } from "@/components/share/share-client";
 
 /**
  * The public page of a share link (/s/<token>): what was shared, its title, model and — when the
- * owner shares prompts — each prompt with "Recreate in your Fuobe" (the studio with that prompt). Server-rendered from
- * PublicShare (src/server/shares.ts); every file URL is share-scoped. No app chrome: the wordmark goes home and "Make your
- * own with Fuobe" is the way in. It lives with the /s routes, outside the studio frame, so its <main> is the page's only
- * one (the studio's is in StudioChrome).
+ * owner shares prompts — each prompt with "Recreate in your Fuobe" (the studio with that prompt, or a copy of it). Server-rendered
+ * from PublicShare (src/server/shares.ts); every file URL is share-scoped. No app chrome: where a visitor can open the studio
+ * (`share.studio`), the wordmark goes home and "Make your own with Fuobe" is the way in. It lives with the /s routes, outside
+ * the studio frame, so its <main> is the page's only one (the studio's is in StudioChrome).
  */
 export function SharePage({ share }: { share: PublicShare }) {
   const items = orderForLayout(share.items, share.layout, share.coverKey);
@@ -18,12 +18,10 @@ export function SharePage({ share }: { share: PublicShare }) {
   return (
     <div className="flex min-h-svh flex-col bg-background">
       <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-3 px-4 pt-5 sm:px-8">
-        <Link href="/" prefetch={false} className="rounded-sm font-heading text-[22px] leading-none outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Fuobe
-        </Link>
+        <Wordmark studio={share.studio} />
         <div className="flex min-w-0 items-center gap-3">
-          <p className="hidden text-[12px] text-muted-foreground sm:block">Shared with a read-only link</p>
-          <MakeYourOwn />
+          <p className={cn("text-[12px] text-muted-foreground", share.studio && "hidden sm:block")}>Shared with a read-only link</p>
+          {share.studio && <MakeYourOwn />}
         </div>
       </header>
       <main className="mx-auto w-full max-w-[1200px] min-w-0 flex-1 px-4 pt-8 pb-16 sm:px-8 sm:pt-12">
@@ -93,9 +91,21 @@ export function SharePage({ share }: { share: PublicShare }) {
       </main>
       <footer className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 pb-8 text-[12px] text-muted-foreground sm:px-8">
         <p>Made with Fuobe, an open-source studio for images and video. This page is read-only.</p>
-        <MakeYourOwn />
+        {share.studio && <MakeYourOwn />}
       </footer>
     </div>
+  );
+}
+
+/** Fuobe's name: a link home where a visitor can open the studio, else plain words. */
+function Wordmark({ studio, className }: { studio?: boolean; className?: string }) {
+  const look = cn("font-heading text-[22px] leading-none", className);
+  return studio ? (
+    <Link href="/" prefetch={false} className={cn("rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", look)}>
+      Fuobe
+    </Link>
+  ) : (
+    <p className={look}>Fuobe</p>
   );
 }
 
@@ -163,7 +173,7 @@ function Caption({ item, showPrompts, compact }: { item: PublicItem; showPrompts
         <blockquote className={cn("rounded-xl bg-muted/60 px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-line", compact && "line-clamp-6")}>{item.prompt}</blockquote>
       )}
       <div className="flex flex-wrap gap-1.5">
-        {showPrompts && item.prompt && <RecreateButton prompt={item.prompt} model={item.model} href={item.recreate} />}
+        {showPrompts && item.prompt && <RecreateButton prompt={item.prompt} model={item.model} title={item.title} href={item.recreate} />}
         {first && (
           <a
             href={`${first.url}?download=${encodeURIComponent(first.download)}`}
@@ -272,22 +282,22 @@ function Nothing() {
   );
 }
 
-/** A revoked, expired, wrong or emptied link: one calm screen, and the studio's own front door. */
-export function ShareGone() {
+/** A revoked, expired, wrong or emptied link: one calm screen, and the studio's own front door where a visitor can open it. */
+export function ShareGone({ studio }: { studio?: boolean }) {
   return (
     <main className="flex min-h-svh flex-col bg-background">
-      <Link href="/" prefetch={false} className="self-start px-4 pt-5 font-heading text-[22px] leading-none outline-none focus-visible:underline sm:px-8">
-        Fuobe
-      </Link>
+      <Wordmark studio={studio} className="mx-4 mt-5 self-start sm:mx-8" />
       <div className="mx-auto flex max-w-[460px] flex-1 flex-col items-center justify-center px-6 pb-[10vh] text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">
           <Link2Off className="size-5" />
         </span>
         <h1 className="mt-5 font-heading text-[34px] leading-tight text-balance">This link isn&apos;t available</h1>
         <p className="mt-2 text-[15px] text-pretty text-muted-foreground">It may have expired or been turned off, or what it shared was removed. Ask the person who sent it for a new link.</p>
-        <Link href="/" prefetch={false} className="mt-7 inline-flex h-9 items-center rounded-full bg-primary px-4 text-[14px] font-medium text-primary-foreground hover:bg-primary/90">
-          Make your own with Fuobe
-        </Link>
+        {studio && (
+          <Link href="/" prefetch={false} className="mt-7 inline-flex h-9 items-center rounded-full bg-primary px-4 text-[14px] font-medium text-primary-foreground hover:bg-primary/90 pointer-coarse:h-11">
+            Make your own with Fuobe
+          </Link>
+        )}
       </div>
     </main>
   );

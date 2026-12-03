@@ -292,7 +292,7 @@ export interface PublicItem {
   createdAt: number;
 }
 
-/** The studio a shared piece's words make it again in, by what its run did; audio by its kind of sound. */
+/** The studio a shared piece's words make it again in, by what its run did: only runs that studio makes from words. */
 const RECREATE_AT: Partial<Record<Operation, string>> = {
   t2i: "/image",
   edit: "/edit",
@@ -313,13 +313,13 @@ const SAME_MODEL: ReadonlySet<Operation> = new Set<Operation>(["t2i", "edit", "t
 
 /**
  * Recreate on a share page: the studio that makes this kind of piece with its prompt filled in (`?prompt=`, which
- * studios read), on the same model where that studio has it (`known`: the model is in Fuobe's catalog). A picture or a
- * clip a run made another way opens the Image or Video studio; a piece no studio makes from words gives null.
+ * studios read), on the same model where that studio has it (`known`: the model is in Fuobe's catalog). A piece made
+ * another way (a colour grade, Kinetic, lipsync, an upscale) gives null: Recreate copies its prompt instead.
  */
 export function recreateHref(run: { kind: MediaKind; op?: Operation; modelId?: string }, prompt: string, known = false): string | null {
   const words = prompt.trim();
   if (!words) return null;
-  const at = (run.op && RECREATE_AT[run.op]) ?? (run.kind === "image" ? "/image" : run.kind === "video" ? "/video" : null);
+  const at = run.op && RECREATE_AT[run.op];
   if (!at) return null;
   const q = new URLSearchParams({ prompt: words });
   if (known && run.modelId && run.op && SAME_MODEL.has(run.op)) q.set("model", run.modelId);
@@ -342,6 +342,8 @@ export interface PublicShare {
   /** More pieces exist than the page shows (a folder or project over the limit). */
   truncated: boolean;
   updatedAt: number;
+  /** A visitor here can open the studio (public sign-up is on, or no password is set): Recreate opens it, and the page links home. */
+  studio?: boolean;
 }
 
 /** "a-neon-alley-at-night-2.png": a download name from a title, never empty. */

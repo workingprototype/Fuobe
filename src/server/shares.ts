@@ -34,6 +34,7 @@ import {
   type SharePatch,
   type ShareRequest,
 } from "@/lib/share";
+import { authEnabled, publicSignup } from "./auth";
 import { db } from "./db";
 import { toGeneration } from "./generations";
 import { NOT_TRASHED, newToken, shareTargetExists, toShareInfo, type ShareRow } from "./share-access";
@@ -162,12 +163,19 @@ function itemTitle(g: Generation, showPrompts: boolean): string {
   return OPERATION_LABELS[g.op] ?? (g.kind === "video" ? "Video" : g.kind === "audio" ? "Audio" : g.kind === "model3d" ? "3D model" : g.kind === "text" ? "Text" : "Image");
 }
 
+/** Whether a signed-out visitor at `host` can open the studio: public sign-up is on, or no password is set. */
+export function studioOpenTo(host: string | null | undefined): boolean {
+  return !authEnabled() || publicSignup(host);
+}
+
 /**
  * The public page for a share, and every stored file it may serve (relative paths under the files
  * folder). Null when what it shares is gone. Prompts (and titles made from them) are left out
- * unless the share shows prompts; file names are made from the page's own titles.
+ * unless the share shows prompts; file names are made from the page's own titles. `studio`: a
+ * visitor can open the studio here (studioOpenTo), so Recreate opens it with the prompt; otherwise
+ * Recreate copies the prompt and the page has no links into the studio.
  */
-export function buildPublicShare(row: ShareRow, token: string): { page: PublicShare; files: Set<string> } | null {
+export function buildPublicShare(row: ShareRow, token: string, { studio = false }: { studio?: boolean } = {}): { page: PublicShare; files: Set<string> } | null {
   const sc = scope(row);
   if (!sc) return null;
   const share = toShareInfo(row);
@@ -202,7 +210,7 @@ export function buildPublicShare(row: ShareRow, token: string): { page: PublicSh
       .map((i) => ({ i, m: media(g.outputs[i], i, named) }))
       .filter((x): x is { i: number; m: PublicMedia } => !!x.m);
     if (!list.length) continue;
-    const recreate = prompt ? recreateHref(g, prompt, !!getModel(g.modelId)) : null;
+    const recreate = studio && prompt ? recreateHref(g, prompt, !!getModel(g.modelId)) : null;
     if (share.cover?.generationId === g.id) {
       // The picked output leads its piece (Feature's hero, Download).
       const at = Math.max(0, list.findIndex((x) => x.i === share.cover!.index));
@@ -248,6 +256,7 @@ export function buildPublicShare(row: ShareRow, token: string): { page: PublicSh
       items,
       truncated: sc.truncated,
       updatedAt: share.updatedAt,
+      ...(studio && { studio }),
     },
     files,
   };

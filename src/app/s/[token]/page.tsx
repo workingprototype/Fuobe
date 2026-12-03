@@ -6,12 +6,12 @@ import { cache, Suspense } from "react";
 import { SharePage, ShareSkeleton } from "../share-page";
 import { previewImage, SHARE_VIEW_HEADER } from "@/lib/share";
 import { findShare } from "@/server/share-access";
-import { buildPublicShare, recordView } from "@/server/shares";
+import { buildPublicShare, recordView, studioOpenTo } from "@/server/shares";
 
-/** The share and its page, once per request (metadata and the page both read it). */
-const load = cache((token: string) => {
+/** The share and its page, once per request (metadata and the page both read it). Recreate opens the studio only where a visitor can. */
+const load = cache(async (token: string) => {
   const row = findShare(token);
-  const built = row ? buildPublicShare(row, token) : null;
+  const built = row ? buildPublicShare(row, token, { studio: studioOpenTo((await headers()).get("host")) }) : null;
   return row && built ? { id: row.id, page: built.page } : null;
 });
 
@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/s/[token]">): Pro
   const { token } = await params;
   // A link opens per request (it may expire or be revoked any minute): never prerendered.
   await connection();
-  const s = load(token);
+  const s = await load(token);
   if (!s) return { ...PRIVATE, title: { absolute: "Link unavailable · Fuobe" } };
   // The cover as the link preview's picture (Slack, iMessage…), at this address (share-scoped, like every file).
   const image = previewImage(s.page.cover);
@@ -52,7 +52,7 @@ export async function generateMetadata({ params }: PageProps<"/s/[token]">): Pro
 async function Content({ params }: { params: PageProps<"/s/[token]">["params"] }) {
   const { token } = await params;
   await connection();
-  const s = load(token);
+  const s = await load(token);
   if (!s) notFound();
   // Views count visitors opening the page, as the sign-in proxy tells them apart: not the owner
   // checking their own link, a HEAD, a prefetch or a link-preview bot (lib/share countsAsView).

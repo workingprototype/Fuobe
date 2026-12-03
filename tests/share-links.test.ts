@@ -37,7 +37,7 @@ const { proxy } = await import("@/proxy");
 const fileRoute = await import("@/app/s/[token]/f/[...path]/route");
 const listRoute = await import("@/app/api/shares/route");
 const idRoute = await import("@/app/api/shares/[id]/route");
-const { SharePage } = await import("@/app/s/share-page");
+const { SharePage, ShareGone } = await import("@/app/s/share-page");
 const sharePage = await import("@/app/s/[token]/page");
 const filesRoute = await import("@/app/api/files/[...path]/route");
 
@@ -364,7 +364,7 @@ describe("prompts", () => {
     expect(html).not.toMatch(/\/api\/files\//); // every file through the share
 
     const shown = shares.createShare({ kind: "result", targetId: g.id, showPrompts: true });
-    const page2 = shares.buildPublicShare(access.findShare(shown.token)!, shown.token)!.page;
+    const page2 = shares.buildPublicShare(access.findShare(shown.token)!, shown.token, { studio: true })!.page;
     expect(page2.items[0].prompt).toBe("a secret prompt about violet tigers");
     // The caption doesn't say the prompt twice: the title names what was made, the prompt sits under it.
     expect(page2.items[0].title).not.toMatch(/violet tigers/);
@@ -372,14 +372,60 @@ describe("prompts", () => {
     const html2 = renderToStaticMarkup(createElement(SharePage, { share: page2 }));
     expect(html2).toMatch(/violet tigers/);
     expect(html2).toMatch(/Recreate in your Fuobe/);
-    // Recreate opens the Image studio with the prompt (a colour grade's model isn't one Image makes with); Copy prompt stays.
-    expect(page2.items[0].recreate).toBe(`/image?${new URLSearchParams({ prompt: "a secret prompt about violet tigers" })}`);
+    // A colour grade isn't made from words: Recreate copies its prompt, with no studio link.
+    expect(page2.items[0].recreate).toBeUndefined();
     expect(page.items[0].recreate).toBeUndefined();
-    expect(html2).toContain(`href="/image?prompt=a+secret+prompt+about+violet+tigers"`);
-    expect(html2).toMatch(/Copy prompt/);
+    expect(html2).not.toContain(`href="/image?`);
     // The wordmark goes home, and "Make your own with Fuobe" is the way in.
     expect(html2).toMatch(/<a [^>]*href="\/"[^>]*>Fuobe<\/a>/);
     expect(html2).toMatch(/Make your own with Fuobe/);
+  });
+
+  it("Recreate opens the studio with the prompt only where a visitor can open the studio", () => {
+    // A picture made from words (a model outside the catalog, so no model in the link).
+    const { g } = made("paper lanterns over a river", "image");
+    db().prepare("UPDATE generations SET op = 't2i', model_id = 'my-own-model' WHERE id = ?").run(g.id);
+    const S = shares.createShare({ kind: "result", targetId: g.id, showPrompts: true });
+
+    // Open here: Recreate opens Image with the prompt, Copy prompt names its piece, and the page links home.
+    const open = shares.buildPublicShare(access.findShare(S.token)!, S.token, { studio: true })!.page;
+    expect(open.studio).toBe(true);
+    expect(open.items[0].recreate).toBe(`/image?${new URLSearchParams({ prompt: "paper lanterns over a river" })}`);
+    const openHtml = renderToStaticMarkup(createElement(SharePage, { share: open }));
+    expect(openHtml).toContain(`href="/image?prompt=paper+lanterns+over+a+river"`);
+    expect(openHtml).toMatch(/aria-label="Copy prompt for [^"]+ \(made with [^"]+\)"/);
+    expect(openHtml).toMatch(/Make your own with Fuobe/);
+
+    // An owner-only install (password set, public sign-up off): no link into the studio, which would ask for the
+    // owner's password. Recreate copies the prompt, as it always did.
+    const closed = shares.buildPublicShare(access.findShare(S.token)!, S.token)!.page;
+    expect(closed.studio).toBeUndefined();
+    expect(closed.items[0].recreate).toBeUndefined();
+    const closedHtml = renderToStaticMarkup(createElement(SharePage, { share: closed }));
+    expect(closedHtml).toMatch(/Recreate in your Fuobe/);
+    expect(closedHtml).not.toMatch(/href="\/(image)?["?]/);
+    expect(closedHtml).not.toMatch(/Make your own with Fuobe/);
+    expect(closedHtml).toMatch(/<p [^>]*>Fuobe<\/p>/);
+    // The "link unavailable" screen follows the same rule.
+    expect(renderToStaticMarkup(createElement(ShareGone, { studio: true }))).toMatch(/Make your own with Fuobe/);
+    expect(renderToStaticMarkup(createElement(ShareGone, {}))).not.toMatch(/Make your own with Fuobe|href="\/"/);
+  });
+
+  it("knows where a visitor can open the studio: no password, or public sign-up on", () => {
+    vi.stubEnv("FUOBE_PUBLIC_SIGNUP", "");
+    try {
+      expect(shares.studioOpenTo("localhost:3000")).toBe(true);
+      auth.setPassword("correct horse battery");
+      try {
+        expect(shares.studioOpenTo("localhost:3000")).toBe(false);
+        vi.stubEnv("FUOBE_PUBLIC_SIGNUP", "1");
+        expect(shares.studioOpenTo("localhost:3000")).toBe(true);
+      } finally {
+        auth.setPassword(null);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("turns prompts off for an existing link, title made from the prompt included", async () => {

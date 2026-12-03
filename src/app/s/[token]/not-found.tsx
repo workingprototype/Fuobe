@@ -1,5 +1,5 @@
-import { ShareGone } from "../share-page";
+import { ShareGoneHere } from "../share-gone-here";
 
 export default function NotFound() {
-  return <ShareGone />;
+  return <ShareGoneHere />;
 }
