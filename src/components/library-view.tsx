@@ -352,6 +352,7 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   // it opens it again (once the visitor's own list, or the run read on its own, has it).
   const openId = sp.get("open");
   const [openIndex, setOpenIndex] = useState(0);
+  const [viewerKey, setViewerKey] = useState(0);
   const open = openId ? { id: openId, index: openIndex } : null;
   /** This page added the history entry the viewer is on (Close goes back to it), not a link or a reload. */
   const pushedOpen = useRef(false);
@@ -495,6 +496,8 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   useEffect(() => {
     nav.current = {
       show: (g, index) => {
+        // A leave that never left this page (the viewer may have closed itself since): a fresh viewer opens.
+        if (leaving.current) setViewerKey((k) => k + 1);
         leaving.current = false;
         setOpenIndex(index);
         if (openId === g.id) return;
@@ -1120,6 +1123,7 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
 
       {open && pos >= 0 ? (
         <Viewer
+          key={viewerKey}
           generation={flat[pos].g}
           index={isLayered(flat[pos].g) ? open.index : flat[pos].i}
           onIndex={setOpenIndex}
@@ -1129,7 +1133,7 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
           onNext={pos < flat.length - 1 ? () => step(flat[pos + 1]) : undefined}
         />
       ) : open && extra?.id === open.id ? (
-        <Viewer generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
+        <Viewer key={viewerKey} generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
       ) : null}
 
       {comparing && (

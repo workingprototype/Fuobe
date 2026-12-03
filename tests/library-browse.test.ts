@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isPlainClick } from "@/lib/use-tapped-tab";
 import { nextCard, type CardBox } from "@/lib/card-nav";
 import { createLongPress, LONG_PRESS_MS } from "@/lib/long-press";
 import { createDeleteLater, DELETE_WAIT_MS } from "@/lib/delete-later";
@@ -256,5 +259,32 @@ describe("the Library viewer's close and the address", () => {
     expect(viewerOwnsAddress({ ...base, at: { pathname: "/video", search: "?image=x" } })).toBe(false);
     expect(viewerOwnsAddress({ ...base, at: { pathname: "/library", search: "?open=g2" } })).toBe(false);
     expect(viewerOwnsAddress({ ...base, openId: null })).toBe(false);
+  });
+
+  const click = (over: Partial<React.MouseEvent> = {}) => ({ defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...over }) as React.MouseEvent;
+
+  it("a step opened in a new tab or window is not a leave, so a later Escape still clears the address", () => {
+    expect(isPlainClick(click())).toBe(true);
+    for (const over of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) expect(isPlainClick(click(over))).toBe(false);
+    // Every hand-off in the viewer says "leave" only on a plain click.
+    const steps = fs.readFileSync(path.join(process.cwd(), "src/components/nav/next-steps.tsx"), "utf8");
+    expect(steps).toMatch(/onClick=\{\(e\) => isPlainClick\(e\) && onNavigate\?\.\(\)\}/);
+    expect(steps).not.toMatch(/onClick=\{onNavigate\}/);
+    const viewer = fs.readFileSync(path.join(process.cwd(), "src/components/studio/viewer.tsx"), "utf8");
+    expect(viewer).toMatch(/onClick=\{\(e\) => isPlainClick\(e\) && leave\(\)\}/);
+    // A modifier click followed by Escape: no leave was told, so the asked close owns the address.
+    let leaving = false;
+    const onNavigate = () => (leaving = true);
+    const e = click({ ctrlKey: true });
+    if (isPlainClick(e)) onNavigate();
+    expect(viewerOwnsAddress({ ...base, leaving })).toBe(true);
+  });
+
+  it("a stale leave gives the next open a fresh viewer, and a leave to this same page gives focus back", () => {
+    const lib = fs.readFileSync(path.join(process.cwd(), "src/components/library-view.tsx"), "utf8");
+    expect(lib).toMatch(/if \(leaving\.current\) setViewerKey\(\(k\) => k \+ 1\);/);
+    expect(lib.match(/<Viewer\s+key=\{viewerKey\}/g)?.length).toBe(2);
+    const viewer = fs.readFileSync(path.join(process.cwd(), "src/components/studio/viewer.tsx"), "utf8");
+    expect(viewer).toMatch(/window\.location\.pathname === leftFrom\.current\) giveFocusBack\(\);/);
   });
 });

@@ -7,6 +7,7 @@ import { useEffect, useId } from "react";
 import { useEngineMode, useLikelyVisitor } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import { keepGoing, type NextStep } from "@/lib/next-steps";
+import { isPlainClick } from "@/lib/use-tapped-tab";
 import { cn } from "@/lib/utils";
 import { CoverThumb } from "./cover-thumb";
 
@@ -45,7 +46,7 @@ export function NextSteps({
   max?: number;
   /** Step ids the view already offers in its own way (the 3D card's own Animate the spin). */
   skip?: readonly string[];
-  /** Called when a step is chosen (the Viewer closes itself, so a hand-off to the same studio isn't hidden behind it). */
+  /** Called when a step is chosen with a plain click (the Viewer closes itself, so a hand-off to the same studio isn't hidden behind it). */
   onNavigate?: () => void;
   className?: string;
 }) {
@@ -93,10 +94,8 @@ function StepLink({ step, variant, onNavigate }: { step: NextStep; variant: "row
     <Link
       href={step.href}
       prefetch={false}
-      // A click that opens a new tab or window leaves this page where it is.
-      onClick={(e) => {
-        if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) onNavigate?.();
-      }}
+      // A modifier click opens a new tab or window: this page stays as it is.
+      onClick={(e) => isPlainClick(e) && onNavigate?.()}
       className={cn(
         "nav-row flex items-center",
         row ? "h-[52px] gap-2.5 rounded-[14px] border bg-card pr-4 pl-1.5 text-card-foreground nav-hover:border-border-strong" : "min-h-12 gap-2.5 rounded-[10px] px-1.5 py-1.5",

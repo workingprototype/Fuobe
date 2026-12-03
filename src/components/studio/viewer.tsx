@@ -282,8 +282,11 @@ export function Viewer({
     setOpen(false);
   };
   /** An action took the person to another page: the owner is told at once (it may stay open behind, on a kept page). */
+  /** The page a leave started on: a hand-off to the page already on screen (a studio's own feed) gives focus back there. */
+  const leftFrom = useRef<string | null>(null);
   const leave = () => {
     how.current = "leave";
+    leftFrom.current = window.location.pathname;
     onClose("leave");
   };
   // Where focus goes back to when it closes: what opened it (read before the dialog takes focus), else this result's
@@ -543,8 +546,12 @@ export function Viewer({
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           const h = how.current;
-          // A leave was told already, and its focus is on the next page.
-          if (h === "leave") return;
+          // A leave was told already. Its focus belongs to the next page, unless that is this page and nothing took it.
+          if (h === "leave") {
+            const at = document.activeElement;
+            if ((!at || at === document.body) && window.location.pathname === leftFrom.current) giveFocusBack();
+            return;
+          }
           if (h === "asked") onClose();
           else onClose("hidden");
           giveFocusBack();
