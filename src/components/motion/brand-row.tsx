@@ -113,10 +113,13 @@ function FontInput({ label, value, onChange }: { label: string; value: string; o
   );
 }
 
-/** What the Brand row holds, named on its button. */
-export const BRAND_CONTENTS = ["Name", "colours", "fonts", "logo"] as const;
+/** The Brand row's button: the brand's name and fonts as they are now (its colours show as the two dots). */
+export function brandSummary(b: TemplateBrand): string {
+  return [b.name.trim() || "Your brand", [b.fonts.heading, b.fonts.body].filter(Boolean).join(" and ")].filter(Boolean).join(" · ");
+}
 
-export function BrandRow({ value, onChange, kits, kitId, onKit }: { value: TemplateBrand; onChange: (b: TemplateBrand) => void; kits?: BrandKit[]; kitId?: string | null; onKit?: (id: string | null) => void }) {
+/** `id`: where its open or closed is remembered (each editor its own). */
+export function BrandRow({ id = "kinetic.brand", value, onChange, kits, kitId, onKit }: { id?: string; value: TemplateBrand; onChange: (b: TemplateBrand) => void; kits?: BrandKit[]; kitId?: string | null; onKit?: (id: string | null) => void }) {
   const set = (p: Partial<TemplateBrand>) => onChange({ ...value, ...p });
   const [c1, c2 = c1] = value.colors;
   // While a logo uploads the tile shows it; once stored, the brand takes its address.
@@ -124,9 +127,9 @@ export function BrandRow({ value, onChange, kits, kitId, onKit }: { value: Templ
   const logoSlot: SlotValue | null = pending?.uploading ? pending : value.logo ? { ref: value.logo, preview: value.logo, kind: "image" } : null;
   return (
     <Disclosure
-      id="kinetic.brand"
+      id={id}
       label="Brand"
-      contents={kits && kits.length > 0 && onKit ? ["Brand kit", ...BRAND_CONTENTS] : BRAND_CONTENTS}
+      contents={brandSummary(value)}
       icon={
         <span className="flex shrink-0 -space-x-1.5" aria-hidden>
           <span className="size-5 rounded-full border-2 border-background" style={{ background: c1 }} />

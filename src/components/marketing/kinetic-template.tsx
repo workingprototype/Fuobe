@@ -103,7 +103,7 @@ export function PicturePicker({ kind = "product", value, onChange, owner }: { ki
 /** The owner's kits for the Brand row (only the owner has brand kits). */
 function OwnerBrand({ value, onChange, kitId, onKit }: { value: TemplateBrand; onChange: (b: TemplateBrand) => void; kitId: string | null; onKit: (id: string | null, kit?: BrandKit) => void }) {
   const kits = useBrands().data?.filter((k) => k.status !== "researching");
-  return <BrandRow value={value} onChange={onChange} kits={kits} kitId={kitId} onKit={(id) => onKit(id, kits?.find((k) => k.id === id))} />;
+  return <BrandRow id="marketing.brand" value={value} onChange={onChange} kits={kits} kitId={kitId} onKit={(id) => onKit(id, kits?.find((k) => k.id === id))} />;
 }
 
 export function KineticTemplate({ template: t, onClose, kitId, onKit }: { template: MarketingTemplate; onClose: () => void; kitId: string | null; onKit: (id: string | null) => void }) {
@@ -186,7 +186,7 @@ export function KineticTemplate({ template: t, onClose, kitId, onKit }: { templa
               }}
             />
           ) : (
-            <BrandRow value={state.brand} onChange={setBrand} />
+            <BrandRow id="marketing.brand" value={state.brand} onChange={setBrand} />
           )}
           {brandOver && <p className="text-[12px] text-destructive">Shorten the brand name to fit</p>}
           {!recipe.scene.startsWith("end-card/") && <TypeChips value={!!state.brandFonts} onChange={(brandFonts) => setState((s) => ({ ...s, brandFonts }))} />}
