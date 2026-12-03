@@ -8,10 +8,11 @@ import { createDeleteLater, DELETE_WAIT_MS, DELETES_CHANNEL, type DeleteLater } 
  * A delete with a moment to undo (src/lib/delete-later.ts): the items leave the list at once, a toast offers Undo for
  * a few seconds, and the delete is sent when that toast closes (a paused toast keeps its Undo working). Leaving the page
  * meanwhile (closing the tab, reloading, going to another site or app) sends it at once, so `deleteFn` is told it is
- * leaving and sends with fetch's keepalive; the toast then says it went.
+ * leaving and sends with fetch's keepalive; the toast then drops Undo, and `deleteFn` says how it went once answered
+ * (`say`).
  */
 
-/** Return the sends' promise so signing out can wait for them (flushWaitingDeletes). */
+/** Return the sends' promise so signing out can wait for them (flushWaitingDeletes). Say the outcome with `say`. */
 export type DeleteFn = (ids: string[], o: { leaving: boolean }) => unknown;
 
 /** Sent anyway this long after the toast's own wait (a toast that never showed). */
@@ -99,16 +100,14 @@ export interface DeleteWithUndoOptions {
   hide?: (ids: string[]) => void;
   /** After Undo: bring them back. */
   restore?: (ids: string[]) => void;
-  /** The toast while it waits, after Undo, once sent while it still showed (the page hidden), and Undo too late. */
+  /** The toast while it waits (and once sent while it still showed, until the answer), after Undo, and Undo too late. */
   pendingText?: (n: number) => string;
   keptText?: (n: number) => string;
-  sentText?: (n: number) => string;
   goneText?: (n: number) => string;
 }
 
 export const defaultPendingText = (n: number) => (n === 1 ? "Deleting" : `Deleting ${n}`);
 export const defaultKeptText = (n: number) => (n === 1 ? "Kept" : `Kept all ${n}`);
-export const defaultSentText = (n: number) => (n === 1 ? "Deleted" : `Deleted ${n}`);
 export const defaultGoneText = (n: number) => (n === 1 ? "Already deleted" : `Already deleted all ${n}`);
 
 /** The deletes one toast holds: a second delete while it shows joins it, and its Undo keeps them all. */
@@ -179,11 +178,12 @@ export function deleteWithUndo(store: DeleteStore, opts: DeleteWithUndoOptions =
     let g = groups.get(toastId);
     if (!g || g.done || !g.items.some((i) => queue.has(i.token))) {
       const fresh: Group = { items: [], done: false, off: () => {} };
-      // Sent without the toast closing (the page hidden or left, signing out, the safety wait): it says so, with no Undo.
+      // Sent without the toast closing (the page hidden or left, signing out, the safety wait): Undo goes, and the
+      // toast keeps its words until the deletes answer (deleteFn says how it went).
       fresh.off = store.subscribe(() => {
         if (fresh.done || fresh.items.some((i) => queue.has(i.token))) return;
         end(fresh);
-        settle((opts.sentText ?? defaultSentText)(count(fresh)));
+        settle((opts.pendingText ?? defaultPendingText)(count(fresh)));
       });
       groups.set(toastId, (g = fresh));
     }

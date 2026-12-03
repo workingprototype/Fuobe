@@ -40,6 +40,13 @@ const KEY = "delete-for-good";
 const deleteUrl = (id: string) => `/api/generations/${encodeURIComponent(id)}?forever=1`;
 const sentText = (n: number) => (n === 1 ? "Deleted for good" : `Deleted ${n} for good`);
 
+/** The toast once the deletes answered: those done, and those the server didn't take (they show again). */
+export function answeredText(done: number, failed: number): string {
+  if (!failed) return sentText(done);
+  if (!done) return failed === 1 ? "It couldn't be deleted. Try again." : `These ${failed} couldn't be deleted. Try again.`;
+  return `${sentText(done)}. ${failed} couldn't be deleted. Try again.`;
+}
+
 /** The results waiting to be deleted for good: lists leave them out until they go (or come back with Undo). */
 export function useDeletingIds(): ReadonlySet<string> {
   return useWaitingDeletes(KEY);
@@ -56,8 +63,14 @@ export function DeleteForGoodHost() {
   const del = useDeleteWithUndo(
     (ids, { leaving }) => {
       // Leaving the page (closing the tab, reloading, going to another site) or signing out: every delete at once, kept
-      // alive past the page (a loop of awaits would stop with it).
-      if (leaving) return Promise.all(ids.map((id) => fetch(deleteUrl(id), { method: "DELETE", keepalive: true }).catch(() => {})));
+      // alive past the page (a loop of awaits would stop with it). The toast says how it went once they answer; any the
+      // server didn't take show again.
+      if (leaving)
+        return Promise.all(ids.map((id) => fetch(deleteUrl(id), { method: "DELETE", keepalive: true }).then((r) => r.ok || r.status === 404, () => false))).then((oks) => {
+          const done = oks.filter(Boolean).length;
+          if (done < oks.length) actions.refresh();
+          sayInDeleteToast(KEY, answeredText(done, oks.length - done));
+        });
       // Otherwise through the page's own actions (their refusal is said, the lists refresh).
       return actions.deleteOwn(ids.map((id) => ({ id }) as Generation)).then((done) => done && sayInDeleteToast(KEY, sentText(done)));
     },
@@ -67,7 +80,6 @@ export function DeleteForGoodHost() {
       restore: () => actions.refresh(),
       pendingText: (n) => (n === 1 ? "Deleting for good" : `Deleting ${n} for good`),
       keptText: (n) => (n === 1 ? "Kept" : `Kept all ${n}`),
-      sentText,
       goneText: (n) => (n === 1 ? "Already deleted for good" : `Already deleted ${n} for good`),
     },
   );

@@ -171,24 +171,36 @@ describe("the toast drives the send", () => {
     expect(last()).toMatchObject({ text: "Already deleted", o: { action: undefined } });
   });
 
-  it("takes Undo off the toast once the hidden page sent them", () => {
+  it("takes Undo off the toast once the hidden page sent them, and says nothing of how it went before the answer", () => {
     const { send, d } = setup("hidden");
     d.remove(["a", "b"]);
     const pending = last().o;
     doc.visibilityState = "hidden";
     doc.dispatchEvent(new Event("visibilitychange"));
     expect(send).toHaveBeenCalledWith(["a", "b"], { leaving: true });
-    expect(last()).toMatchObject({ text: "Deleted 2", o: { id: "hidden", action: undefined, onAutoClose: undefined } });
+    expect(last()).toMatchObject({ text: "Deleting 2", o: { id: "hidden", action: undefined, onAutoClose: undefined } });
     pending.onAutoClose!();
     expect(send).toHaveBeenCalledTimes(1);
+    // The answer says it (deleteFn's say).
+    d.say("Deleted 2");
+    expect(last()).toMatchObject({ text: "Deleted 2", o: { action: undefined } });
   });
 
-  it("sends anyway after the safety wait, and the toast says so", () => {
+  it("sends anyway after the safety wait, with no Undo left", () => {
     const { send, d } = setup("safety");
     d.remove(["a"]);
     vi.advanceTimersByTime(DELETE_WAIT_MS + DELETE_SAFETY_MS);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(last()).toMatchObject({ text: "Deleted", o: { action: undefined } });
+    expect(last()).toMatchObject({ text: "Deleting", o: { action: undefined } });
+  });
+
+  it("a delete for good sent from a hidden page says how it went: done, or not taken", async () => {
+    const { answeredText } = await import("@/components/studio/delete-for-good");
+    expect(answeredText(1, 0)).toBe("Deleted for good");
+    expect(answeredText(3, 0)).toBe("Deleted 3 for good");
+    expect(answeredText(0, 1)).toBe("It couldn't be deleted. Try again.");
+    expect(answeredText(0, 2)).toBe("These 2 couldn't be deleted. Try again.");
+    expect(answeredText(2, 1)).toBe("Deleted 2 for good. 1 couldn't be deleted. Try again.");
   });
 
   it("a second delete joins the toast, and its Undo keeps both", () => {
