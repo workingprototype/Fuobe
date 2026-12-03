@@ -70,7 +70,7 @@ export function clearComposerDraft(scope: string): void {
 
 /**
  * What a key press in a chat's message box does while one can change the last message:
- * - Esc while changing it: stop changing it and empty the box;
+ * - Esc while changing it: stop changing it (the box gets back what it held before);
  * - Up in an empty box (no modifier keys): change the last message.
  */
 export function editKey(
@@ -82,3 +82,40 @@ export function editKey(
   if (e.key === "ArrowUp" && s.empty && !s.editing && s.canEditLast && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) return "edit-last";
   return null;
 }
+
+/**
+ * One step of a box's draft as it renders under `scope` (`shown`: the scope whose draft the box shows). On a new scope
+ * the kept draft comes back (`restore`), and nothing is saved in that same step: what the box holds still belongs to
+ * the scope before. `given`: the box opened with words of its own, which stay instead of the kept ones.
+ */
+export function draftStep(
+  shown: string | undefined,
+  scope: string | undefined,
+  given: boolean,
+  read: (scope: string) => ComposerDraft | null,
+): { shown: string | undefined; restore: ComposerDraft | null; save: boolean } {
+  if (!scope) return { shown, restore: null, save: false };
+  if (shown === scope) return { shown, restore: null, save: true };
+  const first = shown === undefined;
+  if (first && given) return { shown: scope, restore: null, save: true };
+  const kept = read(scope);
+  if (!kept && first) return { shown: scope, restore: null, save: true };
+  return { shown: scope, restore: kept ?? { text: "", files: [] }, save: false };
+}
+
+/**
+ * What a box does with what its `onSend` gave back. Returns false when the message didn't go (false, or a throw): the
+ * box keeps it. Otherwise the box empties, and `back` runs if a promise later says false or rejects.
+ */
+export function afterSend(send: () => unknown, back: () => void): boolean {
+  let sent: unknown;
+  try {
+    sent = send();
+  } catch {
+    return false;
+  }
+  if (sent === false) return false;
+  if (sent instanceof Promise) sent.then((ok) => ok === false && back(), back);
+  return true;
+}
+

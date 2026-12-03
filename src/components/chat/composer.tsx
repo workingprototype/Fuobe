@@ -5,15 +5,25 @@ import { forwardRef, useImperativeHandle, useRef, useState, type KeyboardEvent, 
 import { Button } from "@/components/ui/button";
 import { uploadFile } from "@/lib/api";
 import { CHAT_LIMITS } from "@/lib/chat/catalog";
-import { clearComposerDraft } from "@/lib/chat/composer-draft";
+import { afterSend, clearComposerDraft } from "@/lib/chat/composer-draft";
 import { useEnterToSend } from "@/lib/enter-key";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { useComposerDraft } from "./use-composer-draft";
 
+/** What the box holds: its words and the picture going with them (`url` once uploaded). */
+export interface ComposerContents {
+  text: string;
+  image: { preview: string; url?: string } | null;
+}
+
 export interface ComposerHandle {
   focus: () => void;
   set: (text: string) => void;
+  /** What the box holds now. */
+  get: () => ComposerContents;
+  /** Fill the box with these words and picture. */
+  put: (c: ComposerContents) => void;
 }
 
 /**
@@ -37,8 +47,8 @@ export const ChatComposer = forwardRef<
     large?: boolean;
     mature?: boolean;
     draftKey?: string;
-    /** Keys of the box's own, before Enter: true when handled. `text` is what the box holds. */
-    onKey?: (e: KeyboardEvent<HTMLTextAreaElement>, text: string) => boolean;
+    /** Keys of the box's own, before Enter: true when handled. `box` is what the box holds. */
+    onKey?: (e: KeyboardEvent<HTMLTextAreaElement>, box: ComposerContents) => boolean;
   }
 >(function ChatComposer({ onSend, onStop, busy, disabled, placeholder, pictures = true, autoFocus, footer, large, mature, draftKey, onKey }, ref) {
   const [text, setText] = useState("");
@@ -52,16 +62,22 @@ export const ChatComposer = forwardRef<
     setImage(kept ? { preview: kept.url, url: kept.url } : null);
   });
 
+  const fill = (t: string) => {
+    setText(t);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(t.length, t.length);
+    });
+  };
   useImperativeHandle(ref, () => ({
     focus: () => input.current?.focus(),
-    set: (t: string) => {
-      setText(t);
-      requestAnimationFrame(() => {
-        const el = input.current;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(t.length, t.length);
-      });
+    set: fill,
+    get: () => ({ text, image }),
+    put: (c) => {
+      fill(c.text);
+      setImage(pictures ? c.image : null);
     },
   }));
 
@@ -85,22 +101,15 @@ export const ChatComposer = forwardRef<
     if (!ready) return;
     const t = text.trim();
     const kept = image;
-    let sent: ReturnType<typeof onSend>;
-    try {
-      sent = onSend(t, kept?.url ?? null);
-    } catch {
-      return;
-    }
-    if (sent === false) return;
-    setText("");
-    setImage(null);
-    if (draftKey) clearComposerDraft(draftKey);
     // It didn't go after all: back in the box, unless something new was typed meanwhile.
     const back = () => {
       setText((cur) => cur || t);
       setImage((cur) => cur ?? kept);
     };
-    if (sent instanceof Promise) sent.then((ok) => ok === false && back(), back);
+    if (!afterSend(() => onSend(t, kept?.url ?? null), back)) return;
+    setText("");
+    setImage(null);
+    if (draftKey) clearComposerDraft(draftKey);
   };
   const enter = useEnterToSend(send);
 
@@ -151,7 +160,7 @@ export const ChatComposer = forwardRef<
           }
         }}
         onKeyDown={(e) => {
-          if (onKey?.(e, text)) return;
+          if (onKey?.(e, { text, image })) return;
           enter.onEnter(e);
         }}
         enterKeyHint={enter.enterKeyHint}

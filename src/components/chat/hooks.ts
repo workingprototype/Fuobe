@@ -103,14 +103,21 @@ export function useReply(threadId: string) {
     [qc, threadId],
   );
 
+  /** Resolves to false when the server didn't take the message (offline, or refused before keeping it): it can go back in the box. */
   const ask = useCallback(
-    async (body: { text?: string; image?: string | null; retry?: boolean; edit?: string }) => {
+    async (body: { text?: string; image?: string | null; retry?: boolean; edit?: string }): Promise<boolean> => {
       ctl.current?.abort();
       const ac = new AbortController();
       ctl.current = ac;
       setState({ phase: "waiting" });
       // Shown at once; the server's copy replaces it.
       const temp: ChatMessage | null = body.text || body.image ? { id: `tmp_${Date.now()}`, role: "user", content: body.text ?? "", image: body.image ?? null, createdAt: Date.now() } : null;
+      const key = ["chat", "thread", threadId];
+      const before = qc.getQueryData<ChatThreadView>(key);
+      // Not taken: the chat shows what it held before.
+      const untake = () => {
+        if (before) qc.setQueryData<ChatThreadView>(key, before);
+      };
       patch((t) => {
         let messages = t.messages;
         if (body.edit) {
@@ -128,21 +135,33 @@ export function useReply(threadId: string) {
           signal: ac.signal,
         });
       } catch {
-        if (ac.signal.aborted) return setState({ phase: "idle" });
-        return setState({ phase: "failed", code: "failed", message: "You look offline. Your message is ready to send when you're back — tap Write it again." });
+        if (ac.signal.aborted) {
+          setState({ phase: "idle" });
+          return true;
+        }
+        untake();
+        setState({
+          phase: "failed",
+          code: "failed",
+          message: temp || body.edit ? "You look offline. Your message is back in the box: send it again when you're back." : "You look offline. Your message is ready to send when you're back — tap Write it again.",
+        });
+        return false;
       }
       if (!res.ok || !res.body) {
         const e = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
         // Answered a moment ago (in another tab, or just before this page asked): the saved chat has the reply.
         if (res.status === 409 && e.code === "nothing") {
-          await qc.invalidateQueries({ queryKey: ["chat", "thread", threadId] });
-          return setState({ phase: "idle" });
+          await qc.invalidateQueries({ queryKey: key });
+          setState({ phase: "idle" });
+          return true;
         }
-        // The guest card opens by itself (watchGuestRefusals); the message stays for Try again.
+        // The guest card opens by itself (watchGuestRefusals). A new message goes back in the box; a kept one stays for Try again.
         responseError(res, new Error(e.error ?? ""));
-        void qc.invalidateQueries({ queryKey: ["chat", "thread", threadId] });
+        untake();
+        void qc.invalidateQueries({ queryKey: key });
         const wait = Number(res.headers.get("Retry-After")) || undefined;
-        return setState({ phase: "failed", code: e.code ?? "failed", message: e.error ?? "The reply didn't start. Tap Write it again.", ...(wait && { retryAfterS: wait, retryAt: Date.now() + wait * 1000 }) });
+        setState({ phase: "failed", code: e.code ?? "failed", message: e.error ?? "The reply didn't start. Tap Write it again.", ...(wait && { retryAfterS: wait, retryAt: Date.now() + wait * 1000 }) });
+        return false;
       }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
@@ -197,6 +216,7 @@ export function useReply(threadId: string) {
         }
       }
       if (!ended) setState({ phase: "failed", code: "failed", message: "The reply stopped part way. Tap Write it again for a fresh one." });
+      return true;
     },
     [patch, qc, threadId],
   );

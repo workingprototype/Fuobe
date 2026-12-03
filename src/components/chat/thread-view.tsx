@@ -31,7 +31,7 @@ import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { EngineLine, KindIcon, TypingDots, useReveal } from "./bits";
 import { CharacterFace } from "./character-face";
-import { ChatComposer, type ComposerHandle } from "./composer";
+import { ChatComposer, type ComposerContents, type ComposerHandle } from "./composer";
 import { ChatSettingsDialog, ChilliDot, MangoChilliDialog, ShareDialog } from "./dialogs";
 import { chatSend, useChatMe, useChatThread, useReply } from "./hooks";
 import { PlanCard } from "./plan-card";
@@ -56,6 +56,7 @@ export function ThreadView({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const composer = useRef<ComposerHandle>(null);
+  const beforeEdit = useRef<ComposerContents | null>(null);
   const del = useChatDelete();
   const mature = !!me.data?.mature;
   const busy = state.phase === "waiting" || state.phase === "writing";
@@ -112,14 +113,24 @@ export function ThreadView({ id }: { id: string }) {
     setAway(false);
     // A light tap on phones that have it, as the message goes.
     navigator.vibrate?.(8);
-    if (editing) {
-      const m = editing;
-      setEditing(null);
-      await ask({ text, edit: m.id, image });
-    } else await ask({ text, image });
+    if (!editing) return await ask({ text, image });
+    const m = editing;
+    setEditing(null);
+    // Not taken: the box keeps the change (ChatComposer puts it back) and stays in changing mode.
+    if (!(await ask({ text, edit: m.id, image }))) {
+      setEditing(m);
+      return false;
+    }
+    // Taken: what the box held before the change comes back, unless something new was typed meanwhile.
+    const kept = beforeEdit.current;
+    beforeEdit.current = null;
+    const now = composer.current?.get();
+    if (kept && (kept.text || kept.image) && now && !now.text && !now.image) composer.current?.put(kept);
+    return true;
   };
 
-  if (view.isError) {
+  // A chat already on screen stays when one look for news fails; only a chat that is gone, or never loaded, shows the error.
+  if (view.isError && (!t || (view.error as { status?: number }).status === 404)) {
     const { code, status } = view.error as { code?: string; status?: number };
     if (code === "mature-off")
       return (
@@ -161,14 +172,17 @@ export function ThreadView({ id }: { id: string }) {
   const lastUser = t?.messages.findLast((m) => m.role === "user");
   const canRetry = !!t && !busy && t.messages.at(-1)?.role === "assistant" && t.messages.length > 1;
   const canEdit = (m: ChatMessage | undefined): m is ChatMessage => !!m && !busy && m.id === lastUser?.id && !m.id.startsWith("tmp_");
+  // Changing the last message: the box shows its words and picture; what it held before is kept for after.
   const startEdit = (m: ChatMessage) => {
+    if (!editing) beforeEdit.current = composer.current?.get() ?? null;
     setEditing(m);
-    composer.current?.set(m.content);
+    composer.current?.put({ text: m.content, image: m.image ? { preview: m.image, url: m.image } : null });
   };
-  // Stop changing the last message: the box is emptied of it.
+  // Stop changing it: the box gets back what it held before.
   const cancelEdit = () => {
     setEditing(null);
-    composer.current?.set("");
+    composer.current?.put(beforeEdit.current ?? { text: "", image: null });
+    beforeEdit.current = null;
   };
 
   return (
@@ -444,10 +458,11 @@ export function ThreadView({ id }: { id: string }) {
             disabled={!t}
             placeholder={c ? `Reply to ${c.name.split(" ")[0]}…` : "Reply…"}
             onSend={send}
-            draftKey={`chat:${id}`}
+            // A change to the last message is never kept as the chat's draft (a reload would send it as a new message).
+            draftKey={editing ? undefined : `chat:${id}`}
             // Esc stops changing the last message; Up in an empty box changes it.
-            onKey={(e, text) => {
-              const k = editKey({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { editing: !!editing, empty: !text, canEditLast: canEdit(lastUser) });
+            onKey={(e, box) => {
+              const k = editKey({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { editing: !!editing, empty: !box.text && !box.image, canEditLast: canEdit(lastUser) });
               if (!k) return false;
               e.preventDefault();
               e.stopPropagation();

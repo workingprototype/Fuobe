@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { readComposerDraft, saveComposerDraft, type ComposerDraft } from "@/lib/chat/composer-draft";
-
-const NONE: ComposerDraft = { text: "", files: [] };
+import { draftStep, readComposerDraft, saveComposerDraft, type ComposerDraft } from "@/lib/chat/composer-draft";
 
 /**
  * A message box's draft kept in this tab under `scope` (src/lib/chat/composer-draft.ts; no scope keeps nothing). When
@@ -12,21 +10,13 @@ const NONE: ComposerDraft = { text: "", files: [] };
  */
 export function useComposerDraft(scope: string | undefined, draft: ComposerDraft, restore: (d: ComposerDraft) => void, given = false) {
   const shown = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!scope || shown.current === scope) return;
-    const first = shown.current === undefined;
-    shown.current = scope;
-    if (first && given) return;
-    const kept = readComposerDraft(scope);
-    if (kept || !first) restore(kept ?? NONE);
-    // Only a new scope brings a draft back.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
-
   const files = draft.files.map((f) => `${f.kind}:${f.url}`).join("\n");
   useEffect(() => {
-    if (scope && shown.current === scope) saveComposerDraft(scope, draft);
-    // `files` stands for draft.files.
+    const step = draftStep(shown.current, scope, given, readComposerDraft);
+    shown.current = step.shown;
+    if (step.restore) restore(step.restore);
+    if (step.save && scope) saveComposerDraft(scope, draft);
+    // Only a new scope or a change to the draft (`files` stands for draft.files) runs this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, draft.text, files]);
 }

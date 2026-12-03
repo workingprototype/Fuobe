@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  afterSend,
   clearComposerDraft,
   composerDraftKey,
+  draftStep,
   editKey,
   emptyDraft,
   parseComposerDraft,
@@ -103,5 +105,121 @@ describe("editKey", () => {
     expect(editKey({ key: "Escape" }, { ...base, editing: true, empty: false })).toBe("cancel");
     expect(editKey({ key: "Escape" }, base)).toBeNull();
     expect(editKey({ key: "Enter" }, { ...base, editing: true })).toBeNull();
+  });
+});
+
+// A box as useComposerDraft drives it: each render runs one step; a restore that changes the words renders again.
+function driveBox(given = false, initial = "") {
+  let shown: string | undefined;
+  let text = initial;
+  const render = (scope: string | undefined) => {
+    const s = draftStep(shown, scope, given, readComposerDraft);
+    shown = s.shown;
+    let changed = false;
+    if (s.restore) {
+      changed = s.restore.text !== text;
+      text = s.restore.text;
+    }
+    if (s.save && scope) saveComposerDraft(scope, { text, files: [] });
+    if (changed) render(scope);
+  };
+  return {
+    render,
+    type: (scope: string | undefined, t: string) => {
+      text = t;
+      render(scope);
+    },
+    get text() {
+      return text;
+    },
+  };
+}
+
+describe("a box's draft as it moves between chats", () => {
+  let store: MemoryStorage;
+  beforeEach(() => {
+    store = new MemoryStorage();
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = store;
+  });
+  afterEach(() => {
+    delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+  });
+
+  it("brings a kept draft back when the box opens, and keeps what is typed", () => {
+    saveComposerDraft("chat:a", { text: "kept words", files: [] });
+    const box = driveBox();
+    box.render("chat:a");
+    expect(box.text).toBe("kept words");
+    box.type("chat:a", "kept words and more");
+    expect(readComposerDraft("chat:a")?.text).toBe("kept words and more");
+  });
+
+  it("keeps a box's own words over a kept draft, and saves them", () => {
+    saveComposerDraft("assist-new", { text: "old", files: [] });
+    const box = driveBox(true, "from a link");
+    box.render("assist-new");
+    expect(box.text).toBe("from a link");
+    expect(readComposerDraft("assist-new")?.text).toBe("from a link");
+  });
+
+  it("moving from chat A to chat B shows B's draft and never writes A's words under B", () => {
+    saveComposerDraft("chat:b", { text: "for b", files: [] });
+    const set = vi.spyOn(store, "setItem");
+    const box = driveBox();
+    box.render("chat:a");
+    box.type("chat:a", "for a");
+    box.render("chat:b");
+    expect(box.text).toBe("for b");
+    expect(readComposerDraft("chat:a")?.text).toBe("for a");
+    expect(readComposerDraft("chat:b")?.text).toBe("for b");
+    expect(set.mock.calls.some(([k, v]) => k === composerDraftKey("chat:b") && v.includes("for a"))).toBe(false);
+  });
+
+  it("moving to a chat with no draft empties the box and keeps nothing there", () => {
+    const box = driveBox();
+    box.render("chat:a");
+    box.type("chat:a", "for a");
+    box.render("chat:c");
+    expect(box.text).toBe("");
+    expect(readComposerDraft("chat:c")).toBeNull();
+    expect(readComposerDraft("chat:a")?.text).toBe("for a");
+  });
+
+  it("keeps nothing while the box has no scope (changing a message), and brings nothing back after", () => {
+    const box = driveBox();
+    box.render("chat:a");
+    box.type("chat:a", "typed first");
+    box.type(undefined, "the old message");
+    expect(readComposerDraft("chat:a")?.text).toBe("typed first");
+    box.type("chat:a", "");
+    expect(box.text).toBe("");
+    expect(readComposerDraft("chat:a")).toBeNull();
+  });
+});
+
+describe("afterSend", () => {
+  it("keeps the message when onSend says false or throws", () => {
+    const back = vi.fn();
+    expect(afterSend(() => false, back)).toBe(false);
+    expect(
+      afterSend(() => {
+        throw new Error("no");
+      }, back),
+    ).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("empties the box when it went, and puts it back if a promise later says false or rejects", async () => {
+    const back = vi.fn();
+    expect(afterSend(() => undefined, back)).toBe(true);
+    expect(afterSend(() => true, back)).toBe(true);
+    expect(afterSend(() => Promise.resolve(true), back)).toBe(true);
+    expect(afterSend(() => Promise.resolve(undefined), back)).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(back).not.toHaveBeenCalled();
+    expect(afterSend(() => Promise.resolve(false), back)).toBe(true);
+    expect(afterSend(() => Promise.reject(new Error("offline")), back)).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(back).toHaveBeenCalledTimes(2);
   });
 });
