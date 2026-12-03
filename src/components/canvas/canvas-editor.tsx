@@ -1445,8 +1445,9 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
           {visitor?.note}
 
           {isMobile && (
-            <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
-              <TabRow role="tablist" aria-label="View" fade={false}>
+            // Board and Nodes stay whole: below 420 px the page and the run count take a line of their own.
+            <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-4 py-2">
+              <TabRow role="tablist" aria-label="View" fade={false} className="shrink-0">
                 {(["board", "list"] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={TAB_PILL} {...onAttr(tab === t)}>
                     {t === "board" ? <LayoutGrid aria-hidden /> : <List aria-hidden />}
@@ -1454,17 +1455,21 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
                   </button>
                 ))}
               </TabRow>
-              {pages.length > 1 && (
-                <select value={pageId} onChange={(e) => pageOps.switchTo(e.target.value)} aria-label="Page" className="h-9 max-w-32 shrink-0 truncate rounded-full bg-muted px-3 text-[13px] font-medium outline-none">
-                  {pages.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+              {(pages.length > 1 || !!busy || !!summary) && (
+                <div className="flex min-w-0 flex-1 items-center gap-2 max-[419px]:order-last max-[419px]:basis-full">
+                  {pages.length > 1 && (
+                    <select value={pageId} onChange={(e) => pageOps.switchTo(e.target.value)} aria-label="Page" className="h-9 max-w-32 min-w-16 truncate rounded-full bg-muted px-3 text-[13px] font-medium outline-none">
+                      {pages.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <span className="ml-auto min-w-0 truncate font-mono text-[11px] text-muted-foreground">{busy ? `${busy} running` : summary}</span>
+                </div>
               )}
-              <span className="ml-auto min-w-0 truncate font-mono text-[11px] text-muted-foreground">{busy ? `${busy} running` : summary}</span>
-              <UndoRedo canUndo={undoable.undo} canRedo={undoable.redo} onUndo={onUndo} onRedo={onRedo} className="-mr-1 shrink-0" />
+              <UndoRedo canUndo={undoable.undo} canRedo={undoable.redo} onUndo={onUndo} onRedo={onRedo} className="-mr-1 ml-auto shrink-0" />
             </div>
           )}
 
