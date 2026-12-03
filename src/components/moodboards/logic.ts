@@ -7,6 +7,7 @@ import { coverTone, hueOf, spreadHue, type CoverTone } from "@/lib/catalog/packs
 import { lookCard, lookSet, type SoulLookCard } from "@/lib/catalog/soul-cards";
 import { kmeans, suggestName, type MoodboardPick, type MoodboardStatus, type RGB } from "@/lib/catalog/palettes";
 import type { Engine, Generation } from "@/lib/catalog/types";
+import { ENGINE_MODE_PLACE } from "@/lib/catalog/training";
 import { templateCover, type CoverFrame } from "@/lib/template-covers";
 
 export interface Moodboard {
@@ -161,6 +162,8 @@ export function moodboardStatus(g: Pick<Generation, "status" | "progress" | "err
 export interface PlainLine {
   text: string;
   tip?: string;
+  /** A way to act on the line, after its text. */
+  link?: { href: string; label: string };
 }
 
 /** A board card's second line. */
@@ -180,11 +183,30 @@ export function boardLine(m: Pick<Moodboard, "status" | "error" | "lora" | "styl
 export function boardMaking(engine: Engine, n: number, cloud: "unknown" | "placeholder" | "style" | "references"): PlainLine {
   const best = `the ${n} images that show it best`;
   if (engine === "open") return { text: `Open source: ${best} become collages that guide each picture`, tip: "Collages for Qwen-Image-Edit" };
-  if (cloud === "references") return { text: `Cloud: ${best} guide each picture. Add a fal key to save the style too`, tip: "Saving a style uses Recraft V4 Styles on fal" };
+  if (cloud === "references")
+    return {
+      text: `Cloud: ${best} guide each picture. To save the style too, add a cloud key in`,
+      link: { href: "/settings#fal", label: "Settings" },
+      tip: "Saving a style takes a fal.ai key, for Recraft V4 Styles",
+    };
   const tip = "A Recraft V4 style";
   if (cloud === "placeholder") return { text: `Cloud: saves the style from ${best} · placeholder, free`, tip };
   if (cloud === "style") return { text: `Cloud: saves the style and draws a cover from ${best} · about $0.04`, tip: "Recraft V4 Styles on fal" };
   return { text: `Cloud: saves the style from ${best}`, tip };
+}
+
+/** A training option in plain words (its trainer's own description goes in the info tip), and its line while it runs as a demo. */
+export function trainPlain(engine: Engine): { text: string; demo: string } {
+  return engine === "open"
+    ? { text: "On your own GPU. Nothing leaves your machine.", demo: "Set up training on your GPU to train for real. Until then this runs as a demo." }
+    : { text: "In the cloud. Your images are sent there for the training.", demo: "Add a cloud key to train for real. Until then this runs as a demo." };
+}
+
+/** What a training option still needs, in plain words: the exact Settings step goes in the info tip. */
+export function trainNote(t: { engine: Engine; blocker: string | null; demo: boolean }): PlainLine | null {
+  if (t.blocker?.includes(ENGINE_MODE_PLACE)) return { text: t.blocker };
+  if (t.blocker) return { text: t.engine === "open" ? "Set up training on your GPU in Settings to train here." : "Add a cloud key in Settings to train here.", tip: t.blocker };
+  return t.demo ? { text: trainPlain(t.engine).demo } : null;
 }
 
 /** What "applied whole" means for a Fuobe Soul look. */

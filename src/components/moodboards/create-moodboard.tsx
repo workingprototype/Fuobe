@@ -2,6 +2,7 @@
 
 import { Check, ImagePlus, Library, Loader2, Plus, Upload, X } from "lucide-react";
 import { nanoid } from "nanoid";
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -270,7 +271,16 @@ export function CreateMoodboardDialog({ open, onOpenChange, onCreated }: { open:
               COPY.tooFew
             ) : (
               <>
-                {how.text} <DetailTip tip={how.tip} />
+                {how.text}
+                {how.link && (
+                  <>
+                    {" "}
+                    <Link href={how.link.href} className="text-brand-text underline underline-offset-2">
+                      {how.link.label}
+                    </Link>
+                  </>
+                )}{" "}
+                <DetailTip tip={how.tip} />
               </>
             )}
           </p>
