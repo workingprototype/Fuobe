@@ -3,8 +3,9 @@
 import { RotateCcw, Save } from "lucide-react";
 import { useCallback, useId, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cleanValues, defaultValues, parseHex, type MixedPreset, type MixedSetting, type MixedValues } from "@/lib/catalog/mixed-media";
+import { changedSettings, cleanValues, defaultValues, parseHex, type MixedPreset, type MixedSetting, type MixedValues } from "@/lib/catalog/mixed-media";
 
 /**
  * Per-preset advanced settings (the parity studio's param_configs): colours (or "describe the colour"),
@@ -194,55 +195,55 @@ function TextSetting({ s, value, onChange }: { s: Extract<MixedSetting, { type: 
 
 export function AdvancedSettings({ preset, values, onChange }: { preset: MixedPreset; values: MixedValues; onChange: (v: MixedValues) => void }) {
   const saved = useSavedRaw(preset.id);
-  const [open, setOpen] = useState(true);
   const cleaned = cleanValues(preset, values);
   const isSaved = !!saved && saved === JSON.stringify(cleaned);
   const isDefault = JSON.stringify(cleaned) === JSON.stringify(defaultValues(preset));
   const set = (k: string, v: string) => onChange({ ...values, [k]: v });
   return (
-    <div className="rounded-xl border">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left">
-        <span className="text-[13px] font-medium">Advanced settings</span>
-        <span className="text-[11px] text-muted-foreground">{isSaved ? "Saved in this browser" : isDefault ? "Preset defaults" : "Not saved"}</span>
-      </button>
-      {open && (
-        <div className="space-y-3 border-t px-3 pt-3 pb-3">
-          <div className="grid gap-3">
-            {preset.settings.map((s) => (
-              <div key={s.key}>
-                {s.type === "color" ? (
-                  <ColorSetting s={s} value={values[s.key] ?? s.default} onChange={(v) => set(s.key, v)} />
-                ) : s.type === "select" ? (
-                  <SelectSetting s={s} value={values[s.key] ?? s.default} onChange={(v) => set(s.key, v)} />
-                ) : (
-                  <TextSetting s={s} value={values[s.key] ?? s.default} onChange={(v) => set(s.key, v)} />
-                )}
-              </div>
-            ))}
+    <Disclosure
+      id="mixed-media.advanced"
+      label="Advanced settings"
+      contents={preset.settings.map((x, i) => (i ? x.label.toLowerCase() : x.label))}
+      changed={changedSettings(preset, values)}
+      className="rounded-xl border px-3 py-1.5"
+      triggerClassName="text-[13px] text-foreground"
+      contentClassName="mt-1.5 space-y-3 border-t pt-3 pb-1.5"
+    >
+      <div className="grid gap-3">
+        {preset.settings.map((s) => (
+          <div key={s.key}>
+            {s.type === "color" ? (
+              <ColorSetting s={s} value={values[s.key] ?? s.default} onChange={(v) => set(s.key, v)} />
+            ) : s.type === "select" ? (
+              <SelectSetting s={s} value={values[s.key] ?? s.default} onChange={(v) => set(s.key, v)} />
+            ) : (
+              <TextSetting s={s} value={values[s.key] ?? s.default} onChange={(v) => set(s.key, v)} />
+            )}
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => saveSettings(preset, cleaned)}
-              disabled={isSaved}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-[12px] font-medium hover:bg-accent disabled:opacity-50"
-            >
-              <Save className="size-3.5" /> Save in this browser
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                resetSettings(preset);
-                onChange(defaultValues(preset));
-              }}
-              disabled={isDefault && !saved}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-            >
-              <RotateCcw className="size-3.5" /> Reset
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => saveSettings(preset, cleaned)}
+          disabled={isSaved}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-[12px] font-medium hover:bg-accent disabled:opacity-50"
+        >
+          <Save className="size-3.5" /> Save in this browser
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            resetSettings(preset);
+            onChange(defaultValues(preset));
+          }}
+          disabled={isDefault && !saved}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+        >
+          <RotateCcw className="size-3.5" /> Reset
+        </button>
+        <span className="ml-auto self-center text-[11px] text-muted-foreground">{isSaved ? "Saved in this browser" : isDefault ? "Preset defaults" : "Not saved"}</span>
+      </div>
+    </Disclosure>
   );
 }

@@ -397,6 +397,13 @@ export function cleanValues(p: Pick<MixedPreset, "settings">, raw: Record<string
   return out;
 }
 
+/** How many of a preset's settings differ from its defaults (after cleaning). */
+export function changedSettings(p: Pick<MixedPreset, "settings">, values: Record<string, unknown> | undefined): number {
+  const v = cleanValues(p, values);
+  const d = cleanValues(p, defaultValues(p));
+  return p.settings.filter((s) => v[s.key] !== d[s.key]).length;
+}
+
 // ---------------------------------------------------------------------------
 // Colours in words (models read "teal" better than "#2a9d8f")
 
