@@ -21,7 +21,7 @@ import { MediaDrop } from "@/components/av/media-drop";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { ExampleRow } from "@/components/studio/example-row";
-import { useAskBeforeUpload, useEngine, useIsGuest, useModelAccess, usePlaceName, useStatus } from "@/lib/api";
+import { useAskBeforeUpload, useEngine, useHydrated, useIsGuest, useModelAccess, usePlaceName, useStatus } from "@/lib/api";
 import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
 import { formatCueTime } from "@/lib/av/cue-edit";
 import { againKeys, detectCutIndices, KATANA_LIMITS, katanaProgress, katanaStage, motionModel, MOTION_MODELS, nearestAspect, OPEN_KEYFRAME_PHOTOS, planSegments, refineCut, refineTimes, type KatanaJobView, type Segment } from "@/lib/av/katana";
@@ -74,6 +74,9 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
   const askFirst = useAskBeforeUpload();
   const guest = useIsGuest();
   const jobs = useKatanaJobs();
+  // The page streams in after the rest: the viewer and the runs may have answered by the time it hydrates, so it draws
+  // them only once hydrated, as the server did without them.
+  const hydrated = useHydrated();
   const { start } = useKatanaActions();
   const [reference, setReference] = useState<SlotValue | null>(null);
   const [meta, setMeta] = useState<{ duration: number; aspect: "16:9" | "9:16" | "1:1" } | null>(null);
@@ -342,8 +345,8 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
           </div>
         </div>
       </div>
-      {examples && (guest || (jobs.isSuccess && !jobs.data.length)) && <ExampleRow row={examples} className="mt-12" />}
-      <Runs jobs={jobs.data} loading={jobs.isLoading} />
+      {examples && hydrated && (guest || (jobs.isSuccess && !jobs.data.length)) && <ExampleRow row={examples} className="mt-12" />}
+      <Runs jobs={hydrated ? jobs.data : undefined} loading={hydrated && jobs.isLoading} />
     </ToolShell>
   );
 }
