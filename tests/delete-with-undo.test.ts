@@ -257,7 +257,7 @@ describe("signing out", () => {
     const calls: string[] = [];
     const store = createDeleteStore();
     store.use((ids) => fetch(`/api/generations/${ids[0]}?forever=1`, { method: "DELETE", keepalive: true }));
-    vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { reload: () => calls.push("reload") } }));
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { href: "https://example.test/library", reload: () => calls.push("reload"), replace: () => calls.push("reload") } }));
     vi.stubGlobal("document", new FakeDocument());
     vi.stubGlobal("localStorage", { setItem: () => {} });
     vi.stubGlobal("fetch", async (url: string, o?: RequestInit) => {

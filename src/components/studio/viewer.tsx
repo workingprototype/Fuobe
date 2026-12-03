@@ -281,9 +281,9 @@ export function Viewer({
     how.current = "asked";
     setOpen(false);
   };
-  /** An action took the person to another page: the owner is told at once (it may stay open behind, on a kept page). */
   /** The page a leave started on: a hand-off to the page already on screen (a studio's own feed) gives focus back there. */
   const leftFrom = useRef<string | null>(null);
+  /** An action took the person to another page: the owner is told at once (it may stay open behind, on a kept page). */
   const leave = () => {
     how.current = "leave";
     leftFrom.current = window.location.pathname;

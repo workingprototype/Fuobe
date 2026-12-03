@@ -48,7 +48,9 @@ describe("the result panel's action buttons", () => {
   });
 
   it("show the short chip only where the grid has room, the mark elsewhere, and nothing to the owner", () => {
-    expect(viewer.match(/className=\{(cn\()?ACTION_GRID/g)).toHaveLength(2);
+    // One grid: the first actions, the same block in the panel and the phone sheet. The rest are in All actions.
+    expect(viewer.match(/className=\{(cn\()?ACTION_GRID/g)).toHaveLength(1);
+    expect(viewer).toMatch(/aside: a\.ownSetup && !owner \? <OwnSetupChip setup=\{a\.ownSetup\} short="always"/);
     expect(viewer).toMatch(/a\.ownSetup && !owner &&/);
     expect(viewer).toMatch(/<OwnSetupMark setup=\{a\.ownSetup\} className="@min-\[34rem\]\/actions:hidden" \/>/);
     expect(viewer).toMatch(/<OwnSetupChip setup=\{a\.ownSetup\} short="always" className="min-w-0 shrink @max-\[34rem\]\/actions:hidden" \/>/);
