@@ -19,6 +19,7 @@ import {
   MAX_PUBLISH_ITEMS,
   outputFiles,
   parseTags,
+  recreateHref,
   SHARE_KINDS,
   shareFileUrl,
   sharePath,
@@ -201,6 +202,7 @@ export function buildPublicShare(row: ShareRow, token: string): { page: PublicSh
       .map((i) => ({ i, m: media(g.outputs[i], i, named) }))
       .filter((x): x is { i: number; m: PublicMedia } => !!x.m);
     if (!list.length) continue;
+    const recreate = prompt ? recreateHref(g, prompt, !!getModel(g.modelId)) : null;
     if (share.cover?.generationId === g.id) {
       // The picked output leads its piece (Feature's hero, Download).
       const at = Math.max(0, list.findIndex((x) => x.i === share.cover!.index));
@@ -214,6 +216,7 @@ export function buildPublicShare(row: ShareRow, token: string): { page: PublicSh
       model: getModel(g.modelId)?.name ?? g.modelName ?? g.modelId,
       kind: g.kind,
       ...(prompt && { prompt }),
+      ...(recreate && { recreate }),
       aspectRatio: g.aspectRatio ?? null,
       media: list.map((x) => x.m),
       createdAt: g.createdAt,

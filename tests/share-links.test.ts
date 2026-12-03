@@ -372,6 +372,14 @@ describe("prompts", () => {
     const html2 = renderToStaticMarkup(createElement(SharePage, { share: page2 }));
     expect(html2).toMatch(/violet tigers/);
     expect(html2).toMatch(/Recreate in your Fuobe/);
+    // Recreate opens the Image studio with the prompt (a colour grade's model isn't one Image makes with); Copy prompt stays.
+    expect(page2.items[0].recreate).toBe(`/image?${new URLSearchParams({ prompt: "a secret prompt about violet tigers" })}`);
+    expect(page.items[0].recreate).toBeUndefined();
+    expect(html2).toContain(`href="/image?prompt=a+secret+prompt+about+violet+tigers"`);
+    expect(html2).toMatch(/Copy prompt/);
+    // The wordmark goes home, and "Make your own with Fuobe" is the way in.
+    expect(html2).toMatch(/<a [^>]*href="\/"[^>]*>Fuobe<\/a>/);
+    expect(html2).toMatch(/Make your own with Fuobe/);
   });
 
   it("turns prompts off for an existing link, title made from the prompt included", async () => {

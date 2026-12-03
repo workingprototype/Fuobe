@@ -4,7 +4,8 @@
  * that page shows (/s/<token>/f/<path>), nothing else. Pure: the proxy, the server
  * (src/server/share-access.ts, src/server/shares.ts) and the UI share these rules.
  */
-import type { MediaKind } from "./catalog/types";
+import type { MediaKind, Operation } from "./catalog/types";
+import { modeHref } from "./hubs";
 
 /** What a link shares: one result, a Library folder (with its subfolders), a Cinema project, or a published selection. */
 export type ShareKind = "result" | "folder" | "cinema" | "publish";
@@ -284,9 +285,47 @@ export interface PublicItem {
   kind: MediaKind;
   /** Only when the owner shares prompts. */
   prompt?: string;
+  /** Recreate: the studio that makes this kind of piece, with the prompt filled in (recreateHref). With the prompt only. */
+  recreate?: string;
   aspectRatio?: string | null;
   media: PublicMedia[];
   createdAt: number;
+}
+
+/** The studio a shared piece's words make it again in, by what its run did; audio by its kind of sound. */
+const RECREATE_AT: Partial<Record<Operation, string>> = {
+  t2i: "/image",
+  edit: "/edit",
+  t2v: "/video",
+  i2v: "/video",
+  flf2v: "/video",
+  ref2v: "/video",
+  tts: modeHref("audio", "speech"),
+  sfx: modeHref("audio", "sfx"),
+  music: modeHref("audio", "music"),
+};
+
+/** The longest query a Recreate link carries (servers refuse request lines over about 8 KB). */
+export const RECREATE_MAX_QUERY = 6000;
+
+/** The runs whose model is one of the studio's own: Recreate opens on the same model there. */
+const SAME_MODEL: ReadonlySet<Operation> = new Set<Operation>(["t2i", "edit", "t2v", "i2v", "tts", "sfx", "music"]);
+
+/**
+ * Recreate on a share page: the studio that makes this kind of piece with its prompt filled in (`?prompt=`, which
+ * studios read), on the same model where that studio has it (`known`: the model is in Fuobe's catalog). A picture or a
+ * clip a run made another way opens the Image or Video studio; a piece no studio makes from words gives null.
+ */
+export function recreateHref(run: { kind: MediaKind; op?: Operation; modelId?: string }, prompt: string, known = false): string | null {
+  const words = prompt.trim();
+  if (!words) return null;
+  const at = (run.op && RECREATE_AT[run.op]) ?? (run.kind === "image" ? "/image" : run.kind === "video" ? "/video" : null);
+  if (!at) return null;
+  const q = new URLSearchParams({ prompt: words });
+  if (known && run.modelId && run.op && SAME_MODEL.has(run.op)) q.set("model", run.modelId);
+  const query = q.toString();
+  // A link too long for a server to take: Copy prompt is the way instead.
+  return query.length > RECREATE_MAX_QUERY ? null : `${at}?${query}`;
 }
 
 export interface PublicShare {

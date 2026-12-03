@@ -1,22 +1,36 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Copy } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { copyWithToast } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
-/** "Recreate in your Fuobe": copies the prompt, to paste into a studio with the same model. */
-export function RecreateButton({ prompt, model, className }: { prompt: string; model: string; className?: string }) {
+/**
+ * "Recreate in your Fuobe": opens the studio that makes this kind of piece with the prompt filled in (`href`, from
+ * recreateHref), with Copy prompt beside it. A piece no studio makes from words alone copies the prompt instead.
+ */
+export function RecreateButton({ prompt, model, href, className }: { prompt: string; model: string; href?: string; className?: string }) {
+  const copy = () => void copyWithToast(prompt, href ? "Prompt copied" : `Prompt copied: paste it into a Fuobe studio with ${model}`);
+  if (!href) {
+    return (
+      <Button size="sm" className={cn("rounded-full", className)} onClick={copy} aria-label={`Recreate in your Fuobe: copy the prompt (made with ${model})`}>
+        <Copy /> Recreate in your Fuobe
+      </Button>
+    );
+  }
   return (
-    <Button
-      size="sm"
-      className={cn("rounded-full", className)}
-      onClick={() => void copyWithToast(prompt, `Prompt copied: paste it into a Fuobe studio with ${model}`)}
-      aria-label={`Recreate in your Fuobe: copy the prompt (made with ${model})`}
-    >
-      <Copy /> Recreate in your Fuobe
-    </Button>
+    <>
+      <Button asChild size="sm" className={cn("rounded-full pointer-coarse:h-11", className)}>
+        <Link href={href} prefetch={false} aria-label={`Recreate in your Fuobe: open the studio with this prompt (made with ${model})`}>
+          <Sparkles /> Recreate in your Fuobe
+        </Link>
+      </Button>
+      <Button variant="outline" size="sm" className="rounded-full pointer-coarse:h-11" onClick={copy} aria-label="Copy the prompt">
+        <Copy /> Copy prompt
+      </Button>
+    </>
   );
 }
 

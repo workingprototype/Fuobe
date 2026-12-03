@@ -1,4 +1,4 @@
-import { Box, Download, EyeOff, FileText, Link2Off } from "lucide-react";
+import { Box, Download, EyeOff, FileText, Link2Off, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { coverSlide, orderForLayout, pieces, type PublicItem, type PublicMedia, type PublicShare } from "@/lib/share";
 import { cn } from "@/lib/utils";
@@ -6,10 +6,10 @@ import { Carousel, RecreateButton } from "@/components/share/share-client";
 
 /**
  * The public page of a share link (/s/<token>): what was shared, its title, model and — when the
- * owner shares prompts — each prompt with "Recreate in your Fuobe". Server-rendered from
- * PublicShare (src/server/shares.ts); every file URL is share-scoped. No app chrome, no links into
- * the studio: a visitor has nothing else to open. It lives with the /s routes, outside the studio
- * frame, so its <main> is the page's only one (the studio's is in StudioChrome).
+ * owner shares prompts — each prompt with "Recreate in your Fuobe" (the studio with that prompt). Server-rendered from
+ * PublicShare (src/server/shares.ts); every file URL is share-scoped. No app chrome: the wordmark goes home and "Make your
+ * own with Fuobe" is the way in. It lives with the /s routes, outside the studio frame, so its <main> is the page's only
+ * one (the studio's is in StudioChrome).
  */
 export function SharePage({ share }: { share: PublicShare }) {
   const items = orderForLayout(share.items, share.layout, share.coverKey);
@@ -18,8 +18,13 @@ export function SharePage({ share }: { share: PublicShare }) {
   return (
     <div className="flex min-h-svh flex-col bg-background">
       <header className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-3 px-4 pt-5 sm:px-8">
-        <p className="font-heading text-[22px] leading-none">Fuobe</p>
-        <p className="text-[12px] text-muted-foreground">Shared with a read-only link</p>
+        <Link href="/" prefetch={false} className="rounded-sm font-heading text-[22px] leading-none outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Fuobe
+        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <p className="hidden text-[12px] text-muted-foreground sm:block">Shared with a read-only link</p>
+          <MakeYourOwn />
+        </div>
       </header>
       <main className="mx-auto w-full max-w-[1200px] min-w-0 flex-1 px-4 pt-8 pb-16 sm:px-8 sm:pt-12">
         {/* A Series shows its cover as key art beside the title (under it on phones). */}
@@ -86,10 +91,24 @@ export function SharePage({ share }: { share: PublicShare }) {
           {share.truncated && <p className="mt-6 text-center text-[13px] text-muted-foreground">Showing the newest {items.length}.</p>}
         </div>
       </main>
-      <footer className="mx-auto w-full max-w-[1200px] px-4 pb-8 text-[12px] text-muted-foreground sm:px-8">
-        Made with Fuobe, an open-source studio for images and video. This page is read-only.
+      <footer className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 pb-8 text-[12px] text-muted-foreground sm:px-8">
+        <p>Made with Fuobe, an open-source studio for images and video. This page is read-only.</p>
+        <MakeYourOwn />
       </footer>
     </div>
+  );
+}
+
+/** The way in for a visitor: Home, where they make their own. */
+function MakeYourOwn() {
+  return (
+    <Link
+      href="/"
+      prefetch={false}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[13px] font-medium whitespace-nowrap text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+    >
+      <Sparkles className="size-3.5" /> Make your own with Fuobe
+    </Link>
   );
 }
 
@@ -144,12 +163,12 @@ function Caption({ item, showPrompts, compact }: { item: PublicItem; showPrompts
         <blockquote className={cn("rounded-xl bg-muted/60 px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-line", compact && "line-clamp-6")}>{item.prompt}</blockquote>
       )}
       <div className="flex flex-wrap gap-1.5">
-        {showPrompts && item.prompt && <RecreateButton prompt={item.prompt} model={item.model} />}
+        {showPrompts && item.prompt && <RecreateButton prompt={item.prompt} model={item.model} href={item.recreate} />}
         {first && (
           <a
             href={`${first.url}?download=${encodeURIComponent(first.download)}`}
             download={first.download}
-            className="inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[0.8rem] font-medium hover:bg-muted"
+            className="inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[0.8rem] font-medium hover:bg-muted pointer-coarse:h-11 pointer-coarse:px-3.5"
             aria-label={`Download ${first.download}`}
           >
             <Download className="size-3.5" /> Download
@@ -257,7 +276,9 @@ function Nothing() {
 export function ShareGone() {
   return (
     <main className="flex min-h-svh flex-col bg-background">
-      <p className="px-4 pt-5 font-heading text-[22px] leading-none sm:px-8">Fuobe</p>
+      <Link href="/" prefetch={false} className="self-start px-4 pt-5 font-heading text-[22px] leading-none outline-none focus-visible:underline sm:px-8">
+        Fuobe
+      </Link>
       <div className="mx-auto flex max-w-[460px] flex-1 flex-col items-center justify-center px-6 pb-[10vh] text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-brand-faint text-brand-text">
           <Link2Off className="size-5" />
