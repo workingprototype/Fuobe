@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Camera, Clapperboard, DoorOpen, Download, Eye, FileUp, Film, Flag, Footprints, Loader2, Maximize2, Move3d, Orbit, Pause, Play, Plus, RotateCw, Shapes, SquareDashed, Trash2, Video, Volume2, VolumeX, X } from "lucide-react";
+import { Box, Camera, Clapperboard, Copy, DoorOpen, Download, Eye, FileUp, Film, Flag, Footprints, Loader2, Maximize2, Move3d, Orbit, Pause, Play, Plus, Redo2, RotateCw, Shapes, SquareDashed, Trash2, Undo2, Video, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,10 +19,12 @@ import {
   blockoutSize,
   cameraAt,
   cameraKeyAt,
+  duplicatePrim,
   emptyScene,
   newId,
   newPrim,
   primAt,
+  removePrim,
   withCameraKey,
   type BlockoutCameraKey,
   type BlockoutPrim,
@@ -31,7 +33,9 @@ import {
   type Vec3,
 } from "@/lib/blockout";
 import { SCORE, applyScore, parseScore, scoreFileName, scoreFromScene, scoreText } from "@/lib/blockout-score";
-import { CLIP_SHIFT, timelineKey } from "@/lib/blockout-staging";
+import { CLIP_SHIFT, builderEditKey, timelineKey } from "@/lib/blockout-staging";
+import { canRedo, canUndo, change, redo, settle, SETTLE_MS, startHistory, undo, type History } from "@/lib/history";
+import { keyCombo, useModKey } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import type { BlockoutEngine, PaneRect, ViewMode } from "./blockout-engine";
@@ -57,6 +61,8 @@ export interface BuiltBlockout {
 export interface BlockoutBuilderProps {
   initial: BlockoutScene;
   onClose: (scene: BlockoutScene) => void;
+  /** Every change to the scene (an undo included), so the composer can keep it. */
+  onChange?: (scene: BlockoutScene) => void;
   onDone: (built: BuiltBlockout, scene: BlockoutScene) => void;
 }
 
@@ -138,8 +144,23 @@ function Vec({ label, value, onChange, min }: { label: string; value: Vec3; onCh
   );
 }
 
-export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBuilderProps) {
-  const [scene, setScene] = useState<BlockoutScene>(initial);
+export default function BlockoutBuilder({ initial, onClose, onDone, onChange }: BlockoutBuilderProps) {
+  // The scene with undo and redo for this visit: a typed value is one step until it settles (SETTLE_MS).
+  const [history, setHistory] = useState<History<BlockoutScene>>(() => startHistory(initial));
+  const scene = history.present;
+  const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const setScene = (next: BlockoutScene | ((s: BlockoutScene) => BlockoutScene), o: { gesture?: boolean } = {}) => {
+    setHistory((h) => change(h, typeof next === "function" ? next(h.present) : next, o));
+    clearTimeout(settleTimer.current);
+    if (o.gesture) settleTimer.current = setTimeout(() => setHistory((h) => settle(h)), SETTLE_MS);
+  };
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+  useEffect(() => onChangeRef.current?.(scene), [scene]);
+  const mod = useModKey();
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [mode, setMode] = useState<ViewMode>("edit");
@@ -182,7 +203,7 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
         if (gone) return;
         eng = new BlockoutEngine(canvasEl, {
           onSelect: setSelected,
-          onMove: (id, position, rotation) => setScene((s) => movePrim(s, id, position, rotation, tRef.current)),
+          onMove: (id, position, rotation) => setHistory((h) => change(settle(h), movePrim(h.present, id, position, rotation, tRef.current))),
         });
         engineRef.current = eng;
         eng.setScene(sceneRef.current);
@@ -253,12 +274,37 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
-  const patch = (fn: (s: BlockoutScene) => BlockoutScene) => setScene((s) => fn(s));
+  const patch = (fn: (s: BlockoutScene) => BlockoutScene, o?: { gesture?: boolean }) => setScene((s) => fn(s), o);
   const prim = scene.prims.find((p) => p.id === selected) ?? null;
+  // An undo can take the selected piece away.
+  if (selected && !prim) setSelected(null);
   const primPose = prim ? primAt(prim, t) : { position: [0, 0, 0] as Vec3, rotation: 0 };
   const camNow = cameraKeyAt(scene.camera, t);
   const camKeyed = scene.camera.some((k) => near(k.t, t));
-  const updatePrim = (id: string, fn: (p: BlockoutPrim) => BlockoutPrim) => patch((s) => ({ ...s, prims: s.prims.map((p) => (p.id === id ? fn(p) : p)) }));
+  const updatePrim = (id: string, fn: (p: BlockoutPrim) => BlockoutPrim, o?: { gesture?: boolean }) => patch((s) => ({ ...s, prims: s.prims.map((p) => (p.id === id ? fn(p) : p)) }), o);
+  /** A typed value: one undo step until it settles. */
+  const typed = { gesture: true };
+
+  const doUndo = () => {
+    clearTimeout(settleTimer.current);
+    setHistory((h) => undo(h));
+  };
+  const doRedo = () => {
+    clearTimeout(settleTimer.current);
+    setHistory((h) => redo(h));
+  };
+  const removeSelected = () => {
+    if (!prim) return;
+    patch((s) => removePrim(s, prim.id));
+    setSelected(null);
+  };
+  const duplicateSelected = () => {
+    if (!prim) return;
+    const copy = duplicatePrim(scene, prim.id);
+    if (!copy) return void toast.error(`A blockout holds up to ${BLOCKOUT.maxPrims} pieces`);
+    setScene(copy.scene);
+    setSelected(copy.id);
+  };
 
   const add = (kind: PrimKind, extra: Partial<BlockoutPrim> = {}) => {
     if (scene.prims.length >= BLOCKOUT.maxPrims) {
@@ -335,9 +381,21 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
 
   // The timeline from the keyboard (Space or K, comma and full stop, J and L, Home and End) wherever a field, button
   // or slider doesn't use the key itself; the arrow keys stay with the slider and the 3D view.
+  // The edit keys (undo, redo, Delete, Ctrl/⌘ D) work the same way; a field keeps its own.
   const onTimelineKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || busy) return;
+    if (busy) return;
     const el = e.target instanceof Element ? e.target : null;
+    const edit = builderEditKey(e);
+    if (edit && !el?.closest(TYPING)) {
+      if ((edit === "remove" || edit === "duplicate") && !prim) return;
+      e.preventDefault();
+      if (edit === "undo") doUndo();
+      else if (edit === "redo") doRedo();
+      else if (edit === "remove") removeSelected();
+      else duplicateSelected();
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (el?.closest(TYPING) || (e.key === " " && el?.closest(PRESSABLE)) || ((e.key === "Home" || e.key === "End") && el?.closest("[role=slider]"))) return;
     const next = timelineKey(e.key, t, scene.duration);
     if (next === null) return;
@@ -391,6 +449,14 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
             <div className="min-w-0 flex-1">
               <p className="truncate text-[14px] font-medium">Blockout builder</p>
               <p className="truncate text-[11.5px] text-white/65">{mode === "edit" ? "Drag to orbit · click a piece to move it" : mode === "shot" ? "Through the shot camera" : "The camera's view beside the set seen from outside"}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5 pointer-coarse:gap-3" role="group" aria-label="History">
+              <button type="button" onClick={doUndo} disabled={!canUndo(history) || !!busy} title={`Undo (${keyCombo("Z", { mod })})`} aria-label="Undo" aria-keyshortcuts={mod === "⌘" ? "Meta+Z" : "Control+Z"} className="relative grid size-8 place-items-center rounded-full hover:bg-white/15 disabled:opacity-35 disabled:hover:bg-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5">
+                <Undo2 className="size-4" />
+              </button>
+              <button type="button" onClick={doRedo} disabled={!canRedo(history) || !!busy} title={`Redo (${keyCombo("Z", { mod, shift: true })})`} aria-label="Redo" aria-keyshortcuts={mod === "⌘" ? "Meta+Shift+Z" : "Control+Shift+Z"} className="relative grid size-8 place-items-center rounded-full hover:bg-white/15 disabled:opacity-35 disabled:hover:bg-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5">
+                <Redo2 className="size-4" />
+              </button>
             </div>
             <div className="inline-flex h-8 shrink-0 rounded-full bg-white/10 p-0.5" role="radiogroup" aria-label="View">
               {(
@@ -600,7 +666,7 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
                       value={scene.duration}
                       onChange={(e) => {
                         const n = Number(e.target.value);
-                        if (Number.isFinite(n)) patch((s) => ({ ...s, duration: Math.max(BLOCKOUT.minSeconds, Math.min(BLOCKOUT.maxSeconds, n)) }));
+                        if (Number.isFinite(n)) patch((s) => ({ ...s, duration: Math.max(BLOCKOUT.minSeconds, Math.min(BLOCKOUT.maxSeconds, n)) }), typed);
                       }}
                       className="h-8 text-[13px]"
                     />
@@ -654,7 +720,7 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
                   <p className="text-[13px] text-muted-foreground">Click a piece in the view, or in the list under Build.</p>
                 ) : (
                   <>
-                    <Input value={prim.name} onChange={(e) => updatePrim(prim.id, (p) => ({ ...p, name: e.target.value.slice(0, 60) }))} aria-label="Name" className="h-8 text-[13px]" />
+                    <Input value={prim.name} onChange={(e) => updatePrim(prim.id, (p) => ({ ...p, name: e.target.value.slice(0, 60) }), typed)} aria-label="Name" className="h-8 text-[13px]" />
                     <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Gizmo">
                       {(
                         [
@@ -669,17 +735,17 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
                     </div>
                     {!prim.keys?.length ? (
                       <>
-                        <Vec label="Position (m)" value={prim.position} onChange={(position) => updatePrim(prim.id, (p) => ({ ...p, position }))} />
-                        <Field label="Turn (°)" value={prim.rotation} step={5} onChange={(rotation) => updatePrim(prim.id, (p) => ({ ...p, rotation }))} />
+                        <Vec label="Position (m)" value={prim.position} onChange={(position) => updatePrim(prim.id, (p) => ({ ...p, position }), typed)} />
+                        <Field label="Turn (°)" value={prim.rotation} step={5} onChange={(rotation) => updatePrim(prim.id, (p) => ({ ...p, rotation }), typed)} />
                       </>
                     ) : (
                       // A piece that moves: the fields show it at the playhead, and a change keys it there.
                       <>
-                        <Vec label={`Position at ${fmt(t)} (m)`} value={primPose.position} onChange={(position) => setScene((sc) => movePrim(sc, prim.id, position, primPose.rotation, t))} />
-                        <Field label={`Turn at ${fmt(t)} (°)`} value={primPose.rotation} step={5} onChange={(rotation) => setScene((sc) => movePrim(sc, prim.id, primPose.position, rotation, t))} />
+                        <Vec label={`Position at ${fmt(t)} (m)`} value={primPose.position} onChange={(position) => setScene((sc) => movePrim(sc, prim.id, position, primPose.rotation, t), typed)} />
+                        <Field label={`Turn at ${fmt(t)} (°)`} value={primPose.rotation} step={5} onChange={(rotation) => setScene((sc) => movePrim(sc, prim.id, primPose.position, rotation, t), typed)} />
                       </>
                     )}
-                    <Vec label="Size (m)" value={prim.size} min={0.01} onChange={(size) => updatePrim(prim.id, (p) => ({ ...p, size }))} />
+                    <Vec label="Size (m)" value={prim.size} min={0.01} onChange={(size) => updatePrim(prim.id, (p) => ({ ...p, size }), typed)} />
                     <div className="space-y-1.5 rounded-lg bg-muted/60 p-2.5">
                       <p className="text-[12.5px] font-medium">Moves</p>
                       <p className="text-[12px] text-muted-foreground">
@@ -700,9 +766,17 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
                         )}
                       </div>
                     </div>
-                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => (patch((s) => ({ ...s, prims: s.prims.filter((p) => p.id !== prim.id) })), setSelected(null))}>
-                      <Trash2 className="size-3.5" /> Remove
-                    </Button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button size="sm" variant="secondary" onClick={duplicateSelected} title={keyCombo("D", { mod })} aria-keyshortcuts={mod === "⌘" ? "Meta+D" : "Control+D"}>
+                        <Copy className="size-3.5" /> Duplicate
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-destructive" onClick={removeSelected} title="Delete" aria-keyshortcuts="Delete">
+                        <Trash2 className="size-3.5" /> Remove
+                      </Button>
+                    </div>
+                    <p className="text-[11.5px] text-muted-foreground pointer-coarse:hidden">
+                      {keyCombo("Z", { mod })} undoes · Delete removes the piece · {keyCombo("D", { mod })} duplicates it
+                    </p>
                   </>
                 )}
               </TabsContent>
@@ -729,11 +803,11 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
                 <fieldset className="space-y-2 rounded-lg bg-muted/60 p-2.5">
                   <legend className="sr-only">The camera at the playhead</legend>
                   <p className="text-[12px] text-muted-foreground">{camKeyed ? `The camera key at ${fmt(t)}: type to change it.` : `The camera at ${fmt(t)}: type a value to key it here.`}</p>
-                  <Vec label="Camera (m)" value={camNow.position} onChange={(position) => patch((s) => withCameraKey(s, t, { position }))} />
-                  <Vec label="Looks at (m)" value={camNow.target} onChange={(target) => patch((s) => withCameraKey(s, t, { target }))} />
+                  <Vec label="Camera (m)" value={camNow.position} onChange={(position) => patch((s) => withCameraKey(s, t, { position }), typed)} />
+                  <Vec label="Looks at (m)" value={camNow.target} onChange={(target) => patch((s) => withCameraKey(s, t, { target }), typed)} />
                   <div className="grid grid-cols-2 gap-1.5">
-                    <Field label="Lens (mm)" value={camNow.lens} step={1} min={BLOCKOUT.lens.min} max={BLOCKOUT.lens.max} onChange={(lens) => patch((s) => withCameraKey(s, t, { lens }))} />
-                    <Field label="Shake (0–1)" value={camNow.shake} step={0.05} min={0} max={1} onChange={(shake) => patch((s) => withCameraKey(s, t, { shake }))} />
+                    <Field label="Lens (mm)" value={camNow.lens} step={1} min={BLOCKOUT.lens.min} max={BLOCKOUT.lens.max} onChange={(lens) => patch((s) => withCameraKey(s, t, { lens }), typed)} />
+                    <Field label="Shake (0–1)" value={camNow.shake} step={0.05} min={0} max={1} onChange={(shake) => patch((s) => withCameraKey(s, t, { shake }), typed)} />
                   </div>
                 </fieldset>
                 <ul className="space-y-1" aria-label="Camera keys">
@@ -758,9 +832,9 @@ export default function BlockoutBuilder({ initial, onClose, onDone }: BlockoutBu
                 {scene.markers.map((m) => (
                   <div key={m.id} className="flex items-end gap-1.5">
                     <div className="w-20 shrink-0">
-                      <Field label="At (s)" value={m.t} min={0} max={scene.duration} onChange={(n) => patch((s) => ({ ...s, markers: s.markers.map((x) => (x.id === m.id ? { ...x, t: n } : x)).sort((a, b) => a.t - b.t) }))} />
+                      <Field label="At (s)" value={m.t} min={0} max={scene.duration} onChange={(n) => patch((s) => ({ ...s, markers: s.markers.map((x) => (x.id === m.id ? { ...x, t: n } : x)).sort((a, b) => a.t - b.t) }), typed)} />
                     </div>
-                    <Input value={m.label} onChange={(e) => patch((s) => ({ ...s, markers: s.markers.map((x) => (x.id === m.id ? { ...x, label: e.target.value.slice(0, 80) } : x)) }))} aria-label={`Marker at ${fmt(m.t)}`} className="h-8 flex-1 text-[13px]" />
+                    <Input value={m.label} onChange={(e) => patch((s) => ({ ...s, markers: s.markers.map((x) => (x.id === m.id ? { ...x, label: e.target.value.slice(0, 80) } : x)) }), typed)} aria-label={`Marker at ${fmt(m.t)}`} className="h-8 flex-1 text-[13px]" />
                     <button type="button" onClick={() => patch((s) => ({ ...s, markers: s.markers.filter((x) => x.id !== m.id) }))} className="grid size-8 place-items-center rounded-md hover:bg-accent" aria-label={`Remove the marker ${m.label}`}>
                       <Trash2 className="size-3.5" />
                     </button>

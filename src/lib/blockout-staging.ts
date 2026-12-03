@@ -102,3 +102,20 @@ export function timelineKey(key: string, t: number, duration: number, fps: numbe
       return null;
   }
 }
+
+export type BuilderEdit = "undo" | "redo" | "remove" | "duplicate";
+
+/**
+ * The builder's edit keys: Ctrl/⌘ Z undoes, Ctrl/⌘ Shift Z and Ctrl Y redo, Delete and Backspace remove the selected
+ * piece, Ctrl/⌘ D duplicates it. Null for any other key.
+ */
+export function builderEditKey(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): BuilderEdit | null {
+  if (e.altKey) return null;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (!mod) return !e.shiftKey && (e.key === "Delete" || e.key === "Backspace") ? "remove" : null;
+  if (k === "z") return e.shiftKey ? "redo" : "undo";
+  if (k === "y" && e.ctrlKey && !e.metaKey && !e.shiftKey) return "redo";
+  if (k === "d" && !e.shiftKey) return "duplicate";
+  return null;
+}

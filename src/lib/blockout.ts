@@ -244,6 +244,27 @@ export function newPrim(kind: PrimKind, at: Vec3 = [0, 0, 0], name?: string): Bl
   return { id: newId(kind[0]), kind, name: name ?? d.name, position: [...at], rotation: 0, size: [...d.size] };
 }
 
+/** The set without the piece `id`. */
+export function removePrim(s: BlockoutScene, id: string): BlockoutScene {
+  return s.prims.some((p) => p.id === id) ? { ...s, prims: s.prims.filter((p) => p.id !== id) } : s;
+}
+
+/** A copy of the piece `id` half a metre to its side (its moves too), or null when it is gone or the set is full. */
+export function duplicatePrim(s: BlockoutScene, id: string): { scene: BlockoutScene; id: string } | null {
+  const p = s.prims.find((x) => x.id === id);
+  if (!p || s.prims.length >= BLOCKOUT.maxPrims) return null;
+  const shift = (v: Vec3): Vec3 => [Math.round((v[0] + 0.5) * 100) / 100, v[1], v[2]];
+  const copy: BlockoutPrim = {
+    ...structuredClone(p),
+    id: newId(p.kind[0]),
+    name: `${p.name} copy`.slice(0, 60),
+    position: shift(p.position),
+    ...(p.keys?.length ? { keys: p.keys.map((k) => ({ ...k, position: shift(k.position) })) } : {}),
+  };
+  const at = s.prims.indexOf(p) + 1;
+  return { scene: { ...s, prims: [...s.prims.slice(0, at), copy, ...s.prims.slice(at)] }, id: copy.id };
+}
+
 /** An empty set: a floor and the camera looking at it. */
 export function emptyScene(): BlockoutScene {
   return {

@@ -8,7 +8,9 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
+import { LearnMore } from "@/components/ui/learn-more";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { uploadFile, useAssets, useElements, useStatus } from "@/lib/api";
@@ -21,6 +23,7 @@ import { formatCost } from "@/lib/format";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import type { BuiltBlockout } from "./blockout-builder";
+import { blockoutAdvancedChanged } from "./blockout-draft";
 import { useCinemaGenerate } from "./hooks";
 import { mediaDuration } from "./media";
 import { pictureSource, stillLine } from "@/lib/clip-thumb";
@@ -218,6 +221,9 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
   // H3 Max 3D to video takes a prompt of up to 2000 characters: the box stops there.
   const promptMax = engine === "cloud" ? (BLOCKOUT_SHOTS[draft.modelId]?.prompt ?? PROMPT_MAX) : PROMPT_MAX;
   const shownPrompt = engine === "cloud" ? (draft.prompt ?? compiled) : compiled;
+  const defaultResolution = engine === "cloud" ? getModel(draft.modelId)?.defaults?.resolution : "480p";
+  const advancedContents = ["Style", "Sounds", "No…", "Rules", "Quality", ...(seedance ? ["Sound"] : [])];
+  const advancedChanged = blockoutAdvancedChanged(draft, { resolution, defaultResolution, sound: seedance });
 
   const uploadVideo = async (f: File, kind: "video" | "depth") => {
     if (f.size > 200 * 1024 * 1024) return toast.error("That file's over 200 MB. Try a smaller one.");
@@ -304,7 +310,9 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
           <DialogTitle className="flex items-center gap-2 text-[16px]">
             <Box className="size-4" /> Blockout to film
           </DialogTitle>
-          <DialogDescription className="text-[12.5px]">A grey-box blockout sets the camera, blocking and timing. Your stills and beats say what it becomes.</DialogDescription>
+          <DialogDescription className="text-[12.5px]">
+            <LearnMore as="span" id="cinema.blockout.about" text="A grey-box blockout sets the camera, blocking and timing. Your stills and beats say what it becomes." className="text-[12.5px]" />
+          </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
           <section className={section} aria-label="Blockout">
@@ -315,7 +323,11 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
                   <Layers className="mt-0.5 size-5 shrink-0 text-brand-text" />
                   <span>
                     <span className="block text-[14px] font-medium">Build it here</span>
-                    <span className="block text-[12.5px] text-muted-foreground">Boxes, a mannequin and a camera in your browser. Starts from a corridor-and-door example.</span>
+                    <span className="block text-[12.5px] text-muted-foreground">
+                      {draft.scene
+                        ? `Boxes, a mannequin and a camera in your browser. Opens your blockout as you left it: ${draft.scene.prims.length} piece${draft.scene.prims.length === 1 ? "" : "s"}, ${fmt(draft.scene.duration)}.`
+                        : "Boxes, a mannequin and a camera in your browser. Starts from a corridor-and-door example."}
+                    </span>
                   </span>
                 </button>
                 <button type="button" onClick={() => videoInput.current?.click()} disabled={!!uploading} className="flex items-start gap-3 rounded-xl border p-3 text-left hover:border-primary hover:bg-brand-faint">
@@ -535,28 +547,6 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
             <p className="text-[12px] text-muted-foreground">Each still’s role is written into the prompt for you: the interior, who the mannequin becomes, the exterior, a prop.</p>
           </section>
 
-          <section className={section} aria-label="Look and sound">
-            <h3 className={h3}>Look and sound</h3>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="grid gap-1 text-[12.5px] font-medium">
-                Style
-                <Input value={draft.style} onChange={(e) => set({ style: e.target.value.slice(0, BLOCKOUT.maxBeatWords), prompt: null })} placeholder="Low-key horror, cold torchlight, 35 mm grain" className="h-8 text-[13px]" />
-              </label>
-              <label className="grid gap-1 text-[12.5px] font-medium">
-                Sounds
-                <Input value={draft.sounds} onChange={(e) => set({ sounds: e.target.value.slice(0, 600), prompt: null })} placeholder="Footsteps on concrete, a long door creak" className="h-8 text-[13px]" />
-              </label>
-              <label className="grid gap-1 text-[12.5px] font-medium">
-                No…
-                <Input value={draft.avoid} onChange={(e) => set({ avoid: e.target.value.slice(0, 600), prompt: null })} placeholder="jump cuts, text on screen, extra people" className="h-8 text-[13px]" />
-              </label>
-              <label className="grid gap-1 text-[12.5px] font-medium">
-                Rules
-                <Input value={draft.constraints} onChange={(e) => set({ constraints: e.target.value.slice(0, BLOCKOUT.maxBeatWords), prompt: null })} placeholder="She never looks at the camera" className="h-8 text-[13px]" />
-              </label>
-            </div>
-          </section>
-
           <section className={section} aria-label="Render">
             <h3 className={h3}>Render</h3>
             {engine === "cloud" ? (
@@ -577,50 +567,83 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
                 .
               </p>
             )}
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-[12.5px]">
-                Quality
-                <select value={resolution ?? ""} onChange={(e) => set({ resolution: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-[13px]">
-                  {resolutions.map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                </select>
-              </label>
-              {seedance && (
-                <button type="button" onClick={() => set({ audio: !draft.audio, prompt: null })} aria-pressed={draft.audio} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium", draft.audio ? "bg-brand-faint text-brand-text" : "bg-secondary")}>
-                  {draft.audio ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />} Sound {draft.audio ? "on" : "off"}
-                </button>
-              )}
-            </div>
           </section>
 
-          <section className={section} aria-label="Prompt">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className={h3}>{engine === "cloud" ? "Prompt" : "Prompt (first window)"}</h3>
+          {/* The look, sound, "No" list, rules and quality: one tap away, open by itself while any is set. */}
+          <section className={section}>
+            <Disclosure id="cinema.blockout.advanced" label="Advanced" contents={advancedContents} changed={advancedChanged} contentClassName="space-y-3 pt-2">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="grid gap-1 text-[12.5px] font-medium">
+                  Style
+                  <Input value={draft.style} onChange={(e) => set({ style: e.target.value.slice(0, BLOCKOUT.maxBeatWords), prompt: null })} placeholder="Low-key horror, cold torchlight, 35 mm grain" className="h-8 text-[13px]" />
+                </label>
+                <label className="grid gap-1 text-[12.5px] font-medium">
+                  Sounds
+                  <Input value={draft.sounds} onChange={(e) => set({ sounds: e.target.value.slice(0, 600), prompt: null })} placeholder="Footsteps on concrete, a long door creak" className="h-8 text-[13px]" />
+                </label>
+                <label className="grid gap-1 text-[12.5px] font-medium">
+                  No…
+                  <Input value={draft.avoid} onChange={(e) => set({ avoid: e.target.value.slice(0, 600), prompt: null })} placeholder="jump cuts, text on screen, extra people" className="h-8 text-[13px]" />
+                </label>
+                <label className="grid gap-1 text-[12.5px] font-medium">
+                  Rules
+                  <Input value={draft.constraints} onChange={(e) => set({ constraints: e.target.value.slice(0, BLOCKOUT.maxBeatWords), prompt: null })} placeholder="She never looks at the camera" className="h-8 text-[13px]" />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 text-[12.5px]">
+                  Quality
+                  <select value={resolution ?? ""} onChange={(e) => set({ resolution: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-[13px]">
+                    {resolutions.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </label>
+                {seedance && (
+                  <button type="button" onClick={() => set({ audio: !draft.audio, prompt: null })} aria-pressed={draft.audio} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium", draft.audio ? "bg-brand-faint text-brand-text" : "bg-secondary")}>
+                    {draft.audio ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />} Sound {draft.audio ? "on" : "off"}
+                  </button>
+                )}
+              </div>
+            </Disclosure>
+          </section>
+
+          {/* The prompt compiled from all of the above: closed until the person opens it, open while it is edited. */}
+          <section className={section}>
+            <Disclosure
+              id="cinema.blockout.prompt"
+              label={engine === "cloud" ? "Prompt (edit)" : "Prompt (first window)"}
+              contents={promptMax < PROMPT_MAX && shownPrompt.length > promptMax ? `${shownPrompt.length} / ${promptMax} characters` : undefined}
+              changed={engine === "cloud" && draft.prompt !== null ? 1 : 0}
+              contentClassName="space-y-2.5 pt-2"
+            >
               {draft.prompt !== null && engine === "cloud" && (
-                <Button size="sm" variant="ghost" onClick={() => set({ prompt: null })}>
-                  <RotateCcw className="size-3.5" /> Back to compiled
-                </Button>
+                <div className="flex justify-end">
+                  <Button size="sm" variant="ghost" onClick={() => set({ prompt: null })}>
+                    <RotateCcw className="size-3.5" /> Back to compiled
+                  </Button>
+                </div>
               )}
-            </div>
-            <Textarea
-              value={shownPrompt}
-              readOnly={engine !== "cloud"}
-              onChange={(e) => set({ prompt: e.target.value.slice(0, promptMax) })}
-              maxLength={promptMax}
-              rows={9}
-              className="font-mono text-[12px] leading-relaxed"
-              aria-label="Compiled prompt"
-              aria-describedby={promptMax < PROMPT_MAX ? "blockout-prompt-count" : undefined}
-            />
-            {promptMax < PROMPT_MAX && (
-              <p id="blockout-prompt-count" className={cn("text-right text-[11.5px] tabular-nums", shownPrompt.length > promptMax ? "text-destructive" : "text-muted-foreground")}>
-                {shownPrompt.length} / {promptMax} characters
-              </p>
-            )}
-            <p className="text-[12px] text-muted-foreground">
-              {engine === "cloud" ? "Compiled from the beats, references and words above. Edit it freely: a film longer than one shot gets each shot's own beats instead." : "Each window gets the beats inside it, briefly: Wan follows the depth for everything else."}
-            </p>
+              <Textarea
+                value={shownPrompt}
+                readOnly={engine !== "cloud"}
+                onChange={(e) => set({ prompt: e.target.value.slice(0, promptMax) })}
+                maxLength={promptMax}
+                rows={9}
+                className="font-mono text-[12px] leading-relaxed"
+                aria-label="Compiled prompt"
+                aria-describedby={promptMax < PROMPT_MAX ? "blockout-prompt-count" : undefined}
+              />
+              {promptMax < PROMPT_MAX && (
+                <p id="blockout-prompt-count" className={cn("text-right text-[11.5px] tabular-nums", shownPrompt.length > promptMax ? "text-destructive" : "text-muted-foreground")}>
+                  {shownPrompt.length} / {promptMax} characters
+                </p>
+              )}
+              <LearnMore
+                id="cinema.blockout.prompt-help"
+                text={engine === "cloud" ? "Compiled from the beats, references and words above. Edit it freely: a film longer than one shot gets each shot's own beats instead." : "Each window gets the beats inside it, briefly: Wan follows the depth for everything else."}
+              />
+            </Disclosure>
           </section>
         </div>
         <div className="border-t px-4 py-3 sm:px-5">

@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import type { PromptInputHandle } from "@/components/studio/prompt-input";
 import { useElements, useEngine, useIsOwner, useSaveElement } from "@/lib/api";
-import { rigError, type CinemaFolder, type DirectorSettings, type DirectorShot } from "@/lib/catalog/cinema";
+import { BLOCKOUT_MODELS, rigError, type CinemaFolder, type DirectorSettings, type DirectorShot } from "@/lib/catalog/cinema";
 import type { StudioElement } from "@/lib/catalog/elements";
 import type { OutputFile } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ import { SceneCreateDialog, askSceneConfirmAgain, sceneTake, skipSceneConfirm, u
 import { SidePanel } from "./side-panel";
 import { SoulCastDialog, SoulLocationDialog } from "./soul-builders";
 import { BlockoutPanel, initialBlockout, withBuilt, type BlockoutDraft } from "./blockout-panel";
+import { keptBlockout, readBlockout } from "./blockout-draft";
 import { WorldPanel } from "./world-panel";
 import type { BlockoutScene } from "@/lib/blockout";
 import { proposedShotLine } from "@/lib/starters/types";
@@ -121,9 +122,21 @@ function restoreDraft(id: string): CinemaDraft {
   }
 }
 
-function saveDraft(id: string, d: CinemaDraft) {
+/** Blockout to film's draft (its blockout, the builder's scene, beats, stills and words), kept with the prompt's. */
+function restoreBlockout(id: string): BlockoutDraft {
+  const base = initialBlockout();
   try {
-    localStorage.setItem(DRAFT_KEY(id), JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, d[k]]))));
+    const raw = localStorage.getItem(DRAFT_KEY(id));
+    return raw ? readBlockout((JSON.parse(raw) as { blockout?: unknown }).blockout, base, BLOCKOUT_MODELS.cloud) : base;
+  } catch {
+    return base;
+  }
+}
+
+function saveDraft(id: string, d: CinemaDraft, b: BlockoutDraft) {
+  try {
+    const blockout = keptBlockout(b);
+    localStorage.setItem(DRAFT_KEY(id), JSON.stringify({ ...Object.fromEntries(KEPT.map((k) => [k, d[k]])), ...(blockout ? { blockout } : {}) }));
   } catch {}
 }
 
@@ -216,11 +229,14 @@ function Workspace({ data, items, loading }: { data: ProjectView; items: CinemaG
   const [view, setView] = useState<CinemaView>({ kind: "home" });
   const [nested, setNested] = useState(true);
   const [draft, setDraftState] = useState<CinemaDraft>(() => restoreDraft(id));
-  // The unsent prompt and its settings survive a reload (this browser only).
+  // Blockout to film: the composer's panel and its draft, and the builder. /cinema/<id>?blockout=1 (a link to Blockout
+  // to film) opens it.
+  const [blockout, setBlockout] = useState<BlockoutDraft>(() => restoreBlockout(id));
+  // The unsent prompt and its settings, and the blockout with its scene, survive a reload (this browser only).
   useEffect(() => {
-    const t = setTimeout(() => saveDraft(id, draft), 400);
+    const t = setTimeout(() => saveDraft(id, draft, blockout), 400);
     return () => clearTimeout(t);
-  }, [id, draft]);
+  }, [id, draft, blockout]);
   const setDraft = (patch: Partial<CinemaDraft> | ((d: CinemaDraft) => Partial<CinemaDraft>)) => setDraftState((d) => ({ ...d, ...(typeof patch === "function" ? patch(d) : patch) }));
   const [settings, setSettings] = useState<DirectorSettings>(project.director);
   const update = useUpdateProject(id);
@@ -247,8 +263,6 @@ function Workspace({ data, items, loading }: { data: ProjectView; items: CinemaG
   const [castOpen, setCastOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Blockout to film: the composer's panel (its draft kept while the project is open) and the builder.
-  // /cinema/<id>?blockout=1 (a link to Blockout to film) opens it.
   const search = useSearchParams();
   // A starter's film: the shot in the prompt bar and how many the AI Director proposed.
   const [starterShot, setStarterShot] = useState<{ n: number; of: number } | null>(null);
@@ -256,8 +270,14 @@ function Workspace({ data, items, loading }: { data: ProjectView; items: CinemaG
   // World mode: /cinema/<id>?world=1 (the GPU board's World mode row) opens it. Hidden when the engine mode is "Paid APIs
   // only": Hy-Nomas runs on your GPU alone.
   const [worldOpen, setWorldOpen] = useState(() => search.get("world") === "1");
-  const [blockout, setBlockout] = useState<BlockoutDraft>(initialBlockout);
   const [builder, setBuilder] = useState<BlockoutScene | null>(null);
+  // The builder's scene goes into the draft (and so is kept) a moment after each change, not only when it closes.
+  const sceneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(sceneTimer.current), []);
+  const keepScene = (scene: BlockoutScene) => {
+    clearTimeout(sceneTimer.current);
+    sceneTimer.current = setTimeout(() => setBlockout((d) => (d.scene === scene ? d : { ...d, scene })), 800);
+  };
   const [dropping, setDropping] = useState(false);
   const promptRef = useRef<PromptInputHandle>(null);
   const studio = useStudioGenerations(id, view.kind === "studio");
@@ -727,11 +747,14 @@ function Workspace({ data, items, loading }: { data: ProjectView; items: CinemaG
       {builder && (
         <BlockoutBuilder
           initial={builder}
+          onChange={keepScene}
           onClose={(scene) => {
+            clearTimeout(sceneTimer.current);
             setBlockout((d) => ({ ...d, scene }));
             setBuilder(null);
           }}
           onDone={(built, scene) => {
+            clearTimeout(sceneTimer.current);
             setBlockout((d) => withBuilt(d, built, scene));
             setBuilder(null);
             setBlockoutOpen(true);
