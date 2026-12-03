@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Cloud, Cpu, Heart, Lock, Search, Sparkles, X } from "lucide-react";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useStoredList } from "@/components/studio/stored-list";
-import { FAVOURITE_PRESETS, FAVOURITES_TAB, galleryFrom, galleryQuery, gridStep, pickIn, RECENT_PRESETS } from "@/lib/preset-lists";
+import { readStoredList, useStoredList } from "@/components/studio/stored-list";
+import { FAVOURITE_PRESETS, FAVOURITES_TAB, galleryFrom, galleryQuery, gridStep, pickIn, RECENT_PRESETS, shownTab } from "@/lib/preset-lists";
 import { CardPending, IntentLink } from "@/components/intent-link";
 import { PRESET_ICONS } from "@/components/preset-icons";
 import { FavouriteButton, useFavouritePresets } from "@/components/preset-favourite";
@@ -354,7 +354,14 @@ export function PresetGallery({
   const recentList = useMemo(() => pickIn(recents, presets).slice(0, 8), [recents, presets]);
   const favSet = useMemo(() => new Set(favs), [favs]);
   // The Favourites tab goes with its last favourite (a link to it with none opens All).
-  const view = cat === FAVOURITES_TAB && !favList.length ? "All" : cat;
+  const view = shownTab(cat, favList.length);
+  // ...and stays All once it has gone, however it went (here, on the preset's page, in another tab): a new heart later
+  // doesn't switch the view. Read from storage, not the first render's empty list.
+  useEffect(() => {
+    const next = shownTab(cat, pickIn(readStoredList(FAVOURITE_PRESETS), presets).length);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the stored list, which changes outside React
+    if (next !== cat) setCat(next);
+  }, [cat, favList.length, presets]);
   // The view goes in the address (replaced, not added), so Back from a card returns to it.
   useEffect(() => {
     const t = setTimeout(() => {
@@ -410,20 +417,17 @@ export function PresetGallery({
     all[to].scrollIntoView({ block: "nearest" });
   };
   // A heart taken off in Favourites takes its card away: the focus goes to the heart now in its place (or the one
-  // before), or to All once the last has gone, and the tab stays All after that.
+  // before), or to All once the last has gone.
   const root = useRef<HTMLDivElement>(null);
   const refocus = useRef<number | null>(null);
-  const favState = useRef({ view, list, favSet, favCount: favList.length });
+  const favState = useRef({ view, list, favSet });
   useEffect(() => {
-    favState.current = { view, list, favSet, favCount: favList.length };
+    favState.current = { view, list, favSet };
   });
   const onFavourite = useCallback(
     (id: string) => {
       const s = favState.current;
-      if (s.view === FAVOURITES_TAB && s.favSet.has(id)) {
-        refocus.current = s.list.findIndex((p) => p.id === id);
-        if (s.favCount <= 1) setCat("All");
-      }
+      if (s.view === FAVOURITES_TAB && s.favSet.has(id)) refocus.current = s.list.findIndex((p) => p.id === id);
       toggleFav(id);
     },
     [toggleFav],
@@ -445,7 +449,8 @@ export function PresetGallery({
   const hosted = !!useStatus().data?.viewer?.hosted;
 
   return (
-    <div ref={root} className="space-y-4" data-recents={recentList.length ? "" : undefined} data-favs={favList.length ? "" : undefined}>
+    // The script below sets data-recents / data-favs before hydration.
+    <div ref={root} suppressHydrationWarning className="space-y-4" data-recents={recentList.length ? "" : undefined} data-favs={favList.length ? "" : undefined}>
       <script type={typeof window === "undefined" ? "text/javascript" : "text/plain"} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: listsScript }} />
       <div className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

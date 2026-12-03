@@ -1,5 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { galleryFrom, galleryQuery, gridStep, pickIn, pushRecentPreset, RECENT_MAX, toggleFavourite } from "@/lib/preset-lists";
+import { FAVOURITES_TAB, galleryFrom, galleryQuery, gridStep, pickIn, pushRecentPreset, RECENT_MAX, shownTab, toggleFavourite } from "@/lib/preset-lists";
 import { restoredProgressive } from "@/lib/progressive";
 
 describe("favourite presets", () => {
@@ -63,5 +65,19 @@ describe("a kept Show more count", () => {
     expect(restoredProgressive(JSON.stringify({ key: "k", shown: 30 }), "k", 30)).toBeNull();
     expect(restoredProgressive("not json", "k", 30)).toBeNull();
     expect(restoredProgressive(null, "k", 30)).toBeNull();
+  });
+});
+
+describe("the Favourites tab with none left", () => {
+  it("shows All, and the gallery moves its tab to All however the last one went", () => {
+    expect(shownTab(FAVOURITES_TAB, 0)).toBe("All");
+    expect(shownTab(FAVOURITES_TAB, 2)).toBe(FAVOURITES_TAB);
+    expect(shownTab("Orbit", 0)).toBe("Orbit");
+    expect(shownTab("All", 0)).toBe("All");
+    // An effect follows the stored list (not the first render's empty one), so a later heart doesn't switch the tab back.
+    const src = fs.readFileSync(path.join(process.cwd(), "src/components/preset-gallery.tsx"), "utf8");
+    expect(src).toMatch(/const next = shownTab\(cat, pickIn\(readStoredList\(FAVOURITE_PRESETS\), presets\)\.length\);\s+[^\n]*\n\s+if \(next !== cat\) setCat\(next\);\s+\}, \[cat, favList\.length, presets\]\);/);
+    // The box the first-paint script marks is left to differ from the server's HTML.
+    expect(src).toMatch(/<div ref=\{root\} suppressHydrationWarning /);
   });
 });

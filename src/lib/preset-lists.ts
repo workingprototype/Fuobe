@@ -9,6 +9,11 @@ export const RECENT_PRESETS = "fuobe.recentPresets";
 /** The gallery tab of a visitor's favourites (shown first, only when there is one). */
 export const FAVOURITES_TAB = "Favourites";
 
+/** The tab a gallery shows: Favourites with none left in it is All. */
+export function shownTab(tab: string, favourites: number): string {
+  return tab === FAVOURITES_TAB && !favourites ? "All" : tab;
+}
+
 /** How many recently used presets are kept. */
 export const RECENT_MAX = 12;
 
