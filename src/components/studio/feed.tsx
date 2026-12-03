@@ -29,6 +29,7 @@ import { RunAura, RunRing } from "./run-visuals";
 import { reducedMotion } from "@/lib/ui-motion";
 import { knownPlace } from "@/lib/place-name";
 import { retryRequest } from "@/lib/run-place";
+import { sameRunSoon } from "@/lib/studio-memory";
 import { shownTroubleActions } from "@/lib/site-run";
 import { useSiteRun } from "@/components/gpu/use-site-run";
 import { placeholdersOn } from "@/lib/demo-mode";
@@ -735,7 +736,24 @@ export function Feed({
   const hasReuse = !!onReuse;
   const aiTag = useAiTag();
   const openAt = useCallback((g: Generation, index: number) => setOpen({ id: g.id, index }), []);
-  const retry = useCallback((g: Generation) => createRef.current.mutate(retryRequest(g, hostedRef.current), { onError: (e) => toastError(e) }), []);
+  // Run again (or Retry) pressed twice in a moment for one result sends it once: a double press is never two runs.
+  const pressed = useRef(new Map<string, number>());
+  const retry = useCallback((g: Generation) => {
+    const now = Date.now();
+    const at = pressed.current.get(g.id);
+    if (at !== undefined && sameRunSoon({ print: g.id, at }, g.id, now)) {
+      toast("Already running it again", { id: "run-again", duration: 1500 });
+      return false;
+    }
+    pressed.current.set(g.id, now);
+    createRef.current.mutate(retryRequest(g, hostedRef.current), {
+      onError: (e) => {
+        pressed.current.delete(g.id);
+        toastError(e);
+      },
+    });
+    return true;
+  }, []);
   const api = useMemo<FeedApi>(
     () => ({
       open: openAt,

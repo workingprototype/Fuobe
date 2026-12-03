@@ -35,6 +35,7 @@ import { HoldFilesForGuests } from "./hold-files";
 import { EngineSwitch } from "./engine-switch";
 import { HubHeaderExtras, useInHub } from "./hub-chrome";
 import { Feed } from "./feed";
+import { useDeletingIds } from "./delete-for-good";
 import { ReleaseNudge } from "./release-nudge";
 import { applyExample, draftFromGeneration, initialDraft, slot } from "./draft";
 import { PresetUrlCtx, StartRequestCtx, StudioProvider, usePresetUrl, useStudio, useStudioActions, type Draft, type StudioConfig } from "./studio-context";
@@ -506,7 +507,10 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
   const bridge = useComposerBridge();
   const [dragging, setDragging] = useState<false | "files" | "media">(false);
   const dragDepth = useRef(0);
-  const items = feed.data ?? EMPTY;
+  // Results deleted for good a moment ago (an account's, with Undo) stay out until they go or come back, even when the
+  // feed is fetched again meanwhile.
+  const deleting = useDeletingIds();
+  const items = useMemo(() => (deleting.size && feed.data ? feed.data.filter((g) => !deleting.has(g.id)) : (feed.data ?? EMPTY)), [feed.data, deleting]);
   // While the feed loads (and in the prerendered shell) the page shows the hero and the composer, never a blank area.
   const hasItems = items.length > 0;
   const offscreen = useOffscreenResults(feed.data);
@@ -552,9 +556,12 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
         setDragging(false);
       }}
       onDrop={(e) => {
+        // A tile inside the composer already took it (its own drop handler marked it handled): not attached twice.
+        const handled = e.defaultPrevented;
         e.preventDefault();
         dragDepth.current = 0;
         setDragging(false);
+        if (handled) return;
         // A result dragged from the feed: attached by its address, as a library pick is, when dropped on the composer
         // (let go anywhere else, it stays where it was).
         const media = readMediaDrag(e.dataTransfer, window.location.origin);

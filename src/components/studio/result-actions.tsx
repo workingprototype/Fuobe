@@ -198,8 +198,8 @@ export interface RunnerOptions {
   onReuse?: (g: Generation) => void;
   onCompare?: () => void;
   onDeleted?: () => void;
-  /** Run the same request again (the feed's Run again). */
-  onRunAgain?: (g: Generation) => void;
+  /** Run the same request again (the feed's Run again). False: not sent (pressed again at once). */
+  onRunAgain?: (g: Generation) => boolean | void;
 }
 
 // ---------------------------------------------------------------------------
@@ -274,8 +274,7 @@ export function useActionRunner(opts: RunnerOptions = {}) {
       case "copy-image":
         return void copyImageWithToast(o.url);
       case "run-again":
-        if (!opts.onRunAgain) return;
-        opts.onRunAgain(g);
+        if (!opts.onRunAgain || opts.onRunAgain(g) === false) return;
         return void toast("Running it again", { id: "run-again", duration: 1500 });
       case "copy-prompt":
         return void copyWithToast(g.prompt ?? "", "Prompt copied");
