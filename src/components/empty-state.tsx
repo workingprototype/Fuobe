@@ -39,8 +39,8 @@ export function PageState({
   );
 }
 
-/** Where to send someone from a dead link, based on the section they were in. */
-const SECTIONS: { prefix: string; href: string; label: string }[] = [
+/** Where to send someone from a dead link, based on the section they were in (the first that matches). */
+export const SECTIONS: { prefix: string; href: string; label: string }[] = [
   { prefix: "/apps", href: "/apps", label: "Browse apps" },
   { prefix: "/elements", href: "/elements", label: "All elements" },
   { prefix: "/motions", href: "/motions", label: "Camera motions" },
@@ -49,11 +49,21 @@ const SECTIONS: { prefix: string; href: string; label: string }[] = [
   { prefix: "/cinema", href: "/cinema", label: "Cinema projects" },
   { prefix: "/canvas", href: "/canvas", label: "Your canvases" },
   { prefix: "/chat/make", href: "/chat/make", label: "Back to Assist" },
+  { prefix: "/chat", href: "/chat", label: "Back to Chat" },
+  { prefix: "/layers", href: "/layers", label: "Back to Layers" },
+  { prefix: "/moodboards", href: "/moodboards", label: "Your moodboards" },
+  { prefix: "/kinetic", href: "/kinetic", label: "Back to Kinetic" },
+  { prefix: "/genjutsu", href: "/genjutsu", label: "Back to Genjutsu" },
 ];
+
+/** The section a path is in, for the way back from a dead link there. */
+export function sectionOf(pathname: string): (typeof SECTIONS)[number] | undefined {
+  return SECTIONS.find((x) => pathname === x.prefix || pathname.startsWith(`${x.prefix}/`));
+}
 
 function SectionLink() {
   const pathname = usePathname() ?? "";
-  const s = SECTIONS.find((x) => pathname === x.prefix || pathname.startsWith(`${x.prefix}/`));
+  const s = sectionOf(pathname);
   if (!s) return null;
   return (
     <Button asChild variant="outline">
