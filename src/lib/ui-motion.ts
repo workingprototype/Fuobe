@@ -310,12 +310,13 @@ export function fadesIn(img: HTMLImageElement): boolean {
 /**
  * Holds `img` hidden until it loads, then fades it in (CSS: img[data-fade]). An error shows the frame under it.
  * offScreenOnly: only when it is off screen now (asked of the browser's next intersection pass, never a layout read),
- * for a page's first screen, which shows as it loads.
+ * for a page's first screen, which shows as it loads. `may`: asked again at the moment it would start (false: it shows
+ * as it loads), as for server HTML React hasn't hydrated yet.
  */
-export function fadeInOnLoad(img: HTMLImageElement, { offScreenOnly = false }: { offScreenOnly?: boolean } = {}): void {
-  if (!fadesIn(img)) return;
+export function fadeInOnLoad(img: HTMLImageElement, { offScreenOnly = false, may }: { offScreenOnly?: boolean; may?: (img: HTMLImageElement) => boolean } = {}): void {
+  if (!fadesIn(img) || (may && !may(img))) return;
   if (offScreenOnly) {
-    firstSight(img, (where) => where !== "on" && fadeInOnLoad(img));
+    firstSight(img, (where) => where !== "on" && fadeInOnLoad(img, { may }));
     return;
   }
   const show = () => {

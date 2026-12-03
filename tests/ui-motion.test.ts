@@ -216,5 +216,11 @@ describe("motion helper", () => {
     // Marked once: a second pass leaves it alone.
     fadeInOnLoad(a);
     expect(a.dataset.fade).toBe("in");
+    // Not React's yet (server HTML still to hydrate): left as the server drew it.
+    const c = img();
+    fadeInOnLoad(c, { may: () => false });
+    expect(c.dataset.fade).toBeUndefined();
+    fadeInOnLoad(c, { may: () => true });
+    expect(c.dataset.fade).toBe("wait");
   });
 });

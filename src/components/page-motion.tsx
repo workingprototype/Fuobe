@@ -160,7 +160,7 @@ export function PageMotion() {
     const content = document.getElementById("content");
     if (!content || reducedMotion() || typeof MutationObserver === "undefined") return;
     // The first screen's own pictures load as they always did; the lazy ones off screen fade in when they arrive.
-    content.querySelectorAll<HTMLImageElement>('img[loading="lazy"]').forEach((img) => fadeInOnLoad(img, { offScreenOnly: true }));
+    content.querySelectorAll<HTMLImageElement>('img[loading="lazy"]').forEach((img) => fadeInOnLoad(img, { offScreenOnly: true, may: hydratedNode }));
     const mo = new MutationObserver((records) => {
       const p = pageIn.current;
       const swapped = new Set<Node>();
@@ -184,7 +184,7 @@ export function PageMotion() {
       for (const r of records) {
         for (const n of r.addedNodes) {
           const hydrated = hydratedNode(n);
-          if (hydrated) eachImage(n, (img) => fadeInOnLoad(img, { offScreenOnly: !!p }));
+          eachImage(n, (img) => fadeInOnLoad(img, { offScreenOnly: !!p, may: hydratedNode }));
           if (n instanceof Element && (n.matches("[data-reveal]") || n.querySelector("[data-reveal]"))) scanReveals();
           if (p || !swapped.has(r.target) || !(n instanceof HTMLElement) || isSkeleton(n)) continue;
           if (n.closest(OWN_MOTION) || n.querySelector(OWN_MOTION)) continue;
