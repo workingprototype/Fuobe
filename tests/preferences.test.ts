@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { THEME_COLORS, themeColorFor } from "@/lib/theme-color";
+import { setThemeColor, THEME_COLORS, themeColorFor } from "@/lib/theme-color";
 
 const { THEME_CHOICES, themeChoice } = await import("@/components/preferences-section");
 const { SETTINGS_JUMPS } = await import("@/components/settings-form");
@@ -25,6 +25,21 @@ describe("theme", () => {
     expect(themeColorFor(undefined)).toBeUndefined();
     // The same colours the page starts with, before the theme is known.
     expect(read("src/app/layout.tsx")).toContain("THEME_COLORS.dark");
+  });
+
+  it("sets the bar's colour again when a page change puts the device's colours back in the head", () => {
+    const metas = [{ content: THEME_COLORS.light }, { content: THEME_COLORS.dark }];
+    const head = { querySelectorAll: () => metas } as unknown as ParentNode;
+    expect(setThemeColor(head, THEME_COLORS.dark)).toBe(1);
+    expect(metas.map((m) => m.content)).toEqual([THEME_COLORS.dark, THEME_COLORS.dark]);
+    // Nothing to change: nothing written, so watching the head settles.
+    expect(setThemeColor(head, THEME_COLORS.dark)).toBe(0);
+    // New tags after a page change get the chosen colour too.
+    metas.push({ content: THEME_COLORS.light });
+    expect(setThemeColor(head, THEME_COLORS.dark)).toBe(1);
+    const sync = read("src/components/theme-color-sync.tsx");
+    expect(sync).toMatch(/new MutationObserver\(sync\)/);
+    expect(sync).toMatch(/observe\(document\.head, \{ childList: true, subtree: true/);
   });
 });
 
