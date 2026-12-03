@@ -16,11 +16,12 @@ import { ExampleRow } from "@/components/studio/example-row";
 import { LibraryGrid } from "@/components/studio/media-slot";
 import { PageShell } from "@/components/page-shell";
 import { SelfHostNote } from "@/components/self-host-note";
+import { useQueryClient } from "@tanstack/react-query";
 import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { uploadFile, useHydrated, useIsOwner, useLikelyVisitor, useViewer } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import type { LayerProject } from "@/lib/layers";
-import type { ExampleRowData } from "@/lib/examples/types";
+import { EXAMPLES_HEADING, type ExampleRowData } from "@/lib/examples/types";
 import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
@@ -233,8 +234,11 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
 
   // A deleted project leaves the list at once; the delete is sent once its Undo has passed (or the page is left).
   const refetchProjects = projects.refetch;
+  const qc = useQueryClient();
   const sendDelete = useCallback(
     (ids: string[], { leaving }: { leaving: boolean }) => {
+      // Sent while leaving (the tab hidden, say): out of the list for good, so coming back doesn't show it again.
+      if (leaving) qc.setQueryData<LayerProject[]>(["layers"], (old) => old?.filter((p) => !ids.includes(p.id)));
       for (const id of ids) {
         if (leaving) void fetch(`/api/layers/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
         else
@@ -244,9 +248,11 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
           });
       }
     },
-    [remove, refetchProjects],
+    [remove, refetchProjects, qc],
   );
+  // One wait list for the page: a delete still waiting stays out of the list after going elsewhere and back.
   const del = useDeleteWithUndo(sendDelete, {
+    key: "layers",
     toastId: "layers-delete",
     pendingText: (n) => (n === 1 ? "Project deleted" : `${n} projects deleted`),
     keptText: (n) => (n === 1 ? "Project kept" : `Kept all ${n}`),
@@ -330,8 +336,9 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
               {examples && (
                 <>
                   {" "}
+                  {/* Its own examples show what it makes; the row borrowed from other pages is named as it is. */}
                   <a href="#layers-examples" className="font-medium text-foreground underline underline-offset-4">
-                    See what it makes
+                    {examples.heading === EXAMPLES_HEADING ? "See what it makes" : examples.heading}
                   </a>{" "}
                   below.
                 </>

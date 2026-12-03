@@ -13,6 +13,7 @@ import { LearnMore } from "@/components/ui/learn-more";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { PageShell } from "@/components/page-shell";
+import { useQueryClient } from "@tanstack/react-query";
 import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { CoverArt, CoverImg, useCoverPlayback } from "@/components/template-cover";
 import { useEngine, useHydrated, useIsAccount, useIsOwner, useLikelyVisitor, useModelAccess } from "@/lib/api";
@@ -196,8 +197,11 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
 
   // A deleted board leaves the list at once; the delete is sent once its Undo has passed (or the page is left).
   const refetchMine = canvases.refetch;
+  const qc = useQueryClient();
   const sendDelete = useCallback(
     (ids: string[], { leaving }: { leaving: boolean }) => {
+      // Sent while leaving (the tab hidden, say): out of the list for good, so coming back doesn't show it again.
+      if (leaving) qc.setQueryData<CanvasSummary[]>(["canvases"], (old) => old?.filter((c) => !ids.includes(c.id)));
       for (const id of ids) {
         if (leaving) void fetch(`/api/canvases/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
         else
@@ -207,9 +211,11 @@ function ListInner({ templates, intro }: { templates: TemplateCardData[]; intro?
           });
       }
     },
-    [remove, refetchMine],
+    [remove, refetchMine, qc],
   );
+  // One wait list for the page: a delete still waiting stays out of the list after going elsewhere and back.
   const del = useDeleteWithUndo(sendDelete, {
+    key: "canvases",
     toastId: "canvas-delete",
     pendingText: (n) => (n === 1 ? "Canvas deleted" : `${n} canvases deleted`),
     keptText: (n) => (n === 1 ? "Canvas kept" : `Kept all ${n}`),
