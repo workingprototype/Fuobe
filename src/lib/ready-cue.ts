@@ -65,6 +65,17 @@ function audioContext(): AudioContext | null {
 }
 
 /**
+ * Whether this tab can likely sound the chime now: its audio already runs, or the page has had a tap or key press (so
+ * the browser lets it start). A tab that can't leaves the chime to one that can.
+ */
+export function chimeCanPlay(): boolean {
+  if (typeof window === "undefined") return false;
+  if (ctx?.state === "running") return true;
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
+  return !!Ctor && !!(navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive;
+}
+
+/**
  * Play the chime. Resolves true once it is playing, false where the browser holds sound back (no tap on the page yet)
  * or has no WebAudio. Never throws.
  */

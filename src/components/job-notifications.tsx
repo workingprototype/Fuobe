@@ -26,7 +26,7 @@ import {
 } from "@/lib/job-watch";
 import { clearFaviconDot, showFaviconDot } from "@/lib/favicon-dot";
 import { notificationPermission, notificationsEnabled, useNotificationPrefs } from "@/lib/notification-prefs";
-import { claimCue, playChime, primeChimeOnGesture, readyCueOn, touchDevice, useReadyCue, vibrateReady } from "@/lib/ready-cue";
+import { chimeCanPlay, claimCue, playChime, primeChimeOnGesture, readyCueOn, touchDevice, useReadyCue, vibrateReady } from "@/lib/ready-cue";
 import { failedRunHref, studioHrefFor } from "@/lib/run-trouble";
 
 /**
@@ -180,8 +180,10 @@ export function JobNotifications() {
     const leader = leadsStream();
     const otherVisible = !visible && leader ? await anotherTabVisible() : false;
     const c = readyCue({ enabled: readyCueOn(), outcome: job.outcome, visible, leader, otherVisible, touch: touchDevice() });
-    if (!(c.sound || c.vibrate) || !claimCue(job.key)) return;
-    if (c.sound) void playChime();
+    // Only a tab that can sound it claims the chime, so a tab with no tap yet doesn't silence one that could.
+    const sound = c.sound && chimeCanPlay();
+    if (!(sound || c.vibrate) || !claimCue(job.key)) return;
+    if (sound) void playChime();
     if (c.vibrate) vibrateReady();
   }, []);
 
