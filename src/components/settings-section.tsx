@@ -1,6 +1,7 @@
 "use client";
 
 import { Link2 } from "lucide-react";
+import { useState } from "react";
 import { Disclosure } from "@/components/ui/disclosure";
 import { LearnMore } from "@/components/ui/learn-more";
 import { sectionStartsOpen, type SectionSummary } from "@/lib/settings-summary";
@@ -30,6 +31,11 @@ export function SettingsSection({
   summary?: SectionSummary;
   children: React.ReactNode;
 }) {
+  // Opens by itself while it needs setting up, and never closes by itself: a save that sets it up, or a status that
+  // comes back, leaves it open until the person closes it.
+  const wantsOpen = sectionStartsOpen(id, summary);
+  const [wasOpen, setWasOpen] = useState(wantsOpen);
+  if (wantsOpen && !wasOpen) setWasOpen(true);
   return (
     <section id={id} aria-label={title} className="group/section scroll-mt-28 border-b py-3 last:border-b-0 md:scroll-mt-20">
       <Disclosure
@@ -38,7 +44,7 @@ export function SettingsSection({
         heading={2}
         label={title}
         contents={summary?.text}
-        defaultOpen={sectionStartsOpen(id, summary)}
+        defaultOpen={wantsOpen || wasOpen}
         triggerClassName="py-2"
         contentClassName="grid grid-cols-[minmax(0,1fr)] gap-6 pt-2 pb-5 md:grid-cols-[260px_minmax(0,1fr)]"
       >
