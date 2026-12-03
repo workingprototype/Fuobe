@@ -14,6 +14,7 @@ import { IntentLink } from "@/components/intent-link";
 import { useFadeEdges } from "@/components/use-fade-edges";
 import { MediaThumb } from "@/components/studio/result-media";
 import { RunAura, RunRing } from "@/components/studio/run-visuals";
+import { useDeletingIds } from "@/components/studio/delete-for-good";
 import { pendingWords } from "@/lib/pending-words";
 import { runStage, STAGE_WORDS } from "@/lib/run-stage";
 import { CONNECT_GPU_EVENT, signInHref, useEngine, useGenerations, useHydrated, useIsOwner, useStatus } from "@/lib/api";
@@ -207,8 +208,11 @@ export function HomeView({
   const chipRow = useFadeEdges<HTMLDivElement>();
   const [engine, setEngine, engineMode] = useEngine();
   const recent = useGenerations({ limit: 6 });
+  // Results whose Delete for good is waiting with Undo stay out, as in the Library.
+  const deleting = useDeletingIds();
+  const recentItems = deleting.size && recent.data ? recent.data.filter((g) => !deleting.has(g.id)) : recent.data;
   // How many (up to 6): a phone's grid holds 3 a row, so 1 to 3 results are one row of skeletons, 4 to 6 two.
-  useHadItems("home-recent", recent.data?.length, 6);
+  useHadItems("home-recent", recentItems?.length, 6);
   // The page may hydrate after the top bar already fetched the status: render the server's (status-less) view
   // until hydrated, as useEngineMode does.
   const hydrated = useHydrated();
@@ -542,9 +546,9 @@ export function HomeView({
         </div>
       )}
 
-      {recent.data?.length ? (
+      {recentItems?.length ? (
         <Row title="Recent" href="/library" className="mt-12 sm:mt-16">
-          <RecentStrip items={recent.data.slice(0, 6)} />
+          <RecentStrip items={recentItems.slice(0, 6)} />
         </Row>
       ) : (
         // Loading, in a browser that saw results here last time: the row keeps its place from the first paint, so the rows below don't move down when it arrives.
