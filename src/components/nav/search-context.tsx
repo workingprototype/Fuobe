@@ -88,9 +88,12 @@ export function slashOpens(e: KeyLike, doc: DocLike = pageDoc()): boolean {
   return quietKey(e, "/", doc);
 }
 
-/** "?" (Shift+/) opens the keyboard shortcuts on the same terms as "/". */
+/**
+ * "?" (Shift+/) opens the keyboard shortcuts on the same terms as "/", except on a page that shows its own list for it
+ * (marked data-own-shortcuts: Live edit), so only one opens.
+ */
 export function questionOpens(e: KeyLike, doc: DocLike = pageDoc()): boolean {
-  return quietKey(e, "?", doc);
+  return quietKey(e, "?", doc) && !doc?.querySelector("[data-own-shortcuts]");
 }
 
 export function SearchPaletteProvider({ children }: { children: React.ReactNode }) {

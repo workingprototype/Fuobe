@@ -28,6 +28,15 @@ describe("the ? key", () => {
     expect(questionOpens(key("?", { isComposing: true }), noDialog)).toBe(false);
     expect(questionOpens(key("?"), dialogOpen)).toBe(false);
   });
+
+  it("leaves the key to a page that shows its own shortcuts (Live edit), so only one list opens", () => {
+    const ownList = { querySelector: (sel: string) => (sel === "[data-own-shortcuts]" ? ({} as Element) : null) };
+    expect(questionOpens(key("?", { shiftKey: true }), ownList)).toBe(false);
+    expect(slashOpens(key("/"), ownList)).toBe(true);
+    const live = fs.readFileSync(path.join(__dirname, "..", "src/components/live/live-editor.tsx"), "utf8");
+    expect(live).toMatch(/data-live-editor\s+data-own-shortcuts/);
+    expect(live).toContain('k === "?"');
+  });
 });
 
 describe("key labels", () => {
