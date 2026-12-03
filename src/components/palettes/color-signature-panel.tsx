@@ -35,6 +35,20 @@ type View = "list" | "create" | "images" | "manual";
 
 /** Palette deletes waiting for their Undo, one list for every open panel. */
 const PALETTE_DELETES = "palettes";
+/** Each waiting delete's Undo token, by palette id (kept while a panel closes and opens again). */
+const PALETTE_TOKENS = new Map<string, number>();
+
+/** A palette that is being deleted, in its place in the list, with Undo. */
+function DeletingSlot({ name, onUndo }: { name: string; onUndo: () => void }) {
+  return (
+    <div className="flex aspect-video min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-2 text-center" role="status">
+      <p className="w-full truncate text-[12px] text-muted-foreground">Deleting “{name}”</p>
+      <Button size="sm" variant="outline" className="h-7 pointer-coarse:h-9" onClick={onUndo} aria-label={`Undo deleting ${name}`}>
+        Undo
+      </Button>
+    </div>
+  );
+}
 
 /** Upload & Create: review the photos, extract their colours (in a worker), name the palette, save. */
 function FromImages({ files, setFiles, onSaved }: { files: File[]; setFiles: (f: File[]) => void; onSaved: (p: Palette) => void }) {
@@ -150,6 +164,7 @@ export function ColorSignaturePanel({
   const del = useDeleteWithUndo(
     (ids, { leaving }) => {
       unpicked.current = null;
+      ids.forEach((id) => PALETTE_TOKENS.delete(id));
       for (const id of ids)
         void deletePalette(id, leaving)
           .catch((e) => !leaving && toastError(e))
@@ -158,19 +173,28 @@ export function ColorSignaturePanel({
     {
       key: PALETTE_DELETES,
       pendingText: (n) => (n === 1 ? "Deleting the palette" : `Deleting ${n} palettes`),
-      restore: (ids) => {
-        const p = unpicked.current;
-        unpicked.current = null;
-        if (p && ids.includes(p.id)) onPick(p);
-      },
+      restore: (ids) => keep(ids),
     },
   );
+  const keep = (ids: string[]) => {
+    const p = unpicked.current;
+    unpicked.current = null;
+    if (p && ids.includes(p.id)) onPick(p);
+  };
+  // Undo in the list itself: a phone's panel is a sheet that covers the toast's button.
+  const undoOne = (id: string) => {
+    const token = PALETTE_TOKENS.get(id);
+    if (token === undefined || !del.undo(token)) return;
+    PALETTE_TOKENS.delete(id);
+    keep([id]);
+    toast("Kept", { id: PALETTE_DELETES });
+  };
   const removePalette = (p: Palette) => {
     if (value?.id === p.id) {
       unpicked.current = value;
       onPick(undefined);
     }
-    del.remove([p.id]);
+    PALETTE_TOKENS.set(p.id, del.remove([p.id]));
   };
   // A guest or a free account: the Cinema palettes only (saving one of its own is refused).
   const visitor = useIsVisitor();
@@ -180,7 +204,7 @@ export function ColorSignaturePanel({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [compact, setCompact] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const mine = items?.filter((p) => p.source !== "builtin" && !del.waiting.has(p.id)) ?? [];
+  const mine = items?.filter((p) => p.source !== "builtin") ?? [];
   const builtins = items?.filter((p) => p.source === "builtin") ?? [];
 
   const back = () => (view === "images" && files.length ? setConfirmLeave(true) : setView(view === "list" ? "list" : view === "create" ? "list" : "create"));
@@ -252,15 +276,19 @@ export function ColorSignaturePanel({
                 </div>
               ) : mine.length ? (
                 <div className="grid grid-cols-2 gap-2">
-                  {mine.map((p) => (
-                    <PaletteCard
-                      key={p.id}
-                      palette={p}
-                      selected={value?.id === p.id}
-                      onSelect={() => onPick(value?.id === p.id ? undefined : toPalettePick(p, value?.lock))}
-                      onDelete={() => removePalette(p)}
-                    />
-                  ))}
+                  {mine.map((p) =>
+                    del.waiting.has(p.id) ? (
+                      <DeletingSlot key={p.id} name={p.name} onUndo={() => undoOne(p.id)} />
+                    ) : (
+                      <PaletteCard
+                        key={p.id}
+                        palette={p}
+                        selected={value?.id === p.id}
+                        onSelect={() => onPick(value?.id === p.id ? undefined : toPalettePick(p, value?.lock))}
+                        onDelete={() => removePalette(p)}
+                      />
+                    ),
+                  )}
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed p-4 text-center">
