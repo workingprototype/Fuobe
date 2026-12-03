@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +38,7 @@ const running = (g: Generation) => g.status === "queued" || g.status === "runnin
 /** One wait list for the whole page (and the toast it shows). */
 const KEY = "delete-for-good";
 const deleteUrl = (id: string) => `/api/generations/${encodeURIComponent(id)}?forever=1`;
+const sentText = (n: number) => (n === 1 ? "Deleted for good" : `Deleted ${n} for good`);
 
 /** The results waiting to be deleted for good: lists leave them out until they go (or come back with Undo). */
 export function useDeletingIds(): ReadonlySet<string> {
@@ -55,11 +55,11 @@ export function DeleteForGoodHost() {
   }, []);
   const del = useDeleteWithUndo(
     (ids, { leaving }) => {
-      // Leaving the page (closing the tab, reloading, going to another site): every delete at once, kept alive past the
-      // page (a loop of awaits would stop with it).
-      if (leaving) ids.forEach((id) => void fetch(deleteUrl(id), { method: "DELETE", keepalive: true }).catch(() => {}));
+      // Leaving the page (closing the tab, reloading, going to another site) or signing out: every delete at once, kept
+      // alive past the page (a loop of awaits would stop with it).
+      if (leaving) return Promise.all(ids.map((id) => fetch(deleteUrl(id), { method: "DELETE", keepalive: true }).catch(() => {})));
       // Otherwise through the page's own actions (their refusal is said, the lists refresh).
-      else void actions.deleteOwn(ids.map((id) => ({ id }) as Generation)).then((done) => done && toast(done === 1 ? "Deleted for good" : `Deleted ${done} for good`, { id: KEY }));
+      return actions.deleteOwn(ids.map((id) => ({ id }) as Generation)).then((done) => done && del.say(sentText(done)));
     },
     {
       key: KEY,
@@ -67,6 +67,8 @@ export function DeleteForGoodHost() {
       restore: () => actions.refresh(),
       pendingText: (n) => (n === 1 ? "Deleting for good" : `Deleting ${n} for good`),
       keptText: (n) => (n === 1 ? "Kept" : `Kept all ${n}`),
+      sentText,
+      goneText: (n) => (n === 1 ? "Already deleted for good" : `Already deleted ${n} for good`),
     },
   );
   const n = ask?.gs.length ?? 0;

@@ -23,6 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import { ADMIN_TOKENS_KEY, AdminTokens, fetchAdminTokens, isExpired } from "@/components/admin-tokens";
 import { announceAuthChange, rememberViewer } from "@/lib/api";
 import { copyWithToast } from "@/lib/clipboard";
+import { sendDeletesBeforeSignOut } from "@/lib/delete-later";
 import { timeAgo } from "@/lib/format";
 import { responseError, toastError } from "@/lib/refusals";
 
@@ -387,6 +388,7 @@ export function SecuritySettings() {
             variant="ghost"
             className="-my-1 h-7"
             onClick={async () => {
+              await sendDeletesBeforeSignOut();
               await fetch("/api/auth/logout", { method: "POST" });
               // This browser's other tabs stop going on as the owner, and the next page starts as a guest's.
               rememberViewer("guest");

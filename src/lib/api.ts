@@ -27,6 +27,7 @@ import {
   type Pages,
   type StreamEvent,
 } from "./generation-stream";
+import { sendDeletesBeforeSignOut } from "./delete-later";
 import { fetchWithin, READ_LIMIT_MS } from "./fetch-within";
 import { cursorAfter, filterToSearch, type AssetUse, type FeedFilter, type Folder } from "./library";
 import { isLimitKind, limitNext, limitWordsAt } from "./limit-words";
@@ -1610,10 +1611,12 @@ export function takeNotice(): Notice | null {
 }
 
 /**
- * Signing out: the server forgets the session, the other tabs hear of it, and the page starts again signed out, on an
- * address with no tool input in it, so the next visitor never sees the account's file.
+ * Signing out: deletes still waiting with Undo are sent first (they need the session), then the server forgets the
+ * session, the other tabs hear of it, and the page starts again signed out, on an address with no tool input in it, so
+ * the next visitor never sees the account's file.
  */
 export async function signOut(): Promise<void> {
+  await sendDeletesBeforeSignOut();
   await fetch("/api/auth/logout", { method: "POST" });
   rememberViewer("guest");
   announceAuthChange();
