@@ -435,3 +435,8 @@ export function relightExtraOf(extra: unknown): RelightExtra | null {
     ...(o.typed === true && { typed: true }),
   };
 }
+
+/** Relight's Advanced (Glow, Prompt): how many differ from their defaults (Glow follows whether a result shows). */
+export function relightAdvancedChanged(o: { glowAsked: boolean | null; glowDefault: boolean; override: string | null }): number {
+  return [o.glowAsked !== null && o.glowAsked !== o.glowDefault, !!o.override?.trim()].filter(Boolean).length;
+}

@@ -13,6 +13,7 @@ import { openConnect } from "@/components/gpu/open-connect";
 import { Feed } from "@/components/studio/feed";
 import type { SlotValue } from "@/components/studio/media-slot";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -47,6 +48,7 @@ import {
   lookFromLegacy,
   moveLight,
   promptFor,
+  relightAdvancedChanged,
   relightExtraOf,
   resultKey,
   seedFor,
@@ -158,7 +160,8 @@ export function RelightTool({ app }: { app?: { name: string; description: string
   const [photo, setPhoto] = useState<Photo>(() => demoPhoto(DEFAULT_DEMO));
   const [loaded, setLoaded] = useState<{ url: string; pic: HTMLImageElement } | null>(null);
   const [lights, setLights] = useState<Light[]>(() => lightsOfLook(getLook(DEFAULT_DEMO.look)!));
-  const [selected, setSelected] = useState<string | null>("l1");
+  // No light is selected at start: tapping one opens its own chips.
+  const [selected, setSelected] = useState<string | null>(null);
   const [intensity, setIntensity] = useState<number>(RELIGHT_SETTINGS.intensity);
   const [blend, setBlend] = useState<BlendMode>(RELIGHT_SETTINGS.blend);
   const [glowAsked, setGlowAsked] = useState<boolean | null>(null);
@@ -357,7 +360,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
           const ls = ex?.lights ?? (old ? lightsOfLook(old) : null);
           if (ls?.length) {
             setLights(ls);
-            setSelected(ls[0].id);
+            setSelected(null);
           }
           if (ex?.typed && prev.request.prompt) setOverride(prev.request.prompt);
           if (ex && photoKey) setAdopted({ key: photoKey, seed: ex.seed });
@@ -392,7 +395,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
   const removeLight = (id: string) => {
     const next = lights.filter((l) => l.id !== id);
     changeLights(next);
-    setSelected(next[0]?.id ?? null);
+    setSelected(null);
   };
   const addAt = (x: number, y: number) => {
     // An empty spot gets a new light (a tap on a light selects it: the stage handles that). With three placed, the
@@ -422,7 +425,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
     if (!lk) return;
     const ls = lightsOfLook(lk);
     changeLights(ls);
-    setSelected(ls[0]?.id ?? null);
+    setSelected(null);
     setOverride(null);
   };
 
@@ -468,7 +471,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
   const addDefaultFor = () => {
     const ls = lightsOfLook(getLook("golden-hour")!);
     setLights(ls);
-    setSelected(ls[0].id);
+    setSelected(null);
   };
 
   /** The stored file a run reads: uploads the photo first when it isn't stored yet. */
@@ -772,14 +775,6 @@ export function RelightTool({ app }: { app?: { name: string; description: string
                 <Slider aria-label="Intensity" aria-valuetext={`${Math.round(intensity * 100)} %`} min={0} max={100} step={1} value={[Math.round(intensity * 100)]} onValueChange={([v]) => setIntensity(v / 100)} />
               )}
               {showIntensityHint && <p className="text-[12px] text-muted-foreground">Intensity mixes your original with the new light. It changes instantly.</p>}
-              <div className="flex min-h-11 items-center gap-2">
-                <Switch id={glowId} checked={glow} onCheckedChange={setGlowAsked} />
-                <label htmlFor={glowId} className="text-[13px]">
-                  Glow
-                  {/* A marker for where each light sits: the saved picture never has it (renderFull). */}
-                  <span className="block text-[12px] text-muted-foreground">On screen only: shows where each light sits</span>
-                </label>
-              </div>
               {owner && (
                 <Chips
                   label="Blend"
@@ -794,25 +789,39 @@ export function RelightTool({ app }: { app?: { name: string; description: string
             </div>
           </Panel>
 
-          <details className="group rounded-2xl border bg-background p-3 shadow-soft sm:p-4">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[13px] font-semibold sm:min-h-0">
-              <label htmlFor={promptId} className="cursor-pointer">
-                Prompt
-              </label>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{override?.trim() ? "edited" : "auto"}</span>
-            </summary>
-            <Textarea
-              id={promptId}
-              className="mt-3 min-h-28 text-[13px]"
-              value={override ?? promptFor(lights, null, RELIGHT_SETTINGS.softness)}
-              onChange={(e) => setOverride(e.target.value)}
-            />
-            {override !== null && (
-              <Button variant="ghost" size="sm" className="mt-2 rounded-full" onClick={() => setOverride(null)}>
-                <Wand2 className="size-3.5" /> Back to auto
-              </Button>
-            )}
-          </details>
+          <section className="rounded-2xl border bg-background px-3 py-2 shadow-soft sm:px-4">
+            <Disclosure
+              id="relight.advanced"
+              label="Advanced"
+              contents={["Glow", "Prompt"]}
+              changed={relightAdvancedChanged({ glowAsked, glowDefault: !showing, override })}
+              triggerClassName="text-[13px] font-semibold text-foreground"
+              contentClassName="space-y-4 pt-2 pb-2"
+            >
+              <div className="flex min-h-11 items-center gap-2">
+                <Switch id={glowId} checked={glow} onCheckedChange={setGlowAsked} />
+                <label htmlFor={glowId} className="text-[13px]">
+                  Glow
+                  {/* A marker for where each light sits: the saved picture never has it (renderFull). */}
+                  <span className="block text-[12px] text-muted-foreground">On screen only: shows where each light sits</span>
+                </label>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <label htmlFor={promptId} className="text-[13px] font-medium">
+                    Prompt
+                  </label>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{override?.trim() ? "edited" : "auto"}</span>
+                </div>
+                <Textarea id={promptId} className="min-h-28 text-[13px]" value={override ?? promptFor(lights, null, RELIGHT_SETTINGS.softness)} onChange={(e) => setOverride(e.target.value)} />
+                {override !== null && (
+                  <Button variant="ghost" size="sm" className="rounded-full pointer-coarse:h-11" onClick={() => setOverride(null)}>
+                    <Wand2 className="size-3.5" /> Back to auto
+                  </Button>
+                )}
+              </div>
+            </Disclosure>
+          </section>
 
           <div className="space-y-2">
             <div className="flex justify-center">

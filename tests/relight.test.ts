@@ -34,6 +34,7 @@ import {
   MAX_LIGHTS,
   moveLight,
   promptFor,
+  relightAdvancedChanged,
   relightExtraOf,
   relightPrompt,
   resultKey,
@@ -750,6 +751,38 @@ describe("the panel", () => {
     expect(candle).not.toContain("bg-foreground text-background\">Custom");
     expect(panel).toContain("h-11");
     expect(panel).not.toMatch(/Viggle|Qwen|LoRA|seed|steps/i);
+  });
+
+  it("with no light selected shows only the lights, and names what a tap on one opens", () => {
+    const panel = renderToStaticMarkup(
+      createElement(LightPanel, { lights: lightsOfLook(getLook("neon-night")!), selected: null, onSelect: () => {}, onChange: () => {}, onRemove: () => {}, onAdd: () => {}, fine: true }),
+    );
+    expect(panel).toContain("Light 1");
+    expect(panel).toContain("Add light");
+    expect(panel).toContain("Tap a light to change its colour, side, height, distance, softness and strength.");
+    for (const label of ["aria-label=\"Colour\"", "aria-label=\"Side\"", "Remove light", "Behind the subject"]) expect(panel).not.toContain(label);
+  });
+});
+
+describe("Advanced (Glow, Prompt)", () => {
+  it("counts what differs from its default", () => {
+    expect(relightAdvancedChanged({ glowAsked: null, glowDefault: true, override: null })).toBe(0);
+    // Glow follows whether a result shows: asked the same as that is no change.
+    expect(relightAdvancedChanged({ glowAsked: true, glowDefault: true, override: null })).toBe(0);
+    expect(relightAdvancedChanged({ glowAsked: false, glowDefault: true, override: null })).toBe(1);
+    expect(relightAdvancedChanged({ glowAsked: true, glowDefault: false, override: null })).toBe(1);
+    // Typed words count; an emptied box writes from the lights again.
+    expect(relightAdvancedChanged({ glowAsked: null, glowDefault: false, override: "warm rim light" })).toBe(1);
+    expect(relightAdvancedChanged({ glowAsked: null, glowDefault: false, override: "  " })).toBe(0);
+    expect(relightAdvancedChanged({ glowAsked: true, glowDefault: false, override: "warm" })).toBe(2);
+  });
+
+  it("the tool puts Glow and Prompt under one remembered Advanced, and starts with no light selected", () => {
+    const tool = fs.readFileSync(path.join(ROOT, "src/components/relight/relight-tool.tsx"), "utf8");
+    expect(tool).toContain('id="relight.advanced"');
+    expect(tool).toContain('contents={["Glow", "Prompt"]}');
+    expect(tool).toContain("useState<string | null>(null)");
+    expect(tool).not.toContain("<details");
   });
 });
 

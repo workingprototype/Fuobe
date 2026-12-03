@@ -98,7 +98,7 @@ const rank = (id: LookId) => {
   return i < 0 ? 10 + LOOKS.findIndex((l) => l.id === id) : i;
 };
 
-/** The selected light's chips (and, on a desktop, its strength slider). */
+/** The lights; a tapped light opens its own chips (and, on a desktop, its strength slider), a second tap closes them. */
 export function LightPanel({
   lights,
   selected,
@@ -110,7 +110,7 @@ export function LightPanel({
 }: {
   lights: Light[];
   selected: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string | null) => void;
   onChange: (l: Light) => void;
   onRemove: (id: string) => void;
   onAdd: () => void;
@@ -127,7 +127,7 @@ export function LightPanel({
           <button
             key={x.id}
             type="button"
-            onClick={() => onSelect(x.id)}
+            onClick={() => onSelect(x.id === selected ? null : x.id)}
             aria-pressed={x.id === selected}
             className={cn(
               "inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9",
@@ -144,7 +144,7 @@ export function LightPanel({
         {full && <span className="text-[12px] text-muted-foreground">Up to 3 lights</span>}
       </div>
       {!l ? (
-        <p className="text-[13px] text-muted-foreground">{lights.length ? "Pick a light to change it." : "Tap the photo to place a light, or add one."}</p>
+        <p className="text-[13px] text-muted-foreground">{lights.length ? "Tap a light to change its colour, side, height, distance, softness and strength." : "Tap the photo to place a light, or add one."}</p>
       ) : (
         <div className="space-y-3">
           <Field label="Colour">
