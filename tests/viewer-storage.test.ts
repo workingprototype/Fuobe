@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimStorage, clearPersonStorage, keepsHistory, STORAGE_VIEWER_KEY, viewerStamp } from "@/lib/viewer-storage";
+import { claimStorage, clearPersonStorage, keepsHistory, keptFor, STORAGE_VIEWER_KEY, viewerStamp } from "@/lib/viewer-storage";
 import { promptHistoryKey } from "@/lib/studio-memory";
 
 // What a studio keeps in this browser is the person's own: gone when they sign out or someone else is found using it.
@@ -66,5 +66,34 @@ describe("clearing", () => {
     expect(s.local.getItem("fuobe.promptHistory.owner.image")).toBeNull();
     expect(s.session.getItem("fuobe:draft:/image")).toBeNull();
     expect(s.local.getItem(STORAGE_VIEWER_KEY)).toBe("account:x");
+  });
+
+  it("lets a guest's words and choices go on with whoever signs in", () => {
+    const s = kept();
+    claimStorage("guest", s);
+    expect(claimStorage("account:x", s)).toBe(false);
+    expect(s.session.getItem("fuobe:draft:/image")).toBe("words");
+    expect(s.local.getItem("fuobe.studioMemory.video")).toBe("{}");
+    expect(keptFor("guest", "owner")).toBe(true);
+    expect(keptFor("account:x", "guest")).toBe(false);
+  });
+
+  it("forgets a tab's words kept for someone else, though the browser already says whose it is now", () => {
+    // Account x signed out in another tab: the browser says guest, this tab still holds x's words.
+    const s = { local: store({ [STORAGE_VIEWER_KEY]: "guest" }), session: store({ [STORAGE_VIEWER_KEY]: "account:x", "fuobe:draft:/image": "words" }) };
+    expect(claimStorage("guest", s)).toBe(true);
+    expect(s.session.getItem("fuobe:draft:/image")).toBeNull();
+    expect(s.session.getItem(STORAGE_VIEWER_KEY)).toBe("guest");
+    // Another account signed in elsewhere.
+    const t = { local: store({ [STORAGE_VIEWER_KEY]: "account:y" }), session: store({ [STORAGE_VIEWER_KEY]: "account:x", "fuobe:draft-files:/image|image": "{}" }) };
+    expect(claimStorage("account:y", t)).toBe(true);
+    expect(t.session.getItem("fuobe:draft-files:/image|image")).toBeNull();
+    // A tab that never said whose its words are, in a browser that does.
+    const u = { local: store({ [STORAGE_VIEWER_KEY]: "account:y" }), session: store({ "fuobe:draft:/image": "words" }) };
+    expect(claimStorage("account:y", u)).toBe(true);
+    // The same person in the same tab keeps them.
+    const v = { local: store({ [STORAGE_VIEWER_KEY]: "account:y" }), session: store({ [STORAGE_VIEWER_KEY]: "account:y", "fuobe:draft:/image": "words" }) };
+    expect(claimStorage("account:y", v)).toBe(false);
+    expect(v.session.getItem("fuobe:draft:/image")).toBe("words");
   });
 });

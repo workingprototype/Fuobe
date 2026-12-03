@@ -181,7 +181,7 @@ import { ShotsEditor } from "./shots-editor";
 import { LyricsEditor } from "./lyrics-editor";
 import { SketchTools } from "./sketch-tools";
 import { RECENT_MODELS, useStoredList } from "./stored-list";
-import { claimStorage, keepsHistory, viewerStamp } from "@/lib/viewer-storage";
+import { claimStorage, keepsHistory, keptFor, viewerStamp } from "@/lib/viewer-storage";
 import { RecentPrompts } from "./recent-prompts";
 import { usePresetUrl, useStartRequest, useStudio, type Draft } from "./studio-context";
 import { useEdgeFade } from "./use-edge-fade";
@@ -196,6 +196,19 @@ import { placeholdersOn } from "@/lib/demo-mode";
 import { FILM_LOOK_PARAM, takesFilmLooks } from "@/lib/film-looks";
 
 const EMPTY: StudioElement[] = [];
+
+/** The draft without what the person typed or attached (someone else now uses this tab). */
+const withoutOwnWork = (d: Draft): Partial<Draft> => ({
+  prompt: "",
+  negativePrompt: "",
+  slots: {},
+  refs: [],
+  ...(d.refClips && { refClips: [] }),
+  ...(d.refAudios && { refAudios: [] }),
+  ...(d.frames && { frames: [] }),
+  ...(d.lyrics !== undefined && { lyrics: "" }),
+  song: undefined,
+});
 
 /** The motion / effect picker (and its preset icons) is its own chunk: only video studios load it. */
 const PresetChips = dynamic(() => import("./preset-chips"), {
@@ -421,10 +434,19 @@ export function Composer({ docked }: { docked: boolean }) {
   useEffect(() => {
     arrival.current = { own: openedWithHandoff(window.location.search) || !!readDraft(guestPath ?? window.location.pathname) };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Once who is here is known (and what was kept for someone else is forgotten), the words kept for this tab come back.
+  // Who is here is claimed before anything kept comes back (what was kept for someone else is forgotten). When someone
+  // else takes over this open tab (signed out, or another account signed in), the words and files in it go too.
+  const claimed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!storageStamp || claimed.current === storageStamp) return;
+    const was = claimed.current;
+    claimed.current = storageStamp;
+    claimStorage(storageStamp);
+    if (was && !keptFor(was, storageStamp)) setDraft(withoutOwnWork);
+  }, [storageStamp, setDraft]);
+  // Once who is here is known, the words kept for this tab come back.
   useEffect(() => {
     if (!storageStamp || draftKey.current) return;
-    claimStorage(storageStamp);
     draftKey.current = `fuobe:draft:${window.location.pathname}`;
     try {
       const kept = sessionStorage.getItem(draftKey.current);
@@ -726,7 +748,8 @@ export function Composer({ docked }: { docked: boolean }) {
   // Saved once the person picks a model or a setting, or runs (never the defaults a visit opened on).
   const memoryArmed = useRef(false);
   useEffect(() => {
-    if (memoryRead.current || !arrival.current || !status || !catalog.ready || !model) return;
+    // Only once who is looking is known (and someone else's memory is forgotten).
+    if (memoryRead.current || !storageStamp || !arrival.current || !status || !catalog.ready || !model) return;
     memoryRead.current = true;
     if (arrival.current.own || preset) return;
     const r = rememberedDraft(readMemory(config.feature), {
@@ -740,7 +763,7 @@ export function Composer({ docked }: { docked: boolean }) {
     if (!r) return;
     const opened = [config.defaultModels[engine], defaults[engine]];
     setDraft((d) => (!d.presetId && untouchedDefault(d, opened, (id) => catalog.getModel(id)?.defaults) ? { modelId: r.modelId, params: r.params } : {}));
-  }, [status, catalog, model, preset, config.feature, config.defaultModels, engine, models, here, defaults, setDraft]);
+  }, [storageStamp, status, catalog, model, preset, config.feature, config.defaultModels, engine, models, here, defaults, setDraft]);
   useEffect(() => {
     if (!memoryArmed.current || preset || !model || typed.modelId !== model.id || !runsOn(model, engine)) return;
     writeMemory(config.feature, remember(readMemory(config.feature), engine, model, typed.params));
@@ -821,7 +844,6 @@ export function Composer({ docked }: { docked: boolean }) {
   const filesSeen = useRef(false);
   useEffect(() => {
     if (!storageStamp || filesStore.current) return;
-    claimStorage(storageStamp);
     filesStore.current = filesKey(guestPath ?? window.location.pathname, config.feature);
     if (arrival.current?.own) return;
     try {
@@ -1389,7 +1411,7 @@ export function Composer({ docked }: { docked: boolean }) {
     // (An account's lock runs on this studio's GPUs only: sent there by name.)
     if (sent.lock) {
       const request = withKey ? onCloudKey(sent.request, withKey) : withRoute(sent.request);
-      return signature.lock.mutate({ request, colors: sent.lock.colors, ...hosted, ...(poolPrice && !withKey && once !== "own" && { place: "pool" as const }) }, { onError: (e) => toastError(e) });
+      return signature.lock.mutate({ request, colors: sent.lock.colors, ...hosted, ...(poolPrice && !withKey && once !== "own" && { place: "pool" as const }) }, { onSuccess: () => ranNow(print, sentPrompt), onError: (e) => toastError(e) });
     }
     // If the server's pre-flight stops it (409 gpu-setup), the guided fix that opens can try again, or run it anyway.
     if (!withKey && once !== "pool")
