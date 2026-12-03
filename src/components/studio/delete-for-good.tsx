@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useGenerationActions } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
-import { useDeleteWithUndo, useWaitingDeletes } from "@/components/use-delete-with-undo";
+import { sayInDeleteToast, useDeleteWithUndo, useWaitingDeletes } from "@/components/use-delete-with-undo";
 
 /**
  * An account's "Delete for good…" on a result (its ⋯ menu, in any feed or the viewer): an account has no Trash, so it
@@ -59,7 +59,7 @@ export function DeleteForGoodHost() {
       // alive past the page (a loop of awaits would stop with it).
       if (leaving) return Promise.all(ids.map((id) => fetch(deleteUrl(id), { method: "DELETE", keepalive: true }).catch(() => {})));
       // Otherwise through the page's own actions (their refusal is said, the lists refresh).
-      return actions.deleteOwn(ids.map((id) => ({ id }) as Generation)).then((done) => done && del.say(sentText(done)));
+      return actions.deleteOwn(ids.map((id) => ({ id }) as Generation)).then((done) => done && sayInDeleteToast(KEY, sentText(done)));
     },
     {
       key: KEY,

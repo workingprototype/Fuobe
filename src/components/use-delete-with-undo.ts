@@ -125,6 +125,12 @@ const SETTLED = { action: undefined, onAutoClose: undefined, onDismiss: undefine
 /** What the toast is shown with (sonner's `toast`; tests pass their own). */
 export type ToastFn = (text: string, o: Record<string, unknown>) => unknown;
 
+/** A word in a delete toast once its deletes answered ("Deleted for good"), unless another delete is waiting in it. */
+export function sayInDeleteToast(toastId: string, text: string, show: ToastFn = toast as unknown as ToastFn): void {
+  const g = groups.get(toastId);
+  if (!g || g.done) show(text, { id: toastId, ...SETTLED });
+}
+
 /**
  * The toast and its Undo for one wait list: `remove(ids)` schedules them and shows "Deleting" with Undo; they are sent
  * when that toast closes, or sooner if the page is left. `say(text)` puts a word in the same toast unless a delete is
@@ -185,10 +191,7 @@ export function deleteWithUndo(store: DeleteStore, opts: DeleteWithUndoOptions =
     pending(g);
     return token;
   };
-  const say = (text: string) => {
-    const g = groups.get(toastId);
-    if (!g || g.done) settle(text);
-  };
+  const say = (text: string) => sayInDeleteToast(toastId, text, show);
   return { remove, say };
 }
 
