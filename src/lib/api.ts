@@ -46,6 +46,7 @@ import { knownPlace, notePlaceName, placeOf, type Place } from "./place-name";
 import { noteServiceCopy, type ServiceCopy } from "./service-copy";
 import { ENGINE_KEY, ENGINE_SLOT_KEY, engineSlot, SHARED_SLOT, slotToCache, storedEngine, type EngineSlot, type SlotFacts } from "./engine-pref";
 import type { SiteFallback } from "./site-run";
+import { forgetPerson } from "./viewer-storage";
 
 /** What the status strip says of a GPU that didn't answer (src/server/account-gpu.ts VisitorTrouble). */
 export type GpuTroubleView = Pick<Diagnosis, "cause" | "words" | "actions" | "retryable" | "details">;
@@ -1582,6 +1583,8 @@ export function rememberViewer(kind: "owner" | "account" | "guest"): void {
   try {
     localStorage.setItem(VIEWER_KEY, kind);
   } catch {}
+  // Signed out: the prompts, words and attachments kept for them don't stay for whoever comes next.
+  if (kind === "guest") forgetPerson();
 }
 
 /** A word for the next page this tab loads (sessionStorage), when the change itself leaves nothing to see on it. */

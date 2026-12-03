@@ -50,6 +50,16 @@ describe("the last model and settings", () => {
     expect(rememberable({ generateAudio: false, draft: true }, veo)).toEqual({});
   });
 
+  it("brings a model's own choices back after a reload, and keeps the other engine's", () => {
+    let memory = remember({}, "cloud", kling, { duration: 10, extra: { quality: "best" } });
+    memory = remember(parseMemory(JSON.stringify(memory)), "open", wan, { duration: 5 });
+    const read = parseMemory(JSON.stringify(memory));
+    expect(read.cloud?.params.extra).toEqual({ quality: "best" });
+    expect(rememberedDraft(read, check())?.params).toEqual({ aspectRatio: "16:9", duration: 10, extra: { quality: "best" } });
+    // A choice the model no longer offers is left out when it is used.
+    expect(rememberedDraft(parseMemory(JSON.stringify({ cloud: { modelId: "kling", params: { extra: { quality: "ultra", on: true } } } })), check())?.params.extra).toBeUndefined();
+  });
+
   it("reads back only what parses", () => {
     expect(parseMemory(null)).toEqual({});
     expect(parseMemory("{nope")).toEqual({});

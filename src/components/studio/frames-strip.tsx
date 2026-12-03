@@ -257,6 +257,7 @@ function FrameTile({
     <div className="flex shrink-0 flex-col items-center gap-1">
       <div
         className="relative size-14 shrink-0"
+        data-frame-index={index}
         onDragOver={(e) => {
           e.preventDefault();
           e.stopPropagation();

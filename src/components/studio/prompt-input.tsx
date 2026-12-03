@@ -94,6 +94,9 @@ export const PromptInput = forwardRef<
   const enter = useEnterToSend(onSubmit);
   // The recent prompt on show (by the arrow keys), while its words are still as they were brought back.
   const walk = useRef<{ at: number; text: string } | null>(null);
+  // A recent prompt brought back ending in an @handle doesn't open the Elements list: the arrows go on through the
+  // prompts and Enter runs. Typing opens it again.
+  const walkClosedMention = useRef(false);
 
   useLayoutEffect(() => {
     const el = ta.current;
@@ -184,6 +187,10 @@ export const PromptInput = forwardRef<
         value={value}
         onChange={(e) => {
           walk.current = null;
+          if (walkClosedMention.current) {
+            walkClosedMention.current = false;
+            setDismissed(null);
+          }
           onChange(e.target.value);
           setCaret(e.target.selectionStart);
           setActive(0);
@@ -232,6 +239,9 @@ export const PromptInput = forwardRef<
               if (step || w) e.preventDefault();
               if (step) {
                 walk.current = step.at === null ? null : { at: step.at, text: step.text };
+                const at = mentionAtCaret(step.text, step.text.length);
+                walkClosedMention.current = !!at;
+                setDismissed(at ? at.start : null);
                 onChange(step.text);
                 requestAnimationFrame(() => {
                   const end = ta.current?.value.length ?? 0;

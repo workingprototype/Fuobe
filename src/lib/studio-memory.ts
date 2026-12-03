@@ -2,7 +2,7 @@
  * What a studio's composer keeps between visits, as plain functions (the composer reads and writes the browser's storage):
  * - the last model and its plain settings, per studio and engine (localStorage), checked again before it is used;
  * - the attachments already on the server, per page and studio for this tab (sessionStorage), beside the words kept there;
- * - the prompts run, newest first (localStorage, stored-list.ts);
+ * - the prompts run, newest first, per person (localStorage, stored-list.ts);
  * - the last run sent, so the same draft pressed again at once asks first.
  */
 import { studioResolutions } from "@/lib/catalog/regenerate";
@@ -84,14 +84,21 @@ function takes(o: Options, key: (typeof KEPT)[number], v: Plain): boolean {
   }
 }
 
-/** The model's own choices (its enum controls and sliders) in params.extra, with values it takes. */
+/**
+ * The model's own choices (its enum controls and sliders) in params.extra, with values it takes. Without the model (a
+ * memory read back): every plain one that isn't a switch, checked against the model when it is used.
+ */
 function keptExtra(extra: GenParams["extra"], o: Options | undefined): Record<string, Plain> | undefined {
   const out: Record<string, Plain> = {};
-  for (const c of o?.controls ?? []) {
+  if (!o) {
+    for (const [k, v] of Object.entries(extra ?? {})) if (plain(v) && typeof v !== "boolean") out[k] = v;
+    return Object.keys(out).length ? out : undefined;
+  }
+  for (const c of o.controls ?? []) {
     const v = extra?.[c.param];
     if (plain(v) && typeof v !== "boolean" && c.values.includes(v)) out[c.param] = v;
   }
-  for (const s of o?.sliders ?? []) {
+  for (const s of o.sliders ?? []) {
     const v = extra?.[s.param];
     if (typeof v === "number" && Number.isFinite(v) && v >= s.min && v <= s.max) out[s.param] = v;
   }
@@ -230,7 +237,8 @@ export function restoredFiles<V extends DraftValue>(raw: string | null | undefin
 // ---------------------------------------------------------------------------
 // Recent prompts
 
-export const promptHistoryKey = (feature: string) => `fuobe.promptHistory.${feature}`;
+/** The prompts run, per person (viewer-storage.ts viewerStamp; a guest's stays empty) and studio. */
+export const promptHistoryKey = (feature: string, who: string | null) => `fuobe.promptHistory.${who ?? "guest"}.${feature}`;
 export const PROMPT_HISTORY_MAX = 20;
 
 /** The prompts with this one first, once each (trimmed), at most `max`. */

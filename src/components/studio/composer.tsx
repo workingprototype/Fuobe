@@ -181,6 +181,7 @@ import { ShotsEditor } from "./shots-editor";
 import { LyricsEditor } from "./lyrics-editor";
 import { SketchTools } from "./sketch-tools";
 import { RECENT_MODELS, useStoredList } from "./stored-list";
+import { claimStorage, keepsHistory, viewerStamp } from "@/lib/viewer-storage";
 import { RecentPrompts } from "./recent-prompts";
 import { usePresetUrl, useStartRequest, useStudio, type Draft } from "./studio-context";
 import { useEdgeFade } from "./use-edge-fade";
@@ -323,9 +324,10 @@ const KIND_WORDS: Record<MediaKind, string> = { image: "a picture", video: "a cl
 
 /**
  * A result dragged from the feed onto a tile goes into that tile by its address (no upload). The tile itself takes files
- * only, and still sees the drop (its highlight ends), so nothing else attaches it a second time.
+ * only, and still sees the drop (its highlight ends). The drop is marked handled (preventDefault), so the page's own
+ * drop handler leaves it alone. `onMedia` also hears where it landed (a frame tile replaces that frame).
  */
-function MediaDrop({ accept, onMedia, children }: { accept: MediaKind | MediaKind[]; onMedia: (v: SlotValue) => void; children: React.ReactNode }) {
+function MediaDrop({ accept, onMedia, children }: { accept: MediaKind | MediaKind[]; onMedia: (v: SlotValue, target: Element | null) => void; children: React.ReactNode }) {
   const kinds = Array.isArray(accept) ? accept : [accept];
   return (
     <div
@@ -336,7 +338,7 @@ function MediaDrop({ accept, onMedia, children }: { accept: MediaKind | MediaKin
         e.preventDefault();
         if (!kinds.includes(m.kind)) return void toast(`This one takes ${kinds.map((k) => KIND_WORDS[k] ?? k).join(" or ")}`, { id: "drop-kind" });
         const v = slotOf(m.url);
-        if (v) onMedia({ ...v, kind: m.kind, source: "generation" });
+        if (v) onMedia({ ...v, kind: m.kind, source: "generation" }, e.target instanceof Element ? e.target : null);
       }}
     >
       {children}
@@ -400,8 +402,11 @@ export function Composer({ docked }: { docked: boolean }) {
     const t = setTimeout(() => setAgainFor(null), AGAIN_WINDOW_MS * 3);
     return () => clearTimeout(t);
   }, [againFor]);
-  // The prompts run in this studio, newest first (Up in an empty prompt, and Recent prompts).
-  const [history, setHistory] = useStoredList(promptHistoryKey(config.feature));
+  // Who uses this browser now: what the composer keeps (prompts, words, attachments) is theirs alone (viewer-storage.ts).
+  const person = useViewer().data;
+  const storageStamp = person ? viewerStamp(person) : null;
+  // The prompts this person ran in this studio, newest first (Up in an empty prompt, and Recent prompts). None for a guest.
+  const [history, setHistory] = useStoredList(promptHistoryKey(config.feature, storageStamp));
   const [enhancing, setEnhancing] = useState(false);
   const [focused, setFocused] = useState(false);
   const promptRef = useRef<PromptInputHandle>(null);
@@ -414,15 +419,20 @@ export function Composer({ docked }: { docked: boolean }) {
   const guestPath = useContext(GuestDraftPathCtx);
   const arrival = useRef<{ own: boolean } | null>(null);
   useEffect(() => {
-    draftKey.current = `fuobe:draft:${window.location.pathname}`;
     arrival.current = { own: openedWithHandoff(window.location.search) || !!readDraft(guestPath ?? window.location.pathname) };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once who is here is known (and what was kept for someone else is forgotten), the words kept for this tab come back.
+  useEffect(() => {
+    if (!storageStamp || draftKey.current) return;
+    claimStorage(storageStamp);
+    draftKey.current = `fuobe:draft:${window.location.pathname}`;
     try {
       const kept = sessionStorage.getItem(draftKey.current);
       if (kept && !typed.prompt) setDraft({ prompt: kept });
     } catch {}
-    // Once, on arrival.
+    // Once, when the viewer is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [storageStamp]);
   useEffect(() => {
     if (!draftKey.current) return;
     try {
@@ -810,6 +820,8 @@ export function Composer({ docked }: { docked: boolean }) {
   const filesStore = useRef<string | null>(null);
   const filesSeen = useRef(false);
   useEffect(() => {
+    if (!storageStamp || filesStore.current) return;
+    claimStorage(storageStamp);
     filesStore.current = filesKey(guestPath ?? window.location.pathname, config.feature);
     if (arrival.current?.own) return;
     try {
@@ -817,9 +829,9 @@ export function Composer({ docked }: { docked: boolean }) {
       const kept = restoredFiles<SlotValue>(sessionStorage.getItem(filesStore.current), keys, !!config.multiRef);
       if (kept) setDraft((d) => (keptFiles(d) || d.frames ? {} : kept));
     } catch {}
-    // Once, on arrival.
+    // Once, when the viewer is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [storageStamp]);
   useEffect(() => {
     // Not on arrival: the draft the page opened with would take the place of the files about to come back.
     if (!filesSeen.current) return void (filesSeen.current = true);
@@ -1291,8 +1303,9 @@ export function Composer({ docked }: { docked: boolean }) {
   // run a guest pressed, started by itself back from sign-up (its note says so once the run is made). `picked`: route chosen
   // in the route notice, sent as `prefer`.
   // A run accepted: the same draft pressed again at once asks first, and what ran is what this studio opens on next time.
-  const ranNow = (print: string) => {
+  const ranNow = (print: string, prompt: string) => {
     lastRun.current = { print, at: Date.now() };
+    if (keepsHistory(storageStamp)) setHistory((h) => pushPrompt(h, prompt));
     memoryArmed.current = true;
     if (!preset && model && model.id === typed.modelId && runsOn(model, engine)) writeMemory(config.feature, remember(readMemory(config.feature), engine, model, typed.params));
   };
@@ -1346,13 +1359,13 @@ export function Composer({ docked }: { docked: boolean }) {
     const withRoute = <R extends object>(r: R): R => (route?.prefer ? { ...r, prefer: route.prefer } : r);
     // The very draft just sent, pressed again at once: asked first ("Run it again?"), never sent twice by a double press.
     const print = draftPrint(draft);
+    const sentPrompt = draft.prompt;
     const confirmed = againConfirmed.current;
     againConfirmed.current = false;
     if (!confirmed && !withKey && !once && !signedUp && !picked && !skipGpu && sameRunSoon(lastRun.current, print, Date.now())) return void setAgainFor(typed);
     setAgainFor(null);
     toast.dismiss("composer-blocker");
     setPriceNote(null);
-    setHistory((h) => pushPrompt(h, draft.prompt));
     // A guest (hosted runs on): the draft, its kept files and this run wait for the sign-up, with the price shown; back
     // here as an account, the run starts by itself when the price is unchanged.
     if (guestHold) {
@@ -1397,7 +1410,7 @@ export function Composer({ docked }: { docked: boolean }) {
         dropGpuRetry();
         setLorasOff(false);
         if (signedUp && viewerInfo?.hosted) setPriceNote(PENDING_WORDS.made);
-        ranNow(print);
+        ranNow(print, sentPrompt);
       },
       // Stopped by the GPU pre-flight, or refused with its own card: the guided fix or the card is open already, so no error toast on top.
       onError: (e) => void ((e as { gpuSetup?: boolean }).gpuSetup || toastError(e)),
@@ -2058,7 +2071,15 @@ export function Composer({ docked }: { docked: boolean }) {
       }}
     >
       {framesOn && !collapsed && draft.frames && (
-        <MediaDrop accept="image" onMedia={attach.attach}>
+        <MediaDrop
+          accept="image"
+          onMedia={(v, at) => {
+            // On a frame tile: that frame is replaced, as its tooltip says; anywhere else on the strip: a frame is added.
+            const i = at?.closest("[data-frame-index]")?.getAttribute("data-frame-index");
+            if (i != null) attach.setFrameValue(Number(i), v);
+            else attach.attach(v);
+          }}
+        >
         <FramesStrip
           frames={draft.frames}
           duration={framesCtx?.duration ?? p.duration ?? 5}
