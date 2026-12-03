@@ -1076,7 +1076,7 @@ function OpenDub({ id, data }: { id: string; data: CanvasNodeData }) {
       const res = await fetch("/api/dub", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine: "open", mode: "steps", video, targets: [lang], source: "auto", title: data.label || "Canvas dub" }) });
       const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
       if (!res.ok || !body.id) throw responseError(res, body.error ?? "Couldn't start the dub");
-      actions.update(id, { dubId: body.id });
+      actions.update(id, { dubId: body.id }, { late: true });
       toast.success("Dub started", { description: "Check the translation in Translate & dub, then have it spoken. The dubbed video comes back here." });
     } catch (e) {
       toastError(e);
@@ -1465,7 +1465,7 @@ const MediaInputNode = memo(function MediaInputNode({ id, type, data, selected }
         if (!v) return setPending(null);
         if (v.uploading) return setPending(v);
         setPending(null);
-        actions.update(id, { url: v.ref, name: v.name });
+        actions.update(id, { url: v.ref, name: v.name }, { step: true });
       },
       kind,
     );
@@ -1651,7 +1651,7 @@ const CloneVoiceNode = memo(function CloneVoiceNode({ id, data, selected }: Node
       (v) => {
         if (v?.uploading) return;
         setPending(false);
-        if (v) actions.update(id, { url: v.ref, name: v.name, elementId: undefined });
+        if (v) actions.update(id, { url: v.ref, name: v.name, elementId: undefined }, { step: true });
       },
       "audio",
     );
@@ -1659,11 +1659,12 @@ const CloneVoiceNode = memo(function CloneVoiceNode({ id, data, selected }: Node
   const saved = voices.find((e) => e.id === data.elementId || e.references[0] === data.url);
   const save = async () => {
     const name = naming?.trim();
-    if (!name || !data.url) return;
-    const res = await fetch("/api/elements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "voice", references: [data.url] }) });
+    const url = data.url;
+    if (!name || !url) return;
+    const res = await fetch("/api/elements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "voice", references: [url] }) });
     const body = (await res.json().catch(() => ({}))) as { id?: string; name?: string; error?: string };
     if (!res.ok || !body.id) return void toast.error(body.error ?? "Couldn't save the voice");
-    actions.update(id, { elementId: body.id, name: body.name });
+    actions.update(id, { elementId: body.id, name: body.name }, { late: (d) => d.url === url });
     setNaming(null);
     void qc.invalidateQueries({ queryKey: ["elements"] });
     toast.success(`Saved “${body.name}” to your voices`);

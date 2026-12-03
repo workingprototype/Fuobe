@@ -269,10 +269,22 @@ export class EditorStore {
   };
 }
 
+/** How an update counts for undo. Without options it is typing: one step per field until a pause or another field. */
+export interface UpdateOptions {
+  /** A change nobody made (a length read from a file): it folds into the last undo step. */
+  quiet?: boolean;
+  /** A step of its own (a chosen file, once its upload is in). */
+  step?: boolean;
+  /**
+   * It arrives after the step that asked for it (a dropped file's upload, a job's id): every undo step that holds the
+   * node gets it, so undo and redo keep it. A function limits it to the node as it was then (no file yet, say).
+   */
+  late?: true | ((d: CanvasNodeData) => boolean);
+}
+
 /** What nodes can do to the board. The object never changes, so it never re-renders a node. */
 export interface EditorActions {
-  /** `quiet`: a change nobody made (a recipe filled in on first show): it folds into the last undo step. */
-  update: (id: string, patch: Partial<CanvasNodeData>, o?: { quiet?: boolean }) => void;
+  update: (id: string, patch: Partial<CanvasNodeData>, o?: UpdateOptions) => void;
   remove: (id: string) => void;
   duplicate: (id: string) => void;
   run: (targets?: string[], force?: boolean) => void;

@@ -92,9 +92,9 @@ import {
   type PortType,
 } from "@/lib/catalog/canvas";
 import type { Engine, MediaKind, ModelDef } from "@/lib/catalog/types";
-import { pageAfter, undoDoc, withViewports } from "@/lib/canvas-history";
+import { commitEdit, mergeEdits, NO_EDIT, pageAfter, patchHistoryNode, patchPagesNode, undoDoc, withViewports, type PendingEdit, type Typed } from "@/lib/canvas-history";
 import { formatCost } from "@/lib/format";
-import { canRedo, canUndo, change, redo as redoStep, settle, SETTLE_MS, startHistory, undo as undoStep, type History } from "@/lib/history";
+import { canRedo, canUndo, redo as redoStep, startHistory, undo as undoStep, type History } from "@/lib/history";
 import { useModKey } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
@@ -111,6 +111,7 @@ import {
   type EditorGlobals,
   type EditorSnapshot,
   type NodeResults,
+  type UpdateOptions,
 } from "./canvas-context";
 import { BOARD_COLOR_VAR, boardToFlow, commentNode, flowToBoard, focusOnMount, groupNode, isBoardNode, shapeNode } from "./board";
 import { NodeList } from "./node-list";
@@ -330,21 +331,17 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
   }, [nodes, edges, rev, pages, pageId]);
 
   /**
-   * What the edits since the last commit were, for undo: a step of their own (touch), typing in one field (`gesture`:
-   * the field's key; a pause or another field starts a new step), or a change nobody made (`quiet`: a clip's length read
-   * from its file), which folds into the step it follows.
+   * What each edit was, for undo (PendingEdit), kept under the rev it sets: the history reads an edit in the commit that
+   * holds its state, not earlier (a child's effect can edit during a commit that is still the one before).
    */
-  const pendingEdit = useRef({ step: false, gesture: null as string | null, quiet: false });
-  const touch = useCallback(() => {
-    pendingEdit.current.step = true;
-    setRev((r) => r + 1);
-  }, []);
+  const revCount = useRef(0);
+  const pendingEdits = useRef(new Map<number, PendingEdit>());
   const touchAs = useCallback((o: { gesture?: string; quiet?: boolean }) => {
-    if (o.gesture) pendingEdit.current.gesture = o.gesture;
-    else if (o.quiet) pendingEdit.current.quiet = true;
-    else pendingEdit.current.step = true;
-    setRev((r) => r + 1);
+    const n = ++revCount.current;
+    pendingEdits.current.set(n, o.gesture ? { ...NO_EDIT, gesture: o.gesture } : o.quiet ? { ...NO_EDIT, quiet: true } : { ...NO_EDIT, step: true });
+    setRev(n);
   }, []);
+  const touch = useCallback(() => touchAs({}), [touchAs]);
   /** Every page as it is now (the active one from the board), as saved. */
   const docOf = useCallback(() => withPageGraph(latest.current.pages, latest.current.pageId, toGraph(latest.current.nodes, latest.current.edges, viewport.current)), []);
 
@@ -535,21 +532,19 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
     const next = { undo: canUndo(h), redo: canRedo(h) };
     setUndoable((u) => (u.undo === next.undo && u.redo === next.redo ? u : next));
   }, []);
-  const typed = useRef({ key: null as string | null, at: 0 });
+  const typed = useRef<Typed>({ key: null, at: 0 });
   useEffect(() => {
-    const p = pendingEdit.current;
-    pendingEdit.current = { step: false, gesture: null, quiet: false };
-    if (!p.step && !p.gesture && !p.quiet) return;
-    const now = undoDoc(docOf());
-    let h = historyNow();
-    if (p.step) h = change(settle(h), now);
-    else if (p.gesture) {
-      const at = Date.now();
-      if (typed.current.key !== p.gesture || at - typed.current.at > SETTLE_MS) h = settle(h);
-      typed.current = { key: p.gesture, at };
-      h = change(h, now, { gesture: true });
-    } else h = { ...h, present: now };
-    setHistory(h);
+    // Only the edits this commit holds: one made during it (a child's effect) waits for the commit of its rev.
+    let p: PendingEdit | null = null;
+    for (const [n, e] of pendingEdits.current) {
+      if (n > rev) continue;
+      p = p ? mergeEdits(p, e) : e;
+      pendingEdits.current.delete(n);
+    }
+    if (!p) return;
+    const r = commitEdit(historyNow(), p, undoDoc(docOf()), typed.current, Date.now());
+    typed.current = r.typed;
+    setHistory(r.history);
   }, [rev, docOf, historyNow, setHistory]);
 
   const rename = async (next: string) => {
@@ -567,9 +562,16 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
 
   // ---- editing
   const update = useCallback(
-    (nodeId: string, patch: Partial<CanvasNodeData>, o: { quiet?: boolean } = {}) => {
-      const apply = (ns: FlowNode[]) => ns.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n));
+    (nodeId: string, patch: Partial<CanvasNodeData>, o: UpdateOptions = {}) => {
+      const where = typeof o.late === "function" ? o.late : undefined;
+      const hit = (n: FlowNode) => n.id === nodeId && (!where || where(n.data));
+      const apply = (ns: FlowNode[]) => ns.map((n) => (hit(n) ? { ...n, data: { ...n.data, ...patch } } : n));
       setNodes(apply);
+      if (o.late) {
+        // Not a step: undo and redo keep it, on whichever page (or step) the node is.
+        setHistory(patchHistoryNode(historyNow(), nodeId, patch, where));
+        setPages((ps) => patchPagesNode(ps, nodeId, patch, where));
+      }
       if ("modelId" in patch || "op" in patch || "mediaKind" in patch) setEdges((es) => pruneEdges(apply(latest.current.nodes), es));
       setRunErrors((r) => {
         if (!(nodeId in r)) return r;
@@ -577,9 +579,9 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
         delete next[nodeId];
         return next;
       });
-      touchAs(o.quiet ? { quiet: true } : { gesture: nodeId });
+      touchAs(o.quiet || o.late ? { quiet: true } : o.step ? {} : { gesture: nodeId });
     },
-    [touchAs],
+    [touchAs, historyNow, setHistory],
   );
 
   // An element renamed (or given a new photo) while the board is open: its nodes follow, and the board saves.
@@ -1243,9 +1245,11 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       // In a field, its own undo; a dialog or menu over the board, or a part that keeps its keys, is left alone.
-      if (mod && !e.altKey && (k === "z" || k === "y") && !typing(e.target) && !(e.target as HTMLElement | null)?.closest?.("[data-hotkeys-off]")) {
+      // Ctrl+Y redoes on Windows; ⌘Y stays the browser's (History on a Mac).
+      const redoY = k === "y" && e.ctrlKey && !e.metaKey;
+      if (mod && !e.altKey && (k === "z" || redoY) && !typing(e.target) && !(e.target as HTMLElement | null)?.closest?.("[data-hotkeys-off]")) {
         e.preventDefault();
-        return void stepHistory(k === "y" || e.shiftKey ? "redo" : "undo");
+        return void stepHistory(redoY || e.shiftKey ? "redo" : "undo");
       }
       if (!mod) {
         if (e.altKey || isMobile || typing(e.target)) return;
@@ -1313,7 +1317,7 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
       if (!kind) return void toast.error(`${f.name} isn't an image, video or audio file`);
       const item = palette.find((p) => p.type === KIND_INPUT[kind])!;
       const nid = addNode(item, { x: at.x + i * 32, y: at.y + i * 32 });
-      if (nid) void fileToSlot(f, (v) => v && !v.uploading && update(nid, { url: v.ref, name: v.name }), kind);
+      if (nid) void fileToSlot(f, (v) => v && !v.uploading && update(nid, { url: v.ref, name: v.name }, { late: (d) => !d.url }), kind);
     });
   };
 

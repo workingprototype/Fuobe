@@ -101,7 +101,7 @@ function NodeCard({ node, index }: { node: CanvasNode; index: number }) {
               accept={`${kind}/*`}
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) void fileToSlot(f, (s) => s && !s.uploading && actions.update(node.id, { url: s.ref, name: s.name }), kind);
+                if (f) void fileToSlot(f, (s) => s && !s.uploading && actions.update(node.id, { url: s.ref, name: s.name }, { step: true }), kind);
                 e.target.value = "";
               }}
             />
