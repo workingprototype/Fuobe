@@ -63,6 +63,8 @@ interface Size {
 const HINT_KEY = "fuobe.watermark.hint";
 const ADD_A_PHOTO = "Add a photo: JPG, PNG or WebP";
 const PHOTO_TYPES = /^image\/(png|jpeg|webp)$/;
+/** The chooser offers only what the tool takes, so a phone hands over a JPEG in place of its HEIC. */
+const PHOTO_ACCEPT = "image/png,image/jpeg,image/webp";
 const PHOTO_URL = /\.(png|jpe?g|webp)(?:[?#]|$)/i;
 const ANY_EXT = /\.[a-z0-9]{2,5}(?:[?#]|$)/i;
 /** The brush's own words here: the mark, never the tool's inner workings. */
@@ -707,6 +709,7 @@ function Start({
           value={null}
           onChange={(v) => v && onLibrary(v)}
           upload={(f) => onUpload(f)}
+          accept={PHOTO_ACCEPT}
           gpuOnly
           icon={ScanLine}
           title={COPY.sizeLine}

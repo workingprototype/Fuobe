@@ -610,6 +610,14 @@ describe("17. what a failed run says, and the download's name", () => {
     expect(page).not.toMatch(/\{\s*[gs]\.error\s*\}/);
   });
 
+  it("the photo chooser offers only JPG, PNG and WebP, the kinds the upload takes", () => {
+    const page = read("src/components/watermark/watermark-tool.tsx");
+    expect(page).toMatch(/const PHOTO_ACCEPT = "image\/png,image\/jpeg,image\/webp";/);
+    const drop = page.slice(page.indexOf("<MediaDrop"), page.indexOf("/>", page.indexOf("<MediaDrop")));
+    expect(drop).toContain("accept={PHOTO_ACCEPT}");
+    expect(read("src/components/av/media-drop.tsx")).toMatch(/accept=\{accept \?\? kinds\.map/);
+  });
+
   it("names the download after the picture, safely, with the result's own extension", () => {
     expect(W.cleanFileName("catwalk.jpg", "/api/files/out/a.png")).toBe("catwalk-clean.png");
     expect(W.cleanFileName("My photo · final (2).jpeg", "/api/files/out/a.jpg?x=1")).toBe("My-photo-final-2-clean.jpg");

@@ -66,6 +66,7 @@ export function MediaDrop({
   upload,
   gpuOnly,
   disabled,
+  accept,
 }: {
   /** The file stays in this browser (a blob: URL, nothing uploaded): for tools that only read it here (Virality). */
   local?: boolean;
@@ -107,6 +108,8 @@ export function MediaDrop({
   /** No key runs this tool: an account with no GPU is asked for one, never for a key. */
   gpuOnly?: boolean;
   disabled?: boolean;
+  /** The file chooser's types, when the tool takes fewer than its kind (Watermark: JPG, PNG and WebP only). */
+  accept?: string;
 }) {
   const kinds: readonly DropKind[] = typeof kind === "string" ? [kind] : kind;
   const main = kinds[0];
@@ -207,7 +210,7 @@ export function MediaDrop({
     <input
       ref={input}
       type="file"
-      accept={kinds.map((k) => ACCEPT[k]).join(",")}
+      accept={accept ?? kinds.map((k) => ACCEPT[k]).join(",")}
       multiple={multiple}
       hidden
       disabled={disabled}
