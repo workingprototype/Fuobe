@@ -21,6 +21,7 @@ import { ProjectDot, RailButton } from "@/components/assist/shell";
 import { SkillIcon } from "@/components/assist/skill-icon";
 import { Transcript } from "@/components/assist/transcript";
 import { AssistVisitorNote } from "@/components/assist/visitor-note";
+import { ErrorState, PageState } from "@/components/empty-state";
 import { StarterParam } from "@/components/starters/starter-param";
 import { StarterSection, useStarters } from "@/components/starters/starter-section";
 import { useSkillBuilder } from "@/components/skills/skill-builder-provider";
@@ -168,6 +169,23 @@ export function AssistView({ starters: given = [], fills: givenFills = {} }: { s
     </Tooltip>
   );
 
+  if (id && view.isError) {
+    // Only a chat the server says is gone reads as gone; any other failure offers to load it again.
+    if ((view.error as { status?: number }).status !== 404) return <ErrorState error={view.error} retry={() => void view.refetch()} />;
+    return (
+      <PageState
+        title="This chat isn’t here"
+        actions={
+          <Button onClick={() => go(null)}>
+            <MessageSquarePlus /> Start a new chat
+          </Button>
+        }
+      >
+        It may have been deleted. Everything it made is still in your Library.
+      </PageState>
+    );
+  }
+
   return (
     <div className="flex h-content min-w-0 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-1.5 px-4 sm:px-6">
@@ -225,6 +243,7 @@ export function AssistView({ starters: given = [], fills: givenFills = {} }: { s
             <AssistComposer
               key={draft.key}
               initialText={draft.text}
+              draftKey="assist-new"
               autoFocus
               skills={available}
               placeholder="e.g. “A launch campaign for my sneaker: 3 hero stills, then a 5s vertical video of the best one”"
@@ -265,14 +284,7 @@ export function AssistView({ starters: given = [], fills: givenFills = {} }: { s
         <>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
             <div className="mx-auto w-full max-w-[760px] py-4">
-              {view.isError ? (
-                <div className="py-20 text-center">
-                  <p className="font-heading text-[22px]">This chat doesn&apos;t exist anymore</p>
-                  <Button variant="outline" className="mt-4" onClick={() => go(null)}>
-                    Start a new chat
-                  </Button>
-                </div>
-              ) : thread ? (
+              {thread ? (
                 <Transcript thread={thread} all={all} skills={skills.data} onAnswer={(ok) => assist.answer(thread.id, ok)} onOpen={(g, i) => setOpen({ g, i })} />
               ) : (
                 <Loader2 className="mx-auto mt-20 animate-spin text-muted-foreground" aria-label="Loading the chat" />
@@ -283,6 +295,7 @@ export function AssistView({ starters: given = [], fills: givenFills = {} }: { s
           <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
             <div className="mx-auto w-full max-w-[760px]">
               <AssistComposer
+                draftKey={`assist:${id}`}
                 skills={available}
                 placeholder={thread?.status === "waiting" ? "Or tell me what to change…" : "Ask for changes, variations or the next step…"}
                 disabled={!thread || thread.status === "running"}

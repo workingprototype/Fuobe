@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RailButton } from "@/components/assist/shell";
+import { ErrorState, PageState } from "@/components/empty-state";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import {
   AlertDialog,
@@ -22,9 +23,11 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CHAT_KINDS, playFormat, writeTool, type CharacterCard } from "@/lib/chat/catalog";
 import type { Generation } from "@/lib/catalog/types";
+import { editKey } from "@/lib/chat/composer-draft";
 import type { ChatMessage, ChatThreadView } from "@/lib/chat/types";
 import { toastError } from "@/lib/refusals";
 import { copyLine } from "@/lib/service-copy";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { EngineLine, KindIcon, TypingDots, useReveal } from "./bits";
 import { CharacterFace } from "./character-face";
@@ -33,6 +36,7 @@ import { ChatSettingsDialog, ChilliDot, MangoChilliDialog, ShareDialog } from ".
 import { chatSend, useChatMe, useChatThread, useReply } from "./hooks";
 import { PlanCard } from "./plan-card";
 import { Markdown, ReplyBody } from "./prose";
+import { useChatDelete } from "./talk-menu";
 
 /** One chat: its messages, the reply as it's written, and the box to carry on. */
 export function ThreadView({ id }: { id: string }) {
@@ -52,6 +56,7 @@ export function ThreadView({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const composer = useRef<ComposerHandle>(null);
+  const del = useChatDelete();
   const mature = !!me.data?.mature;
   const busy = state.phase === "waiting" || state.phase === "writing";
 
@@ -115,21 +120,38 @@ export function ThreadView({ id }: { id: string }) {
   };
 
   if (view.isError) {
-    const code = (view.error as { code?: string }).code;
-    return (
-      <Frame>
-        <div className="mx-auto max-w-md py-24 text-center">
-          <p className="font-heading text-[26px]">{code === "mature-off" ? "This chat is in Mango Chilli mode" : "This chat isn't here any more"}</p>
-          <p className="mt-2 text-[14px] text-muted-foreground">{code === "mature-off" ? "Turn the mode on to open it." : "It may have been deleted."}</p>
-          <div className="mt-5 flex justify-center gap-2">
-            {code === "mature-off" && <Button onClick={() => setChilli(true)}>Turn on Mango Chilli</Button>}
-            <Button variant="outline" asChild>
-              <Link href="/chat">Back to chats</Link>
-            </Button>
+    const { code, status } = view.error as { code?: string; status?: number };
+    if (code === "mature-off")
+      return (
+        <Frame>
+          <div className="mx-auto max-w-md py-24 text-center">
+            <p className="font-heading text-[26px]">This chat is in Mango Chilli mode</p>
+            <p className="mt-2 text-[14px] text-muted-foreground">Turn the mode on to open it.</p>
+            <div className="mt-5 flex justify-center gap-2">
+              <Button onClick={() => setChilli(true)}>Turn on Mango Chilli</Button>
+              <Button variant="outline" asChild>
+                <Link href="/chat">Back to chats</Link>
+              </Button>
+            </div>
           </div>
-        </div>
-        <MangoChilliDialog open={chilli} onOpenChange={setChilli} onDone={() => void view.refetch()} />
-      </Frame>
+          <MangoChilliDialog open={chilli} onOpenChange={setChilli} onDone={() => void view.refetch()} />
+        </Frame>
+      );
+    // Only a chat the server says is gone reads as gone; any other failure offers to load it again.
+    if (status !== 404) return <ErrorState error={view.error} retry={() => void view.refetch()} />;
+    return (
+      <PageState
+        title="This chat isn’t here"
+        actions={
+          <Button asChild>
+            <Link href="/chat">
+              <ArrowLeft /> Back to chats
+            </Link>
+          </Button>
+        }
+      >
+        It may have been deleted. Your other chats are on the Chat page.
+      </PageState>
     );
   }
 
@@ -138,6 +160,16 @@ export function ThreadView({ id }: { id: string }) {
   const lastAssistant = t?.messages.findLast((m) => m.role === "assistant");
   const lastUser = t?.messages.findLast((m) => m.role === "user");
   const canRetry = !!t && !busy && t.messages.at(-1)?.role === "assistant" && t.messages.length > 1;
+  const canEdit = (m: ChatMessage | undefined): m is ChatMessage => !!m && !busy && m.id === lastUser?.id && !m.id.startsWith("tmp_");
+  const startEdit = (m: ChatMessage) => {
+    setEditing(m);
+    composer.current?.set(m.content);
+  };
+  // Stop changing the last message: the box is emptied of it.
+  const cancelEdit = () => {
+    setEditing(null);
+    composer.current?.set("");
+  };
 
   return (
     <Frame>
@@ -269,11 +301,8 @@ export function ThreadView({ id }: { id: string }) {
                         m={m}
                         tail={tail}
                         fresh={fresh}
-                        editable={!busy && m.id === lastUser?.id && !m.id.startsWith("tmp_")}
-                        onEdit={() => {
-                          setEditing(m);
-                          composer.current?.set(m.content);
-                        }}
+                        editable={canEdit(m)}
+                        onEdit={() => startEdit(m)}
                       />
                     ) : (
                       <AssistantTurn
@@ -402,7 +431,7 @@ export function ThreadView({ id }: { id: string }) {
             <div className="mb-1.5 flex items-center gap-2 px-2 text-[12.5px] text-muted-foreground">
               <Pencil className="size-3.5" />
               Changing your last message. Everything after it is written again.
-              <button type="button" className="ml-auto inline-flex items-center gap-1 hover:text-foreground" onClick={() => setEditing(null)}>
+              <button type="button" className="ml-auto inline-flex items-center gap-1 hover:text-foreground" onClick={cancelEdit}>
                 <X className="size-3.5" /> Cancel
               </button>
             </div>
@@ -415,6 +444,17 @@ export function ThreadView({ id }: { id: string }) {
             disabled={!t}
             placeholder={c ? `Reply to ${c.name.split(" ")[0]}…` : "Reply…"}
             onSend={send}
+            draftKey={`chat:${id}`}
+            // Esc stops changing the last message; Up in an empty box changes it.
+            onKey={(e, text) => {
+              const k = editKey({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { editing: !!editing, empty: !text, canEditLast: canEdit(lastUser) });
+              if (!k) return false;
+              e.preventDefault();
+              e.stopPropagation();
+              if (k === "cancel") cancelEdit();
+              else if (lastUser) startEdit(lastUser);
+              return true;
+            }}
             footer={<EngineLine me={me.data} />}
           />
           <p className="mt-1.5 text-center text-[11.5px] text-subtle-foreground">{c ? "Write actions in *asterisks*. Replies by an AI model." : "Replies by an AI model."}</p>
@@ -434,14 +474,9 @@ export function ThreadView({ id }: { id: string }) {
             <AlertDialogCancel>Keep it</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={async () => {
-                try {
-                  await chatSend(`/api/chat/threads/${id}`, "DELETE");
-                  void qc.invalidateQueries({ queryKey: ["chat", "threads"] });
-                  router.push("/chat");
-                } catch (e) {
-                  toastError(e);
-                }
+              onClick={() => {
+                del.remove([id]);
+                router.push("/chat");
               }}
             >
               Delete
@@ -498,7 +533,7 @@ function Row({ character, tail, children }: { character: CharacterCard | null; t
 
 function UserTurn({ m, tail, fresh, editable, onEdit }: { m: ChatMessage; tail: boolean; fresh: boolean; editable: boolean; onEdit: () => void }) {
   return (
-    <div className="group flex flex-col items-end gap-1">
+    <div className={cn(REVEAL_GROUP, "flex flex-col items-end gap-1")}>
       {m.image && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={m.image} alt="Your picture" className={cn("max-h-72 max-w-[70%] origin-bottom-right rounded-[22px] border object-cover", fresh && SPRING)} />
@@ -509,7 +544,7 @@ function UserTurn({ m, tail, fresh, editable, onEdit }: { m: ChatMessage; tail: 
         </Bubble>
       )}
       {editable && (
-        <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 max-sm:hidden">
+        <button type="button" onClick={onEdit} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-muted-foreground hover:text-foreground pointer-coarse:py-2", HOVER_REVEAL)}>
           <Pencil className="size-3" /> Edit
         </button>
       )}
@@ -564,14 +599,14 @@ function AssistantTurn({
     </button>
   );
   return (
-    <div className="group">
+    <div className={REVEAL_GROUP}>
       {character && first && <p className="mb-1 ml-9 text-[12px] text-muted-foreground">{character.name}</p>}
       <Row character={character} tail={tail}>
         <Bubble side="them" tail={tail} fresh={fresh}>
           <ReplyBody text={text} />
         </Bubble>
-        {/* Earlier replies keep the run tight: their Copy sits beside the bubble and shows on hover. */}
-        {!last && <span className="self-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:hidden">{copy}</span>}
+        {/* Earlier replies keep the run tight: their Copy sits beside the bubble, shown on hover with a mouse. */}
+        {!last && <span className={cn("self-center", HOVER_REVEAL)}>{copy}</span>}
       </Row>
       {m.plan && (
         <div className={cn(character && "ml-9")}>
