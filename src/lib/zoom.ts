@@ -68,3 +68,13 @@ export function fitBox(natural: Size, box: Size): Size {
   const k = Math.min(1, box.width / natural.width, box.height / natural.height);
   return { width: natural.width * k, height: natural.height * k };
 }
+
+/** How far one arrow press moves the view over a zoomed picture, as a part of the visible box (with Shift: further). */
+export const PAN_STEP = 0.15;
+export const PAN_STEP_FAR = 0.5;
+
+/** An arrow key's pan [across, down] as a part of the visible box, or null for any other key. */
+export function arrowPan(key: string, far = false): [number, number] | null {
+  const d = far ? PAN_STEP_FAR : PAN_STEP;
+  return key === "ArrowLeft" ? [-d, 0] : key === "ArrowRight" ? [d, 0] : key === "ArrowUp" ? [0, -d] : key === "ArrowDown" ? [0, d] : null;
+}

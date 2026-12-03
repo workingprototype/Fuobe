@@ -1,22 +1,26 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Columns2, Copy, Info, Layers, MoreHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Layers, MoreHorizontal, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ActionSet, type ActionItem } from "@/components/ui/action-set";
+import { readOpen, writeOpen } from "@/components/ui/disclosure";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { OPERATION_LABELS, type Generation, type OutputFile } from "@/lib/catalog/types";
 import { formatCost, timeAgo } from "@/lib/format";
 import { PRESETS as GRADE_PRESETS } from "@/lib/grade";
 import { trashDaysLeft, userTitle } from "@/lib/library";
-import { editOnlyFormat, isLayered, layerInfo, outputActions, type OutputAction } from "@/lib/output-actions";
+import { editOnlyFormat, isLayered, layerInfo, OUTPUT_ACTION_GROUPS, outputActions, viewerPrimary, type OutputAction, type OutputActionId } from "@/lib/output-actions";
 import { useEngineMode, useIsAccount, useIsOwner, useLikelyVisitor, usePlaceName, useStatus } from "@/lib/api";
 import { knownPlace } from "@/lib/place-name";
 import { placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
+import { arrowPan } from "@/lib/zoom";
 import { copyWithToast, useCanCopyImage } from "@/lib/clipboard";
 import { compareSource } from "@/lib/compare-source";
 import { CompareSlider } from "./compare-slider";
@@ -63,17 +67,39 @@ function metaText(o: OutputFile | undefined, key: string): string | undefined {
   return typeof v === "string" && v ? v[0].toUpperCase() + v.slice(1) : undefined;
 }
 
+/** The result's name, with the words sent to the model and Copy prompt. */
+function DetailsTitle({ g }: { g: Generation }) {
+  const title = userTitle(g);
+  const aiTag = useAiTag();
+  if (g.feature === "upload") return <p className="font-heading text-[20px] leading-snug break-words">{title}</p>;
+  return (
+    <div>
+      <p className="font-heading text-[20px] leading-snug">{title}</p>
+      {aiTag && <AiTag tone="surface" className="mt-1" />}
+      {g.prompt && g.prompt !== title && <p className="mt-1 line-clamp-6 text-[12px] leading-relaxed break-words text-muted-foreground">{g.modelId === "local-motion" ? "Words" : "Sent to the model"}: {g.prompt}</p>}
+      {g.prompt && (
+        <button
+          onClick={() => void copyWithToast(g.prompt ?? "", "Prompt copied")}
+          className="mt-1 inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
+        >
+          <Copy className="size-3" /> Copy prompt
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What made it (model, mode, size, seed…) and its Review status. */
 function Details({ g, index }: { g: Generation; index: number }) {
   const p = g.request.params ?? {};
   const made = shownSettings(g);
-  const title = userTitle(g);
-  const aiTag = useAiTag();
   // A run on this studio's GPUs says their place name ("Made on: Our GPUs").
   const site = (usePlaceName() ?? knownPlace()).label;
+  const heading = <p className="text-[12px] font-medium text-muted-foreground">Details</p>;
   if (g.feature === "upload") {
     return (
-      <div className="space-y-4">
-        <p className="font-heading text-[20px] leading-snug break-words">{title}</p>
+      <div className="space-y-1.5">
+        {heading}
         <div className="divide-y rounded-lg border px-3">
           <Row label="Source" value="Your upload" />
           <Row label="Type" value={g.outputs[index]?.contentType} />
@@ -84,56 +110,46 @@ function Details({ g, index }: { g: Generation; index: number }) {
   }
   return (
     <div className="space-y-4">
-      <div>
-        <p className="font-heading text-[20px] leading-snug">{title}</p>
-        {aiTag && <AiTag tone="surface" className="mt-1" />}
-        {g.prompt && g.prompt !== title && <p className="mt-1 line-clamp-6 text-[12px] leading-relaxed break-words text-muted-foreground">{g.modelId === "local-motion" ? "Words" : "Sent to the model"}: {g.prompt}</p>}
-        {g.prompt && (
-          <button
-            onClick={() => void copyWithToast(g.prompt ?? "", "Prompt copied")}
-            className="mt-1 inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
-          >
-            <Copy className="size-3" /> Copy prompt
-          </button>
-        )}
-      </div>
-      <div className="divide-y rounded-lg border px-3">
-        <Row label="Model" value={g.modelName ?? g.modelId} />
-        <Row label="Made on" value={g.provider === "mock" ? "Placeholder" : g.provider === "local" ? "In your browser" : g.place === "pool" ? site : g.engine === "open" ? "Your GPU" : "Cloud"} />
-        <Row label="Mode" value={OPERATION_LABELS[g.op]} />
-        <Row label={g.modelId.startsWith("fuobe-soul") ? "Look" : "Preset"} value={g.presetName} />
-        <Row label="Finish" value={finishText(g.outputs[index])} />
-        <Row label="Step" value={g.request.step?.label} />
-        {isLayered(g) && <Row label="Layer" value={`${layerInfo(g.outputs[index], index).name} · ${index + 1} of ${g.outputs.length}`} />}
-        <Row label="Stem" value={metaText(g.outputs[index], "stem")} />
-        <Row label="Language" value={metaText(g.outputs[index], "language") ?? p.targetLanguage} />
-        {/* What it was made at; where that differs from what it asked, the line under the details says so. */}
-        <Row label="Aspect ratio" value={made.aspectRatio ?? g.aspectRatio} />
-        <Row label="Quality" value={made.resolution} />
-        <Row label="Duration" value={made.duration ? `${made.duration}s` : undefined} />
-        <Row
-          label="Seed"
-          mono
-          value={
-            typeof made.seed === "number" && made.seed >= 0 ? (
-              <button
-                type="button"
-                onClick={() => void copyWithToast(String(made.seed), "Seed copied")}
-                title="Copy seed"
-                aria-label={`Seed ${made.seed}, copy`}
-                className="-my-1 inline-flex items-center gap-1 rounded px-1 py-1 font-mono hover:bg-accent [@media(pointer:coarse)]:min-h-11"
-              >
-                {made.seed} <Copy className="size-3 text-muted-foreground" aria-hidden />
-              </button>
-            ) : (
-              made.seed
-            )
-          }
-        />
-        <Row label="Cost" value={g.costUsd != null ? formatCost(g.costUsd) : undefined} mono />
-        <Row label="Made" value={timeAgo(g.createdAt)} />
-        {g.deletedAt && <Row label="In Trash" value={`${trashDaysLeft(g.deletedAt)} days left`} />}
-        {!g.deletedAt && <Row label="Review" center value={<ReviewSelect g={g} />} />}
+      <div className="space-y-1.5">
+        {heading}
+        <div className="divide-y rounded-lg border px-3">
+          <Row label="Model" value={g.modelName ?? g.modelId} />
+          <Row label="Made on" value={g.provider === "mock" ? "Placeholder" : g.provider === "local" ? "In your browser" : g.place === "pool" ? site : g.engine === "open" ? "Your GPU" : "Cloud"} />
+          <Row label="Mode" value={OPERATION_LABELS[g.op]} />
+          <Row label={g.modelId.startsWith("fuobe-soul") ? "Look" : "Preset"} value={g.presetName} />
+          <Row label="Finish" value={finishText(g.outputs[index])} />
+          <Row label="Step" value={g.request.step?.label} />
+          {isLayered(g) && <Row label="Layer" value={`${layerInfo(g.outputs[index], index).name} · ${index + 1} of ${g.outputs.length}`} />}
+          <Row label="Stem" value={metaText(g.outputs[index], "stem")} />
+          <Row label="Language" value={metaText(g.outputs[index], "language") ?? p.targetLanguage} />
+          {/* What it was made at; where that differs from what it asked, the line under the details says so. */}
+          <Row label="Aspect ratio" value={made.aspectRatio ?? g.aspectRatio} />
+          <Row label="Quality" value={made.resolution} />
+          <Row label="Duration" value={made.duration ? `${made.duration}s` : undefined} />
+          <Row
+            label="Seed"
+            mono
+            value={
+              typeof made.seed === "number" && made.seed >= 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void copyWithToast(String(made.seed), "Seed copied")}
+                  title="Copy seed"
+                  aria-label={`Seed ${made.seed}, copy`}
+                  className="-my-1 inline-flex items-center gap-1 rounded px-1 py-1 font-mono hover:bg-accent [@media(pointer:coarse)]:min-h-11"
+                >
+                  {made.seed} <Copy className="size-3 text-muted-foreground" aria-hidden />
+                </button>
+              ) : (
+                made.seed
+              )
+            }
+          />
+          <Row label="Cost" value={g.costUsd != null ? formatCost(g.costUsd) : undefined} mono />
+          <Row label="Made" value={timeAgo(g.createdAt)} />
+          {g.deletedAt && <Row label="In Trash" value={`${trashDaysLeft(g.deletedAt)} days left`} />}
+          {!g.deletedAt && <Row label="Review" center value={<ReviewSelect g={g} />} />}
+        </div>
       </div>
       <MadeNote g={g} />
       {g.request.negativePrompt && <p className="text-[12px] text-muted-foreground">Negative: {g.request.negativePrompt}</p>}
@@ -171,13 +187,26 @@ function LayerList({ g, index, all, onPick, onAll }: { g: Generation; index: num
   );
 }
 
-/** The two-column action grid: a long label wraps to a second line, and the buttons of a row share its height. */
 /**
  * Two columns of actions, each icon then its name from the left edge, so the icons line up down each column whether a
- * name takes one line or (rarely, in a narrow panel) two. Move to Trash, across both columns, stays centred.
+ * name takes one line or (rarely, in a narrow panel) two.
  */
 const ACTION_GRID =
-  "@container/actions grid grid-cols-2 gap-2 [&>*]:h-auto [&>*]:min-h-8 [&>*]:py-1 [&>*]:justify-start [&>*]:whitespace-normal [&>.col-span-2]:justify-center [&_[data-label]]:line-clamp-2 [&_[data-label]]:whitespace-normal [&_[data-label]]:text-left [&_[data-label]]:leading-tight";
+  "@container/actions grid grid-cols-2 gap-2 [&>*]:h-auto [&>*]:min-h-8 [&>*]:py-1 [&>*]:justify-start [&>*]:whitespace-normal [&_[data-label]]:line-clamp-2 [&_[data-label]]:whitespace-normal [&_[data-label]]:text-left [&_[data-label]]:leading-tight";
+
+/** Whether the viewer's "All N actions" list is open: remembered, so it stays as it was while browsing. */
+export const ALL_ACTIONS_ID = "viewer.actions";
+
+/** The viewer's keys, shown beside their actions in the list. */
+export const VIEWER_SHORTCUTS: Partial<Record<OutputActionId, string>> = {
+  favorite: "F",
+  pin: "P",
+  compare: "C",
+  download: "D",
+  reuse: "R",
+  "run-again": "V",
+  "copy-image": "⇧C",
+};
 
 export function Viewer({
   generation: g,
@@ -198,7 +227,7 @@ export function Viewer({
   /** Switch between the outputs of this generation (layers). */
   onIndex?: (index: number) => void;
   /** Run the same request again (a studio feed's Run again). */
-  onRunAgain?: (g: Generation) => void;
+  onRunAgain?: (g: Generation) => boolean | void;
 }) {
   const o = g.outputs[index] ?? g.outputs[0];
   const layered = isLayered(g);
@@ -209,7 +238,7 @@ export function Viewer({
   const canCompare = !!(source || sourceVideo);
   const zoomApi = useRef<ZoomApi | null>(null);
   const videoApi = useRef<VideoApi | null>(null);
-  // A zoomed-in picture pans on a drag: swipe to browse stands down.
+  // A zoomed-in picture pans on a drag (and the arrow keys): swipe to browse stands down.
   const [zoomedNow, setZoomedNow] = useState(false);
   const zoomed = useRef(false);
   const onZoomed = useCallback((z: boolean) => {
@@ -217,9 +246,17 @@ export function Viewer({
     setZoomedNow(z);
   }, []);
   const [comparing, setComparing] = useState(false);
+  // Another result (or layer) starts out of Compare: the next one may have nothing to compare with.
+  const view = `${g.id}:${index}`;
+  const [seenView, setSeenView] = useState(view);
+  if (seenView !== view) {
+    setSeenView(view);
+    setComparing(false);
+  }
   const [allLayers, setAllLayers] = useState(layered);
   const [drawer, setDrawer] = useState(false);
-  const [saving, setSaving] = useState(false);
+  // Save as element's form, opened from the side panel's list or the phone's sheet.
+  const [saving, setSaving] = useState<"panel" | "sheet" | null>(null);
   // A video this browser can't decode (HEVC or 10-bit H.264 on some systems): shown as a file to download instead.
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
   // Closing plays the dialog's exit first; the owner hears onClose once it has gone (Radix calls onCloseAutoFocus then).
@@ -238,6 +275,7 @@ export function Viewer({
       document.querySelector<HTMLElement>(`[data-gen-id="${CSS.escape(g.id)}"] button[aria-label^="Open"]`);
     back?.focus({ preventScroll: true });
   };
+  const router = useRouter();
   const run = useActionRunner({ onReuse: onReuse && ((x) => (onReuse(x), onClose())), onCompare: () => setComparing((v) => !v), onDeleted: onClose, onRunAgain });
   const engineMode = useEngineMode();
   const visitor = useLikelyVisitor();
@@ -268,7 +306,9 @@ export function Viewer({
         return true;
       };
       const k = e.key.toLowerCase();
-      if (e.key === "ArrowLeft" && onPrev) onPrev();
+      const pan = zoomed.current && zoomApi.current ? arrowPan(e.key, e.shiftKey) : null;
+      if (pan) zoomApi.current?.pan(pan[0], pan[1]);
+      else if (e.key === "ArrowLeft" && onPrev) onPrev();
       else if (e.key === "ArrowRight" && onNext) onNext();
       else if (k === "f") act("favorite");
       else if (k === "p") act("pin");
@@ -278,6 +318,7 @@ export function Viewer({
       else if (k === "d") act("download");
       else if (k === "r") act("reuse");
       else if (k === "v") act("run-again");
+      else if (k === "a") toggleAllActions();
       else if (k === "z" && zoomApi.current) zoomApi.current.toggle();
       else if ((e.key === "," || e.key === ".") && videoApi.current) videoApi.current.step(e.key === "," ? -1 : 1);
       else if ((e.key === "<" || e.key === ">") && videoApi.current) videoApi.current.speed(e.key === "<" ? -1 : 1);
@@ -310,12 +351,16 @@ export function Viewer({
   const bar = list.filter((a) => a.placement === "bar");
   // The phone's bottom row keeps its few icons; Run again goes in the sheet there.
   const phoneBar = bar.filter((a) => a.id !== "run-again");
-  // "Copy prompt" sits under the title in the details, and the review status is picked there too.
-  const menu = list.filter((a) => a.placement === "menu" && a.id !== "copy-prompt" && a.id !== "review");
+  // The first actions by what this is (Animate, Edit, Upscale for a picture…); Download and Favorite are icons at the top.
+  const primaryIds = viewerPrimary(g, index, list);
+  const lead = primaryIds.filter((id) => id !== "download" && id !== "favorite").map((id) => list.find((a) => a.id === id)!);
+  const download = list.find((a) => a.id === "download");
+  const favorite = list.find((a) => a.id === "favorite");
+  const labelOf = (a: OutputAction) => (a.id === "favorite" ? (g.favorite ? "Favorited" : "Favorite") : a.id === "save-character" ? "Save as element" : a.label);
 
   const actionButton = (a: OutputAction, opts: { variant?: "default" | "secondary" | "ghost"; className?: string; onDone?: () => void } = {}) => {
     const Icon = ACTION_ICONS[a.id];
-    const label = a.id === "favorite" ? (g.favorite ? "Favorited" : "Favorite") : a.id === "save-character" ? "Save as element" : a.label;
+    const label = labelOf(a);
     const icon = <Icon className={cn(a.id === "favorite" && g.favorite && "fill-current text-highlight")} />;
     // The label stays inside its own button (one line here, up to two in the action grid), never in the next column.
     const text = (
@@ -352,20 +397,6 @@ export function Viewer({
         </Button>
       );
     }
-    if (a.id === "save-character") {
-      return (
-        <Popover key={a.id} open={saving} onOpenChange={setSaving}>
-          <PopoverTrigger asChild>
-            <Button variant={variant} size="sm" className={cls}>
-              {icon} {text}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" collisionPadding={12} className="w-72">
-            <SaveElementForm g={g} o={o} onDone={() => setSaving(false)} />
-          </PopoverContent>
-        </Popover>
-      );
-    }
     return (
       <Button
         key={a.id}
@@ -384,7 +415,65 @@ export function Viewer({
     );
   };
 
+  /** Every action as a row of "All N actions" (Copy prompt sits under the title, Review in the details). */
+  const listItems = (where: "panel" | "sheet"): ActionItem[] =>
+    list
+      .filter((a) => a.id !== "copy-prompt" && a.id !== "review")
+      .map((a) => ({
+        id: a.id,
+        label: labelOf(a),
+        icon: ACTION_ICONS[a.id],
+        group: a.group,
+        shortcut: VIEWER_SHORTCUTS[a.id],
+        destructive: a.destructive,
+        aside: a.ownSetup && !owner ? <OwnSetupChip setup={a.ownSetup} short="always" className="min-w-0 shrink" /> : undefined,
+        onSelect: () => {
+          if (a.id === "save-character") return setSaving(where);
+          if (a.href && a.download !== undefined) downloadUrl(a.href, a.download);
+          else if (a.href) {
+            router.push(a.href);
+            onClose();
+          } else run(a, g, index);
+          if (where === "sheet") setDrawer(false);
+        },
+      }));
+
+  const layerList = layered && (
+    <LayerList
+      g={g}
+      index={index}
+      all={allLayers}
+      onAll={() => setAllLayers(true)}
+      onPick={(i) => {
+        setAllLayers(false);
+        onIndex?.(i);
+      }}
+    />
+  );
+
+  /** The first actions, where it can go next, the layers, then every action one tap away. */
+  const actionsBlock = (where: "panel" | "sheet") => (
+    <Popover open={saving === where} onOpenChange={(v) => !v && setSaving(null)}>
+      <div className="space-y-4">
+        {lead.length > 0 && <div className={ACTION_GRID}>{lead.map((a, i) => actionButton(a, { variant: i === 0 ? "default" : "secondary", onDone: where === "sheet" ? () => setDrawer(false) : undefined }))}</div>}
+        {/* Where this result can go next, with it attached (a layer is a part: it goes on from the Layers editor). */}
+        {!layered && <NextSteps g={g} index={index} variant="list" max={5} skip={primaryIds} onNavigate={onClose} />}
+        {layerList}
+        <PopoverAnchor asChild>
+          <div>
+            <ActionSet id={ALL_ACTIONS_ID} actions={listItems(where)} primary={[]} groups={OUTPUT_ACTION_GROUPS} />
+          </div>
+        </PopoverAnchor>
+      </div>
+      {/* Opened from a list that moves focus around: only a click outside or Esc closes it. */}
+      <PopoverContent align="end" collisionPadding={12} className="w-72" onFocusOutside={(e) => e.preventDefault()}>
+        <SaveElementForm g={g} o={o} onDone={() => setSaving(null)} />
+      </PopoverContent>
+    </Popover>
+  );
+
   const pro = editOnlyFormat(g, o);
+  const playable = o.kind === "video" && !pro && failedVideo !== o.url;
   const media =
     o.kind === "video" ? (
       pro || failedVideo === o.url ? (
@@ -399,7 +488,7 @@ export function Viewer({
           index={index}
           source={sourceVideo?.url}
           sourceStart={sourceVideo?.start}
-          comparing={comparing}
+          comparing={comparing && !!sourceVideo}
           onCompare={() => setComparing((v) => !v)}
           onFailed={() => setFailedVideo(o.url)}
           onLeave={dismiss}
@@ -421,6 +510,8 @@ export function Viewer({
     ) : (
       <ZoomImage key={o.url} src={o.url} alt={g.prompt ?? ""} className={cn(layered && "checkerboard")} apiRef={zoomApi} onZoomed={onZoomed} />
     );
+
+  const topIcon = "grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11";
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && dismiss()}>
@@ -502,85 +593,68 @@ export function Viewer({
           </div>
         </div>
 
-        {/* Wider from xl, where the picture can spare it, so every action's name fits on one line. */}
+        {/* Wider from xl, where the picture can spare it, so every action's name fits on one line. Title, the first
+            actions, where it goes next, every action one tap away, then the details. */}
         <aside className="hidden w-80 shrink-0 flex-col border-l bg-card md:flex xl:w-[22rem]">
-          <div className="flex items-center justify-between px-4 pt-3">
-            <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
-              <Info className="size-3.5" /> Details
-            </span>
-            <button onClick={dismiss} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Close">
+          <div className="flex items-center justify-end gap-0.5 px-3 pt-3">
+            {download &&
+              (() => {
+                const Icon = ACTION_ICONS.download;
+                return (
+                  <a href={download.href} download={download.download} aria-label={download.label} title={`${download.label} (D)`} className={topIcon}>
+                    <Icon className="size-4" />
+                  </a>
+                );
+              })()}
+            {favorite &&
+              (() => {
+                const Icon = ACTION_ICONS.favorite;
+                return (
+                  <button type="button" onClick={() => run(favorite, g, index)} aria-label="Favorite" aria-pressed={!!g.favorite} title={`${labelOf(favorite)} (F)`} className={topIcon}>
+                    <Icon className={cn("size-4", g.favorite && "fill-current text-highlight")} />
+                  </button>
+                );
+              })()}
+            <button onClick={dismiss} className={topIcon} aria-label="Close">
               <X className="size-4" />
             </button>
           </div>
-          {/* The details keep at least a third of the panel; the actions under them scroll where a short screen can't show them all. */}
-          <div className="min-h-[33%] flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-4">
+            <DetailsTitle g={g} />
+            {actionsBlock("panel")}
             <Details g={g} index={index} />
-            {/* Where this result can go next, with it attached (a layer is a part: it goes on from the Layers editor). */}
-            {!layered && <NextSteps g={g} index={index} variant="list" max={5} onNavigate={onClose} />}
-            {layered && (
-              <LayerList
-                g={g}
-                index={index}
-                all={allLayers}
-                onAll={() => setAllLayers(true)}
-                onPick={(i) => {
-                  setAllLayers(false);
-                  onIndex?.(i);
-                }}
-              />
-            )}
-          </div>
-          <div className={cn(ACTION_GRID, "min-h-0 shrink overflow-y-auto overscroll-contain border-t p-3")}>
-            {primary && actionButton(primary, { variant: "default" })}
-            {bar.map((a) => actionButton(a))}
-            {menu.filter((a) => !a.destructive && a.id !== "compare").map((a) => actionButton(a))}
-            {menu.filter((a) => a.destructive).map((a) => actionButton(a, { className: "col-span-2" }))}
           </div>
           <p className="flex flex-wrap gap-x-3 gap-y-1 border-t px-4 py-2 text-[11px] text-muted-foreground">
-            {(onPrev || onNext) && (
+            {zoomedNow ? (
               <span>
-                <Kbd>←</Kbd> <Kbd>→</Kbd> browse
+                <Kbd>←</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd> <Kbd>→</Kbd> pan
+              </span>
+            ) : (
+              (onPrev || onNext) && (
+                <span>
+                  <Kbd>←</Kbd> <Kbd>→</Kbd> browse
+                </span>
+              )
+            )}
+            {download && (
+              <span>
+                <Kbd>D</Kbd> download
               </span>
             )}
-            {!g.deletedAt && g.feature !== "upload" && (
+            {favorite && (
               <span>
                 <Kbd>F</Kbd> favorite
               </span>
             )}
-            {!g.deletedAt && g.feature !== "upload" && (
-              <span>
-                <Kbd>P</Kbd> pin
-              </span>
-            )}
-            {canCompare && (
-              <span>
-                <Kbd>C</Kbd> compare
-              </span>
-            )}
             <span>
-              <Kbd>D</Kbd> download
+              <Kbd>A</Kbd> all actions
             </span>
-            {onReuse && (
-              <span>
-                <Kbd>R</Kbd> reuse
-              </span>
-            )}
-            {runAgain && (
-              <span>
-                <Kbd>V</Kbd> run again
-              </span>
-            )}
-            {list.some((a) => a.id === "copy-image") && (
-              <span>
-                <Kbd>Shift</Kbd> <Kbd>C</Kbd> copy picture
-              </span>
-            )}
-            {o.kind === "image" && !(layered && allLayers) && !comparing && (
+            {o.kind === "image" && !(layered && allLayers) && !(comparing && source) && (
               <span>
                 <Kbd>Z</Kbd> zoom
               </span>
             )}
-            {o.kind === "video" && !pro && failedVideo !== o.url && !comparing && (
+            {playable && !(comparing && sourceVideo) && (
               <span>
                 <Kbd>,</Kbd> <Kbd>.</Kbd> frame · <Kbd>&lt;</Kbd> <Kbd>&gt;</Kbd> speed
               </span>
@@ -599,29 +673,8 @@ export function Viewer({
               <SheetDescription className="sr-only">Every action and the details of this result</SheetDescription>
             </SheetHeader>
             <div className="space-y-4 overflow-y-auto px-4">
-              {/* The next steps first: on a phone this sheet is where they are. */}
-              {!layered && <NextSteps g={g} index={index} variant="list" max={5} onNavigate={onClose} />}
-              <div className={ACTION_GRID}>
-                {source && (
-                  <Button variant="secondary" size="sm" aria-pressed={comparing} onClick={() => (setComparing((v) => !v), setDrawer(false))}>
-                    <Columns2 /> {comparing ? "Hide original" : "Compare"}
-                  </Button>
-                )}
-                {[...bar.filter((a) => a.id === "run-again"), ...menu.filter((a) => !a.destructive && a.id !== "compare")].map((a) => actionButton(a, { onDone: () => a.id !== "save-character" && setDrawer(false) }))}
-                {menu.filter((a) => a.destructive).map((a) => actionButton(a, { className: "col-span-2", onDone: () => setDrawer(false) }))}
-              </div>
-              {layered && (
-                <LayerList
-                  g={g}
-                  index={index}
-                  all={allLayers}
-                  onAll={() => setAllLayers(true)}
-                  onPick={(i) => {
-                    setAllLayers(false);
-                    onIndex?.(i);
-                  }}
-                />
-              )}
+              {actionsBlock("sheet")}
+              <DetailsTitle g={g} />
               <Details g={g} index={index} />
             </div>
           </SheetContent>
@@ -629,4 +682,16 @@ export function Viewer({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Opens or closes the viewer's "All N actions" list (the A key), and puts focus in it when it opens. */
+function toggleAllActions() {
+  const next = !(readOpen(ALL_ACTIONS_ID) ?? false);
+  writeOpen(ALL_ACTIONS_ID, next);
+  if (!next) return;
+  requestAnimationFrame(() => {
+    const root = [...document.querySelectorAll<HTMLElement>(`[data-disclosure="${ALL_ACTIONS_ID}"]`)].find((el) => el.getClientRects().length > 0);
+    root?.querySelector<HTMLElement>('[data-slot="collapsible-content"] input, [data-slot="collapsible-content"] button')?.focus({ preventScroll: true });
+    root?.scrollIntoView({ block: "nearest" });
+  });
 }

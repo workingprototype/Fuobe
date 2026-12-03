@@ -22,6 +22,8 @@ export interface ActionItem {
   group?: string;
   /** The key that runs it, as shown ("D", "⇧C"). */
   shortcut?: string;
+  /** Shown after its name (what it needs to run). */
+  aside?: ReactNode;
   onSelect: () => void;
   /** Listed last, after a line, and never in the row. */
   destructive?: boolean;
@@ -87,6 +89,7 @@ function ActionButton({ action: a, className }: { action: ActionItem; className?
     >
       {Icon && <Icon />}
       <span className="min-w-0 truncate">{a.label}</span>
+      {a.aside}
       <Shortcut keys={a.shortcut} />
     </Button>
   );
@@ -170,6 +173,7 @@ function ListItem({ action: a }: { action: ActionItem }) {
     >
       {Icon && <Icon />}
       <span className="min-w-0 truncate">{a.label}</span>
+      {a.aside}
       {a.shortcut && <CommandShortcut className="pointer-coarse:hidden">{a.shortcut}</CommandShortcut>}
     </CommandItem>
   );

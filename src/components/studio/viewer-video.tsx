@@ -155,7 +155,7 @@ export function ViewerVideo({
           <video ref={video} key={o.url} src={o.url} controls autoPlay loop playsInline onError={onFailed} onLoadedMetadata={(e) => e.currentTarget.videoHeight && setRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)} className="max-h-full max-w-full" />
         )}
       </div>
-      <div role="toolbar" aria-label="Frame tools" className="@container flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-1 px-3">
+      <div role="group" aria-label="Frame tools" className="@container flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-1 px-3">
         {!comparing && (
           <>
             {tip(

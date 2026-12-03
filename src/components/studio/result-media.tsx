@@ -328,9 +328,11 @@ function SplatPanel({ output, format, poster, video, g }: { output: OutputFile; 
   );
 }
 
-/** What the viewer's Z key reaches in a ZoomImage. */
+/** What the viewer's keys reach in a ZoomImage: Z zooms, the arrows pan while zoomed. */
 export interface ZoomApi {
   toggle: () => void;
+  /** Moves the view over a zoomed picture by this much of the visible box (0.1 = a tenth across). */
+  pan: (dx: number, dy: number) => void;
 }
 
 /** Two taps this close in time and place make a double tap. */
@@ -383,7 +385,14 @@ export function ZoomImage({ src, alt, className, apiRef, onZoomed }: { src: stri
   };
   useEffect(() => {
     if (!apiRef) return;
-    apiRef.current = { toggle: () => toggleAt() };
+    apiRef.current = {
+      toggle: () => toggleAt(),
+      pan: (dx, dy) => {
+        const m = measure();
+        const cur = zRef.current;
+        if (m && cur.scale > 1.001) set(clampZoom({ ...cur, x: cur.x - dx * m.box.width, y: cur.y - dy * m.box.height }, m.fitted, m.box, m.max), true, m);
+      },
+    };
     return () => {
       apiRef.current = null;
     };
