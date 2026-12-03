@@ -61,6 +61,14 @@ async function waitFor(get, ms = 30_000) {
 
 async function session(width, height, scheme) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme });
+  // The dev server's badge sits over the bar's first chips on a phone: hidden, as in the other suites.
+  await context.addInitScript(() =>
+    document.addEventListener("DOMContentLoaded", () => {
+      const s = document.createElement("style");
+      s.textContent = "nextjs-portal{display:none!important}";
+      document.head.append(s);
+    }),
+  );
   const page = await context.newPage();
   const call = async (url, method = "GET", data) => {
     const r = await page.request.fetch(app + url, { method, headers: { "Content-Type": "application/json" }, data: data === undefined ? undefined : JSON.stringify(data) });
@@ -119,25 +127,38 @@ async function session(width, height, scheme) {
   const body = await page.locator("body").innerText();
   check(`${tag}: the bar says the move drives LTX-2.3's camera LoRA`, /Dolly In drives LTX-2\.3's dolly in camera LoRA/.test(body));
   // 30 s in the cloud: one 20 s take plus an extend, and the duration chip says 30 s (not "the model makes 20 s").
-  const durationChip = page.getByRole("button", { name: /^Duration: / }).locator("visible=true");
-  if (await durationChip.count()) {
-    await durationChip.first().click();
-    await page.getByRole("button", { name: "30s", exact: true }).click();
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-    const chipText = ((await durationChip.first().textContent()) ?? "").replace(/^Duration:\s*/, "").trim();
-    const notes30 = await page.locator("body").innerText();
-    check(`${tag}: 30 s shows as 30 s, with an extend for the last 10 s`, chipText === "30s" && /an extend adds the last 10s/.test(notes30), chipText);
-    await durationChip.first().click();
-    await page.getByRole("button", { name: "5s", exact: true }).click();
-    await page.keyboard.press("Escape");
-  }
+  // Duration sits in the Settings chip's popover at every width; the Settings chip names it too ("16:9 · 30s · 720p").
+  const settingsChip = page.getByRole("button", { name: /^Settings: / }).locator("visible=true").first();
+  const durationChip = page.getByRole("button", { name: /^Duration: / }).locator("visible=true").first();
+  // The bar's notes change as the duration does, which can move the chip under a click: a short try, then again.
+  const pickDuration = async (d) => {
+    for (let i = 0; ; i++) {
+      if ((await settingsChip.getAttribute("aria-expanded")) !== "true") await settingsChip.click();
+      if (await durationChip.click({ timeout: 3000 }).then(() => true, () => i >= 2)) break;
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+    }
+    await page.getByRole("button", { name: d, exact: true }).click();
+  };
+  await pickDuration("30s");
+  const chipText = ((await durationChip.textContent()) ?? "").replace(/^Duration:\s*/, "").trim();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  const summary = (await settingsChip.getAttribute("aria-label")) ?? "";
+  const notes30 = await page.locator("body").innerText();
+  check(`${tag}: 30 s shows as 30 s, with an extend for the last 10 s`, chipText === "30s" && /(: |· )30s( ·|$)/.test(summary) && /an extend adds the last 10s/.test(notes30), `${chipText} | ${summary}`);
+  await pickDuration("5s");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   // A dialog, sheet or menu that is closing stays in the page (data-state="closed") until it has animated out, and
   // keeps the rest hidden from assistive tech meanwhile: let it go before looking for what's under it.
   const settle = () =>
     page.waitForFunction(() => !document.querySelector('[role="dialog"][data-state="closed"], [role="menu"][data-state="closed"]'), null, { timeout: 5000 }).catch(() => {});
-  // A Director's Panel chip: in its own row from sm up, in the folded Director sheet on a phone. The sheet re-renders
-  // while a dialog it opened closes, and can swap the chip out under the click: a short try, then open it and click again.
+  // A Director's Panel chip: in its own row from sm up (Palette, Lighting, Emotions, Location, Blockout and World one tap
+  // away behind "Director · N more"), in the folded Director sheet on a phone: either opens from the visible button named
+  // /^Director/. The sheet re-renders while a dialog it opened closes, and can swap the chip out under the click: a short
+  // try, then open it and click again.
   const directorChip = async (name) => {
     const chip = page.getByRole("button", { name }).locator("visible=true").first();
     const director = page.getByRole("button", { name: /^Director/ }).locator("visible=true").first();

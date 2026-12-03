@@ -79,9 +79,15 @@ try {
     step("1440 light, cloud: build the corridor example, render it, add a still, film it on Seedance 2.5");
     const ctx = await browser.newContext({ ...DESKTOP, colorScheme: "light" });
     const page = await open(ctx, "cloud");
-    await page.getByRole("button", { name: "Blockout: film a grey-box blockout" }).click({ timeout: 90_000 });
+    // Blockout sits behind "Director · N more" (closed in a fresh browser).
+    const more = page.getByRole("button", { name: /^Director · \d+ more/ });
+    await more.waitFor({ timeout: 90_000 });
+    assert.equal(await more.getAttribute("aria-expanded"), "false", "Director · N more starts closed");
+    await more.click();
+    await page.getByRole("button", { name: "Blockout: film a grey-box blockout" }).click();
     const panel = page.getByRole("dialog", { name: "Blockout to film" });
     await panel.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim().startsWith("Build it here")), true, "focus starts on Build it here");
     await shoot(page, "1-panel-empty-1440-light");
     await noSideScroll(page, "the empty panel");
     await panel.getByRole("button", { name: /Build it here/ }).click();
@@ -126,6 +132,13 @@ try {
     await panel.locator('input[type=file][accept^="image/"]').setInputFiles(png);
     await panel.getByLabel("Reference 1 is the").waitFor();
     await panel.getByLabel("Reference 1 is the").selectOption("interior");
+    // The look, sound and quality sit in Advanced, and the compiled prompt one tap away: both closed at first.
+    const advanced = panel.getByRole("button", { name: /^Advanced/ });
+    const promptToggle = panel.getByRole("button", { name: /^Prompt \(edit\)/ });
+    assert.equal(await advanced.getAttribute("aria-expanded"), "false", "Advanced starts closed");
+    assert.equal(await promptToggle.getAttribute("aria-expanded"), "false", "the prompt starts closed");
+    await advanced.click();
+    await promptToggle.click();
     await panel.getByLabel("Style").fill("Low-key horror, cold torchlight");
     await panel.getByLabel("Sounds").fill("Footsteps on concrete, a long door creak");
     const prompt = await until(async () => {
@@ -183,6 +196,7 @@ try {
     await panel.getByLabel("Beat 2 name").fill("Lights out");
     await panel.getByLabel("What happens in beat 2").fill("The lights die.");
     await panel.getByText(/^(Free|Placeholder · free)$/).first().waitFor();
+    await panel.getByRole("region", { name: "Render" }).getByRole("button", { name: "More" }).click();
     assert.ok(await panel.getByText(/not the dialogue or sound/).first().isVisible());
     await shoot(page, "2-panel-open-1440-dark");
     await noSideScroll(page, "the open panel");

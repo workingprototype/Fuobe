@@ -39,7 +39,19 @@ function chromiumPath() {
 
 const { chromium } = loadPlaywright();
 const browser = await chromium.launch({ executablePath: chromiumPath() });
-const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+// The dev server's badge sits over the bar's first chip on a phone: hidden, as in the other suites.
+const newContext = async (o) => {
+  const ctx = await browser.newContext(o);
+  await ctx.addInitScript(() =>
+    document.addEventListener("DOMContentLoaded", () => {
+      const s = document.createElement("style");
+      s.textContent = "nextjs-portal{display:none!important}";
+      document.head.append(s);
+    }),
+  );
+  return ctx;
+};
+const page = await (await newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 const call = async (url, method = "GET", data) => {
   const r = await page.request.fetch(app + url, { method, headers: { "Content-Type": "application/json" }, data: data === undefined ? undefined : JSON.stringify(data) });
   return r.json();
@@ -86,7 +98,7 @@ try {
 
   // Phones: one Director chip opens the panel's chips in a sheet; in Image (stills) it warns that the camera is needed.
   {
-    const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+    const phone = await (await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
     await phone.goto(`${app}/cinema/${project.id}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
     await phone.waitForSelector("text=Your first shot", { timeout: 120_000 });
     const director = phone.getByRole("button", { name: /^Director/ });
@@ -113,6 +125,8 @@ try {
   }, (made) => made.length > 0 && made.every((f) => f === "cinema-cast"));
   await page.keyboard.press("Escape");
 
+  // Location, Palette, Lighting, Emotions, Blockout and World sit behind "Director · N more" (closed in a fresh browser).
+  await page.getByRole("button", { name: /^Director · \d+ more/ }).click();
   await check("Ctrl+Enter in an empty Soul Location dialog", async () => {
     await page.getByRole("button", { name: "Soul Location: build a location" }).click();
     await page.waitForSelector("text=Create location");
