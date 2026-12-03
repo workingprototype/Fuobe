@@ -1732,6 +1732,10 @@ function requestPath(input: RequestInfo | URL): string {
   }
 }
 
+/** The last change this tab sent to the server (a run, a save…): the page it was sent from, and when. */
+let lastPress: { path: string; t: number } | null = null;
+export const lastPressHere = (): { path: string; t: number } | null => lastPress;
+
 /**
  * Opens "Create a free account" on its own (GuestPrompt), e.g. before a guest's file chooser: it could only be refused.
  * `more`: the label of the item pressed (`setup`), or a run kept through sign-up (`kept`).
@@ -1872,8 +1876,9 @@ export function watchGuestRefusals(): void {
     window.dispatchEvent(new CustomEvent(kind === "guest" ? GUEST_PROMPT_EVENT : CONNECT_GPU_EVENT, { detail: { ...detail, ...(setup && { setup }) } }));
   };
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const res = await original(input, init);
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && requestPath(input).startsWith("/api/")) lastPress = { path: window.location.pathname, t: Date.now() };
+    const res = await original(input, init);
     if (res.status === 401 && res.headers.get("x-fuobe-guest") === "1" && method !== "GET" && method !== "HEAD") open(res, "guest", requestPath(input));
     if (res.status === 403 && res.headers.get("x-fuobe-connect-gpu") === "1") open(res, "gpu", requestPath(input));
     // The owner's run with nothing connected that runs it (Demo mode off): the connect card too, never an error toast.

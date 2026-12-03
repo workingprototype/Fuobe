@@ -14,6 +14,8 @@ import {
   shouldNotify,
   shouldOffer,
   shouldToast,
+  startedHere,
+  STARTED_HERE_MS,
   titleWithCount,
   watchEvent,
   type WatchState,
@@ -256,5 +258,26 @@ describe("the in-app toast when a job finishes", () => {
     expect(shouldToast({ ...base, pathname: "/settings", startedOn: "/faceless" })).toBe(true);
     // Hidden: the system notification and the title say it instead, never both.
     expect(shouldToast({ ...base, visible: false })).toBe(false);
+  });
+});
+
+describe("the page a run was started on", () => {
+  it("is the page on screen only when this tab sent a request from it a moment ago", () => {
+    const press = { path: "/motions/orbit", t: 1000 };
+    expect(startedHere(press, "/motions/orbit", 1500)).toBe("/motions/orbit");
+    // A run from another device or tab, seen while the person reads another page: no page, so its toast shows.
+    expect(startedHere(null, "/pricing", 1500)).toBeNull();
+    expect(startedHere(press, "/pricing", 1500)).toBeNull();
+    expect(startedHere(press, "/motions/orbit", 1000 + STARTED_HERE_MS)).toBeNull();
+    // Hidden: no page on screen.
+    expect(startedHere(press, null, 1500)).toBeNull();
+    // A run first seen from the 5 s list poll while sitting on /pricing: its ready toast still shows there.
+    let s = seedWatch({}, [], 0, null);
+    const g = gen();
+    s = seedWatch(s, [g], 100_000, startedHere(press, "/pricing", 100_000));
+    s = watchEvent(s, ev({ ...g, status: "succeeded", outputs: [{ url: "/api/files/o.png", kind: "image" }] }), 101_000);
+    const done = dueJobs(s, 101_000 + SETTLE_MS).done[0];
+    expect(done.startedOn).toBeUndefined();
+    expect(shouldToast({ visible: true, pathname: "/pricing", studioHref: "/image", startedOn: done.startedOn })).toBe(true);
   });
 });

@@ -198,6 +198,18 @@ export function onPage(pathname: string, href: string): boolean {
   return pathname === base || (base !== "/" && pathname.startsWith(`${base}/`));
 }
 
+/** How soon after this tab asked the server for something a run first seen counts as started by it. */
+export const STARTED_HERE_MS = 60_000;
+
+/**
+ * The page a run first seen now was started on in this tab: the page on screen (`here`, null while hidden), when this
+ * tab sent a request from that same page a moment ago (`press`). A run from another device or tab gets none.
+ */
+export function startedHere(press: { path: string; t: number } | null, here: string | null, now: number): string | null {
+  if (!press || !here || press.path !== here) return null;
+  return now >= press.t && now - press.t < STARTED_HERE_MS ? here : null;
+}
+
 /**
  * Whether this tab shows an in-app toast for a finished job: it is on screen (a hidden tab leaves it to the system
  * notification and the title) and not on a page that shows the result already: the run's studio (`studioHref`), or the

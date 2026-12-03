@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { anotherTabVisible, keepStreamWhileHidden, leadsStream, useGenerationEvents, useRunningGenerations } from "@/lib/api";
+import { anotherTabVisible, keepStreamWhileHidden, lastPressHere, leadsStream, useGenerationEvents, useRunningGenerations } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import {
   dueJobs,
@@ -17,6 +17,7 @@ import {
   shouldNotify,
   shouldOffer,
   shouldToast,
+  startedHere,
   titleWithCount,
   watchEvent,
   type FinishedJob,
@@ -24,6 +25,12 @@ import {
 } from "@/lib/job-watch";
 import { notificationPermission, notificationsEnabled, useNotificationPrefs } from "@/lib/notification-prefs";
 import { failedRunHref, studioHrefFor } from "@/lib/run-trouble";
+
+/**
+ * The page a job first seen now was started on: the page on screen, when this tab sent a request from it a moment ago.
+ * A run started on another device or in another tab, seen while this page is open, gets none.
+ */
+const startedHereNow = () => startedHere(lastPressHere(), document.visibilityState === "visible" ? window.location.pathname : null, Date.now());
 
 /** The result viewer is its own chunk: it loads when a notification is clicked. */
 const Viewer = dynamic(() => import("@/components/studio/viewer").then((m) => m.Viewer));
@@ -189,19 +196,17 @@ export function JobNotifications() {
 
   useGenerationEvents((ev) => {
     const before = watch.current;
-    // A job first seen while this tab is on screen was most likely started on its page.
-    const at = document.visibilityState === "visible" ? window.location.pathname : null;
-    watch.current = watchEvent(before, ev, Date.now(), at);
+    watch.current = watchEvent(before, ev, Date.now(), startedHereNow());
     // A job just went quiet: look again once it has settled (a timer started now isn't held back much in a background tab).
     if (watch.current !== before && Object.values(watch.current).some((j) => j.quietSince != null && before[j.key]?.quietSince == null)) setTimeout(check, SETTLE_MS + 100);
   });
 
-  // Jobs already running when the page opened are watched too; one added to the list later (a run started here lands in
-  // it before its stream event does) was started on the page on screen.
+  // Jobs already running when the page opened are watched too, and runs added to the list later (a run started here
+  // lands in it before its stream event does).
   const seeded = useRef(false);
   useEffect(() => {
     if (!running.data) return;
-    const at = seeded.current && document.visibilityState === "visible" ? window.location.pathname : null;
+    const at = seeded.current ? startedHereNow() : null;
     seeded.current = true;
     watch.current = seedWatch(watch.current, running.data, Date.now(), at);
   }, [running.data]);
