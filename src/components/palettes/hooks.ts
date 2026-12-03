@@ -13,6 +13,12 @@ async function json<T>(res: Response): Promise<T> {
 
 const EMPTY_CAPS: SignatureCaps = { native: {} };
 
+/** Deletes one saved palette (one already gone counts as done). `keepalive`: sent as the page is left. */
+export async function deletePalette(id: string, keepalive = false): Promise<void> {
+  const res = await fetch(`/api/palettes/${encodeURIComponent(id)}`, { method: "DELETE", keepalive });
+  if (!res.ok && res.status !== 404) await json(res);
+}
+
 /** Your palettes + the built-ins, and which models take a palette natively. */
 export function usePalettes(enabled = true) {
   const q = useQuery({
@@ -33,10 +39,7 @@ export function usePaletteActions() {
     onSuccess: done,
   });
   const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await fetch(`/api/palettes/${id}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) await json(res);
-    },
+    mutationFn: (id: string) => deletePalette(id),
     onSuccess: done,
   });
   return useMemo(() => ({ create, remove }), [create, remove]);

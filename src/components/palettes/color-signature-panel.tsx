@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ImagePlus, Loader2, Palette as PaletteIcon, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -18,18 +19,22 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { SelfHostNote } from "@/components/self-host-note";
+import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { uploadFile, useIsVisitor } from "@/lib/api";
 import { MAX_SOURCE_IMAGES, NAME_MAX, suggestName, type Palette, type PalettePick } from "@/lib/catalog/palettes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { extractFromFiles } from "./extract";
-import { usePaletteActions, usePalettes } from "./hooks";
+import { deletePalette, usePaletteActions, usePalettes } from "./hooks";
 import { PaletteCard, Strip } from "./palette-card";
 import { manualDraft, PaletteEditor, type PaletteDraft } from "./palette-editor";
 
 export const toPalettePick = (p: Palette, lock?: boolean): PalettePick => ({ id: p.id, name: p.name, colors: p.colors, background: p.background, slug: p.slug, thumb: p.thumb, lock });
 
 type View = "list" | "create" | "images" | "manual";
+
+/** Palette deletes waiting for their Undo, one list for every open panel. */
+const PALETTE_DELETES = "palettes";
 
 /** Upload & Create: review the photos, extract their colours (in a worker), name the palette, save. */
 function FromImages({ files, setFiles, onSaved }: { files: File[]; setFiles: (f: File[]) => void; onSaved: (p: Palette) => void }) {
@@ -137,7 +142,36 @@ export function ColorSignaturePanel({
   lockByDefault?: boolean;
 }) {
   const { items, isLoading } = usePalettes();
-  const { create, remove } = usePaletteActions();
+  const { create } = usePaletteActions();
+  const qc = useQueryClient();
+  // The pick a delete took away, given back by Undo.
+  const unpicked = useRef<PalettePick | null>(null);
+  // A delete waits a few seconds with Undo; leaving the page sends it at once.
+  const del = useDeleteWithUndo(
+    (ids, { leaving }) => {
+      unpicked.current = null;
+      for (const id of ids)
+        void deletePalette(id, leaving)
+          .catch((e) => !leaving && toastError(e))
+          .finally(() => void qc.invalidateQueries({ queryKey: ["palettes"] }));
+    },
+    {
+      key: PALETTE_DELETES,
+      pendingText: (n) => (n === 1 ? "Deleting the palette" : `Deleting ${n} palettes`),
+      restore: (ids) => {
+        const p = unpicked.current;
+        unpicked.current = null;
+        if (p && ids.includes(p.id)) onPick(p);
+      },
+    },
+  );
+  const removePalette = (p: Palette) => {
+    if (value?.id === p.id) {
+      unpicked.current = value;
+      onPick(undefined);
+    }
+    del.remove([p.id]);
+  };
   // A guest or a free account: the Cinema palettes only (saving one of its own is refused).
   const visitor = useIsVisitor();
   const [view, setView] = useState<View>("list");
@@ -146,7 +180,7 @@ export function ColorSignaturePanel({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [compact, setCompact] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const mine = items?.filter((p) => p.source !== "builtin") ?? [];
+  const mine = items?.filter((p) => p.source !== "builtin" && !del.waiting.has(p.id)) ?? [];
   const builtins = items?.filter((p) => p.source === "builtin") ?? [];
 
   const back = () => (view === "images" && files.length ? setConfirmLeave(true) : setView(view === "list" ? "list" : view === "create" ? "list" : "create"));
@@ -224,15 +258,7 @@ export function ColorSignaturePanel({
                       palette={p}
                       selected={value?.id === p.id}
                       onSelect={() => onPick(value?.id === p.id ? undefined : toPalettePick(p, value?.lock))}
-                      onDelete={() =>
-                        remove.mutate(p.id, {
-                          onSuccess: () => {
-                            if (value?.id === p.id) onPick(undefined);
-                            toast("Palette deleted");
-                          },
-                          onError: (e) => toastError(e),
-                        })
-                      }
+                      onDelete={() => removePalette(p)}
                     />
                   ))}
                 </div>

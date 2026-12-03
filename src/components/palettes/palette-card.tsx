@@ -3,6 +3,7 @@
 import { Check, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cardStrip, type Palette } from "@/lib/catalog/palettes";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 
 /** Equal stripes of a palette's colours (background first, as on the parity studio's cards). */
@@ -42,7 +43,7 @@ export function PaletteCard({
 }) {
   const strip = cardStrip(palette);
   return (
-    <div className="group/card relative min-w-0">
+    <div className={cn(REVEAL_GROUP, "relative min-w-0")}>
       <button
         type="button"
         onClick={onSelect}
@@ -83,7 +84,10 @@ export function PaletteCard({
             <button
               type="button"
               aria-label={`Palette options for ${palette.name}`}
-              className="absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full bg-background/85 opacity-100 shadow-soft transition outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:opacity-0 sm:group-hover/card:opacity-100 sm:focus-visible:opacity-100"
+              className={cn(
+                HOVER_REVEAL,
+                "absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full bg-background/85 shadow-soft outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:size-8 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5",
+              )}
             >
               <MoreHorizontal className="size-3.5" />
             </button>
