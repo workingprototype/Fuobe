@@ -32,7 +32,7 @@ import { PreferencesSection } from "@/components/preferences-section";
 import { SecuritySettings, useAuthStatus } from "@/components/security-settings";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { AutoPatternsSetting, AutoTriggerModelsSetting } from "@/components/auto-patterns-setting";
-import { UploadSwitchesSettings, useUploadSwitchesAdmin } from "@/components/upload-switches-settings";
+import { UploadSwitchesSettings, useSavedUploadSwitches } from "@/components/upload-switches-settings";
 import { SettingsSection as Section } from "@/components/settings-section";
 import { settingsSummaries, type EngineMode } from "@/lib/settings-summary";
 import { UPLOAD_SWITCH_KEYS } from "@/lib/av/upload-switches";
@@ -551,7 +551,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
   const loaded = !settings.isLoading;
   // What the folded sections say they are set to (each also loads its own, so these are shared answers).
   const auth = useAuthStatus();
-  const uploads = useUploadSwitchesAdmin();
+  const uploads = useSavedUploadSwitches();
   const connectors = useConnectors();
   useEffect(() => {
     const el = loaded ? document.getElementById(hashId(window.location.hash)) : null;

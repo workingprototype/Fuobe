@@ -15,7 +15,7 @@ const GROUPS = ["Sound", "Video", "Photos"] as const;
  * (PATCH /api/admin/site/uploads) and browsers pick it up when they next load the switches.
  */
 /** The switches as saved (the section's line reads them too). */
-export function useUploadSwitchesAdmin() {
+export function useSavedUploadSwitches() {
   return useQuery({
     queryKey: ADMIN_KEY,
     queryFn: async () => {
@@ -29,7 +29,7 @@ export function useUploadSwitchesAdmin() {
 
 export function UploadSwitchesSettings() {
   const qc = useQueryClient();
-  const q = useUploadSwitchesAdmin();
+  const q = useSavedUploadSwitches();
   const save = useMutation({
     mutationFn: async (patch: Partial<UploadSwitches>) => {
       const res = await fetch("/api/admin/site/uploads", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
