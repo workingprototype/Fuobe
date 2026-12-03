@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -17,10 +16,12 @@ import { ExampleRow } from "@/components/studio/example-row";
 import { LibraryGrid } from "@/components/studio/media-slot";
 import { PageShell } from "@/components/page-shell";
 import { SelfHostNote } from "@/components/self-host-note";
+import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { uploadFile, useHydrated, useIsOwner, useLikelyVisitor, useViewer } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import type { LayerProject } from "@/lib/layers";
 import type { ExampleRowData } from "@/lib/examples/types";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { loadImage, sizeOf } from "./render";
@@ -100,7 +101,7 @@ function useOpenImage(onLeft?: () => void) {
 
 function ProjectCard({ p, onRename, onDelete }: { p: LayerProject; onRename: () => void; onDelete: () => void }) {
   return (
-    <article className="group/card relative min-w-0">
+    <article className={cn(REVEAL_GROUP, "group/card relative min-w-0")}>
       <Link href={`/layers/${p.id}`} aria-label={`Open project ${p.name}`} className="block rounded-xl outline-none focus-visible:ring-4 focus-visible:ring-brand-faint">
         <div className="checkerboard relative aspect-[4/3] overflow-hidden rounded-xl border transition-shadow group-hover/card:shadow-normal">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -125,7 +126,10 @@ function ProjectCard({ p, onRename, onDelete }: { p: LayerProject; onRename: () 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="absolute right-0 bottom-5 grid size-8 place-items-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100"
+            className={cn(
+              HOVER_REVEAL,
+              "absolute right-0 bottom-5 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5",
+            )}
             aria-label={`Actions for ${p.name}`}
           >
             <MoreHorizontal className="size-4" />
@@ -207,7 +211,6 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
   const [picking, setPicking] = useState(false);
   const [renaming, setRenaming] = useState<LayerProject | null>(null);
   const [draft, setDraft] = useState("");
-  const [deleting, setDeleting] = useState<LayerProject | null>(null);
   const [dragging, setDragging] = useState(false);
 
   // Deep link: /layers?image=<url>[&generation=<id>&name=…] opens that image as a project. Each
@@ -228,7 +231,28 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
     void open(deep, { generationId: params.get("generation") ?? undefined, name: params.get("name") ?? undefined });
   }, [deep, link, params, open, viewer]);
 
-  const items = projects.data ?? [];
+  // A deleted project leaves the list at once; the delete is sent once its Undo has passed (or the page is left).
+  const refetchProjects = projects.refetch;
+  const sendDelete = useCallback(
+    (ids: string[], { leaving }: { leaving: boolean }) => {
+      for (const id of ids) {
+        if (leaving) void fetch(`/api/layers/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+        else
+          void remove(id).catch((e) => {
+            toastError(e);
+            void refetchProjects();
+          });
+      }
+    },
+    [remove, refetchProjects],
+  );
+  const del = useDeleteWithUndo(sendDelete, {
+    toastId: "layers-delete",
+    pendingText: (n) => (n === 1 ? "Project deleted" : `${n} projects deleted`),
+    keptText: (n) => (n === 1 ? "Project kept" : `Kept all ${n}`),
+  });
+
+  const items = (projects.data ?? []).filter((p) => !del.waiting.has(p.id));
 
   return (
     <PageShell wide>
@@ -301,7 +325,18 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
             </Popover>
           </div>
           {visitor ? (
-            <SelfHostNote className="mx-auto mt-3 max-w-[560px]">Layers runs on your own Fuobe install.</SelfHostNote>
+            <SelfHostNote className="mx-auto mt-3 max-w-[560px]">
+              To split your own pictures into layers, run Fuobe on your own computer.
+              {examples && (
+                <>
+                  {" "}
+                  <a href="#layers-examples" className="font-medium text-foreground underline underline-offset-4">
+                    See what it makes
+                  </a>{" "}
+                  below.
+                </>
+              )}
+            </SelfHostNote>
           ) : (
             <p className="mt-3 text-[12px] text-muted-foreground">Upload an image, or pick one you already generated. Images only — JPG, PNG or WebP.</p>
           )}
@@ -311,7 +346,11 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
         </section>
 
         {/* What it makes, while there are no projects of one's own to show (a guest or an account never has any). */}
-        {examples && (visitor || (projects.isSuccess && !items.length)) && <ExampleRow row={examples} layout="column" maxWidth={820} className="mt-12" />}
+        {examples && (visitor || (projects.isSuccess && !items.length)) && (
+          <div id="layers-examples" className="scroll-mt-20">
+            <ExampleRow row={examples} layout="column" maxWidth={820} className="mt-12" />
+          </div>
+        )}
 
         <section className={cn("mt-14", visitor && "hidden")} aria-labelledby="my-projects">
           <h2 id="my-projects" className="font-heading text-[24px]">
@@ -348,7 +387,7 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
                     setDraft(p.name);
                     setRenaming(p);
                   }}
-                  onDelete={() => setDeleting(p)}
+                  onDelete={() => del.remove([p.id])}
                 />
               ))}
             </div>
@@ -415,28 +454,6 @@ function ProjectsInner({ examples }: { examples?: ExampleRowData | null }) {
           </form>
         </DialogContent>
       </Dialog>
-
-      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this project?</AlertDialogTitle>
-            <AlertDialogDescription>This project and all of its layers will be permanently deleted. This cannot be undone. The image it was opened on stays in your gallery.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                const p = deleting!;
-                setDeleting(null);
-                void remove(p.id).then(() => toast("Project deleted", { duration: 1500 }), (e) => toastError(e));
-              }}
-            >
-              Delete project
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </PageShell>
   );
 }
