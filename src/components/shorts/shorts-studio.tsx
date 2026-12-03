@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Disclosure, useOpenState } from "@/components/ui/disclosure";
+import { LearnMore } from "@/components/ui/learn-more";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { OldFootageOffer } from "@/components/restore/old-footage";
 import { EngineSwitch } from "@/components/studio/engine-switch";
@@ -41,11 +43,14 @@ import { ShortsHistory } from "./history";
 import { ClipBar, ClipDrop, costText, Field, Segmented, Steps, tabKeys } from "./ui";
 import { clipDuration, clipSize, useSourceClip } from "./use-source-clip";
 import { plainTagline } from "@/lib/plain-tagline";
+import { firstWithSelected, shortsChanged } from "@/lib/studio-advanced";
 
 export type ModelChoice = RestyleModelInfo;
 
 const STEPS = ["Choose preset", "Upload video", "Download"];
 const CUSTOM = "Created by you";
+/** Presets shown before "Show all": the first ones, which are the ones with a real cover. */
+const FIRST_PRESETS = 12;
 
 /** Shorts Studio: choose a preset → upload and trim a clip → generate a session (then /shorts/[id]). */
 export function ShortsStudio({ models }: { models: Record<Engine, ModelChoice[]> }) {
@@ -116,9 +121,10 @@ export function ShortsStudio({ models }: { models: Record<Engine, ModelChoice[]>
             <div className="mx-auto max-w-[720px] pt-8 pb-6 text-center sm:pt-12">
               <p className="text-[12px] font-semibold tracking-[0.14em] text-brand-text uppercase">Restyle your own footage</p>
               <h2 className="mt-2 font-heading text-display text-balance">Give your footage the spotlight</h2>
-              <p className="mx-auto mt-2 max-w-[560px] text-body text-pretty text-muted-foreground">
-                Upload a clip up to 2 minutes, pick a look, and get a finished short. Your motion and sound stay.
-              </p>
+              <LearnMore
+                text="Upload a clip up to 2 minutes, pick a look, and get a finished short. Your motion and sound stay."
+                className="mx-auto mt-2 max-w-[560px] text-(length:--text-body) leading-[1.7] text-pretty"
+              />
               <Steps steps={STEPS} current={!presetId ? 0 : !clip?.url ? 1 : 1} className="mt-5" />
             </div>
             <Workspace
@@ -240,6 +246,9 @@ function PresetGrid({
     () => coveredFirst(SHORTS_PRESETS.filter((p) => (cat === "All" || p.category === cat) && (!query || `${p.name} ${p.description} ${p.category}`.toLowerCase().includes(query)))),
     [cat, query],
   );
+  // Without a search: the first presets, then "Show all" (a pick further down stays shown).
+  const [all, setAll] = useOpenState("shorts.presets");
+  const folded = firstWithSelected(list, FIRST_PRESETS, presetId, all || !!query);
   const mine = custom.filter((p) => (cat === "All" || cat === CUSTOM) && (!query || `${p.name} ${p.description}`.toLowerCase().includes(query)));
   const showBuiltIn = cat !== CUSTOM;
   return (
@@ -279,10 +288,17 @@ function PresetGrid({
           <CustomCard key={p.id} {...p} selected={presetId === p.id} onSelect={onSelect} onEdit={onEdit} />
         ))}
         {showBuiltIn &&
-          list.map((p) => (
+          folded.shown.map((p) => (
             <LookCard key={p.id} id={p.id} name={p.name} description={p.description} preview={shortsPreview(p)} hue={p.hue} selected={presetId === p.id} onSelect={onSelect} badge={p.type ? "Type" : undefined} />
           ))}
       </div>
+      {showBuiltIn && !query && list.length > FIRST_PRESETS && (
+        <div className="flex justify-center">
+          <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="h-9 rounded-full border px-4 text-[13px] font-medium hover:bg-accent pointer-coarse:h-11">
+            {all ? "Show fewer" : `Show all ${list.length}`}
+          </button>
+        </div>
+      )}
       {showBuiltIn && !list.length && !mine.length && (
         <div className="py-12 text-center">
           <p className="font-heading text-[22px]">No presets match “{q.trim()}”</p>
@@ -331,7 +347,8 @@ function SetupPanel({
   const refModel = models.find((m) => m.refs > 0)?.id;
   // A pick that has since been switched off in Settings → Models & licences counts as no pick.
   const pickedOn = models.some((m) => m.id === pickedModel[engine]) ? pickedModel[engine] : "";
-  const modelId = pickedOn || (customRefs > 0 && engine === "cloud" && refModel ? refModel : models[0]?.id);
+  const defaultModel = customRefs > 0 && engine === "cloud" && refModel ? refModel : models[0]?.id;
+  const modelId = pickedOn || defaultModel;
   const model = models.find((m) => m.id === modelId);
   const priceOf = (m?: ModelChoice) => m?.price;
   const duration = clipDuration(clip);
@@ -471,66 +488,76 @@ function SetupPanel({
 
       {clip && clip.info?.hasAudio !== false && <OriginalSoundPicker engine={engine} value={originalSound} onChange={setOriginalSound} />}
 
-      <Field label="Language" hint={presetType ? "for the on-screen words" : "used by type presets"}>
-        <Select value={language} onValueChange={setLanguage}>
-          <SelectTrigger className="w-full" aria-label="Language">
-            <SelectValue>{language === "auto" ? "Auto-detect" : language}</SelectValue>
-          </SelectTrigger>
-          <SelectContent className="max-h-72">
-            <SelectItem value="auto">Auto-detect</SelectItem>
-            {SHORTS_LANGUAGES.map((l) => (
-              <SelectItem key={l} value={l}>
-                {l}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-
-      <Field label="Model" hint={engine === "open" ? <span className="inline-flex items-center gap-1"><Cpu className="size-3" /> Open source</span> : <span className="inline-flex items-center gap-1"><Cloud className="size-3" /> Cloud</span>}>
-        {models.length > 1 ? (
-          <Select value={modelId} onValueChange={(v) => setModel((m) => ({ ...m, [engine]: v }))}>
-            <SelectTrigger className="w-full" aria-label="Restyle model">
-              <SelectValue>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{model?.name}</span>
-                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{priceOf(model)}</span>
-                </span>
-              </SelectValue>
+      <Disclosure
+        id="shorts.advanced"
+        label="Advanced"
+        contents={["Language", "model"]}
+        changed={shortsChanged({ language, picked: pickedOn, defaultModel })}
+        triggerClassName="text-[13px]"
+        contentClassName="space-y-5"
+      >
+        <Field label="Language" hint={presetType ? "for the on-screen words" : "used by type presets"}>
+          <Select value={language} onValueChange={setLanguage}>
+            <SelectTrigger className="w-full" aria-label="Language">
+              <SelectValue>{language === "auto" ? "Auto-detect" : language}</SelectValue>
             </SelectTrigger>
-            <SelectContent>
-              {models.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate">{m.name}</span>
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{priceOf(m)}</span>
-                    {m.refs > 0 && <span className="shrink-0 rounded bg-brand-faint px-1 text-[10px] text-brand-text">refs</span>}
-                  </span>
+            <SelectContent className="max-h-72">
+              <SelectItem value="auto">Auto-detect</SelectItem>
+              {SHORTS_LANGUAGES.map((l) => (
+                <SelectItem key={l} value={l}>
+                  {l}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        ) : (
-          <div className="rounded-lg border px-3 py-2 text-[13px]">
-            <span className="font-medium">{model?.name ?? "—"}</span> <span className="text-muted-foreground">· {priceOf(model)}</span>
-          </div>
-        )}
-        {model && (
-          <p className="text-[12px] leading-snug text-muted-foreground">
-            {engine === "open"
-              ? "Each part of up to 5 s takes the look on its first frame, then every frame follows it."
-              : model.id === SHORTS_ORIGINAL
-                ? "Fuobe Original: the look is painted on, then carried through every frame."
-                : plainTagline(model.tagline)}
-          </p>
-        )}
-        {customRefs > 0 && engine === "cloud" && model && !model.refs && (
-          <p className="flex gap-1.5 text-[12px] leading-snug text-warning">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
-            {model.name} restyles from words only — your reference images are used by {models.filter((m) => m.refs).map((m) => m.name).join(" and ")}.
-          </p>
-        )}
-      </Field>
+        </Field>
+
+        <Field label="Model" hint={engine === "open" ? <span className="inline-flex items-center gap-1"><Cpu className="size-3" /> Open source</span> : <span className="inline-flex items-center gap-1"><Cloud className="size-3" /> Cloud</span>}>
+          {models.length > 1 ? (
+            <Select value={modelId} onValueChange={(v) => setModel((m) => ({ ...m, [engine]: v }))}>
+              <SelectTrigger className="w-full" aria-label="Restyle model">
+                <SelectValue>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">{model?.name}</span>
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{priceOf(model)}</span>
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {models.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate">{m.name}</span>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{priceOf(m)}</span>
+                      {m.refs > 0 && <span className="shrink-0 rounded bg-brand-faint px-1 text-[10px] text-brand-text">refs</span>}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div className="rounded-lg border px-3 py-2 text-[13px]">
+              <span className="font-medium">{model?.name ?? "—"}</span> <span className="text-muted-foreground">· {priceOf(model)}</span>
+            </div>
+          )}
+          {model && (
+            <p className="text-[12px] leading-snug text-muted-foreground">
+              {engine === "open"
+                ? "Each part of up to 5 s takes the look on its first frame, then every frame follows it."
+                : model.id === SHORTS_ORIGINAL
+                  ? "Fuobe Original: the look is painted on, then carried through every frame."
+                  : plainTagline(model.tagline)}
+            </p>
+          )}
+        </Field>
+      </Disclosure>
+      {/* Said outside Advanced: it asks for another model. */}
+      {customRefs > 0 && engine === "cloud" && model && !model.refs && (
+        <p className="flex gap-1.5 text-[12px] leading-snug text-warning">
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          {model.name} restyles from words only — your reference images are used by {models.filter((m) => m.refs).map((m) => m.name).join(" and ")}.
+        </p>
+      )}
 
       <div className="space-y-3 border-t pt-4">
         <div className="flex items-baseline justify-between gap-2">

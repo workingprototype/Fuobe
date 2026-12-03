@@ -183,6 +183,9 @@ try {
       await page.goto(`${app}/shorts?preset=shorts-claymation&video=${encodeURIComponent(clip)}`, { waitUntil: "load" });
       await page.getByRole("button", { name: /Generate short/ }).waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
+      // The model sits under Advanced.
+      const advanced = page.locator("[data-disclosure='shorts.advanced'] > button");
+      if ((await advanced.getAttribute("aria-expanded")) === "false") await advanced.click();
       const shModel = (await page.getByRole("combobox", { name: "Restyle model" }).innerText()).replace(/\s+/g, " ");
       check(`${tag} · shorts: Fuobe Shorts is the default on the cloud`, /Fuobe Shorts/.test(shModel), shModel);
       const shOpts = await menu("Restyle model");
