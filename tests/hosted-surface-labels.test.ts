@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boardRunWords } from "@/lib/board-run-words";
 import { OWN_GPU_TOOL_HOSTED, OWN_GPU_TOOL_MESSAGE, ownGpuToolMessage } from "@/lib/guest-access";
-import { KEPT_RUN_WORDS, setupCardWords } from "@/lib/own-setup-card";
+import { KEPT_RUN_WORDS, keptRunWords, setupCardWords } from "@/lib/own-setup-card";
 import { answerPickModel, canPickModel, pickAnotherModel } from "@/lib/pick-model";
 import { placeOf } from "@/lib/place-name";
 import { openCheckPlace, openFreeWords, runPlace } from "@/lib/run-place";
@@ -40,6 +40,9 @@ describe("the card a labelled item opens", () => {
 
   it("the promise that a run starts once signed in is its own words, for a run the site takes", () => {
     expect(KEPT_RUN_WORDS).toBe("Sign up with an email and a password. Your run starts as soon as you're in.");
+    // With Google or GitHub buttons on the card, the words name them too.
+    expect(keptRunWords([])).toBe(KEPT_RUN_WORDS);
+    expect(keptRunWords(["Google", "GitHub"])).toBe("Continue with Google or GitHub, or sign up with an email. Your run starts as soon as you're in.");
   });
 });
 

@@ -31,6 +31,10 @@ export function setupCardWords(o: OwnSetup, place: Place | null, who: "guest" | 
 
 /**
  * The guest card's words for a run a studio kept through sign-up (an item this install's GPUs run): it starts as soon as
- * the guest is in. Said only for such a run.
+ * the guest is in. Said only for such a run. `providers`: the sign-in buttons the card shows ("Google", "GitHub").
  */
 export const KEPT_RUN_WORDS = "Sign up with an email and a password. Your run starts as soon as you're in.";
+
+export function keptRunWords(providers: readonly string[]): string {
+  return providers.length ? `Continue with ${providers.join(" or ")}, or sign up with an email. Your run starts as soon as you're in.` : KEPT_RUN_WORDS;
+}

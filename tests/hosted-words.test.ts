@@ -35,7 +35,7 @@ vi.mock("@/lib/api", async (load) => ({
 const { hostedDetails, hostedGuestWords, hostedWords, outputsWords } = await import("@/server/hosted");
 const { gateDetail, gateText, ownGpuQuiet } = await import("@/server/hosted-run");
 const { needsGpu } = await import("@/server/pool-own-setup");
-const { KEPT_RUN_WORDS, setupCardWords } = await import("@/lib/own-setup-card");
+const { KEPT_RUN_WORDS, keptRunWords, setupCardWords } = await import("@/lib/own-setup-card");
 const { boardRunWords } = await import("@/lib/board-run-words");
 const { OWN_GPU_TOOL_HOSTED } = await import("@/lib/guest-access");
 const { SITE_HIDDEN_WORDS } = await import("@/server/output-checks");
@@ -126,6 +126,7 @@ function serverWords(place: ReturnType<typeof placeOf>): string[] {
     // The cards a labelled item opens (a guest's sign-up, an account's setup), and the other surfaces' labels.
     ...setups.flatMap((s) => (["guest", "account"] as const).flatMap((who) => Object.values(setupCardWords(s, place, who)))),
     KEPT_RUN_WORDS,
+    keptRunWords(["Google", "GitHub"]),
     ...[true, false].flatMap((one) => Object.values(boardRunWords(one, place))),
     OWN_GPU_TOOL_HOSTED,
     gateText({ ok: false, reason: "outputs", cap: 2 }, false, place),

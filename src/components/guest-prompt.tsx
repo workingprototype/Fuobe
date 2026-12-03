@@ -32,7 +32,7 @@ import { CLOUD_KEY } from "@/lib/your-keys";
 import { RUNS_CHANGED_EVENT } from "@/lib/guest-access";
 import { refreshPriceChecks } from "@/lib/hosted";
 import { ownSetupLabel, type OwnSetup } from "@/lib/own-setup";
-import { KEPT_RUN_WORDS, setupCardWords } from "@/lib/own-setup-card";
+import { keptRunWords, setupCardWords } from "@/lib/own-setup-card";
 import { canPickModel, pickAnotherModel } from "@/lib/pick-model";
 
 /**
@@ -257,7 +257,7 @@ export function GuestPrompt() {
                   {guestWords && action === "run"
                     ? guestWords.body
                     : viewer?.hosted && kept && action === "run"
-                      ? KEPT_RUN_WORDS
+                      ? keptRunWords(oauth.map((p) => PROVIDER_LABEL[p]))
                       : oauth.length
                         ? `You're browsing as a guest. Continue with ${oauth.map((p) => PROVIDER_LABEL[p]).join(" or ")}, or sign up with an email, to generate, upload and keep your work.`
                         : "You're browsing as a guest. Sign up with an email and a password to generate, upload and keep your work."}
