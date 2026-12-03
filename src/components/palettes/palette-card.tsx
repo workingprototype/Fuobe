@@ -43,7 +43,7 @@ export function PaletteCard({
 }) {
   const strip = cardStrip(palette);
   return (
-    <div className={cn(REVEAL_GROUP, "relative min-w-0")}>
+    <div className={cn(REVEAL_GROUP, "relative min-w-0")} data-palette-id={palette.id}>
       <button
         type="button"
         onClick={onSelect}

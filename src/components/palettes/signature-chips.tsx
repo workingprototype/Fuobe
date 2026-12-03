@@ -93,6 +93,7 @@ export default function SignatureChips({
               // Toggling the lock keeps the panel open; picking a palette closes it.
               if (!p || p.id !== pal?.id) setColorOpen(false);
             }}
+            onRestore={(p) => onChange((s) => (s?.palette ? s : { ...s, palette: p }))}
           />
         </ResponsivePanel>
       </ClearableChip>

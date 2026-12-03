@@ -37,13 +37,19 @@ type View = "list" | "create" | "images" | "manual";
 const PALETTE_DELETES = "palettes";
 /** Each waiting delete's Undo token, by palette id (kept while a panel closes and opens again). */
 const PALETTE_TOKENS = new Map<string, number>();
+/** The pick each waiting delete took away, by palette id, given back by its Undo. */
+const UNPICKED = new Map<string, PalettePick>();
 
 /** A palette that is being deleted, in its place in the list, with Undo. */
-function DeletingSlot({ name, onUndo }: { name: string; onUndo: () => void }) {
+function DeletingSlot({ name, onUndo, focus }: { name: string; onUndo: () => void; focus?: boolean }) {
+  const undo = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focus) undo.current?.focus();
+  }, [focus]);
   return (
     <div className="flex aspect-video min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-2 text-center" role="status">
       <p className="w-full truncate text-[12px] text-muted-foreground">Deleting “{name}”</p>
-      <Button size="sm" variant="outline" className="h-7 pointer-coarse:h-9" onClick={onUndo} aria-label={`Undo deleting ${name}`}>
+      <Button ref={undo} size="sm" variant="outline" className="h-7 pointer-coarse:h-9" onClick={onUndo} aria-label={`Undo deleting ${name}`}>
         Undo
       </Button>
     </div>
@@ -146,11 +152,14 @@ function FromImages({ files, setFiles, onSaved }: { files: File[]; setFiles: (f:
 export function ColorSignaturePanel({
   value,
   onPick,
+  onRestore,
   engine,
   lockByDefault = false,
 }: {
   value?: PalettePick;
   onPick: (p?: PalettePick) => void;
+  /** Undo gives back the pick its delete took away, unless another palette was picked since. */
+  onRestore: (p: PalettePick) => void;
   engine: "cloud" | "open";
   /** The model locks the colours unless it's turned off (Fuobe Soul's HEX on the open engine). */
   lockByDefault?: boolean;
@@ -158,17 +167,15 @@ export function ColorSignaturePanel({
   const { items, isLoading } = usePalettes();
   const { create } = usePaletteActions();
   const qc = useQueryClient();
-  // The pick a delete took away, given back by Undo.
-  const unpicked = useRef<PalettePick | null>(null);
   // A delete waits a few seconds with Undo; leaving the page sends it at once.
   const del = useDeleteWithUndo(
     (ids, { leaving }) => {
-      unpicked.current = null;
-      ids.forEach((id) => PALETTE_TOKENS.delete(id));
-      for (const id of ids)
-        void deletePalette(id, leaving)
-          .catch((e) => !leaving && toastError(e))
-          .finally(() => void qc.invalidateQueries({ queryKey: ["palettes"] }));
+      ids.forEach((id) => (PALETTE_TOKENS.delete(id), UNPICKED.delete(id)));
+      // Out of the list while the delete goes; a failed one comes back with the refresh.
+      qc.setQueryData<{ items: Palette[] }>(["palettes"], (d) => d && { ...d, items: d.items.filter((p) => !ids.includes(p.id)) });
+      void Promise.all(ids.map((id) => deletePalette(id, leaving).catch((e) => !leaving && toastError(e)))).finally(
+        () => void qc.invalidateQueries({ queryKey: ["palettes"] }),
+      );
     },
     {
       key: PALETTE_DELETES,
@@ -177,24 +184,39 @@ export function ColorSignaturePanel({
     },
   );
   const keep = (ids: string[]) => {
-    const p = unpicked.current;
-    unpicked.current = null;
-    if (p && ids.includes(p.id)) onPick(p);
+    for (const id of ids) {
+      const p = UNPICKED.get(id);
+      UNPICKED.delete(id);
+      if (p) onRestore(p);
+    }
   };
+  // Keyboard focus follows the delete: onto its Undo, then back onto the palette it kept.
+  const [focusSlot, setFocusSlot] = useState<string | null>(null);
+  const focusCard = useRef<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const id = focusCard.current;
+    const card = id && list.current?.querySelector<HTMLElement>(`[data-palette-id="${CSS.escape(id)}"] > button`);
+    if (!card) return;
+    focusCard.current = null;
+    card.focus();
+  });
   // Undo in the list itself: a phone's panel is a sheet that covers the toast's button.
   const undoOne = (id: string) => {
     const token = PALETTE_TOKENS.get(id);
     if (token === undefined || !del.undo(token)) return;
     PALETTE_TOKENS.delete(id);
     keep([id]);
+    focusCard.current = id;
     toast("Kept", { id: PALETTE_DELETES });
   };
   const removePalette = (p: Palette) => {
     if (value?.id === p.id) {
-      unpicked.current = value;
+      UNPICKED.set(p.id, value);
       onPick(undefined);
     }
     PALETTE_TOKENS.set(p.id, del.remove([p.id]));
+    setFocusSlot(p.id);
   };
   // A guest or a free account: the Cinema palettes only (saving one of its own is refused).
   const visitor = useIsVisitor();
@@ -275,10 +297,10 @@ export function ColorSignaturePanel({
                   <Skeleton className="aspect-video" />
                 </div>
               ) : mine.length ? (
-                <div className="grid grid-cols-2 gap-2">
+                <div ref={list} className="grid grid-cols-2 gap-2">
                   {mine.map((p) =>
                     del.waiting.has(p.id) ? (
-                      <DeletingSlot key={p.id} name={p.name} onUndo={() => undoOne(p.id)} />
+                      <DeletingSlot key={p.id} name={p.name} focus={focusSlot === p.id} onUndo={() => undoOne(p.id)} />
                     ) : (
                       <PaletteCard
                         key={p.id}
