@@ -35,6 +35,7 @@ import { OWN_SETUP_HEADER, PLACE_ASK_HEADER, RUN_PLACE_HEADER, RUN_SHOWN_HEADER,
 import type { PoolRules } from "./pool-rules";
 import { HoldFilesCtx } from "./held-files";
 import { postFile } from "./upload";
+import { withoutInputs } from "./input-address";
 import type { ShareCreated, ShareInfo, ShareListItem, SharePatch, ShareRequest } from "./share";
 import type { AccessSummary } from "./model-access";
 import { ADD_KEY_HEADER, isCloudProvider, type CloudProvider } from "./your-keys";
@@ -1605,12 +1606,15 @@ export function takeNotice(): Notice | null {
   }
 }
 
-/** Signing out: the server forgets the session, the other tabs hear of it, and the page starts again signed out. */
+/**
+ * Signing out: the server forgets the session, the other tabs hear of it, and the page starts again signed out, on an
+ * address with no tool input in it, so the next visitor never sees the account's file.
+ */
 export async function signOut(): Promise<void> {
   await fetch("/api/auth/logout", { method: "POST" });
   rememberViewer("guest");
   announceAuthChange();
-  window.location.reload();
+  window.location.replace(withoutInputs(window.location.href));
 }
 
 /**

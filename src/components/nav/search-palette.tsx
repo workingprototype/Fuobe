@@ -15,6 +15,7 @@ import type { Generation } from "@/lib/catalog/types";
 import { indexEntries, KIND_LABELS, skillEntries } from "@/lib/command-search";
 import { isActive, jobKey } from "@/lib/job-watch";
 import { useModKey } from "@/lib/keys";
+import { withoutInputs } from "@/lib/input-address";
 import { newestFirst } from "@/lib/nav-explore";
 import {
   entriesFor,
@@ -105,7 +106,7 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
       if (isExternal(href)) return void window.open(href, "_blank", "noopener,noreferrer");
       leaving.current = true;
       // Signing up or in comes back to this page.
-      if (id === "signup" || id === "login") return router.push(signInHref(id, `${location.pathname}${location.search}`));
+      if (id === "signup" || id === "login") return router.push(signInHref(id, withoutInputs(`${location.pathname}${location.search}`)));
       router.push(href);
     },
     [onClose, router, resolvedTheme, setTheme, notifications, owner, openShortcuts],
