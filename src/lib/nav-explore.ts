@@ -30,12 +30,15 @@ export function withExplored(list: string[], id: string): string[] {
 
 /** A JSON list of entry ids, the least recently opened first: "Jump back in" and the palette's recent studios. */
 export const RECENT_KEY = "fuobe:recent";
-/** The most recent ids kept. */
-export const RECENT_MAX = 12;
+/** The most recent ids kept: enough that an area's own stay while others are opened. */
+export const RECENT_MAX = 40;
 
-/** The stored recents list, as tolerant as parseExplored, at most RECENT_MAX long. */
-export function parseRecent(raw: string | null | undefined): string[] {
-  return parseExplored(raw).slice(-RECENT_MAX);
+/**
+ * The stored recents list, as tolerant as parseExplored, at most RECENT_MAX long. Before it was ever written (null),
+ * the newest of the explored list (`explored`, its stored text), so pages opened before it began are there from the start.
+ */
+export function parseRecent(raw: string | null | undefined, explored?: string | null): string[] {
+  return parseExplored(raw === null && explored ? explored : raw).slice(-RECENT_MAX);
 }
 
 /** The list with `id` moved to its end (the newest), at most RECENT_MAX long. */

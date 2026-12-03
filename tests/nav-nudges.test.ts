@@ -277,6 +277,17 @@ describe("explore progress: storage", () => {
     expect(() => markRecent("ads")).not.toThrow();
   });
 
+  it("starts the recently opened list from the explored one when it was never written", () => {
+    const w = fakeWindow();
+    w.store.set(EXPLORE_KEY, JSON.stringify(["cinema", "shorts", "ads"]));
+    expect(readRecent()).toEqual(["cinema", "shorts", "ads"]);
+    markRecent("cinema");
+    expect(JSON.parse(w.store.get(RECENT_KEY)!)).toEqual(["shorts", "ads", "cinema"]);
+    // Once written, it no longer follows the explored list.
+    w.store.set(EXPLORE_KEY, JSON.stringify(["cinema", "shorts", "ads", "fashion"]));
+    expect(readRecent()).toEqual(["shorts", "ads", "cinema"]);
+  });
+
   it("counts studios, create tools and preset hubs, not Home, the Library or Settings", () => {
     const at = (path: string, q = "") => exploredEntry(path, new URLSearchParams(q))?.id;
     expect(at("/cinema")).toBe("cinema");

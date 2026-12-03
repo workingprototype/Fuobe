@@ -22,18 +22,21 @@ export function exploredEntry(pathname: string, search: URLSearchParams): NavEnt
 // guarded.
 
 /** One stored list of entry ids, kept in step across tabs. */
-function idStore(key: string, parse: (raw: string | null) => string[], add: (list: string[], id: string) => string[]) {
+function idStore(key: string, parse: (raw: string | null, seed?: string | null) => string[], add: (list: string[], id: string) => string[], seedKey?: string) {
   const listeners = new Set<() => void>();
   /** The last list read, kept while the stored text is the same, so a snapshot is the same array between renders. */
-  let cached: { raw: string | null; list: string[] } = { raw: null, list: [] };
+  let cached: { raw: string | null; seed: string | null; list: string[] } = { raw: null, seed: null, list: [] };
   const read = (): string[] | null => {
     let raw: string | null;
+    let seed: string | null = null;
     try {
       raw = window.localStorage.getItem(key);
+      // Not written yet: the list starts from another one (the first mark writes it).
+      if (raw === null && seedKey) seed = window.localStorage.getItem(seedKey);
     } catch {
       return null;
     }
-    if (raw !== cached.raw) cached = { raw, list: parse(raw) };
+    if (raw !== cached.raw || seed !== cached.seed) cached = { raw, seed, list: parse(raw, seed) };
     return cached.list;
   };
   const mark = (id: string): void => {
@@ -64,7 +67,7 @@ function idStore(key: string, parse: (raw: string | null) => string[], add: (lis
 }
 
 const explored = idStore(EXPLORE_KEY, parseExplored, withExplored);
-const recent = idStore(RECENT_KEY, parseRecent, withRecent);
+const recent = idStore(RECENT_KEY, parseRecent, withRecent, EXPLORE_KEY);
 
 /**
  * The entry ids this browser has explored (oldest first), or null when storage can't be read (a private window,

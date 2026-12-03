@@ -54,8 +54,24 @@ describe("recently opened list (Jump back in)", () => {
     expect(list).toHaveLength(RECENT_MAX);
     expect(list.at(-1)).toBe(`s${RECENT_MAX + 4}`);
     expect(list[0]).toBe("s5");
-    expect(parseRecent(JSON.stringify(Array.from({ length: 40 }, (_, i) => `x${i}`)))).toHaveLength(RECENT_MAX);
+    expect(parseRecent(JSON.stringify(Array.from({ length: RECENT_MAX + 20 }, (_, i) => `x${i}`)))).toHaveLength(RECENT_MAX);
     expect(parseRecent("{nope")).toEqual([]);
+  });
+
+  it("keeps more than one area's worth, so an area's Jump back in outlasts visits elsewhere", () => {
+    expect(RECENT_MAX).toBeGreaterThanOrEqual(30);
+  });
+
+  it("starts from the newest explored ids before it was ever written, and only then", () => {
+    const explored = JSON.stringify(Array.from({ length: RECENT_MAX + 5 }, (_, i) => `e${i}`));
+    const seeded = parseRecent(null, explored);
+    expect(seeded).toHaveLength(RECENT_MAX);
+    expect(seeded.at(-1)).toBe(`e${RECENT_MAX + 4}`);
+    expect(parseRecent(null, JSON.stringify(["cinema", "shorts"]))).toEqual(["cinema", "shorts"]);
+    // Written (even empty): its own list, never the explored one.
+    expect(parseRecent("[]", explored)).toEqual([]);
+    expect(parseRecent(JSON.stringify(["ads"]), explored)).toEqual(["ads"]);
+    expect(parseRecent(null, null)).toEqual([]);
   });
 
   it("differs from the explored list, which keeps first visits in order", () => {
