@@ -15,12 +15,16 @@ import {
   HELPER_SUFFIX,
   isReviewStatus,
   MAX_FOLDER_DEPTH,
+  PROMPTS_FILE,
+  promptsText,
   TRASH_DAYS,
   zipSegment,
   type AssetUse,
   type Folder,
+  type PromptLine,
   type ReviewFilter,
 } from "@/lib/library";
+import { shownSettings } from "@/lib/catalog/made";
 import { fileAccount, generationAccount } from "./account-library";
 import { db } from "./db";
 import { assetUses, cancelGeneration, deleteGeneration, getGeneration, type ListOptions } from "./generations";
@@ -435,11 +439,13 @@ export const FOLDER_ZIP_MAX = 5000;
  * `account` (a signed-in account's zip): only its own runs, and of their files only those it may open itself
  * (fileAccount: its own, and not held for a check). Anything else is left out, as if it didn't exist.
  */
-function addEntries(list: string[], prefix: string, used: Set<string>, out: ZipEntry[], account?: string): void {
+function addEntries(list: string[], prefix: string, used: Set<string>, out: ZipEntry[], lines: PromptLine[], account?: string): void {
   for (const id of list) {
     if (account !== undefined && generationAccount(id) !== account) continue;
     const g = getGeneration(id, { includeDeleted: true });
     if (!g || g.status !== "succeeded") continue;
+    // An upload has no prompt, model or seed of its own.
+    const made = g.feature === "upload" ? null : { prompt: g.prompt ?? g.request.prompt, model: g.modelName ?? g.modelId, seed: shownSettings(g).seed };
     g.outputs.forEach((o, i) => {
       if (!o.url.startsWith("/api/files/")) return;
       let file: string;
@@ -456,14 +462,32 @@ function addEntries(list: string[], prefix: string, used: Set<string>, out: ZipE
       for (let k = 2; used.has(name); k++) name = base.replace(/(\.[^./]+)?$/, (ext) => `-${k}${ext}`);
       used.add(name);
       out.push({ name, path: file, size: fs.statSync(file).size });
+      if (made) lines.push({ file: name, ...made });
     });
   }
 }
 
-/** The finished output files of these generations, with readable, unique names (`account`: that account's own only). */
-export function zipEntries(list: string[], opts: { account?: string } = {}): ZipEntry[] {
+/** With `prompts`: a prompts.txt at the top of the zip naming each file's prompt, model and seed, when any is known. */
+function addPrompts(out: ZipEntry[], lines: PromptLine[], used: Set<string>): void {
+  const text = promptsText(lines);
+  if (!text || used.has(PROMPTS_FILE)) return;
+  const data = Buffer.from(text, "utf8");
+  out.push({ name: PROMPTS_FILE, data, size: data.length });
+}
+
+/** How many results' files a zip holds (its prompts.txt left out). */
+export const zipFileCount = (entries: ZipEntry[]) => entries.filter((e) => !e.data).length;
+
+/**
+ * The finished output files of these generations, with readable, unique names (`account`: that account's own only).
+ * `prompts`: and a prompts.txt about those files.
+ */
+export function zipEntries(list: string[], opts: { account?: string; prompts?: boolean } = {}): ZipEntry[] {
   const out: ZipEntry[] = [];
-  addEntries(ids(list), "", new Set(), out, opts.account);
+  const lines: PromptLine[] = [];
+  const used = new Set<string>();
+  addEntries(ids(list), "", used, out, lines, opts.account);
+  if (opts.prompts) addPrompts(out, lines, used);
   return out;
 }
 
@@ -472,7 +496,7 @@ export function zipEntries(list: string[], opts: { account?: string } = {}): Zip
  * ("Shots/Close-ups/fox-ab12cd.png"), at any depth. It holds what the folder pages show: results in
  * the Trash are left out, and helper steps too unless `steps` (the Library's Show steps is on).
  */
-export function folderZipEntries(id: string, opts: { steps?: boolean } = {}): { name: string; entries: ZipEntry[] } | null {
+export function folderZipEntries(id: string, opts: { steps?: boolean; prompts?: boolean } = {}): { name: string; entries: ZipEntry[] } | null {
   const links = folderLinks();
   const root = links.find((f) => f.id === id);
   if (!root) return null;
@@ -487,6 +511,7 @@ export function folderZipEntries(id: string, opts: { steps?: boolean } = {}): { 
   const depth = folderPath(links, id).length;
   const out: ZipEntry[] = [];
   const used = new Set<string>();
+  const lines: PromptLine[] = [];
   for (const fid of tree) {
     const prefix = folderPath(links, fid)
       .slice(depth)
@@ -497,8 +522,10 @@ export function folderZipEntries(id: string, opts: { steps?: boolean } = {}): { 
       prefix,
       used,
       out,
+      lines,
     );
   }
+  if (opts.prompts) addPrompts(out, lines, used);
   return { name: root.name, entries: out };
 }
 

@@ -405,6 +405,22 @@ describe("zip download", () => {
     expect(z.namelist()).toHaveLength(2);
     expect(z.read(z.namelist()[0]).subarray(-6).toString()).toBe("zip me");
   });
+
+  it("adds a prompts.txt with each file's prompt and model when asked, counted apart from the files", async () => {
+    const a = made("zip prompt one").g;
+    const b = made("zip prompt two").g;
+    const entries = lib.zipEntries([a.id, b.id], { prompts: true });
+    expect(entries.map((e) => e.name).at(-1)).toBe("prompts.txt");
+    expect(lib.zipFileCount(entries)).toBe(2);
+    const chunks: Uint8Array[] = [];
+    const reader = zipStream(entries).getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+    const buf = Buffer.concat(chunks);
+    expect(buf.length).toBe(zipSize(entries));
+    const text = readZip(buf).read("prompts.txt").toString("utf8");
+    expect(text).toContain(`${entries[0].name}\nPrompt: zip prompt one\nModel: `);
+    expect(text).toContain(`${entries[1].name}\nPrompt: zip prompt two`);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -572,8 +588,13 @@ describe("nested folders", () => {
     expect(res.headers.get("Content-Disposition")).toMatch(/filename="Zip-top-\d{4}-\d{2}-\d{2}\.zip"/);
     const file = path.join(dir, "folder.zip");
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-    const names = readZip(fs.readFileSync(file)).namelist().sort();
-    expect(names.map((n) => n.replace(/-[\w-]{6}\.png$/, ""))).toEqual(["Close ups/Hands/zip-deep", "Close ups/zip-sub", "zip-top"]);
+    const folderZip = readZip(fs.readFileSync(file));
+    const names = folderZip.namelist().sort();
+    expect(names.map((n) => n.replace(/-[\w-]{6}\.png$/, ""))).toEqual(["Close ups/Hands/zip-deep", "Close ups/zip-sub", "prompts.txt", "zip-top"]);
+    // prompts.txt names each file by its path in the zip.
+    const prompts = folderZip.read("prompts.txt").toString("utf8");
+    for (const n of names.filter((n) => n !== "prompts.txt")) expect(prompts).toContain(`${n}\nPrompt: `);
+    expect(prompts).toContain("Prompt: zip deep");
     expect((await folderZipRoute.GET(new Request("http://x/zip"), ctxOf(empty.id))).status).toBe(404);
     expect((await folderZipRoute.GET(new Request("http://x/zip"), ctxOf("missing"))).status).toBe(404);
     for (const f of [deeper, sub, top, empty]) lib.deleteFolder(f.id);

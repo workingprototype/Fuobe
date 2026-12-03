@@ -74,12 +74,8 @@ export function zip(files: { name: string; data: Buffer }[]): Buffer {
   return Buffer.concat([...local, cd, endRecord(files.length, cd.length, offset)]);
 }
 
-export interface ZipEntry {
-  name: string;
-  /** Absolute path of the file on disk. */
-  path: string;
-  size: number;
-}
+/** A file on disk (`path`, absolute), or a small one made in memory (`data`: the prompts.txt of a download). */
+export type ZipEntry = { name: string; size: number } & ({ path: string; data?: undefined } | { data: Buffer; path?: undefined });
 
 async function fileCrc(path: string): Promise<number> {
   let crc = 0;
@@ -102,6 +98,17 @@ export function zipStream(entries: ZipEntry[]): ReadableStream<Uint8Array> {
     let offset = 0;
     for (const e of entries) {
       const name = Buffer.from(e.name, "utf8");
+      if (e.data) {
+        const when = dosTime(Date.now());
+        const crc = zlib.crc32(e.data);
+        const head = localHeader(name, crc, e.data.length, when);
+        yield head;
+        yield name;
+        yield e.data;
+        central.push(centralHeader(name, crc, e.data.length, offset, when), name);
+        offset += head.length + name.length + e.data.length;
+        continue;
+      }
       const stat = fs.statSync(e.path);
       const when = dosTime(stat.mtimeMs);
       const crc = await fileCrc(e.path);

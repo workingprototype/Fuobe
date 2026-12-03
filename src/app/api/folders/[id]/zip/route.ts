@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { folderZipEntries, LibraryError, ZIP_MAX_BYTES } from "@/server/library";
+import { folderZipEntries, LibraryError, ZIP_MAX_BYTES, zipFileCount } from "@/server/library";
 import { zipSize, zipStream } from "@/server/zip";
 
 /**
@@ -13,7 +13,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/folders/[id]
   const sp = new URL(request.url).searchParams;
   let zip: ReturnType<typeof folderZipEntries>;
   try {
-    zip = folderZipEntries(id, { steps: sp.get("steps") === "1" });
+    zip = folderZipEntries(id, { steps: sp.get("steps") === "1", prompts: true });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: e instanceof LibraryError ? e.status : 500 });
   }
@@ -21,7 +21,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/folders/[id]
   if (!zip.entries.length) return Response.json({ error: "Nothing finished in this folder yet" }, { status: 404 });
   const size = zipSize(zip.entries);
   if (size > ZIP_MAX_BYTES) return Response.json({ error: "That's over 4 GB. Download its subfolders one at a time." }, { status: 413 });
-  if (sp.get("check") === "1") return Response.json({ files: zip.entries.length, size });
+  if (sp.get("check") === "1") return Response.json({ files: zipFileCount(zip.entries), size });
   const slug = zip.name.replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "folder";
   return new Response(zipStream(zip.entries), {
     headers: {

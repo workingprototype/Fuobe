@@ -20,6 +20,7 @@ import {
   isHelperFeature,
   matchesFilter,
   MAX_FOLDER_DEPTH,
+  promptsText,
   splitByDate,
   trashDaysLeft,
   userTitle,
@@ -282,6 +283,18 @@ describe("library helpers", () => {
     expect(matchesFilter(g, { folderId: "f1", models: ["m1"], statuses: ["failed"] })).toBe(true);
     expect(matchesFilter(g, { since: g.createdAt + 1 })).toBe(false);
     expect(matchesFilter(g, { trashed: true })).toBe(false);
+  });
+
+  it("writes a zip's prompts.txt with what is known about each file", () => {
+    expect(
+      promptsText([
+        { file: "a-fox-abc123.png", prompt: "  a fox\nin snow ", model: "Flux 2", seed: 42 },
+        { file: "Shots/b-def456.mp4", prompt: null, model: "Kling", seed: -1 },
+        { file: "unknown.png" },
+      ]),
+    ).toBe("a-fox-abc123.png\nPrompt: a fox\n  in snow\nModel: Flux 2\nSeed: 42\n\nShots/b-def456.mp4\nModel: Kling\n");
+    expect(promptsText([{ file: "x.png", prompt: " ", model: "" }])).toBeNull();
+    expect(promptsText([])).toBeNull();
   });
 
   it("names downloads and counts Trash days", () => {

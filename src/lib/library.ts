@@ -388,6 +388,33 @@ export function downloadName(
 
 export const downloadHref = (url: string, name: string) => `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(name)}`;
 
+/** The name of the text file a zip download adds beside its files. */
+export const PROMPTS_FILE = "prompts.txt";
+
+/** What made one file in a zip, as far as it is known. */
+export interface PromptLine {
+  file: string;
+  prompt?: string | null;
+  model?: string | null;
+  seed?: number | null;
+}
+
+/**
+ * A zip's prompts.txt: each file's name with its prompt, model and seed (the ones known), a blank line between files.
+ * Null when nothing is known about any of them.
+ */
+export function promptsText(lines: PromptLine[]): string | null {
+  const blocks: string[] = [];
+  for (const l of lines) {
+    const prompt = l.prompt?.trim();
+    const model = l.model?.trim();
+    const seed = typeof l.seed === "number" && Number.isFinite(l.seed) && l.seed >= 0 ? l.seed : null;
+    if (!prompt && !model && seed === null) continue;
+    blocks.push([l.file, prompt && `Prompt: ${prompt.replace(/\r?\n/g, "\n  ")}`, model && `Model: ${model}`, seed !== null && `Seed: ${seed}`].filter(Boolean).join("\n"));
+  }
+  return blocks.length ? `${blocks.join("\n\n")}\n` : null;
+}
+
 // ---------------------------------------------------------------------------
 // Split by date
 

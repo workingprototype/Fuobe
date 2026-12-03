@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { tempDir } from "./helpers/temp-dir";
+import { readZip } from "./helpers/zip-read";
 // Route handlers call connection(); outside a request scope it would throw.
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
 
@@ -97,13 +98,23 @@ describe("an account's zip", () => {
     const r = await get(["a-1", "a-2"], a);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toBe("application/zip");
-    expect((await names(r)).sort()).toEqual([expect.stringMatching(/^a-1/), expect.stringMatching(/^a-2/)]);
+    expect((await names(r)).sort()).toEqual([expect.stringMatching(/^a-1/), expect.stringMatching(/^a-2/), "prompts.txt"]);
+  });
+
+  it("names each of its files' prompt and model in prompts.txt, and only its own", async () => {
+    const z = readZip(Buffer.from(await (await get(["a-1", "a-2", "b-1", "owner-1"], a)).arrayBuffer()));
+    const text = z.read("prompts.txt").toString("utf8");
+    const files = z.namelist().filter((n) => n !== "prompts.txt");
+    expect(files).toHaveLength(2);
+    for (const f of files) expect(text).toContain(`${f}\nPrompt: ${f.slice(0, 3)}`);
+    expect(text).toContain("Model: m");
+    expect(text).not.toMatch(/b-1|owner-1/);
   });
 
   it("leaves out anyone else's runs, as if they didn't exist", async () => {
     const mixed = await get(["a-1", "b-1", "owner-1"], a);
     expect(mixed.status).toBe(200);
-    const got = await names(mixed);
+    const got = (await names(mixed)).filter((n) => n !== "prompts.txt");
     expect(got).toHaveLength(1);
     expect(got[0]).toMatch(/^a-1/);
     // Only someone else's: the same answer as an id that isn't there at all.
@@ -177,7 +188,7 @@ describe("the owner's zip", () => {
   it("is as it was: any run, no account limits", async () => {
     const r = await get(["a-1", "b-1", "owner-1"], owner);
     expect(r.status).toBe(200);
-    expect(await names(r)).toHaveLength(3);
+    expect((await names(r)).filter((n) => n !== "prompts.txt")).toHaveLength(3);
     const many = ["owner-1", ...Array.from({ length: 300 }, (_, i) => `x-${i}`)];
     expect((await get(many, owner)).status).toBe(200);
     // Two at once.

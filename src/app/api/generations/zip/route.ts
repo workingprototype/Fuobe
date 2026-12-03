@@ -3,7 +3,7 @@ import { GUEST_HEADER, GUEST_LIBRARY_MESSAGE } from "@/lib/guest-access";
 import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES } from "@/server/account-files";
 import { accountZipBusy, accountZipStream } from "@/server/account-zip";
 import { requestViewer } from "@/server/auth";
-import { ZIP_MAX_BYTES, zipEntries } from "@/server/library";
+import { ZIP_MAX_BYTES, zipEntries, zipFileCount } from "@/server/library";
 import { zipSize, zipStream, type ZipEntry } from "@/server/zip";
 
 const NOTHING = "Nothing finished to download yet";
@@ -13,7 +13,7 @@ const zipResponse = (entries: ZipEntry[], size: number, body: ReadableStream<Uin
     headers: {
       "Content-Type": "application/zip",
       "Content-Length": String(size),
-      "Content-Disposition": `attachment; filename="fuobe-${new Date().toISOString().slice(0, 10)}-${entries.length}-files.zip"`,
+      "Content-Disposition": `attachment; filename="fuobe-${new Date().toISOString().slice(0, 10)}-${zipFileCount(entries)}-files.zip"`,
       "Cache-Control": "no-store",
     },
   });
@@ -39,20 +39,20 @@ export async function GET(request: Request) {
     const account = viewer.account.id;
     if (new Set(ids).size > ACCOUNT_LIMITS.zipRuns) return Response.json({ error: ACCOUNT_MESSAGES.zipTooMany }, { status: 413 });
     if (accountZipBusy(account)) return Response.json({ error: ACCOUNT_MESSAGES.zipBusy }, { status: 429, headers: { "Retry-After": "30" } });
-    const entries = zipEntries(ids, { account });
+    const entries = zipEntries(ids, { account, prompts: true });
     if (!entries.length) return Response.json({ error: NOTHING }, { status: 404 });
     const size = zipSize(entries);
     if (size > ACCOUNT_LIMITS.zipBytes) return Response.json({ error: ACCOUNT_MESSAGES.zipTooBig }, { status: 413 });
-    if (sp.get("check") === "1") return Response.json({ files: entries.length, size });
+    if (sp.get("check") === "1") return Response.json({ files: zipFileCount(entries), size });
     const body = accountZipStream(account, zipStream(entries));
     if (!body) return Response.json({ error: ACCOUNT_MESSAGES.zipBusy }, { status: 429, headers: { "Retry-After": "30" } });
     return zipResponse(entries, size, body);
   }
 
-  const entries = zipEntries(ids);
+  const entries = zipEntries(ids, { prompts: true });
   if (!entries.length) return Response.json({ error: NOTHING }, { status: 404 });
   const size = zipSize(entries);
   if (size > ZIP_MAX_BYTES) return Response.json({ error: "That's over 4 GB. Download fewer items at a time." }, { status: 413 });
-  if (sp.get("check") === "1") return Response.json({ files: entries.length, size });
+  if (sp.get("check") === "1") return Response.json({ files: zipFileCount(entries), size });
   return zipResponse(entries, size, zipStream(entries));
 }
