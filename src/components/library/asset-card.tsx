@@ -125,16 +125,21 @@ function CancelRun({ g, onCancel, className }: { g: Generation; onCancel: (g: Ge
         autoFocus
         disabled={busy}
         onClick={(e) => {
+          // Stopped, the run has no Cancel (it goes at once, before the answer): the card takes the focus, and takes it
+          // again once its list has drawn it anew.
+          const target = holdsFocus() ? cardTargetOf(e.currentTarget) : null;
+          target?.focus({ preventScroll: true });
+          const back = () => {
+            if (!target || (document.activeElement && document.activeElement !== document.body)) return;
+            const key = target.dataset.cardKey;
+            (target.isConnected ? target : key ? document.querySelector<HTMLElement>(`[data-card-target][data-card-key="${CSS.escape(key)}"]`) : null)?.focus({ preventScroll: true });
+          };
           setBusy(true);
-          const card = cardTargetOf(e.currentTarget);
           void onCancel(g).finally(() => {
-            // Stopped, this question goes with the Cancel button: the card keeps the focus (Cancel takes it back if the
-            // run still goes).
-            const had = holdsFocus();
-            if (had) card?.focus({ preventScroll: true });
             setBusy(false);
-            refocus.current = had;
             setAsking(false);
+            back();
+            requestAnimationFrame(back);
           });
         }}
         className={cn(chip, "bg-destructive text-white hover:bg-destructive/90 disabled:opacity-60")}
@@ -373,6 +378,7 @@ export const AssetCard = memo(function AssetCard({
         activate(e.shiftKey);
       }}
       data-card-target=""
+      data-card-key={entry.key}
       onKeyDown={(e) => {
         if (e.currentTarget.closest("[data-hotkeys-off]") || e.metaKey || e.ctrlKey || e.altKey) return;
         // Arrows move between cards, X selects or unselects this one.
