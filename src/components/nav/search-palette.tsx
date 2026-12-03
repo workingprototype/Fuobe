@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command as CommandPrimitive } from "cmdk";
 import { Loader2, Search, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +36,7 @@ import { useNotificationPrefs } from "@/lib/notification-prefs";
 import { studioHrefFor } from "@/lib/run-trouble";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
-import { useRecent } from "./explore-tracker";
+import { exploredEntry, useRecent } from "./explore-tracker";
 import { useViewerKind } from "./nav-ui";
 import { fetchPaletteIndex, PALETTE_INDEX_KEY, useSearchPalette, type PaletteScope, type PaletteSession } from "./search-context";
 import { AlsoTile, BestRow, HitRow, RecentRow, sectionHeading, StudioTile } from "./search-results";
@@ -195,9 +195,10 @@ export function jumpBackIn<T extends Pick<Generation, "id" | "batchId" | "status
   return out.slice(0, max);
 }
 
-/** The studios, tools and hubs this browser opened last, newest first, that this viewer may see. */
-export function recentStudios(opened: readonly string[] | null, kind: ViewerKind | undefined, max = RECENT_STUDIOS): NavEntry[] {
+/** The studios, tools and hubs this browser opened last, newest first, that this viewer may see; not the page it is on (`here`). */
+export function recentStudios(opened: readonly string[] | null, kind: ViewerKind | undefined, max = RECENT_STUDIOS, here?: string): NavEntry[] {
   return newestFirst(opened ?? [])
+    .filter((id) => id !== here)
     .map(entry)
     .filter((e): e is NavEntry => !!e && visibleTo(e, kind))
     .slice(0, max);
@@ -297,7 +298,10 @@ export function PaletteBody({
   const recentItems = (recent.data ?? []).filter((g) => g.outputs[0]);
   const tiles = useMemo(() => scoped ?? launcherEntries(kind, group === "all" ? undefined : group), [scoped, kind, group]);
   // Over every studio only: a goal's chip or an area's scope shows just its own.
-  const studiosOpened = useMemo(() => (!scoped && group === "all" ? recentStudios(opened, kind) : []), [scoped, group, opened, kind]);
+  // The page it was opened on is left out: Enter on an empty palette goes somewhere new.
+  const pathname = usePathname();
+  const here = useMemo(() => exploredEntry(pathname, new URLSearchParams(typeof window === "undefined" ? "" : window.location.search))?.id, [pathname]);
+  const studiosOpened = useMemo(() => (!scoped && group === "all" ? recentStudios(opened, kind, undefined, here) : []), [scoped, group, opened, kind, here]);
   const jump = jumpBackIn(running.data ?? [], recentItems);
 
   const best = startValue(searching, result, recentItems, tiles, studiosOpened);

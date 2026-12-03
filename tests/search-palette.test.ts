@@ -182,6 +182,13 @@ describe("the palette's body", () => {
     expect(recentStudios(["models-licences"], "owner").map((e) => e.id)).toEqual(["models-licences"]);
   });
 
+  it("leaves the page it is on out of the recent studios, so the first one goes somewhere new", () => {
+    const list = recentStudios(["image", "shorts", "cinema"], "guest", undefined, "cinema").map((e) => e.id);
+    expect(list).toEqual(["shorts", "image"]);
+    expect(startValue(false, searchNav("", []), [], [], recentStudios(["image", "cinema"], "guest", undefined, "cinema"))).toBe("recent-studio:image");
+    expect(recentStudios(["cinema"], "guest", undefined, "cinema")).toEqual([]);
+  });
+
   it("leads Jump back in with runs still going, one per job, then finished ones", () => {
     const g = (id: string, status: string, batchId: string | null = null) => ({ id, batchId, status }) as Parameters<typeof jumpBackIn>[0][number];
     const running = [g("r1", "running", "b1"), g("r2", "queued", "b1"), g("r3", "running"), g("r4", "succeeded")];
