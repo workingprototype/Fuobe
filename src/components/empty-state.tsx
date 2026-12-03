@@ -120,7 +120,18 @@ export function NotFoundState({ title = "This page isn’t here", children }: { 
  * A page that failed to draw. A code file a newer build replaced (a tab left open across an update) loads the page
  * again at once, fresh; Try again does the same for it, since drawing it again can't fetch the file.
  */
-export function ErrorState({ error, retry, bare }: { error: unknown; retry?: () => void; bare?: boolean }) {
+export function ErrorState({
+  error,
+  retry,
+  bare,
+  back,
+}: {
+  error: unknown;
+  retry?: () => void;
+  bare?: boolean;
+  /** The way back to where the person came from, in place of Home. */
+  back?: { href: string; label: string };
+}) {
   const digest = error && typeof error === "object" && "digest" in error ? String((error as { digest?: string }).digest ?? "") : "";
   const stale = isChunkLoadError(error);
   // Read once: whether this tab may reload now (not again within a minute of the last, so it can't loop).
@@ -148,14 +159,20 @@ export function ErrorState({ error, retry, bare }: { error: unknown; retry?: () 
             </Button>
           )}
           <Button asChild variant="outline">
-            <Link href="/">
-              <Home /> Back to Home
-            </Link>
+            {back ? (
+              <Link href={back.href}>
+                <ArrowLeft /> {back.label}
+              </Link>
+            ) : (
+              <Link href="/">
+                <Home /> Back to Home
+              </Link>
+            )}
           </Button>
         </>
       }
     >
-      <p>This page didn&apos;t load. Your work is safe: try again, or go back to Home.</p>
+      <p>This page didn&apos;t load. Your work is safe: try again, or go back{back ? "" : " to Home"}.</p>
       {digest && <p className="mt-3 text-[12px] text-muted-foreground">Reference {digest}</p>}
     </PageState>
   );

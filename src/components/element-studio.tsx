@@ -62,7 +62,7 @@ export function ElementStudio({ id }: { id: string }) {
     return missing ? (
       <NotFoundState title="No such element">It may have been deleted. Your other characters, places and props are on the Elements page.</NotFoundState>
     ) : (
-      <ErrorState error={q.error} retry={() => void q.refetch()} />
+      <ErrorState error={q.error} retry={() => void q.refetch()} back={{ href: "/elements", label: "All elements" }} />
     );
   }
   if (!config || !el) return <StudioSkeleton />;

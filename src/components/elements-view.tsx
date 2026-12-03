@@ -463,7 +463,9 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
         description="Characters, locations, props and styles you can reuse. Save one once, then type @ in any image or video prompt, and it looks the same every time."
       >
         {visitor ? (
-          <SelfHostNote className="max-w-xs">{VISITOR_SAVE}</SelfHostNote>
+          <SelfHostNote className="max-w-xs" studios={["image", "video"]}>
+            {VISITOR_SAVE}
+          </SelfHostNote>
         ) : (
           <Button onClick={() => setOpen(true)}>
             <Plus /> New element
