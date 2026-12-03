@@ -4,7 +4,8 @@ import { createLongPress, LONG_PRESS_MS } from "@/lib/long-press";
 import { createDeleteLater, DELETE_WAIT_MS } from "@/lib/delete-later";
 import { compareSides, retryable, retryInTurn } from "@/lib/library-bulk";
 import { studioCounts, STUDIO_FILTERS } from "@/lib/library-studios";
-import { reuseHrefFor, TOOL_APP_IDS } from "@/lib/run-trouble";
+import { failedRunHref, reuseHrefFor, TOOL_APP_IDS } from "@/lib/run-trouble";
+import { viewerOwnsAddress } from "@/lib/library";
 import { filterFields, filtersFromParams, filtersToParams, hasFilters, NO_FILTERS, type Filters } from "@/components/library/filters";
 import { APPS } from "@/lib/catalog";
 import * as studios from "@/lib/studios";
@@ -78,6 +79,13 @@ describe("Reuse settings from the Library", () => {
     for (const f of ["audio", "upscale", "fps-boost", "shorts", "upload", "transcribe"]) expect(reuseHrefFor(g(f)), f).toBeNull();
     expect(reuseHrefFor(g("edit", "inpaint"))).toBeNull();
     for (const id of TOOL_APP_IDS) expect(reuseHrefFor(g(`app:${id}`))).toBeNull();
+  });
+
+  it("a failed run's Open goes to the studio that reads it, else the Library", () => {
+    expect(failedRunHref(g("image"))).toBe("/image?reuse=r1");
+    for (const f of ["audio", "upscale", "katana", "dub", "image-to-3d"]) expect(failedRunHref(g(f)), f).toBe("/library");
+    expect(failedRunHref(g("edit", "inpaint"))).toBe("/library");
+    for (const id of TOOL_APP_IDS) expect(failedRunHref(g(`app:${id}`))).toBe("/library");
   });
 
   it("knows every app that is a tool of its own", () => {
@@ -232,5 +240,21 @@ describe("the selection bar's Retry and Compare", () => {
     expect(compareSides([a, b, pic(3)])).toBeNull();
     expect(compareSides([a, pic(1, "video")])).toBeNull();
     expect(compareSides([a, pic(1, "image", "failed")])).toBeNull();
+  });
+});
+
+describe("the Library viewer's close and the address", () => {
+  const base = { leaving: false, at: { pathname: "/library", search: "?open=g1" }, pathname: "/library", openId: "g1" };
+  it("changes the address only for a close asked for while this result is the address", () => {
+    expect(viewerOwnsAddress(base)).toBe(true);
+    // A hand-off or Reuse followed from it: the next page's address stays.
+    expect(viewerOwnsAddress({ ...base, how: "leave" })).toBe(false);
+    expect(viewerOwnsAddress({ ...base, leaving: true })).toBe(false);
+    // Unmounted unasked (the page hidden by a navigation).
+    expect(viewerOwnsAddress({ ...base, how: "hidden" })).toBe(false);
+    // The address already moved on (Animate: /video?image=…).
+    expect(viewerOwnsAddress({ ...base, at: { pathname: "/video", search: "?image=x" } })).toBe(false);
+    expect(viewerOwnsAddress({ ...base, at: { pathname: "/library", search: "?open=g2" } })).toBe(false);
+    expect(viewerOwnsAddress({ ...base, openId: null })).toBe(false);
   });
 });

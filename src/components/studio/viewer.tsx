@@ -13,6 +13,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { OPERATION_LABELS, type Generation, type OutputFile } from "@/lib/catalog/types";
 import { formatCost, timeAgo } from "@/lib/format";
+import { isPlainClick } from "@/lib/use-tapped-tab";
 import { PRESETS as GRADE_PRESETS } from "@/lib/grade";
 import { trashDaysLeft, userTitle } from "@/lib/library";
 import { editOnlyFormat, isLayered, layerInfo, OUTPUT_ACTION_GROUPS, outputActions, viewerPrimary, type OutputAction, type OutputActionId } from "@/lib/output-actions";
@@ -217,13 +218,13 @@ export function Viewer({
   onReuse,
   onIndex,
   onRunAgain,
-  onLeave,
 }: {
   generation: Generation;
   index: number;
-  onClose: () => void;
-  /** An action is going to another page: the host lets it go (its own close then does nothing). Default: onClose. */
-  onLeave?: () => void;
+  /** Closed: asked here (no argument: Close, Escape, a click outside, deleted), an action took the person to another page
+   * ("leave": a hand-off link, Use this frame, Reuse), or the dialog went without being asked ("hidden": its page was
+   * hidden by a navigation, or its owner stopped showing it). */
+  onClose: (how?: "leave" | "hidden") => void;
   onPrev?: () => void;
   onNext?: () => void;
   onReuse?: (g: Generation) => void;
@@ -273,7 +274,18 @@ export function Viewer({
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
   // Closing plays the dialog's exit first; the owner hears onClose once it has gone (Radix calls onCloseAutoFocus then).
   const [open, setOpen] = useState(true);
-  const dismiss = () => setOpen(false);
+  // Radix also calls onCloseAutoFocus when the dialog unmounts unasked (its page hidden by a navigation): only a close
+  // asked for here is told as one.
+  const how = useRef<"asked" | "leave" | null>(null);
+  const dismiss = () => {
+    how.current = "asked";
+    setOpen(false);
+  };
+  /** An action took the person to another page: the owner is told at once (it may stay open behind, on a kept page). */
+  const leave = () => {
+    how.current = "leave";
+    onClose("leave");
+  };
   // Where focus goes back to when it closes: what opened it (read before the dialog takes focus), else this result's
   // Open button in the feed.
   const opener = useRef<HTMLElement | null>(null);
@@ -288,8 +300,7 @@ export function Viewer({
     back?.focus({ preventScroll: true });
   };
   const router = useRouter();
-  const leave = onLeave ?? onClose;
-  const run = useActionRunner({ onReuse: onReuse && ((x) => (onReuse(x), onClose())), onCompare: () => setComparing((v) => !v), onDeleted: onClose, onRunAgain });
+  const run = useActionRunner({ onReuse: onReuse && ((x) => (onReuse(x), leave())), onCompare: () => setComparing((v) => !v), onDeleted: () => onClose(), onRunAgain });
   const engineMode = useEngineMode();
   const visitor = useLikelyVisitor();
   const placeholders = placeholdersOn(useStatus().data?.demoMode);
@@ -403,7 +414,7 @@ export function Viewer({
     if (a.href) {
       return (
         <Button key={a.id} asChild variant={variant} size="sm" className={cls}>
-          <Link href={a.href} prefetch={false}>
+          <Link href={a.href} prefetch={false} onClick={(e) => isPlainClick(e) && leave()}>
             {icon} {text}
             {setup}
           </Link>
@@ -503,7 +514,7 @@ export function Viewer({
           comparing={comparing && !!sourceVideo}
           onCompare={() => setComparing((v) => !v)}
           onFailed={() => setFailedVideo(o.url)}
-          onLeave={dismiss}
+          onLeave={leave}
           apiRef={videoApi}
         />
       )
@@ -531,7 +542,11 @@ export function Viewer({
         showCloseButton={false}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          onClose();
+          const h = how.current;
+          // A leave was told already, and its focus is on the next page.
+          if (h === "leave") return;
+          if (h === "asked") onClose();
+          else onClose("hidden");
           giveFocusBack();
         }}
         className="flex h-[100svh] w-screen max-w-none gap-0 overflow-hidden rounded-none p-0 sm:max-w-none md:h-[min(92vh,900px)] md:w-[min(96vw,1400px)] md:rounded-xl"

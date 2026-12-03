@@ -548,3 +548,12 @@ export function cardStateWords(status: Generation["status"]): string {
 export function stacksOffReason(tab: string): string | undefined {
   return tab === "trash" ? "Trash lists every run on its own" : tab === "uploads" ? "Uploads lists every file on its own" : undefined;
 }
+
+/**
+ * Whether the Library's viewer closing may change the address (Back, or clearing ?open): only a close asked for in it,
+ * not on the way to another page (Reuse, a hand-off), and while the address is still this page with this result open.
+ */
+export function viewerOwnsAddress(s: { how?: "leave" | "hidden"; leaving: boolean; at: { pathname: string; search: string }; pathname: string; openId: string | null }): boolean {
+  if (s.how || s.leaving || !s.openId) return false;
+  return s.at.pathname === s.pathname && new URLSearchParams(s.at.search).get("open") === s.openId;
+}

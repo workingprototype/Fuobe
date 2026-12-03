@@ -46,7 +46,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BULK_MAX, signInHref, useCreateGeneration, useFolders, useGenerationActions, useIsAccount, useIsGuest, useIsOwner, useIsVisitor, useLibrary, useLibraryFacets, useShares, useStatus, useUploads, type Asset, type FeedFilter } from "@/lib/api";
 import type { Generation, MediaKind, ReviewStatus } from "@/lib/catalog/types";
 import { keyCombo, useModKey } from "@/lib/keys";
-import { buildEntries, folderAndDescendants, reviewInfo, splitByDate, stacksOffReason, toggleAll, TRASH_DAYS, userTitle, type LibraryEntry } from "@/lib/library";
+import { buildEntries, folderAndDescendants, reviewInfo, splitByDate, stacksOffReason, toggleAll, TRASH_DAYS, userTitle, viewerOwnsAddress, type LibraryEntry } from "@/lib/library";
 import { timeAgo } from "@/lib/format";
 import { isLayered, shownOutputs } from "@/lib/output-actions";
 import { isExpired } from "@/lib/share";
@@ -355,8 +355,12 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   const open = openId ? { id: openId, index: openIndex } : null;
   /** This page added the history entry the viewer is on (Close goes back to it), not a link or a reload. */
   const pushedOpen = useRef(false);
-  /** Reuse settings left for a studio: the viewer's own close then does nothing. */
+  /** The viewer left for another page (Reuse, a hand-off): its own close then does nothing until this page shows again. */
   const leaving = useRef(false);
+  // Shown again (Back to a kept page runs its effects again): the viewer behind is this page's once more.
+  useEffect(() => {
+    leaving.current = false;
+  }, []);
   useEffect(() => {
     if (!openId) pushedOpen.current = false;
   }, [openId]);
@@ -478,12 +482,11 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
     setOpenIndex(f.i);
     go({ open: f.g.id }, { stay: true });
   };
-  /** An action in the viewer is going to another page: the viewer stays until the page changes. */
-  const leaveViewer = () => {
-    leaving.current = true;
-  };
-  const closeViewer = () => {
-    if (leaving.current) return;
+  const closeViewer = (how?: "leave" | "hidden") => {
+    // A hand-off or Reuse took the person to another page: the address is that page's now. The viewer stays open behind,
+    // so Back shows it again.
+    if (how === "leave") leaving.current = true;
+    if (!viewerOwnsAddress({ how, leaving: leaving.current, at: window.location, pathname, openId })) return;
     if (pushedOpen.current) {
       pushedOpen.current = false;
       window.history.back();
@@ -1120,13 +1123,13 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
           generation={flat[pos].g}
           index={isLayered(flat[pos].g) ? open.index : flat[pos].i}
           onIndex={setOpenIndex}
-          onClose={closeViewer} onLeave={leaveViewer}
+          onClose={closeViewer}
           onReuse={reuseHrefFor(flat[pos].g) ? reuseRun : undefined}
           onPrev={pos > 0 ? () => step(flat[pos - 1]) : undefined}
           onNext={pos < flat.length - 1 ? () => step(flat[pos + 1]) : undefined}
         />
       ) : open && extra?.id === open.id ? (
-        <Viewer generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onLeave={leaveViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
+        <Viewer generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />
       ) : null}
 
       {comparing && (
