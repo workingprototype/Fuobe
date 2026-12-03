@@ -31,7 +31,7 @@ const noop = () => () => {};
 const canReadClipboard = () => typeof navigator !== "undefined" && typeof navigator.clipboard?.read === "function" && window.isSecureContext;
 
 /** 44 px buttons on touch screens. */
-const TOUCH = "pointer-coarse:h-11 pointer-coarse:px-4";
+const TOUCH = "pointer-coarse:h-11";
 
 /**
  * A large drop zone for the one video, photo or sound a tool works on: drop, click, paste, pick from the library, or drag
