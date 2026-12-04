@@ -19,7 +19,9 @@ import {
   HOME_SKILLS,
   HOME_STUDIOS,
   HOME_TRY,
+  HOME_TOP_BAND,
   HOME_WALL,
+  homeDay,
   homeShowcase,
   newOpenModels,
   presetHref,
@@ -31,6 +33,9 @@ import { onPeak, thumbOf } from "@/lib/preset-cards";
 import { PRESET_PEAKS } from "@/lib/preset-peaks.generated";
 import { PRESET_PREVIEWS } from "@/lib/preset-previews.generated";
 import { STUDIO_COVERS, isStudioCover } from "@/lib/studio-covers";
+import { HOME_BEFORE_AFTER_MORE, HOME_EFFECTS_MORE, HOME_MOTIONS_MORE, HOME_REVEALS_MORE } from "@/lib/home-pools";
+import { featuredBand } from "@/lib/preset-featured";
+import { isoDay } from "@/lib/home-rotation";
 import { mp4Seconds } from "./helpers/mp4-length";
 
 // homeShowcase() is kept with "use cache" and cacheLife, which only a Next render reads.
@@ -58,12 +63,16 @@ const STILLS = ["app-macroshot-product"];
 const CLIP_PENDING = ["motion-flying"];
 
 const studioIds = HOME_STUDIOS.flatMap((s) => (s.id ? [s.id] : []));
-const rows = [...HOME_EFFECTS, ...HOME_MOTIONS, ...HOME_REVEALS];
+/** Every card a row may show on some day: its own items and its pool (home-pools.ts). */
+const rows = [...HOME_EFFECTS, ...HOME_EFFECTS_MORE, ...HOME_MOTIONS, ...HOME_MOTIONS_MORE, ...HOME_REVEALS, ...HOME_REVEALS_MORE];
+const pairs = [...HOME_BEFORE_AFTER, ...HOME_BEFORE_AFTER_MORE];
+/** A day to look at Home's rows on. */
+const DAY = isoDay("2026-12-04");
 /**
  * Every preset whose clip plays on Home under its own id: the 3D tile's, the rows, the before/after and the studio
  * cards. The video tile plays its reel (BENTO_REEL) under an id of its own, so a camera move in it may also have its card.
  */
-const homeIds = [...Object.values(BENTO_CLIPS), ...rows.map((r) => r.id), ...HOME_BEFORE_AFTER.map((p) => p.id), ...studioIds];
+const homeIds = [...Object.values(BENTO_CLIPS), ...rows.map((r) => r.id), ...pairs.map((p) => p.id), ...studioIds];
 /** Effects whose first frame is the strong one, so their card rests on the poster as the camera motions' do (none now). */
 const ON_POSTER: string[] = [];
 /** The frames at a clip cover's end crossfaded into its first ones (LOOP_FADE at 24 fps, scripts/eval/lib/covers.mjs). */
@@ -91,11 +100,34 @@ describe("Home's showcase", () => {
   });
 
   it("shows each preset once (the playback store keys by id: a repeat would play in two places)", () => {
+    // On any day: no id is in two rows' pools, or in a pool and a studio's card. Nor in the first screen's video tile.
     expect(new Set(homeIds).size).toBe(homeIds.length);
+    for (const id of BENTO_REEL) expect(homeIds, id).not.toContain(id);
+  });
+
+  it("adds only premium covers to the rows' pools: the upper bands of the featured order, never the last", () => {
+    for (const { id } of [...HOME_EFFECTS_MORE, ...HOME_MOTIONS_MORE, ...HOME_REVEALS_MORE, ...HOME_BEFORE_AFTER_MORE]) {
+      expect(featuredBand(id), id).toBeLessThanOrEqual(HOME_TOP_BAND);
+    }
+    for (const [list, prefix] of [
+      [HOME_EFFECTS_MORE, "effect-"],
+      [HOME_MOTIONS_MORE, "motion-"],
+      [HOME_REVEALS_MORE, "app-"],
+      [HOME_BEFORE_AFTER_MORE, "app-"],
+    ] as const) {
+      for (const { id } of list) expect(id.startsWith(prefix), id).toBe(true);
+    }
+    // Every pair has its HD stills and two words, one for each side.
+    for (const p of HOME_BEFORE_AFTER_MORE) {
+      expect(PRESET_BEFORE_AFTER[p.id], p.id).toBeDefined();
+      expect(p.tags, p.id).toHaveLength(2);
+      for (const w of [512, 960, 1280]) for (const side of ["before", "after"]) expect(exists(`/previews/presets/ba/${w}/${p.id}-${side}.jpg`), `${p.id} ${w} ${side}`).toBe(true);
+      expect(exists(thumbOf(PRESET_PREVIEWS[p.id].poster)), p.id).toBe(true);
+    }
   });
 
   it("rests effects and apps on their peak frame, cut and listed; camera motions on their poster", async () => {
-    const home = await homeShowcase();
+    const home = { ...(await homeShowcase()), ...homeDay(DAY) };
     const rowCards = [...home.effects, ...home.motions, ...home.reveals].map((r) => r.card);
     const cards = [...rowCards, ...home.studios.flatMap((s) => (s.card ? [s.card] : []))];
     for (const c of cards) {
@@ -112,7 +144,9 @@ describe("Home's showcase", () => {
       expect(exists(thumbOf(c.preview.poster)), thumbOf(c.preview.poster)).toBe(true);
       if (c.id.startsWith("motion-")) expect(c.preview.rest, c.id).toBeUndefined();
     }
-    const peakedIds = [...HOME_EFFECTS, ...HOME_REVEALS, ...HOME_WALL.filter((t) => !t.id.startsWith("motion-"))].map((t) => t.id).filter((id) => !ON_POSTER.includes(id));
+    const peakedIds = [...HOME_EFFECTS, ...HOME_EFFECTS_MORE, ...HOME_REVEALS, ...HOME_REVEALS_MORE, ...HOME_WALL.filter((t) => !t.id.startsWith("motion-"))]
+      .map((t) => t.id)
+      .filter((id) => !ON_POSTER.includes(id));
     for (const id of peakedIds) expect(PRESET_PEAKS[id], id).toBeDefined();
     for (const id of ON_POSTER) expect(PRESET_PEAKS[id], id).toBeUndefined();
     // The before/after: each app's HD stills (512 px, and 960 and 1280 px for sharper screens), with their version, so
@@ -160,15 +194,19 @@ describe("Home's showcase", () => {
   it("gives every card a short line that fits whole: a phone's wall tile, two lines of a row's card", async () => {
     for (const t of HOME_WALL) expect(t.caption.length, t.id).toBeLessThanOrEqual(HOME_CAPTION_MAX.wall);
     for (const r of rows) expect(r.caption.length, r.id).toBeLessThanOrEqual(HOME_CAPTION_MAX.card);
-    const home = await homeShowcase();
-    expect(home.effects.map((r) => [r.card.id, r.caption])).toEqual(HOME_EFFECTS.map((r) => [r.id, r.caption]));
+    // Each card shows its own line, whichever day it is.
+    const captions = new Map(rows.map((r) => [r.id, r.caption]));
+    for (const day of [DAY, DAY + 1, DAY + 2]) {
+      const home = homeDay(day);
+      for (const r of [...home.effects, ...home.motions, ...home.reveals]) expect(r.caption, r.card.id).toBe(captions.get(r.card.id));
+    }
   });
 
   it("links effects and motions to the Video studio with the preset picked, apps to their own page", async () => {
     expect(presetHref("effect-outfit-switch")).toBe("/video?preset=effect-outfit-switch");
     expect(presetHref("motion-glam")).toBe("/video?preset=motion-glam");
     expect(presetHref("app-relight")).toBe("/apps/app-relight");
-    const home = await homeShowcase();
+    const home = { ...(await homeShowcase()), ...homeDay(DAY) };
     for (const p of home.beforeAfter) expect(p.href).toBe(`/apps/${p.id}`);
     const routes = new Set(NAV.flatMap((g) => g.items.map((i) => i.href)));
     for (const s of home.studios) expect(routes.has(s.href), s.href).toBe(true);

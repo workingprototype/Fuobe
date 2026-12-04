@@ -30,7 +30,9 @@ import { WORKFLOWS_ON_GITHUB } from "@/lib/comfy-install";
 import { FUOBE_REPO } from "@/lib/connections";
 import { ReleaseArtCard } from "@/components/home/release-art";
 import { HOME_BODY_DOUBLE, HOME_LIVE, HOME_RELEASE, presetHref, releaseArtSrc, releaseHref, releasePill, type HomeShowcase, type ReleaseArt } from "@/lib/home-showcase";
+import { shortDate } from "@/lib/home-news";
 import { area } from "@/lib/nav-areas";
+import { navIcon } from "@/lib/nav-icons";
 import { studioCount } from "@/lib/nav-model";
 import { staggered, type AutoPlay } from "@/lib/preview-playback";
 import { cn } from "@/lib/utils";
@@ -657,6 +659,52 @@ export function AssistSection({ facts, skills }: Pick<HomeShowcase, "facts" | "s
 }
 
 const KIND_ICON: Record<string, LucideIcon> = { image: ImageIcon, video: Video, audio: AudioLines, model3d: Box };
+
+/**
+ * New this week: what came into the catalog lately (home-news.ts), newest first, each a link with its cover's still or
+ * its kind's icon, what it is and the day. Nothing at all when too little came in. A phone scrolls it sideways in one
+ * row; wider, it wraps.
+ */
+export function NewsSection({ news }: Pick<HomeShowcase, "news">) {
+  if (news.length === 0) return null;
+  return (
+    <section aria-labelledby="home-news" className="mt-8 sm:mt-12">
+      <h2 id="home-news" className="mb-3 font-heading text-[20px] leading-tight sm:text-[22px]">
+        New this week
+      </h2>
+      <FadeRow className="max-sm:-mx-4 max-sm:px-4">
+        <ul className="flex gap-2 max-sm:w-max sm:flex-wrap">
+          {news.map((n) => {
+            const Icon = (n.icon && KIND_ICON[n.icon]) || navIcon(n.icon);
+            return (
+              <li key={n.href}>
+                <IntentLink
+                  href={n.href}
+                  className="group flex h-14 items-center gap-3 rounded-xl border bg-card py-1.5 pr-4 pl-1.5 transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {n.thumb ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- a 320 px copy, versioned, shown at 44 px
+                    <img src={n.thumb} alt="" width={44} height={44} loading="lazy" decoding="async" className="size-11 shrink-0 rounded-lg bg-muted object-cover" />
+                  ) : (
+                    <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted">
+                      <Icon className="size-5 text-muted-foreground transition-colors group-hover:text-brand-text" />
+                    </span>
+                  )}
+                  <span className="min-w-0 whitespace-nowrap">
+                    <span className="block text-[13px] leading-tight font-medium">{n.name}</span>
+                    <span className="mt-0.5 block text-[12px] leading-tight text-muted-foreground">
+                      {n.kind} · {shortDate(n.added)}
+                    </span>
+                  </span>
+                </IntentLink>
+              </li>
+            );
+          })}
+        </ul>
+      </FadeRow>
+    </section>
+  );
+}
 
 export function OpenSourceSection({ facts, newModels }: Pick<HomeShowcase, "facts" | "newModels">) {
   const numbers = [

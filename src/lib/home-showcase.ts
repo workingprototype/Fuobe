@@ -14,13 +14,20 @@ import { TEMPLATES } from "@/lib/catalog/marketing";
 import type { ModelDef } from "@/lib/catalog/types";
 import type { Manifest } from "@/lib/comfy";
 import { homeBento, openModelsOf } from "@/lib/home-bento";
-import { NAV_ENTRIES, studioCount } from "@/lib/nav-model";
+import { NAV_ENTRIES, addedOn, studioCount, visibleTo } from "@/lib/nav-model";
 import { HUB_MODES } from "@/lib/hubs";
 import { modelHref } from "@/lib/palette-index";
 import { cacheLife } from "next/cache";
 import { studioCoverCard, toPresetCard } from "@/lib/preset-card-data";
 import { PRESET_BEFORE_AFTER } from "@/lib/preset-before-after.generated";
 import { onPeak, thumbOf, type PresetCardData } from "@/lib/preset-cards";
+import { MODEL_ADDED, PRESET_ADDED } from "@/lib/catalog-added.generated";
+import { HOME_RELEASE } from "@/lib/home-release";
+import { newThisWeek, type NewsItem } from "@/lib/home-news";
+import { HOME_BEFORE_AFTER_MORE, HOME_COVER_VARIANTS, HOME_EFFECTS_MORE, HOME_LEAD, HOME_MOTIONS_MORE, HOME_TOP, HOME_REVEALS_MORE } from "@/lib/home-pools";
+import { dayLife, dayRow, utcDay, type DayItem, type HomeCover, type RowSpec } from "@/lib/home-rotation";
+import { featuredBand } from "@/lib/preset-featured";
+import { isStudioCover } from "@/lib/studio-covers";
 
 // The latest release has a module of its own (Home's first screen reads it too); its names stay importable from here.
 export { HOME_RELEASE, releaseArtSrc, releaseHref, releasePill, type ReleaseArt } from "@/lib/home-release";
@@ -330,12 +337,32 @@ async function readSkills() {
   return { count: has.filter(Boolean).length, starters: titles.flatMap((t) => (t.title ? [{ name: t.name, title: t.title }] : [])) };
 }
 
-/** A row's card with its short line. */
-const captioned = ({ id, caption }: { id: string; caption: string }) => ({ card: homeCard(id), caption });
+/** A preset's card showing another cover of it (a row's variant, HOME_COVER_VARIANTS), resting where that one rests. */
+function withCover(card: PresetCardData, cover: HomeCover | undefined): PresetCardData {
+  if (!cover) return card;
+  return { ...card, preview: { ...card.preview, poster: cover.poster, video: cover.video, rest: cover.rest } };
+}
+
+/** A row's card with its short line (and the day's cover, when it shows a variant). */
+const captioned = ({ id, caption, cover }: DayItem<{ id: string; caption: string }>) => ({ card: withCover(homeCard(id), cover), caption });
+
+/** A before/after pair: the app's HD stills (else its poster and peak frame), its tab's thumb and the words on each side. */
+function beforeAfterPair({ id, tags, zoom }: { id: string; tags: readonly string[]; zoom: number }) {
+  const card = homeCard(id);
+  const v = PRESET_BEFORE_AFTER[id];
+  const still = (side: "before" | "after"): BeforeAfterStill =>
+    v
+      ? {
+          src: `/previews/presets/ba/512/${id}-${side}.jpg?v=${v}`,
+          hd: { 960: `/previews/presets/ba/960/${id}-${side}.jpg?v=${v}`, 1280: `/previews/presets/ba/1280/${id}-${side}.jpg?v=${v}` },
+        }
+      : { src: side === "before" ? card.preview.poster : (card.preview.rest?.src ?? card.preview.poster) };
+  return { id, name: card.name, before: still("before"), after: still("after"), thumb: thumbOf(card.preview.poster), tags: [...tags], zoom, href: presetHref(id) };
+}
 
 /**
- * Everything Home shows, from its first screen down, computed once per build (the page stays prerendered): all of it changes
- * only with a deploy, so it's kept for as long as Next keeps anything ("max").
+ * What Home shows that changes only with a deploy, from its first screen down, computed once per build (the page stays
+ * prerendered), so it's kept for as long as Next keeps anything ("max"). The preset rows are the day's: homeDay.
  */
 export async function homeShowcase() {
   "use cache";
@@ -377,21 +404,9 @@ export async function homeShowcase() {
   return {
     facts,
     bento,
-    effects: HOME_EFFECTS.map(captioned),
-    motions: HOME_MOTIONS.map(captioned),
+    // /apps' Start here: the Apps section's own lists (Home's picks the rest of them by the day: homeDay).
     reveals: HOME_REVEALS.map(captioned),
-    beforeAfter: HOME_BEFORE_AFTER.map(({ id, tags, zoom }) => {
-      const card = homeCard(id);
-      const v = PRESET_BEFORE_AFTER[id];
-      const still = (side: "before" | "after"): BeforeAfterStill =>
-        v
-          ? {
-              src: `/previews/presets/ba/512/${id}-${side}.jpg?v=${v}`,
-              hd: { 960: `/previews/presets/ba/960/${id}-${side}.jpg?v=${v}`, 1280: `/previews/presets/ba/1280/${id}-${side}.jpg?v=${v}` },
-            }
-          : { src: side === "before" ? card.preview.poster : (card.preview.rest?.src ?? card.preview.poster) };
-      return { id, name: card.name, before: still("before"), after: still("after"), thumb: thumbOf(card.preview.poster), tags: [...tags], zoom, href: presetHref(id) };
-    }),
+    beforeAfter: HOME_BEFORE_AFTER.map(beforeAfterPair),
     studios: HOME_STUDIOS.map((s) => ({ href: s.href, label: navLabel(s.href), line: s.line(facts), card: s.id ? homeCard(s.id) : undefined })),
     audioTools: audioTools(),
     pills: homePills(),
@@ -400,4 +415,92 @@ export async function homeShowcase() {
   };
 }
 
-export type HomeShowcase = Awaited<ReturnType<typeof homeShowcase>>;
+/**
+ * Today, as the number of the UTC day. Kept until the next UTC midnight (dayLife), so Home's prerendered page is made
+ * again by itself then, with the new day's rows: the first visit after midnight waits for it, and every visit that day
+ * sees the same page.
+ */
+export async function homeToday(): Promise<number> {
+  "use cache";
+  const now = Date.now();
+  const { revalidate, expire } = dayLife(now);
+  cacheLife({ stale: 300, revalidate, expire });
+  return utcDay(now);
+}
+
+/** What a preset is like, for "no two alike side by side": its category. */
+const alike = (id: string) => getPreset(id)?.category ?? id;
+
+/** Each row's lead items, its pool (its other items and HOME_*_MORE) and how many it shows. */
+export function homeRowSpecs() {
+  const spec = <T extends { id: string }>(row: keyof typeof HOME_LEAD, list: readonly T[], more: readonly T[], extra?: Partial<RowSpec<T>>): RowSpec<T> => ({
+    row,
+    lead: list.slice(0, HOME_LEAD[row]),
+    pool: [...list.slice(HOME_LEAD[row]), ...more],
+    show: list.length,
+    top: HOME_TOP[row],
+    ...extra,
+  });
+  type Captioned = { id: string; caption: string };
+  const caption: Partial<RowSpec<Captioned>> = { variants: HOME_COVER_VARIANTS, withVariant: (it, v) => ({ ...it, caption: v.caption }) };
+  return {
+    effects: spec<Captioned>("effects", HOME_EFFECTS, HOME_EFFECTS_MORE, caption),
+    motions: spec<Captioned>("motions", HOME_MOTIONS, HOME_MOTIONS_MORE, caption),
+    reveals: spec<Captioned>("reveals", HOME_REVEALS, HOME_REVEALS_MORE, caption),
+    beforeAfter: spec<{ id: string; tags: readonly string[]; zoom: number }>("beforeAfter", HOME_BEFORE_AFTER, HOME_BEFORE_AFTER_MORE),
+  };
+}
+
+/** What a model is, on its line in New this week. */
+const MODEL_KIND: Record<string, string> = { image: "Image model", video: "Video model", audio: "Audio model", model3d: "3D model" };
+const PRESET_KIND: Record<string, string> = { app: "App", motion: "Camera motion", effect: "Effect" };
+const FEATURE_KIND: Record<string, string> = { studio: "Studio", create: "Tool", tool: "Tool" };
+
+/**
+ * Everything that may be news, each with the day it came in: studios and tools with a New badge (everyone's), open models
+ * (the latest release on its release day), and presets with a premium cover (the upper bands of the featured order).
+ */
+export function newsCandidates(): NewsItem[] {
+  return (news ??= readNews());
+}
+let news: NewsItem[] | undefined;
+
+function readNews(): NewsItem[] {
+  const features = NAV_ENTRIES.flatMap((e): NewsItem[] => {
+    const added = addedOn(e);
+    const kind = FEATURE_KIND[e.kind];
+    if (!added || !kind || !visibleTo(e, undefined)) return [];
+    const cover = e.cover && (getPreset(e.cover) || isStudioCover(e.cover)) ? homeCard(e.cover) : undefined;
+    return [{ href: e.href, name: e.label, kind, added, ...(cover ? { thumb: thumbOf(cover.preview.rest?.src ?? cover.preview.poster) } : { icon: e.icon }) }];
+  });
+  const live = (m: ModelDef) => !m.hidden && isOpen(m) && m.vendor !== "Fuobe Original" && !m.name.includes("(") && !!MODEL_KIND[m.kind];
+  const models = MODELS.flatMap((m): NewsItem[] => {
+    const added = m.id === HOME_RELEASE.modelId ? HOME_RELEASE.released : MODEL_ADDED[m.id];
+    return added && live(m) ? [{ href: modelHref(m), name: m.name, kind: MODEL_KIND[m.kind], added, icon: m.kind }] : [];
+  });
+  const presets = [...APPS, ...MOTIONS, ...EFFECTS].flatMap((p): NewsItem[] => {
+    const added = PRESET_ADDED[p.id];
+    if (!added || featuredBand(p.id) > HOME_TOP_BAND) return [];
+    const card = homeCard(p.id);
+    if (!card.preview.video) return [];
+    return [{ href: presetHref(p.id), name: p.name, kind: PRESET_KIND[p.id.split("-")[0]] ?? "Preset", added, thumb: thumbOf(card.preview.rest?.src ?? card.preview.poster) }];
+  });
+  return [...features, ...models, ...presets];
+}
+
+/** The lowest band of the featured order (preset-featured.ts) a cover on Home may come from: the last one is never on Home. */
+export const HOME_TOP_BAND = 2;
+
+/** Home's rows for one day (homeToday): each row's leads and the day's pick, and New this week. */
+export function homeDay(day: number) {
+  const rows = homeRowSpecs();
+  return {
+    effects: dayRow(rows.effects, day, alike, featuredBand).map(captioned),
+    motions: dayRow(rows.motions, day, alike, featuredBand).map(captioned),
+    reveals: dayRow(rows.reveals, day, alike, featuredBand).map(captioned),
+    beforeAfter: dayRow(rows.beforeAfter, day, alike, featuredBand).map(beforeAfterPair),
+    news: newThisWeek(newsCandidates(), day),
+  };
+}
+
+export type HomeShowcase = Awaited<ReturnType<typeof homeShowcase>> & ReturnType<typeof homeDay>;

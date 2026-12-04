@@ -118,7 +118,12 @@ export const SIGN_OUT_ACTION = "action:sign-out";
  * "New" badges: a studio added after the first ones shows one for 30 days from the day its page was added (its
  * route's first commit). The first studios (the first week) never do.
  */
-const newFor30Days = (added: string) => new Date(Date.parse(added) + 30 * 86_400_000).toISOString().slice(0, 10);
+const NEW_DAYS = 30;
+const newFor30Days = (added: string) => new Date(Date.parse(added) + NEW_DAYS * 86_400_000).toISOString().slice(0, 10);
+
+/** The day an entry with a "New" badge was added (YYYY-MM-DD), from its badge's last day. */
+export const addedOn = (e: Pick<NavEntry, "newUntil">): string | undefined =>
+  e.newUntil ? new Date(Date.parse(e.newUntil) - NEW_DAYS * 86_400_000).toISOString().slice(0, 10) : undefined;
 
 /** Top level, create, presets, library and settings pages. */
 const PAGES: NavEntry[] = [

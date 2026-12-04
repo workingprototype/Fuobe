@@ -6,6 +6,7 @@ import {
   HomeFooter,
   LiveEditSection,
   MotionsSection,
+  NewsSection,
   OpenSourceSection,
   ReleaseSection,
   StartSection,
@@ -16,7 +17,7 @@ import { HomeView } from "@/components/home-view";
 import { GoalRow } from "@/components/nav/goal-row";
 import { ASSIST_SUGGESTIONS } from "@/lib/assist";
 import { getPreset } from "@/lib/catalog";
-import { HOME_TRY, homeShowcase, roundedDown } from "@/lib/home-showcase";
+import { HOME_TRY, homeDay, homeShowcase, homeToday, roundedDown } from "@/lib/home-showcase";
 import { GOALS } from "@/lib/nav-model";
 import { startQuotes, starterPriceLine } from "@/lib/starter-prices";
 
@@ -36,9 +37,11 @@ function goalTapNames(): Record<string, string> {
 /**
  * The catalog stays on the server: Home gets slim cards, the numbers it quotes (each computed, lib/home-showcase.ts),
  * and what Start and the first-run guide cost. The first screen and the sections under the composer are server components.
+ * The preset rows and New this week are the day's (homeToday: the page is made again at each UTC midnight).
  */
 export default async function Page() {
-  const home = await homeShowcase();
+  const [home, day] = await Promise.all([homeShowcase(), homeToday()]);
+  const today = homeDay(day);
   return (
     <HomeView
       openModels={roundedDown(home.facts.openModels)}
@@ -49,15 +52,17 @@ export default async function Page() {
       prices={starterPriceLine()}
       quotes={startQuotes()}
     >
-      {/* The newest open model comes first, right under the first screen and the composer; then Live edit, the highlight. */}
+      {/* What came in lately (only with enough of it), then the newest open model, right under the first screen and the
+          composer; then Live edit, the highlight. */}
+      <NewsSection news={today.news} />
       <ReleaseSection />
       <LiveEditSection />
       {/* Body Double: everyone in a shot as their double, and Live from the camera. */}
       <BodyDoubleSection />
       {/* Camera motions, then Effects. */}
-      <MotionsSection facts={home.facts} motions={home.motions} />
-      <EffectsSection facts={home.facts} effects={home.effects} />
-      <AppsSection facts={home.facts} beforeAfter={home.beforeAfter} reveals={home.reveals} />
+      <MotionsSection facts={home.facts} motions={today.motions} />
+      <EffectsSection facts={home.facts} effects={today.effects} />
+      <AppsSection facts={home.facts} beforeAfter={today.beforeAfter} reveals={today.reveals} />
       <StudiosSection facts={home.facts} studios={home.studios} audioTools={home.audioTools} pills={home.pills} />
       <AssistSection facts={home.facts} skills={home.skills} />
       <OpenSourceSection facts={home.facts} newModels={home.newModels} />
