@@ -271,6 +271,28 @@ function Editor({ view, refetch, models }: { view: LayerProjectView; refetch: ()
     setMask((m) => (m && m.nodeId !== nid ? null : m));
   }, []);
 
+  const deleteLayer = useCallback(
+    (nid: string) => {
+      const after = deleteNode(docRef.current, nid);
+      commit(after);
+      select(null);
+      // One toast, replaced by the next delete. Its Undo steps back only while the delete is still the latest edit.
+      toast("Layer deleted", {
+        id: "layer-delete",
+        duration: 5000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            if (histRef.current.present !== after) return void toast("Undo in the top bar steps back through your edits", { id: "layer-delete", duration: 3000 });
+            dispatch({ type: "undo" });
+            select(nid);
+          },
+        },
+      });
+    },
+    [commit, select],
+  );
+
   const openTool = useCallback((t: ToolId | null) => {
     setTool(t);
     if (t !== "decompose") setSplitTarget(null);
@@ -525,8 +547,7 @@ function Editor({ view, refetch, models }: { view: LayerProjectView; refetch: ()
         e.preventDefault();
         if (busyJob(sel.id)) toast.error("Can't delete while this layer is generating");
         else {
-          commit(deleteNode(d, sel.id));
-          select(null);
+          deleteLayer(sel.id);
         }
         return;
       }
@@ -552,7 +573,7 @@ function Editor({ view, refetch, models }: { view: LayerProjectView; refetch: ()
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, mode, commit, select, setMode, busyJob, paint]);
+  }, [selectedId, mode, commit, deleteLayer, select, setMode, busyJob, paint]);
 
   // ---- Compare: the original, where it sits in the document now, against the current composite.
   const [pair, setPair] = useState<{ before: string; after: string } | null>(null);
@@ -607,6 +628,7 @@ function Editor({ view, refetch, models }: { view: LayerProjectView; refetch: ()
     headVersionId: head,
     doc,
     commit,
+    deleteLayer,
     selectedId,
     selected,
     select,

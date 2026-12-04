@@ -48,7 +48,6 @@ import { LibraryGrid } from "@/components/studio/media-slot";
 import { uploadFile } from "@/lib/api";
 import {
   addNodes,
-  deleteNode,
   duplicateNode,
   jobStatusText,
   LayerLimitError,
@@ -331,7 +330,7 @@ function LayerRow({
   onDragHandle: (e: React.PointerEvent, id: string) => void;
   dropBefore: boolean;
 }) {
-  const { doc, commit, select, busyJob, failedJob, openTool, setSplitTarget, setMode, mode } = useEditor();
+  const { doc, commit, deleteLayer, select, busyJob, failedJob, openTool, setSplitTarget, setMode, mode } = useEditor();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(node.name);
   const [savingElement, setSavingElement] = useState(false);
@@ -348,9 +347,7 @@ function LayerRow({
       toast.error(job.tool === "split" ? "Can't delete while this layer is being split" : "Can't delete while this layer is generating");
       return;
     }
-    commit(deleteNode(doc, node.id));
-    select(null);
-    toast("Layer deleted", { duration: 1500 });
+    deleteLayer(node.id);
   };
   const finishRename = () => {
     setRenaming(false);

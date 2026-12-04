@@ -41,6 +41,8 @@ export interface EditorCtx {
   doc: LayerDoc;
   /** Save an edit as an undo step; commits with the same `merge` key in quick succession (a slider drag) are one step. */
   commit: (doc: LayerDoc, merge?: string) => void;
+  /** Delete a layer (as an undo step) and say so, with Undo while nothing else changed since. */
+  deleteLayer: (nodeId: string) => void;
   selectedId: string | null;
   selected: LayerNode | undefined;
   select: (id: string | null) => void;
