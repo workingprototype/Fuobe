@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { areaCls, inputCls } from "@/components/brand/fields";
 import { uploadFile } from "@/lib/api";
 import type { BrandKit } from "@/lib/catalog/marketing";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { toastError } from "@/lib/refusals";
@@ -144,9 +145,9 @@ export function AdEditor({
               </label>
               <div>
                 <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Layout</p>
-                <div role="radiogroup" aria-label="Layout" className="grid grid-cols-2 gap-1.5">
+                <div role="radiogroup" aria-label="Layout" onKeyDown={radioKeys} className="grid grid-cols-2 gap-1.5">
                   {AD_LAYOUTS.map((l) => (
-                    <button key={l.id} role="radio" aria-checked={layout === l.id} title={l.hint} onClick={() => setLayout(l.id)} className={cn("rounded-lg border px-2.5 py-2 text-left text-[12px] transition-colors hover:bg-accent", layout === l.id && "border-primary bg-brand-faint text-brand-text")}>
+                    <button key={l.id} type="button" role="radio" aria-checked={layout === l.id} tabIndex={radioTab(layout === l.id)} title={l.hint} onClick={() => setLayout(l.id)} className={cn("rounded-lg border px-2.5 py-2 text-left text-[12px] transition-colors hover:bg-accent", layout === l.id && "border-primary bg-brand-faint text-brand-text")}>
                       <span className="block font-medium">{l.name}</span>
                       <span className="line-clamp-1 text-[11px] text-muted-foreground">{l.hint}</span>
                     </button>

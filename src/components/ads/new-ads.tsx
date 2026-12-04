@@ -14,6 +14,8 @@ import { formatCost } from "@/lib/format";
 import { RunPlaceChip, useRunPlace } from "@/components/studio/run-place-chip";
 import { toastError } from "@/lib/refusals";
 import { useCreativeActions, useEstimate } from "@/components/marketing/hooks";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { useSingleFlight } from "@/lib/single-flight";
 
 interface BatchEstimate {
   modelName: string;
@@ -92,17 +94,19 @@ export function NewAds({
       }
       return [...s, id];
     });
-  const create = () => {
+  // One press, one run (the button, or Ctrl+Enter).
+  const create = useSingleFlight(async () => {
     if (!body) return void toast("Select at least one product");
     if (est.data?.blocker) return void toast(est.data.blocker);
-    createBatch.mutate(body, {
-      onSuccess: (r) => {
-        toast.success(`Generating ${r.creatives.length} ads`, { duration: 1800 });
-        onCreated(r.batchId);
-      },
-      onError: (e) => toastError(e),
-    });
-  };
+    try {
+      const r = await createBatch.mutateAsync(body);
+      toast.success(`Generating ${r.creatives.length} ads`, { duration: 1800 });
+      onCreated(r.batchId);
+    } catch (e) {
+      toastError(e);
+    }
+  });
+  useRunShortcut(() => void create(), items.length > 0 && !createBatch.isPending && !est.data?.blocker);
   // Where the ads are made and their price, as the studios say it (the picked picture model until the run is priced).
   const priced = est.data && !est.data.blocker ? est.data : undefined;
   const place = useRunPlace({ engine, models: priced ? [priced.modelName] : undefined, model: priced?.modelName ?? visual?.name, costUsd: priced?.costUsd, demo: priced?.demo, ownerOnly: "Ads Studio" });
@@ -219,11 +223,12 @@ export function NewAds({
             </div>
             <div className="flex items-center gap-3">
               <RunPlaceChip place={place} engine={engine} onEngine={onEngine} pending={est.isFetching && !est.data} className="bg-background" />
-              <Button size="lg" onClick={create} disabled={createBatch.isPending || !!est.data?.blocker} title={est.data?.blocker ?? (place?.send ? `Create ${total} ads · ${place.send}` : undefined)}>
+              <Button size="lg" onClick={() => void create()} disabled={createBatch.isPending || !!est.data?.blocker} title={est.data?.blocker ?? (place?.send ? `Create ${total} ads · ${place.send}` : undefined)}>
                 {createBatch.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />} Create {total} ads
               </Button>
             </div>
           </div>
+          <RunShortcutHint className="mt-2 justify-end" />
         </section>
       )}
       <ProductDialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)} product={editing} brandId={brand.id} />

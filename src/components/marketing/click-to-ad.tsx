@@ -20,6 +20,8 @@ import { AD_STYLES, END_CARD, KIT_LABELS, UGC_MODELS, type AdStyle, type BrandKi
 import { RunPlaceChip, useRunPlace } from "@/components/studio/run-place-chip";
 import { IN_BROWSER, mainModel } from "@/lib/run-place";
 import type { StarterCardData } from "@/lib/starters/types";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { cn } from "@/lib/utils";
 import { useSingleFlight } from "@/lib/single-flight";
 import { parseScriptDraft, scriptAfterChange, scriptDraftKey } from "@/lib/ad-script";
@@ -372,6 +374,9 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
     }
   });
 
+  // Ctrl+Enter presses Generate video while it shows (with a product); what is missing is said, as the button does.
+  useRunShortcut(() => void generate(), !visitor && !!product && !busy);
+
   return (
     <div className="flex min-h-content min-w-0 flex-col">
       <MarketingHeader title="Click to Ad" active="click" engine={engine} onEngine={setEngine} selfHostedOnly />
@@ -505,9 +510,9 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
               <div className="min-w-0 space-y-3">
                 <div>
                   <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Who&apos;s in it</p>
-                  <div role="radiogroup" aria-label="Presenter" className="inline-flex rounded-full bg-muted p-0.5">
+                  <div role="radiogroup" aria-label="Presenter" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
                     {[true, false].map((v) => (
-                      <button key={String(v)} role="radio" aria-checked={withPresenter === v} onClick={() => {
+                      <button key={String(v)} type="button" role="radio" aria-checked={withPresenter === v} tabIndex={radioTab(withPresenter === v)} onClick={() => {
                         if (withPresenter === v) return;
                         setPresenter(v);
                         settingChanged();
@@ -536,9 +541,9 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
                 </div>
                 <div>
                   <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Video quality</p>
-                  <div role="radiogroup" aria-label="Video quality" className="inline-flex rounded-full bg-muted p-0.5">
+                  <div role="radiogroup" aria-label="Video quality" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
                     {(["480p", "720p"] as const).map((q) => (
-                      <button key={q} role="radio" aria-checked={quality === q} onClick={() => setQuality(q)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", quality === q && "bg-background text-foreground shadow-soft")}>
+                      <button key={q} type="button" role="radio" aria-checked={quality === q} tabIndex={radioTab(quality === q)} onClick={() => setQuality(q)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", quality === q && "bg-background text-foreground shadow-soft")}>
                         {q === "480p" ? "Standard" : "High"}
                       </button>
                     ))}
@@ -547,9 +552,9 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
               </div>
               <div className="min-w-0 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div role="radiogroup" aria-label="Script mode" className="inline-flex rounded-full bg-muted p-0.5">
+                  <div role="radiogroup" aria-label="Script mode" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
                     {(["auto", "custom"] as const).map((m) => (
-                      <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", mode === m && "bg-background text-foreground shadow-soft")}>
+                      <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={radioTab(mode === m)} onClick={() => setMode(m)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", mode === m && "bg-background text-foreground shadow-soft")}>
                         {m === "auto" ? "Auto-generate" : "Custom script"}
                       </button>
                     ))}
@@ -601,6 +606,7 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
               </Button>
             </div>
             {blocker && product && <p className="mt-2 text-right text-[12px] text-muted-foreground">{blocker}</p>}
+            {!visitor && <RunShortcutHint className="mt-2 justify-end" />}
           </Step>
         )}
 

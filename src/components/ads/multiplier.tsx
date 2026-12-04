@@ -21,6 +21,8 @@ import { useAskBeforeUpload, useModelAccess } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
 import type { ExampleRowData } from "@/lib/examples/types";
 import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { cn } from "@/lib/utils";
 import { useSingleFlight } from "@/lib/single-flight";
 import { UNAVAILABLE_OPTION, UnavailableNote, useUnavailableNote } from "@/components/ui/unavailable";
@@ -41,7 +43,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
   const held = opts.find((o) => o.value === value)?.unavailable;
   return (
     <div>
-      <div role="radiogroup" aria-label={label} className="inline-flex rounded-full bg-muted p-0.5">
+      <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
         {opts.map((o) => {
           const off = note.isUnavailable(o);
           return (
@@ -50,6 +52,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
               type="button"
               role="radio"
               aria-checked={value === o.id && !off}
+              tabIndex={radioTab(value === o.id)}
               onClick={() => note.press(o, onChange)}
               {...note.optionProps(o)}
               className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", value === o.id && !off && "bg-background text-foreground shadow-soft", off && UNAVAILABLE_OPTION)}
@@ -352,6 +355,9 @@ export function AdMultiplier({ models, examples }: { models: Record<string, Mode
     }
   });
 
+  // Ctrl+Enter presses Generate; what is missing is said, as the button does.
+  useRunShortcut(() => void generate(), !busy);
+
   return (
     <div className="flex min-h-content min-w-0 flex-col">
       <MarketingHeader title="Ad Multiplier" active="multiplier" engine={engine} onEngine={setEngine} />
@@ -534,6 +540,7 @@ export function AdMultiplier({ models, examples }: { models: Record<string, Mode
               </Button>
             </div>
             {blocker && video && <p className="-mt-3 text-right text-[12px] text-muted-foreground">{blocker}</p>}
+            <RunShortcutHint className={cn("justify-end", blocker && video ? "-mt-4" : "-mt-3")} />
           </section>
         </div>
 

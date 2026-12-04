@@ -21,6 +21,7 @@ import { StarterSection } from "@/components/starters/starter-section";
 import { useIsOwner, useLikelyVisitor, useModelAccess, usePlaceName } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
 import type { StarterCardData } from "@/lib/starters/types";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { cn } from "@/lib/utils";
 import { useSingleFlight } from "@/lib/single-flight";
 import { addRuns, send, useBrands, useEstimate, useProducts } from "./hooks";
@@ -145,9 +146,9 @@ function SettingsPanel({ draft, set, models, engine }: { draft: Draft; set: (p: 
       <div className="space-y-4">
         <div>
           <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Aspect ratio</p>
-          <div role="radiogroup" aria-label="Aspect ratio" className="flex flex-wrap gap-1 rounded-2xl bg-muted p-0.5">
+          <div role="radiogroup" aria-label="Aspect ratio" onKeyDown={radioKeys} className="flex flex-wrap gap-1 rounded-2xl bg-muted p-0.5">
             {f.aspectRatios.map((a) => (
-              <button key={a} role="radio" aria-checked={draft.aspectRatio === a} onClick={() => set({ aspectRatio: a })} className={seg(draft.aspectRatio === a)}>
+              <button key={a} type="button" role="radio" aria-checked={draft.aspectRatio === a} tabIndex={radioTab(draft.aspectRatio === a)} onClick={() => set({ aspectRatio: a })} className={seg(draft.aspectRatio === a)}>
                 {a}
               </button>
             ))}
@@ -167,9 +168,9 @@ function SettingsPanel({ draft, set, models, engine }: { draft: Draft; set: (p: 
         {f.batch > 1 && (
           <div>
             <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">{f.kind === "video" ? "Versions" : "Images"}</p>
-            <div role="radiogroup" aria-label="Batch size" className="inline-flex rounded-full bg-muted p-0.5">
+            <div role="radiogroup" aria-label="Batch size" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
               {Array.from({ length: f.batch }, (_, i) => i + 1).map((n) => (
-                <button key={n} role="radio" aria-checked={draft.batch === n} onClick={() => set({ batch: n })} className={seg(draft.batch === n)}>
+                <button key={n} type="button" role="radio" aria-checked={draft.batch === n} tabIndex={radioTab(draft.batch === n)} onClick={() => set({ batch: n })} className={seg(draft.batch === n)}>
                   ×{n}
                 </button>
               ))}
@@ -585,9 +586,9 @@ export function MarketingStudio({ models, starters = [] }: { models: Record<stri
           />
           <div className="flex min-w-0 items-center gap-1.5">
             <div className="scrollbar-none flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-              <div role="radiogroup" aria-label="Mode" className="inline-flex shrink-0 rounded-full bg-muted p-0.5">
+              <div role="radiogroup" aria-label="Mode" onKeyDown={radioKeys} className="inline-flex shrink-0 rounded-full bg-muted p-0.5">
                 {(["image", "video"] as const).map((k) => (
-                  <button key={k} role="radio" aria-checked={kind === k} onClick={() => toggleKind(k)} aria-label={k === "image" ? "Image mode" : "Video mode"} className={cn("inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground", kind === k && "bg-background text-foreground shadow-soft")}>
+                  <button key={k} type="button" role="radio" aria-checked={kind === k} tabIndex={radioTab(kind === k)} onClick={() => toggleKind(k)} aria-label={k === "image" ? "Image mode" : "Video mode"} className={cn("inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground", kind === k && "bg-background text-foreground shadow-soft")}>
                     {k === "image" ? <ImageIcon className="size-3.5" /> : <Video className="size-3.5" />}
                     <span className="hidden sm:inline">{k === "image" ? "Image" : "Video"}</span>
                   </button>

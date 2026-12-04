@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { AD_ANGLES, AD_RATIOS, creativeStatusText, type AdCreative, type AdRatio, type BrandKit, type Product } from "@/lib/catalog/marketing";
 import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { cn } from "@/lib/utils";
 import { refusalShown, toastError } from "@/lib/refusals";
 import { sayInDeleteToast, useDeleteWithUndo } from "@/components/use-delete-with-undo";
@@ -189,9 +190,9 @@ export function CreativeGrid({ brand, products, creatives: all }: { brand: Brand
     <section aria-label="Ads" className="@container">
       {pending > 0 && <p className="mb-3 text-[13px] text-muted-foreground">Generating {pending} ad{pending === 1 ? "" : "s"} — they land in the grid as they render.</p>}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-label="Format" className="inline-flex rounded-full bg-muted p-0.5">
+        <div role="radiogroup" aria-label="Format" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
           {AD_RATIOS.map((r) => (
-            <button key={r} role="radio" aria-checked={ratio === r} onClick={() => setRatio(r)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", ratio === r && "bg-background text-foreground shadow-soft")}>
+            <button key={r} type="button" role="radio" aria-checked={ratio === r} tabIndex={radioTab(ratio === r)} onClick={() => setRatio(r)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", ratio === r && "bg-background text-foreground shadow-soft")}>
               {r}
             </button>
           ))}
