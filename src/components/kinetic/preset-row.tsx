@@ -1,6 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { PRESETS, presetOf, type PresetCategory } from "@/lib/motion/edit";
 import type { Recipe } from "@/lib/motion/recipe";
 import { cn } from "@/lib/utils";
@@ -22,15 +23,18 @@ export function PresetRow({ category, recipe, onPick, label }: { category: Prese
           </span>
         )}
       </p>
-      <div role="radiogroup" aria-label={label} className="grid min-w-0 grid-cols-2 gap-1.5">
-        {PRESETS[category].map((p) => {
+      <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="grid min-w-0 grid-cols-2 gap-1.5">
+        {PRESETS[category].map((p, i) => {
           const on = current === p.id;
+          // Custom (no preset matches): the first one keeps the Tab stop.
+          const stop = on || (i === 0 && !PRESETS[category].some((x) => x.id === current));
           return (
             <button
               key={p.id}
               type="button"
               role="radio"
               aria-checked={on}
+              tabIndex={radioTab(stop)}
               onClick={() => onPick(p.id)}
               className={cn("relative flex min-h-14 min-w-0 flex-col items-start justify-center rounded-xl border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", on ? "border-foreground bg-foreground text-background" : "bg-background hover:bg-accent")}
             >

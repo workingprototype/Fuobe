@@ -2,6 +2,7 @@
 
 import { ChevronDown, Diamond } from "lucide-react";
 import { useId, useState } from "react";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { UNAVAILABLE_OPTION, UnavailableNote, useUnavailableNote } from "@/components/ui/unavailable";
 import type { Unavailable } from "@/lib/unavailable";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,13 @@ export const iconButton =
 
 type Choice<T> = { id: T; label: string; unavailable?: Unavailable | false | null };
 
+/** The option that is the group's Tab stop: the picked one, else the first that can be picked (else the first). */
+function tabStop<T, C extends { id: T }>(items: readonly C[], value: T | null, isUnavailable: (c: C) => boolean): number {
+  const on = items.findIndex((c) => c.id === value && !isUnavailable(c));
+  if (on >= 0) return on;
+  return Math.max(0, items.findIndex((c) => !isUnavailable(c)));
+}
+
 /** One choice of several (a radio group of chips). `value` null shows none chosen (a Pro value moved it). */
 export function Choices<T extends string>({
   label,
@@ -42,17 +50,18 @@ export function Choices<T extends string>({
 }) {
   const items = choices.map((c) => ({ ...c, value: c.id }));
   const said = useUnavailableNote(items);
+  const stop = tabStop(items, value, said.isUnavailable);
   return (
     <div className={cn("min-w-0", className)}>
       <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">
         {label}
         {note && <span className="font-normal"> · {note}</span>}
       </p>
-      <div role="radiogroup" aria-label={label} className="flex min-w-0 flex-wrap gap-1.5">
-        {items.map((c) => {
+      <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex min-w-0 flex-wrap gap-1.5">
+        {items.map((c, i) => {
           const on = value === c.id && !said.isUnavailable(c);
           return (
-            <button key={c.id} type="button" role="radio" aria-checked={on} {...said.optionProps(c)} onClick={() => said.press(c, onChange)} className={cn(chipClass(on), !on && said.isUnavailable(c) && UNAVAILABLE_OPTION)}>
+            <button key={c.id} type="button" role="radio" aria-checked={on} tabIndex={radioTab(i === stop)} {...said.optionProps(c)} onClick={() => said.press(c, onChange)} className={cn(chipClass(on), !on && said.isUnavailable(c) && UNAVAILABLE_OPTION)}>
               {c.label}
             </button>
           );
@@ -79,11 +88,12 @@ export function Segmented<T extends string>({
 }) {
   const items = choices.map((c) => ({ ...c, value: c.id }));
   const said = useUnavailableNote(items);
+  const stop = tabStop(items, value, said.isUnavailable);
   return (
     <div className="min-w-0">
       {!hideLabel && <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">{label}</p>}
-      <div role="radiogroup" aria-label={label} className="grid min-w-0 auto-cols-fr grid-flow-col gap-0.5 rounded-full bg-secondary p-0.5">
-        {items.map((c) => {
+      <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="grid min-w-0 auto-cols-fr grid-flow-col gap-0.5 rounded-full bg-secondary p-0.5">
+        {items.map((c, i) => {
           const on = value === c.id && !said.isUnavailable(c);
           return (
             <button
@@ -91,6 +101,7 @@ export function Segmented<T extends string>({
               type="button"
               role="radio"
               aria-checked={on}
+              tabIndex={radioTab(i === stop)}
               {...said.optionProps(c)}
               onClick={() => said.press(c, onChange)}
               className={cn(

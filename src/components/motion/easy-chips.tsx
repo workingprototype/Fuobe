@@ -1,5 +1,6 @@
 "use client";
 
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import type { EasyGroup } from "@/lib/catalog/marketing";
 import type { SizePreset } from "@/lib/motion/sizes";
 import { cn } from "@/lib/utils";
@@ -13,9 +14,9 @@ function Choices<T extends string>({ label, choices, value, onChange }: { label:
   return (
     <div className="min-w-0">
       <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">{label}</p>
-      <div role="radiogroup" aria-label={label} className="flex min-w-0 flex-wrap gap-1.5">
-        {choices.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={value === c.id} onClick={() => onChange(c.id)} className={chip(value === c.id)}>
+      <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex min-w-0 flex-wrap gap-1.5">
+        {choices.map((c, i) => (
+          <button key={c.id} type="button" role="radio" aria-checked={value === c.id} tabIndex={radioTab(value === c.id || (i === 0 && !choices.some((x) => x.id === value)))} onClick={() => onChange(c.id)} className={chip(value === c.id)}>
             {c.label}
           </button>
         ))}
@@ -55,11 +56,11 @@ export function SizeChips({ sizes, value, onChange }: { sizes: SizePreset[]; val
   return (
     <div className="min-w-0">
       <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Size</p>
-      <div role="radiogroup" aria-label="Size" className="grid min-w-0 grid-cols-4 gap-1.5">
-        {sizes.map((s) => {
+      <div role="radiogroup" aria-label="Size" onKeyDown={radioKeys} className="grid min-w-0 grid-cols-4 gap-1.5">
+        {sizes.map((s, i) => {
           const [w, h] = s.split(":").map(Number);
           return (
-            <button key={s} type="button" role="radio" aria-checked={value === s} aria-label={`${s} ${SIZE_NAMES[s]}`} onClick={() => onChange(s)} className={cn("flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[12px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring", value === s ? "bg-foreground text-background" : "bg-secondary text-secondary-foreground hover:bg-accent")}>
+            <button key={s} type="button" role="radio" aria-checked={value === s} tabIndex={radioTab(value === s || (i === 0 && !sizes.includes(value)))} aria-label={`${s} ${SIZE_NAMES[s]}`} onClick={() => onChange(s)} className={cn("flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[12px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring", value === s ? "bg-foreground text-background" : "bg-secondary text-secondary-foreground hover:bg-accent")}>
               <span aria-hidden className="block rounded-[3px] border-[1.5px] border-current opacity-80" style={{ width: (w / Math.max(w, h)) * 18, height: (h / Math.max(w, h)) * 18 }} />
               <span className="tabular-nums">{s}</span>
             </button>
