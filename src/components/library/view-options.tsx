@@ -1,11 +1,12 @@
 "use client";
 
-import { LayoutGrid, LayoutList, Rows3, SlidersHorizontal } from "lucide-react";
+import { LayoutGrid, LayoutList, RotateCcw, Rows3, SlidersHorizontal } from "lucide-react";
 import { useCallback, useSyncExternalStore } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import type { ListOrder } from "@/lib/library";
 import { cn } from "@/lib/utils";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 export type Layout = "square" | "masonry" | "list";
 
@@ -21,7 +22,20 @@ export interface ViewPrefs {
 }
 
 const KEY = "fuobe.library.view";
-const DEFAULTS: ViewPrefs = { layout: "masonry", fit: false, size: 220, splitByDate: true, stacks: true, order: "newest" };
+/** The usual view: what a browser that never changed it shows. */
+export const DEFAULTS: ViewPrefs = { layout: "masonry", fit: false, size: 220, splitByDate: true, stacks: true, order: "newest" };
+
+/**
+ * The view's choices that differ from the usual view, among the ones in effect here: a list has no previews or card
+ * size, and a tab that keeps its own order (`order: false`) or never stacks (`stacks: false`) leaves those out.
+ */
+export function viewChanged(prefs: ViewPrefs, inEffect: { order?: boolean; stacks?: boolean } = {}): (keyof ViewPrefs)[] {
+  const off = new Set<keyof ViewPrefs>();
+  if (prefs.layout === "list") off.add("fit").add("size");
+  if (inEffect.order === false) off.add("order");
+  if (inEffect.stacks === false) off.add("stacks");
+  return (Object.keys(DEFAULTS) as (keyof ViewPrefs)[]).filter((k) => !off.has(k) && prefs[k] !== DEFAULTS[k]);
+}
 const listeners = new Set<() => void>();
 let cache: { raw: string | null; value: ViewPrefs } | null = null;
 
@@ -72,12 +86,13 @@ const ORDERS: { id: ListOrder; label: string }[] = [
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; icon?: typeof LayoutGrid }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-full bg-muted p-0.5">
-      {options.map((o) => (
+    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex rounded-full bg-muted p-0.5">
+      {options.map((o, i) => (
         <button
           key={o.id}
           role="radio"
           aria-checked={value === o.id}
+          tabIndex={radioTab(value === o.id || (i === 0 && !options.some((x) => x.id === value)))}
           onClick={() => onChange(o.id)}
           className={cn(
             "inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors",
@@ -104,11 +119,20 @@ export function ViewOptions({
   /** Why this tab keeps its own order (Uploads): said under the choice, which is off. */
   noOrder?: string;
 }) {
+  // The view isn't the usual one: the button says how many choices differ, and "Usual view" inside puts them back.
+  const changed = viewChanged(prefs, { order: !noOrder, stacks: !noStacks }).length;
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button className="inline-flex h-8 items-center gap-1.5 rounded-full bg-secondary px-3 text-[13px] font-medium text-secondary-foreground transition-colors hover:bg-accent" aria-label="View options">
-          <SlidersHorizontal className="size-3.5" /> <span className="hidden sm:inline">View</span>
+        <button
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-secondary px-3 text-[13px] font-medium text-secondary-foreground transition-colors hover:bg-accent"
+          aria-label={changed ? `View options, ${changed} changed` : "View options"}
+        >
+          <SlidersHorizontal className="size-3.5" />{" "}
+          <span className="hidden whitespace-nowrap sm:inline">
+            View{changed > 0 && <span className="text-muted-foreground"> · {changed} changed</span>}
+          </span>
+          {changed > 0 && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-text" />}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" collisionPadding={12} className="w-[min(92vw,300px)] space-y-4">
@@ -164,6 +188,20 @@ export function ViewOptions({
           </span>
           <Switch checked={!noStacks && prefs.stacks} disabled={!!noStacks} onCheckedChange={(stacks) => onChange({ stacks })} />
         </label>
+        {changed > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              // The button goes once the view is the usual one: focus moves to the first choice.
+              const box = e.currentTarget.closest<HTMLElement>('[data-slot="popover-content"]');
+              onChange({ ...DEFAULTS });
+              requestAnimationFrame(() => box?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]:not(:disabled)')?.focus());
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <RotateCcw className="size-3.5" /> Usual view
+          </button>
+        )}
       </PopoverContent>
     </Popover>
   );

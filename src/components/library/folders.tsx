@@ -30,6 +30,7 @@ import {
 import { useFolderActions, useIsVisitor } from "@/lib/api";
 import { childFolders, DEFAULT_FOLDER_COLOR, FOLDER_COLORS, folderMoveError, folderPath, folderSwatch, folderTree, MAX_FOLDER_DEPTH, type Folder } from "@/lib/library";
 import { cn } from "@/lib/utils";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { toastError } from "@/lib/refusals";
 
 /** Generation ids dragged from a card (the selection when the card is selected). */
@@ -220,13 +221,14 @@ export function FolderDialog({
             aria-label="Folder name"
             className="h-10 w-full rounded-lg border bg-background px-3 text-[15px] outline-none focus:border-primary focus:ring-4 focus:ring-brand-faint"
           />
-          <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-2">
-            {FOLDER_COLORS.map((c) => (
+          <div role="radiogroup" aria-label="Colour" onKeyDown={radioKeys} className="flex flex-wrap gap-2">
+            {FOLDER_COLORS.map((c, i) => (
               <button
                 key={c.id}
                 type="button"
                 role="radio"
                 aria-checked={color === c.id}
+                tabIndex={radioTab(color === c.id || (i === 0 && !FOLDER_COLORS.some((x) => x.id === color)))}
                 aria-label={c.label}
                 title={c.label}
                 onClick={() => setColor(c.id)}

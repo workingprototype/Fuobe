@@ -9,6 +9,7 @@ import type { LibraryFacets } from "@/lib/api";
 import { dayStart, isReviewStatus, REVIEW_STATUSES, reviewInfo, type FeedFilter, type ReviewFilter } from "@/lib/library";
 import { studioCounts, studioFilter } from "@/lib/library-studios";
 import { cn } from "@/lib/utils";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 export type DateRange = { id: "any" | "today" | "7d" | "30d" } | { id: "custom"; from: string; to: string };
 export type StatusFilter = "all" | "done" | "active" | "failed" | "hide-failed";
@@ -125,12 +126,16 @@ function Chip({ active, children, ...props }: { active: boolean; children: React
   );
 }
 
-/** One choice in a filter popover: a checkbox (models, several at once) or a radio (date, status). */
-function Option({ checked, onClick, children, kind = "checkbox" }: { checked: boolean; onClick: () => void; children: React.ReactNode; kind?: "checkbox" | "radio" }) {
+/**
+ * One choice in a filter popover: a checkbox (models, several at once) or a radio (date, status). A radio group is one
+ * Tab stop, its picked option (`tab`: the first when none is picked), and the arrow keys move the pick (radioKeys).
+ */
+function Option({ checked, onClick, children, kind = "checkbox", tab }: { checked: boolean; onClick: () => void; children: React.ReactNode; kind?: "checkbox" | "radio"; tab?: boolean }) {
   return (
     <button
       role={kind}
       aria-checked={checked}
+      tabIndex={kind === "radio" ? radioTab(tab ?? checked) : undefined}
       onClick={onClick}
       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-accent"
     >
@@ -194,6 +199,10 @@ export function FilterBar({
   const studios = studioCounts(facets?.features);
   const studioLabel = studioFilter(value.studio)?.label ?? "Any studio";
   const d = value.date;
+  // A pick that isn't in the list (a studio with nothing left, a custom range): the first option keeps the Tab stop.
+  const studioPicked = !value.studio || studios.some((s) => s.id === value.studio);
+  const statusPicked = STATUSES.some((s) => s.id === value.status);
+  const reviewPicked = REVIEWS.some((r) => r.id === value.review);
   const dateLabel = d.id === "custom" ? [d.from, d.to].filter(Boolean).join(" → ") || "Custom range" : DATES.find((x) => x.id === d.id)!.label;
   // The chips scroll sideways on phones: fade the edge where more hide.
   const [rowRef, fade] = useEdgeFade<HTMLDivElement>();
@@ -225,15 +234,17 @@ export function FilterBar({
               <LayoutGrid className="size-3.5" /> {studioLabel} <ChevronDown className="size-3.5 opacity-60" />
             </Chip>
           </PopoverTrigger>
-          <PopoverContent align="start" collisionPadding={12} className="max-h-80 w-[min(92vw,260px)] overflow-y-auto p-1.5" role="radiogroup" aria-label="Studio">
-            <Option kind="radio" checked={!value.studio} onClick={() => onChange({ ...value, studio: null })}>
-              Any studio
-            </Option>
-            {studios.map((s) => (
-              <Option key={s.id} kind="radio" checked={value.studio === s.id} onClick={() => onChange({ ...value, studio: s.id })}>
-                {s.label} {counts ? <span className="font-mono text-[11px] text-muted-foreground">{s.count}</span> : null}
+          <PopoverContent align="start" collisionPadding={12} className="max-h-80 w-[min(92vw,260px)] overflow-y-auto p-1.5">
+            <div role="radiogroup" aria-label="Studio" onKeyDown={radioKeys}>
+              <Option kind="radio" checked={!value.studio} tab={!value.studio || !studioPicked} onClick={() => onChange({ ...value, studio: null })}>
+                Any studio
               </Option>
-            ))}
+              {studios.map((s) => (
+                <Option key={s.id} kind="radio" checked={value.studio === s.id} onClick={() => onChange({ ...value, studio: s.id })}>
+                  {s.label} {counts ? <span className="font-mono text-[11px] text-muted-foreground">{s.count}</span> : null}
+                </Option>
+              ))}
+            </div>
           </PopoverContent>
         </Popover>
       )}
@@ -244,9 +255,9 @@ export function FilterBar({
           </Chip>
         </PopoverTrigger>
         <PopoverContent align="start" collisionPadding={12} className="w-[min(92vw,280px)] space-y-2 p-1.5">
-          <div role="radiogroup" aria-label="Date">
-            {DATES.map((x) => (
-              <Option key={x.id} kind="radio" checked={d.id === x.id} onClick={() => onChange({ ...value, date: { id: x.id } })}>
+          <div role="radiogroup" aria-label="Date" onKeyDown={radioKeys}>
+            {DATES.map((x, i) => (
+              <Option key={x.id} kind="radio" checked={d.id === x.id} tab={d.id === x.id || (i === 0 && d.id === "custom")} onClick={() => onChange({ ...value, date: { id: x.id } })}>
                 {x.label}
               </Option>
             ))}
@@ -282,20 +293,20 @@ export function FilterBar({
           </Chip>
         </PopoverTrigger>
         <PopoverContent align="start" collisionPadding={12} className="max-h-[min(70vh,420px)] w-[min(92vw,240px)] space-y-1.5 overflow-y-auto p-1.5">
-          <div role="radiogroup" aria-label="Status">
-            {STATUSES.map((s) => (
-              <Option key={s.id} kind="radio" checked={value.status === s.id} onClick={() => onChange({ ...value, status: s.id })}>
+          <div role="radiogroup" aria-label="Status" onKeyDown={radioKeys}>
+            {STATUSES.map((s, i) => (
+              <Option key={s.id} kind="radio" checked={value.status === s.id} tab={value.status === s.id || (i === 0 && !statusPicked)} onClick={() => onChange({ ...value, status: s.id })}>
                 {s.label}
               </Option>
             ))}
           </div>
-          <div role="radiogroup" aria-label="Review status" className="border-t pt-1.5">
+          <div role="radiogroup" aria-label="Review status" onKeyDown={radioKeys} className="border-t pt-1.5">
             <p className="px-2 pb-1 text-[12px] font-medium text-muted-foreground">Review</p>
-            {REVIEWS.map((r) => {
+            {REVIEWS.map((r, i) => {
               const info = reviewInfo(r.id === "all" || r.id === "none" ? null : r.id);
               const n = info ? counts?.reviews[info.id] : undefined;
               return (
-                <Option key={r.id} kind="radio" checked={value.review === r.id} onClick={() => onChange({ ...value, review: r.id })}>
+                <Option key={r.id} kind="radio" checked={value.review === r.id} tab={value.review === r.id || (i === 0 && !reviewPicked)} onClick={() => onChange({ ...value, review: r.id })}>
                   <span className="inline-flex items-center gap-1.5">
                     {info && <ReviewDot status={info.id} />} {r.label} {n ? <span className="font-mono text-[11px] text-muted-foreground">{n}</span> : null}
                   </span>

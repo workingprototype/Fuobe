@@ -14,9 +14,6 @@ const ROOT = path.resolve(__dirname, "..");
 const KNOWN: Record<string, number> = {
   "src/components/genjutsu/openjutsu-panels.tsx": 1,
   "src/components/gpu/connect-choice.tsx": 1,
-  "src/components/library/filters.tsx": 4,
-  "src/components/library/folders.tsx": 1,
-  "src/components/library/view-options.tsx": 1,
   "src/components/studio/run-on.tsx": 1,
 };
 
