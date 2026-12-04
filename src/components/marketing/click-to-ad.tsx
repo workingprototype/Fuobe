@@ -278,6 +278,11 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
     if (edited && script !== null) setStale(true);
     else setScript((s) => scriptAfterChange(s, edited));
   };
+  const pickPresenter = (v: boolean) => {
+    if (withPresenter === v) return;
+    setPresenter(v);
+    settingChanged();
+  };
   const saveField = (patch: { name?: string; description?: string }) => {
     if (!product) return;
     if (patch.name !== undefined && !patch.name.trim()) return void toast("Give the product a name");
@@ -512,11 +517,7 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
                   <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Who&apos;s in it</p>
                   <div role="radiogroup" aria-label="Presenter" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
                     {[true, false].map((v) => (
-                      <button key={String(v)} type="button" role="radio" aria-checked={withPresenter === v} tabIndex={radioTab(withPresenter === v)} onClick={() => {
-                        if (withPresenter === v) return;
-                        setPresenter(v);
-                        settingChanged();
-                      }} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", withPresenter === v && "bg-background text-foreground shadow-soft")}>
+                      <button key={String(v)} type="button" role="radio" aria-checked={withPresenter === v} tabIndex={radioTab(withPresenter === v)} onClick={() => pickPresenter(v)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", withPresenter === v && "bg-background text-foreground shadow-soft")}>
                         {v ? "A presenter" : "Product only"}
                       </button>
                     ))}
@@ -564,10 +565,7 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
                   </Button>
                 </div>
                 {mode === "custom" && (
-                  <textarea value={instructions} onChange={(e) => {
-                      setInstructions(e.target.value);
-                      settingChanged();
-                    }} rows={2} className={areaCls} placeholder="Add specific instructions, e.g. highlight eco-friendly materials, mention free shipping" aria-label="Script instructions" />
+                  <textarea value={instructions} onChange={(e) => (setInstructions(e.target.value), settingChanged())} rows={2} className={areaCls} placeholder="Add specific instructions, e.g. highlight eco-friendly materials, mention free shipping" aria-label="Script instructions" />
                 )}
                 {script !== null ? (
                   <>
