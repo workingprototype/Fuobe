@@ -6,8 +6,8 @@
 
 /** localStorage keys kept per person. */
 export const PERSON_LOCAL_PREFIXES = ["fuobe.promptHistory.", "fuobe.studioMemory."] as const;
-/** sessionStorage keys kept per person (the words typed per page, the attachments per page and studio). */
-export const PERSON_SESSION_PREFIXES = ["fuobe:draft:", "fuobe:draft-files:"] as const;
+/** sessionStorage keys kept per person (the words typed per page, the attachments per page and studio, a studio form not run yet). */
+export const PERSON_SESSION_PREFIXES = ["fuobe:draft:", "fuobe:draft-files:", "fuobe:kept:"] as const;
 /** Who the kept things belong to (viewerStamp): in localStorage for the browser, and in each tab's sessionStorage for its own. */
 export const STORAGE_VIEWER_KEY = "fuobe:storage-viewer";
 

@@ -3,13 +3,13 @@
 import { useEffect, useRef } from "react";
 
 /**
- * A studio's form not run yet, kept in this browser (localStorage) under `key`: a reload or a trip to another page
- * brings it back. Read after hydration only, so the server's HTML and the first render match. Never throws: blocked or
- * full storage keeps nothing. `parse` gets the stored JSON value and gives back null for anything it doesn't trust.
+ * A studio's form not run yet, kept in this tab (sessionStorage, per person: viewer-storage.ts) under `key`: a reload
+ * or a trip to another page brings it back. Read after hydration only, so the server's HTML and the first render
+ * match. Never throws: blocked or full storage keeps nothing. `parse` gets the stored JSON value and gives back null for anything it doesn't trust.
  */
 export function readKept<T>(key: string, parse: (v: unknown) => T | null): T | null {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = sessionStorage.getItem(key);
     return raw ? parse(JSON.parse(raw)) : null;
   } catch {
     return null;
@@ -19,8 +19,8 @@ export function readKept<T>(key: string, parse: (v: unknown) => T | null): T | n
 /** Keep `value` under `key` (null takes it out). */
 export function saveKept(key: string, value: unknown): void {
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
   } catch {}
 }
 

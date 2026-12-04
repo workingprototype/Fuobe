@@ -11,7 +11,7 @@ export interface CharacterSheetDraft {
   brief: string;
 }
 
-export const CHARACTER_SHEET_DRAFT_KEY = "fuobe:character-sheet-draft";
+export const CHARACTER_SHEET_DRAFT_KEY = "fuobe:kept:character-sheet";
 const MODES: readonly CharacterSheetMode[] = ["reference", "cast", "describe"];
 const DETAILS_MAX = 300;
 const BRIEF_MAX = 4000;

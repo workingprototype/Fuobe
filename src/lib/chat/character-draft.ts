@@ -23,7 +23,7 @@ export function builderBlocker(d: Pick<CharacterDraft, "name" | "persona">, uplo
 }
 
 /** A new character not saved yet, kept in this tab's sessionStorage so closing the dialog or a reload keeps it. */
-export const CHARACTER_DRAFT_KEY = "fuobe:chat-character-draft";
+export const CHARACTER_DRAFT_KEY = "fuobe:kept:chat-character";
 
 const TEXT = ["name", "tagline", "persona", "scenario", "greeting"] as const;
 const COLOUR = /^#[0-9a-f]{3,8}$/i;

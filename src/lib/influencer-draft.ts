@@ -13,7 +13,7 @@ export interface InfluencerDraft {
   clothing: string[];
 }
 
-export const INFLUENCER_DRAFT_KEY = "fuobe:influencer-draft";
+export const INFLUENCER_DRAFT_KEY = "fuobe:kept:influencer";
 const STARTS: readonly InfluencerStart[] = ["scratch", "reference", "face"];
 
 /** An address a file came back with from its upload: this site's own path or a web address (not blob: or data:). */

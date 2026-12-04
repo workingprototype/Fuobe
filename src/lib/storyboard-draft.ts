@@ -11,7 +11,7 @@ export interface StoryboardDraft {
   aspect: string;
 }
 
-export const STORYBOARD_DRAFT_KEY = "fuobe:storyboard-draft";
+export const STORYBOARD_DRAFT_KEY = "fuobe:kept:storyboard";
 const STORY_MAX = 4000;
 const SCENE_MAX = 1000;
 const STYLE_MAX = 400;
