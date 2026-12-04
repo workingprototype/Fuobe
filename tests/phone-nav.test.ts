@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/nav/search-context", () => ({ useSearchPalette: () => search }));
 
 import { NavUiProvider } from "@/components/nav/nav-ui";
-import { activePhoneTab, KEYBOARD_MIN, keyboardOpen, toggleSheet, typesText } from "@/components/nav/phone-nav";
+import { activePhoneTab, KEYBOARD_MIN, keyboardOpen, tabTap, toggleSheet, typesText } from "@/components/nav/phone-nav";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { PhoneTabs } from "@/components/nav/phone-tabs";
 import { StudiosSheet } from "@/components/nav/studios-sheet";
@@ -82,6 +82,22 @@ describe("a sheet tab", () => {
     expect(toggleSheet("studios", "studios")).toBeNull();
     expect(toggleSheet("create", "studios")).toBe("studios");
     expect(toggleSheet("studios", "you")).toBe("you");
+  });
+});
+
+describe("a link tab", () => {
+  it("goes to another page, and opens a new tab with a modifier held, as a link does", () => {
+    expect(tabTap({ current: false, plain: true, scrolled: true })).toBe("go");
+    expect(tabTap({ current: false, plain: true, scrolled: false })).toBe("go");
+    expect(tabTap({ current: true, plain: false, scrolled: true })).toBe("go");
+  });
+
+  it("on its own page keeps the address (the Library's search and filters): back to the top, or nothing at the top", () => {
+    expect(tabTap({ current: true, plain: true, scrolled: true })).toBe("top");
+    expect(tabTap({ current: true, plain: true, scrolled: false })).toBe("stay");
+    const src = fs.readFileSync(path.join(__dirname, "../src/components/nav/phone-tabs.tsx"), "utf8");
+    expect(src).toContain("tabTap({ current, plain: isPlainClick(e)");
+    expect(src).toContain('getElementById("content")?.focus({ preventScroll: true })');
   });
 });
 

@@ -37,6 +37,15 @@ export function activePhoneTab(
   return null;
 }
 
+/**
+ * A link tab's tap: another page, or a new tab (a modifier), goes there ("go"). The tab of the page you are on keeps the
+ * page and its address (the Library's search and filters): back to the top when scrolled down ("top"), else nothing.
+ */
+export function tabTap(s: { current: boolean; plain: boolean; scrolled: boolean }): "top" | "stay" | "go" {
+  if (!s.current || !s.plain) return "go";
+  return s.scrolled ? "top" : "stay";
+}
+
 /** A sheet tab: opens its sheet, switches from another one, and closes its own when tapped again. */
 export function toggleSheet(open: PhoneSheet | null, tapped: PhoneSheet): PhoneSheet | null {
   return open === tapped ? null : tapped;

@@ -5,13 +5,14 @@ import { Suspense, useEffect, useState } from "react";
 import { CircleUserRound, House, LayoutGrid, Library, Plus, type LucideIcon } from "lucide-react";
 import { IntentLink } from "@/components/intent-link";
 import { useNavUi, useViewerKind } from "@/components/nav/nav-ui";
-import { activePhoneTab, keyboardOpen, toggleSheet, typesText, type PhoneSheet, type PhoneTab } from "@/components/nav/phone-nav";
+import { activePhoneTab, keyboardOpen, tabTap, toggleSheet, typesText, type PhoneSheet, type PhoneTab } from "@/components/nav/phone-nav";
 import { avatarDot, useShownStatus } from "@/components/nav/status-chips";
 import { NavPrefetcher } from "@/components/nav/nav-prefetch";
 import { runningWords, useRunningJobCount } from "@/components/nav/running-mark";
 import { useEngineMode } from "@/lib/api";
 import { navActive } from "@/lib/nav";
-import { ms } from "@/lib/ui-motion";
+import { ms, reducedMotion } from "@/lib/ui-motion";
+import { isPlainClick } from "@/lib/use-tapped-tab";
 import { activeEntry } from "@/lib/nav-model";
 import { cn } from "@/lib/utils";
 
@@ -86,8 +87,17 @@ function Tabs({ pathname }: { pathname: string }) {
         data-tab={tab}
         data-active={active === tab || undefined}
         aria-current={current ? "page" : undefined}
-        // Over an open sheet the tab still goes where it says: the sheet closes on the way.
-        onClick={() => setSheet(null)}
+        // Over an open sheet the tab still goes where it says: the sheet closes on the way. The tab of the page you are on
+        // keeps the page and its address (the Library's search and filters), and goes back to its top.
+        onClick={(e) => {
+          const tap = tabTap({ current, plain: isPlainClick(e), scrolled: !sheet && window.scrollY > 0 });
+          setSheet(null);
+          if (tap === "go") return;
+          e.preventDefault();
+          if (tap !== "top") return;
+          window.scrollTo({ top: 0, behavior: reducedMotion() ? "instant" : "smooth" });
+          document.getElementById("content")?.focus({ preventScroll: true });
+        }}
       >
         <TabFace icon={icon} label={label} dot={busy > 0 ? "busy" : undefined} extra={runningWords(busy) || undefined} />
       </IntentLink>
