@@ -28,8 +28,8 @@ import { postFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
+import { usePreviewVideo } from "@/components/use-preview-video";
 import { LiveView } from "./live-view";
-import { usePlayInView } from "./use-play-in-view";
 
 type Mode = "live" | "photo" | "clip";
 const SUBTITLE = "A 3D body for every person: live from your camera, from a photo, or from a clip as motion capture you can animate with.";
@@ -273,11 +273,10 @@ export function BodyDoubleTool({ app }: { app: { name: string; description: stri
   );
 }
 
-/** The motion capture example, playing only while it is on screen. */
+/** The motion capture example, playing like every preview: on screen, not with Pause previews or reduced motion. */
 function DemoClip({ src, poster }: { src: string; poster: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  usePlayInView(ref);
-  return <video ref={ref} src={src} poster={poster} muted loop playsInline preload="none" className="block w-full rounded-xl bg-media" />;
+  const { ref, handlers } = usePreviewVideo(`body-double:demo:${src}`, src);
+  return <video ref={ref} {...handlers} src={src} poster={poster} muted loop playsInline preload="none" className="block w-full rounded-xl bg-media" />;
 }
 
 /** A finished example of the mode: what a run gives back. */
@@ -329,6 +328,9 @@ function BodyResult({ g }: { g: Generation }) {
   const viewing = useOpenInViewer(g);
   // What Open shows: the output on screen now.
   const onScreen = view === "3d" ? body : shown;
+  // A clip result plays like every preview (its own controls still play it); the id is per element shown.
+  const clipShown = done && !(view === "3d" && body) && !(view === "over" && comparing && from && over) && shown?.kind === "video" ? shown.url : undefined;
+  const { ref: clipRef } = usePreviewVideo(`body-double:${g.id}:${view}`, clipShown);
   return (
     <article className="space-y-2 rounded-2xl border bg-background p-2.5 shadow-soft">
       {viewing.viewer}
@@ -360,7 +362,7 @@ function BodyResult({ g }: { g: Generation }) {
       ) : done && shown ? (
         <div className="overflow-hidden rounded-xl bg-media">
           {shown.kind === "video" ? (
-            <video src={shown.url} autoPlay muted loop playsInline controls className="block aspect-[4/5] w-full object-contain" />
+            <video ref={clipRef} src={shown.url} muted loop playsInline controls preload="metadata" className="block aspect-[4/5] w-full object-contain" />
           ) : (
             <button type="button" onClick={() => viewing.open(g, shown)} className="block w-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" aria-label={view === "pose" ? "Open the pose" : "Open the bodies over the photo"}>
               {/* eslint-disable-next-line @next/next/no-img-element */}

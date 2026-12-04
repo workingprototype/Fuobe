@@ -49,6 +49,7 @@ import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
+import { usePreviewVideo } from "@/components/use-preview-video";
 
 /**
  * Any Angle (app-any-angle): one photo, a 3D view of it built once, then the same photo from the cameras picked. Phones
@@ -401,10 +402,12 @@ function Crumbs({ name }: { name: string }) {
 /** The app's cover: one photo shot again from the left, from above and close up. */
 function Cover() {
   const cover = presetCover(ANY_ANGLE.appId);
+  // Plays like every preview: on screen, not with Pause previews or reduced motion.
+  const { ref, handlers } = usePreviewVideo("any-angle:cover", cover?.video);
   if (!cover) return null;
   const alt = "One photo shot again from the left, from above and close up";
   return cover.video ? (
-    <video src={cover.video} poster={cover.poster} autoPlay loop muted playsInline className="mt-6 aspect-[4/3] w-full max-w-[640px] rounded-2xl bg-media object-cover shadow-soft" aria-label={alt} />
+    <video ref={ref} {...handlers} src={cover.video} poster={cover.poster} loop muted playsInline preload="none" className="mt-6 aspect-[4/3] w-full max-w-[640px] rounded-2xl bg-media object-cover shadow-soft" aria-label={alt} />
   ) : (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={cover.poster} alt={alt} className="mt-6 w-full max-w-[640px] rounded-2xl shadow-soft" />
