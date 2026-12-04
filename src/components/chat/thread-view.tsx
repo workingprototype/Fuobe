@@ -24,6 +24,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { CHAT_KINDS, playFormat, writeTool, type CharacterCard } from "@/lib/chat/catalog";
 import type { Generation } from "@/lib/catalog/types";
 import { editKey } from "@/lib/chat/composer-draft";
+import { copyText } from "@/lib/clipboard";
 import type { ChatMessage, ChatThreadView } from "@/lib/chat/types";
 import { toastError } from "@/lib/refusals";
 import { copyLine } from "@/lib/service-copy";
@@ -602,7 +603,10 @@ function AssistantTurn({
     <button
       type="button"
       onClick={async () => {
-        await navigator.clipboard?.writeText(m.content).catch(() => {});
+        if (!(await copyText(m.content))) {
+          toast.error("Couldn’t copy — select the text and copy it instead");
+          return;
+        }
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}

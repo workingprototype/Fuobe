@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, ImagePlus, KeyRound, Link2, Link2Off, Loader2, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,6 +13,7 @@ import { TAB_PILL, TabRow, onAttr } from "@/components/ui/tab-row";
 import { uploadFile } from "@/lib/api";
 import { MANGO_CHILLI, type PlayFormat, type WriteTool } from "@/lib/chat/catalog";
 import type { ChatMe, ChatThreadView } from "@/lib/chat/types";
+import { copyText } from "@/lib/clipboard";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { CharacterFace } from "./character-face";
@@ -433,6 +434,9 @@ export function ShareDialog({ thread, open, onOpenChange }: { thread: ChatThread
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Bumped when a copy fails: the link field is then selected, ready to copy by hand.
+  const [pick, setPick] = useState(0);
+  const linkField = useRef<HTMLInputElement>(null);
   const token = thread.shareToken;
   const url = token && typeof window !== "undefined" ? `${window.location.origin}/c/${token}` : null;
   const shown = thread.messages.filter((m) => m.content.trim()).slice(-12);
@@ -445,10 +449,14 @@ export function ShareDialog({ thread, open, onOpenChange }: { thread: ChatThread
       const r = await chatSend<{ token: string }>(`/api/chat/threads/${thread.id}/share`, "POST", {});
       qc.setQueryData<ChatThreadView>(["chat", "thread", thread.id], (t) => (t ? { ...t, shareToken: r.token } : t));
       const link = `${window.location.origin}/c/${r.token}`;
-      await navigator.clipboard?.writeText(link).catch(() => {});
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-      toast.success("Link copied. Anyone with it can read this chat.");
+      if (await copyText(link)) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+        toast.success("Link copied. Anyone with it can read this chat.");
+      } else {
+        setPick((n) => n + 1);
+        toast.success("Link ready. Anyone with it can read this chat.");
+      }
     } catch (e) {
       toastError(e);
     } finally {
@@ -470,10 +478,20 @@ export function ShareDialog({ thread, open, onOpenChange }: { thread: ChatThread
   };
   const copy = async () => {
     if (!url) return;
-    await navigator.clipboard?.writeText(url).catch(() => {});
+    if (!(await copyText(url))) {
+      setPick((n) => n + 1);
+      toast.error("Couldn’t copy. Select the link instead");
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
+  useEffect(() => {
+    if (!pick) return;
+    const f = linkField.current;
+    f?.focus({ preventScroll: true });
+    f?.select();
+  }, [pick]);
   const native = async () => {
     if (!url) return;
     if (navigator.share) await navigator.share({ title: thread.title, url }).catch(() => {});
@@ -510,8 +528,15 @@ export function ShareDialog({ thread, open, onOpenChange }: { thread: ChatThread
         </div>
         {token ? (
           <div className="space-y-3">
-            <div className="flex items-center gap-2 rounded-xl border bg-background p-1.5 pl-3">
-              <span className="min-w-0 flex-1 truncate text-[13.5px] text-muted-foreground">{url}</span>
+            <div className="flex items-center gap-2 rounded-xl border bg-background p-1.5 pl-3 has-[input:focus]:ring-2 has-[input:focus]:ring-ring/50">
+              <input
+                ref={linkField}
+                readOnly
+                value={url ?? ""}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Share link"
+                className="min-w-0 flex-1 truncate bg-transparent text-[13.5px] text-muted-foreground outline-none"
+              />
               <Button size="sm" onClick={() => void copy()}>
                 {copied ? <Check /> : <Copy />}
                 {copied ? "Copied" : "Copy"}
