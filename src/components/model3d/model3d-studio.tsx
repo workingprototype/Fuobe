@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -40,6 +41,7 @@ import {
   linkedIdolQuality,
   linkedPicture,
   linkedPhoto,
+  model3dAdvancedChanged,
   model3dFor,
   model3dRequest,
   modeOf,
@@ -110,26 +112,19 @@ function UrlModel({
 
 /**
  * Idol 3D's settings: Best or Quick look (labelled by steps and Gaussians), and "It's a photo", which gives the object
- * Idol's looser crop. On your GPU, Advanced → "Trim spikes" also drops the thin spikes at the edges (fal has no such
- * setting, so the cloud doesn't offer it).
+ * Idol's looser crop. On your GPU, Advanced → "Trim spikes" (TrimSpikes) also drops the thin spikes at the edges.
  */
 function IdolSettings({
   quality,
   onQuality,
   photo,
   onPhoto,
-  trim,
 }: {
   quality: IdolQuality;
   onQuality: (q: IdolQuality) => void;
   photo: boolean;
   onPhoto: (v: boolean) => void;
-  trim?: { on: boolean; onChange: (v: boolean) => void };
 }) {
-  // Only the owner reads what trimming needs on the ComfyUI (it's theirs to set up).
-  const owner = useIsOwner();
-  // A visitor's trim runs on its own GPU: what that needs, until the trim's graph is validated here.
-  const cleanSetup = useModel3dSetup("clean");
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const move = (from: number, by: number) => {
     const i = (from + by + IDOL_QUALITIES.length) % IDOL_QUALITIES.length;
@@ -174,32 +169,33 @@ function IdolSettings({
         </Label>
         <Switch id="m3d-idol-photo" checked={photo} onCheckedChange={onPhoto} />
       </div>
-      {trim && (
-        <details className="group rounded-xl border px-3 py-2 [&_summary::-webkit-details-marker]:hidden">
-          <summary className="cursor-pointer list-none text-[13px] font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">
-            Advanced{trim.on && <span className="text-[12px] font-normal text-muted-foreground"> · trimming spikes</span>}
-          </summary>
-          <div className="flex items-center justify-between gap-3 pt-3">
-            <div className="min-w-0">
-              {/* A visitor's run is on its own GPU: what that needs (the owner reads the line below instead). On a phone the
-                  chip wraps under the name, flush with it. */}
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                <Label htmlFor="m3d-idol-trim" className="text-[13px] font-normal">
-                  Trim spikes
-                </Label>
-                <OwnSetupChip setup={cleanSetup} />
-              </div>
-              <p id="m3d-idol-trim-hint" className="mt-0.5 text-[12px] text-muted-foreground">
-                Drops the thin, needle-like bits around the edges of the 3D file.
-              </p>
-              {owner && (
-                <p className="mt-0.5 text-[12px] text-muted-foreground">Needs the ComfyUI-Idol nodes on your ComfyUI; without them the file is saved untrimmed.</p>
-              )}
-            </div>
-            <Switch id="m3d-idol-trim" aria-describedby="m3d-idol-trim-hint" checked={trim.on} onCheckedChange={trim.onChange} />
-          </div>
-        </details>
-      )}
+    </div>
+  );
+}
+
+/** Idol 3D on your GPU: "Trim spikes" (the open graph's max_scale; fal has no such setting, so the cloud doesn't offer it). */
+function TrimSpikes({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  // Only the owner reads what trimming needs on the ComfyUI (it's theirs to set up).
+  const owner = useIsOwner();
+  // A visitor's trim runs on its own GPU: what that needs, until the trim's graph is validated here.
+  const cleanSetup = useModel3dSetup("clean");
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border p-2.5">
+      <div className="min-w-0">
+        {/* A visitor's run is on its own GPU: what that needs (the owner reads the line below instead). On a phone the
+            chip wraps under the name, flush with it. */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <Label htmlFor="m3d-idol-trim" className="text-[13px] font-normal">
+            Trim spikes
+          </Label>
+          <OwnSetupChip setup={cleanSetup} />
+        </div>
+        <p id="m3d-idol-trim-hint" className="mt-0.5 text-[12px] text-muted-foreground">
+          Drops the thin, needle-like bits around the edges of the 3D file.
+        </p>
+        {owner && <p className="mt-0.5 text-[12px] text-muted-foreground">Needs the ComfyUI-Idol nodes on your ComfyUI; without them the file is saved untrimmed.</p>}
+      </div>
+      <Switch id="m3d-idol-trim" aria-describedby="m3d-idol-trim-hint" checked={on} onCheckedChange={onChange} />
     </div>
   );
 }
@@ -389,6 +385,10 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
   // "Build the final with TRELLIS.2" on an Idol 3D result: while TRELLIS.2 runs here and is switched on.
   const finalAllowed = engineMode !== "cloud" && offered(access, FINAL_3D.model, "open");
   const refining = refineAllowed && engine === "open" && (mode === "image" || mode === "multi") && refine !== null ? refine : null;
+  // Advanced: Refine detail (or its note on the cloud), or Idol 3D's Trim spikes on your GPU; "N changed" counts what's on.
+  const advancedRefine = !idolSplat && (mode === "image" || mode === "multi") && refineAllowed;
+  const advancedTrim = idolSplat && engine === "open";
+  const advancedChanged = model3dAdvancedChanged({ refine: advancedRefine && engine === "open" ? refine : null, trim: advancedTrim && idolTrim });
   // A run with a step on the visitor's own GPU: a guest gets the sign-up card, an account without a GPU "Connect your GPU".
   const needs = refining !== null ? refineSetup : idolSplat && engine === "open" && idolTrim ? cleanSetup : (site?.setup ?? null);
   const go = () => {
@@ -576,15 +576,23 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
                 </Select>
                 <p className="text-[12px] text-muted-foreground">{modelNote(choices.find((m) => m.id === modelId)?.note, owner)}</p>
               </div>
-              {!idolSplat && (mode === "image" || mode === "multi") && <RefineOption engine={engine} value={refine} onChange={setRefine} openAllowed={refineAllowed} onUseGpu={() => setEngine("open")} />}
-              {idol && (
-                <IdolSettings
-                  quality={idolQuality}
-                  onQuality={setIdolQuality}
-                  photo={idolPhoto}
-                  onPhoto={setIdolPhoto}
-                  trim={idolSplat && engine === "open" ? { on: idolTrim, onChange: setIdolTrim } : undefined}
-                />
+              {idol && <IdolSettings quality={idolQuality} onQuality={setIdolQuality} photo={idolPhoto} onPhoto={setIdolPhoto} />}
+              {(advancedRefine || advancedTrim) && (
+                <Disclosure
+                  id="model3d.advanced"
+                  label="Advanced"
+                  contents={advancedTrim ? "Trim spikes" : "Refine detail"}
+                  changed={advancedChanged}
+                  className="mt-3"
+                  triggerClassName="text-[13px]"
+                  contentClassName="pt-1.5 [&>*]:mt-0"
+                >
+                  {advancedTrim ? (
+                    <TrimSpikes on={idolTrim} onChange={setIdolTrim} />
+                  ) : (
+                    <RefineOption engine={engine} value={refine} onChange={setRefine} openAllowed={refineAllowed} onUseGpu={() => setEngine("open")} />
+                  )}
+                </Disclosure>
               )}
               {idolSplat && engine === "open" && !!handed && photo?.ref === handed && (
                 <p className="mt-3 rounded-xl bg-brand-faint px-3 py-2 text-[12px] text-brand-text" data-testid="make-3d-hint">

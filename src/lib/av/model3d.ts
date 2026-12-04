@@ -161,6 +161,11 @@ export const IDOL_PACK_CLASS = "IdolPruneSplat";
  */
 export const IDOL_TRIM_SPIKES = 0.05;
 
+/** Image to 3D's Advanced: how many of its settings are on (Refine detail picked, Trim spikes on); both start off. */
+export function model3dAdvancedChanged(o: { refine: number | null; trim: boolean }): number {
+  return (o.refine !== null ? 1 : 0) + (o.trim ? 1 : 0);
+}
+
 /**
  * Idol 3D's settings for a request: on the open engine the graph's (photoCrop picks the looser crop; trimSpikes the
  * pack's max_scale, used where the pack is installed), on fal the endpoint's own fields. fal takes the steps, the
