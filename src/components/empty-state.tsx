@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Compass, Home, RefreshCw, RotateCcw, Search, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, Compass, Copy, Home, RefreshCw, RotateCcw, Search, TriangleAlert, Undo2 } from "lucide-react";
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useSearchPalette } from "@/components/nav/search-context";
 import { PhoneBar } from "@/components/phone-bar";
 import { Button } from "@/components/ui/button";
 import { isChunkLoadError, reloadForNewBuild, shouldReloadFor } from "@/lib/chunk-reload";
+import { copyWithToast } from "@/lib/clipboard";
 import { cameFromHere, deadLinkQuery } from "@/lib/dead-link";
 import { keyCombo, useModKey } from "@/lib/keys";
 
@@ -150,6 +151,28 @@ export function NotFoundState({ title = "This page isn’t here", children }: { 
   );
 }
 
+/** "Reference abc123", copied with one tap (for whoever reports the problem). */
+function ReferenceButton({ digest }: { digest: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      className="mt-3 font-normal text-muted-foreground"
+      aria-label={`Copy reference ${digest}`}
+      onClick={() => void copyWithToast(digest, "Reference copied").then((ok) => ok && setCopied(true))}
+    >
+      Reference {digest}
+      {copied ? <Check data-icon="inline-end" /> : <Copy data-icon="inline-end" />}
+    </Button>
+  );
+}
+
 /**
  * A page that failed to draw. A code file a newer build replaced (a tab left open across an update) loads the page
  * again at once, fresh; Try again does the same for it, since drawing it again can't fetch the file.
@@ -207,7 +230,7 @@ export function ErrorState({
       }
     >
       <p>This page didn&apos;t load. Your work is safe: try again, or go back{back ? "" : " to Home"}.</p>
-      {digest && <p className="mt-3 text-[12px] text-muted-foreground">Reference {digest}</p>}
+      {digest && <ReferenceButton digest={digest} />}
     </PageState>
   );
 }
