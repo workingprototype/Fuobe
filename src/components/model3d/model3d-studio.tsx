@@ -405,7 +405,8 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
       onError: (e) => toastError(e),
     });
   };
-  useRunShortcut(go, !!modelId && !blocker && !create.isPending);
+  // Like the Run button: a press while something is missing says what (go's toast).
+  useRunShortcut(go, !!modelId && !create.isPending);
   const items = (results.data ?? []).filter((g) => g.feature !== "image-to-3d-step");
   const setSide = (s: ViewSide) => (v: SlotValue | null) => setViews((cur) => ({ ...cur, [s]: v }));
   // From several images on your GPU, with only the front in: Idol 3D makes the other three sides from it (idol-8).
