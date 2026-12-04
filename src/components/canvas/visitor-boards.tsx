@@ -3,9 +3,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Cloud, HardDrive, MoreHorizontal, Pencil, Plus, Trash2, Workflow } from "lucide-react";
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -15,13 +15,24 @@ import type { CanvasSummary } from "@/lib/catalog/canvas";
 import { deleteDraft, DRAFT_EVENT, getDraft, listDrafts, putDraft, type DraftSummary } from "@/lib/canvas-drafts";
 import { timeAgo } from "@/lib/format";
 import { toastError } from "@/lib/refusals";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
+import { cn } from "@/lib/utils";
 import { Schematic } from "./template-card";
 import { accountCanvasApi, useAccountCanvases } from "./use-canvas";
 
 /** A visitor's board in the list: saved to its account, or kept in this browser. */
-type Board = { where: "account"; c: CanvasSummary } | { where: "browser"; d: DraftSummary };
+export type Board = { where: "account"; c: CanvasSummary } | { where: "browser"; d: DraftSummary };
 
 const idOf = (b: Board) => (b.where === "account" ? b.c.id : b.d.id);
+/** One key per board in the delete wait list (an account's board and a browser draft never share one). */
+export const boardKey = (b: Board) => `${b.where}:${idOf(b)}`;
+/** The board a wait-list key names. */
+export function parseBoardKey(key: string): { where: Board["where"]; id: string } | null {
+  const i = key.indexOf(":");
+  const where = key.slice(0, i);
+  const id = key.slice(i + 1);
+  return i > 0 && id && (where === "account" || where === "browser") ? { where, id } : null;
+}
 const nameOf = (b: Board) => (b.where === "account" ? b.c.name : b.d.name);
 
 function subscribe(onChange: () => void) {
@@ -47,7 +58,7 @@ function BoardCard({ b, onRename, onDelete }: { b: Board; onRename: () => void; 
   const nodes = b.where === "account" ? b.c.nodeCount : b.d.nodeCount;
   const when = b.where === "account" ? b.c.updatedAt : b.d.updatedAt;
   return (
-    <article className="group/card relative min-w-0" data-visitor-board={b.where}>
+    <article className={cn("group/card relative min-w-0", REVEAL_GROUP)} data-visitor-board={b.where}>
       <Link href={href} className="block rounded-xl outline-none focus-visible:ring-4 focus-visible:ring-brand-faint">
         <div className="aspect-[16/10] overflow-hidden rounded-xl border bg-muted/50 transition-shadow group-hover/card:shadow-normal">
           {b.where === "account" ? (
@@ -67,7 +78,9 @@ function BoardCard({ b, onRename, onDelete }: { b: Board; onRename: () => void; 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="absolute right-0 bottom-5 grid size-8 place-items-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100 data-[state=open]:opacity-100"
+            type="button"
+            data-touch
+            className={cn("absolute right-0 bottom-5 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground", HOVER_REVEAL, "data-[state=open]:opacity-100")}
             aria-label={`Actions for ${nameOf(b)}`}
           >
             <MoreHorizontal className="size-4" />
@@ -97,9 +110,46 @@ export function VisitorBoards({ account }: { account: boolean }) {
   const saved = useAccountCanvases({ enabled: account });
   const [renaming, setRenaming] = useState<Board | null>(null);
   const [draft, setDraft] = useState("");
-  const [deleting, setDeleting] = useState<Board | null>(null);
-  const boards: Board[] = [...(saved.data ?? []).map((c) => ({ where: "account" as const, c })), ...drafts.map((d) => ({ where: "browser" as const, d }))];
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["account-canvases"], exact: true });
+  const refresh = useCallback(() => void qc.invalidateQueries({ queryKey: ["account-canvases"], exact: true }), [qc]);
+  // A deleted board leaves the list at once; the delete is sent once its Undo has passed (or the page is left).
+  const sendDelete = useCallback(
+    (keys: string[], { leaving }: { leaving: boolean }) => {
+      for (const key of keys) {
+        const k = parseBoardKey(key);
+        if (!k) continue;
+        if (k.where === "browser") {
+          deleteDraft(k.id);
+          continue;
+        }
+        // Sent while leaving: out of the list for good, so coming back doesn't show it again.
+        qc.setQueryData<CanvasSummary[]>(["account-canvases"], (old) => old?.filter((c) => c.id !== k.id));
+        if (leaving) {
+          void fetch(`/api/account/canvases/${encodeURIComponent(k.id)}`, { method: "DELETE", keepalive: true }).catch(() => {});
+          continue;
+        }
+        void accountCanvasApi.remove(k.id).then(
+          () => {
+            qc.removeQueries({ queryKey: ["account-canvases", k.id] });
+            refresh();
+          },
+          (e) => {
+            toastError(e);
+            refresh();
+          },
+        );
+      }
+    },
+    [qc, refresh],
+  );
+  const del = useDeleteWithUndo(sendDelete, {
+    key: "visitor-canvases",
+    toastId: "visitor-canvas-delete",
+    pendingText: (n) => (n === 1 ? "Canvas deleted" : `${n} canvases deleted`),
+    keptText: (n) => (n === 1 ? "Canvas kept" : `Kept all ${n}`),
+  });
+  const boards: Board[] = [...(saved.data ?? []).map((c) => ({ where: "account" as const, c })), ...drafts.map((d) => ({ where: "browser" as const, d }))].filter(
+    (b) => !del.waiting.has(boardKey(b)),
+  );
 
   const rename = async (b: Board, name: string) => {
     if (b.where === "account") {
@@ -109,14 +159,6 @@ export function VisitorBoards({ account }: { account: boolean }) {
       const d = getDraft(b.d.id);
       if (d) putDraft({ ...d, name, updatedAt: Date.now() });
     }
-  };
-  const remove = async (b: Board) => {
-    if (b.where === "account") {
-      qc.setQueryData<CanvasSummary[]>(["account-canvases"], (old) => old?.filter((c) => c.id !== b.c.id));
-      await accountCanvasApi.remove(b.c.id);
-      qc.removeQueries({ queryKey: ["account-canvases", b.c.id] });
-      refresh();
-    } else deleteDraft(b.d.id);
   };
 
   if (account && saved.isPending && !drafts.length)
@@ -139,13 +181,13 @@ export function VisitorBoards({ account }: { account: boolean }) {
       <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {boards.map((b) => (
           <BoardCard
-            key={`${b.where}-${idOf(b)}`}
+            key={boardKey(b)}
             b={b}
             onRename={() => {
               setDraft(nameOf(b));
               setRenaming(b);
             }}
-            onDelete={() => setDeleting(b)}
+            onDelete={() => del.remove([boardKey(b)])}
           />
         ))}
         <Link
@@ -183,28 +225,6 @@ export function VisitorBoards({ account }: { account: boolean }) {
           </form>
         </DialogContent>
       </Dialog>
-
-      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{deleting ? nameOf(deleting) : ""}”?</AlertDialogTitle>
-            <AlertDialogDescription>The board is removed for good.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                const b = deleting!;
-                setDeleting(null);
-                void remove(b).then(() => toast("Deleted", { duration: 1500 }), (e) => toastError(e));
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </section>
   );
 }
