@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { TAB_PILL, TabRow, onAttr } from "@/components/ui/tab-row";
 import { uploadFile } from "@/lib/api";
 import { MANGO_CHILLI, type PlayFormat, type WriteTool } from "@/lib/chat/catalog";
@@ -145,13 +146,14 @@ export function ChatSettingsDialog({ open, onOpenChange, me }: { open: boolean; 
 
           <section className="space-y-3">
             <h3 className="text-[13px] font-medium text-muted-foreground">Who answers</h3>
-            <TabRow role="radiogroup" aria-label="Who answers" fade={false} className="w-fit">
-              <button role="radio" aria-checked={engine === "site"} className={TAB_PILL} {...onAttr(engine === "site")} onClick={() => engine !== "site" && void patch({ engine: "site" }, "engine")}>
+            <TabRow role="radiogroup" aria-label="Who answers" onKeyDown={radioKeys} fade={false} className="w-fit">
+              <button role="radio" aria-checked={engine === "site"} tabIndex={radioTab(engine === "site" || !me?.key)} className={TAB_PILL} {...onAttr(engine === "site")} onClick={() => engine !== "site" && void patch({ engine: "site" }, "engine")}>
                 Fuobe&apos;s free model
               </button>
               <button
                 role="radio"
                 aria-checked={engine === "key"}
+                tabIndex={radioTab(engine === "key")}
                 className={TAB_PILL}
                 {...onAttr(engine === "key")}
                 disabled={!me?.key}

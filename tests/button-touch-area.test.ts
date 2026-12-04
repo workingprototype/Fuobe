@@ -5,6 +5,14 @@ import { buttonVariants } from "@/components/ui/button";
 
 const globals = readFileSync(path.join(__dirname, "../src/app/globals.css"), "utf8");
 const SMALL = ["xs", "sm", "icon-xs", "icon-sm"] as const;
+/** A small Button, or any small control marked data-touch (a raw <button> such as a thumbnail's remove dot). */
+const TARGET = ':is([data-slot="button"]:is([data-size="xs"], [data-size="sm"], [data-size="icon-xs"], [data-size="icon-sm"]), [data-touch])';
+const ANCHOR = `@media (pointer: coarse) {\n    ${TARGET}`;
+const coarse = () => {
+  const at = globals.indexOf(ANCHOR);
+  expect(at).toBeGreaterThan(0);
+  return globals.slice(at);
+};
 
 /** The reach past one edge, as the ::after's inset works it out: half of what the side lacks of 44 px, at most `cap`. */
 function reach(side: number, cap = 22): number {
@@ -13,13 +21,14 @@ function reach(side: number, cap = 22): number {
 
 describe("small buttons under a finger", () => {
   it("gives every small size a 44 px ::after on coarse pointers only", () => {
-    const coarse = globals.slice(globals.indexOf("@media (pointer: coarse) {\n    [data-slot=\"button\"]"));
-    for (const size of SMALL) expect(coarse).toContain(`[data-size="${size}"]`);
-    expect(coarse).toMatch(/::after \{\s*content: "";\s*position: absolute;/);
-    expect(coarse).toContain("inset-inline: max(calc(-1 * var(--touch-x, 22px)), min(0px, calc(50% - 22px)))");
-    expect(coarse).toContain("inset-block: max(calc(-1 * var(--touch-y, 22px)), min(0px, calc(50% - 22px)))");
+    const c = coarse();
+    for (const size of SMALL) expect(c).toContain(`[data-size="${size}"]`);
+    expect(c).toMatch(/::after \{\s*content: "";\s*position: absolute;/);
+    expect(c).toContain("inset-inline: max(calc(-1 * var(--touch-x, 22px)), min(0px, calc(50% - 22px)))");
+    expect(c).toContain("inset-block: max(calc(-1 * var(--touch-y, 22px)), min(0px, calc(50% - 22px)))");
     // Only under the media query: nothing changes with a mouse.
-    expect(globals.slice(0, globals.indexOf("@media (pointer: coarse) {\n    [data-slot=\"button\"]"))).not.toContain('[data-size="icon-xs"]');
+    expect(globals.slice(0, globals.indexOf(ANCHOR))).not.toContain('[data-size="icon-xs"]');
+    expect(globals.slice(0, globals.indexOf(ANCHOR))).not.toContain("[data-touch]");
   });
 
   it("reaches 44 px from each small size's own height, and not past a row's cap", () => {
@@ -36,10 +45,18 @@ describe("small buttons under a finger", () => {
   });
 
   it("never reaches over the face of the control beside it", () => {
-    const coarse = globals.slice(globals.indexOf("@media (pointer: coarse) {\n    [data-slot=\"button\"]"));
+    const c = coarse();
     // Right after another control (drawn under it): nothing back over that control.
-    expect(coarse).toMatch(/\[tabindex\]\) \+ \[data-slot="button"\]:is\([^)]*\)::after \{\s*inset-inline-start: 0;/);
-    // Right before a control drawn under it (not another small button): nothing forward over it.
-    expect(coarse).toMatch(/:has\(\+ :is\([^)]*\):not\(\[data-slot="button"\]:is\([^)]*\)\)\)::after \{\s*inset-inline-end: 0;/);
+    expect(c).toContain(`[tabindex]) + ${TARGET}::after {\n      inset-inline-start: 0;`);
+    // Right before a control drawn under it (not another small target): nothing forward over it.
+    expect(c).toContain(`${TARGET}:has(+ :is(button, a, input, select, textarea, [role="button"], [tabindex]):not(${TARGET}))::after {\n      inset-inline-end: 0;`);
+  });
+
+  it("lets a small raw control opt in with data-touch, under the same rules", () => {
+    const c = coarse();
+    expect(c).toContain(`${TARGET} {\n      position: relative;`);
+    expect(c).toContain(`${TARGET}::after {\n      content: "";`);
+    // One set of rules: data-touch is never written as a second copy.
+    expect(globals.match(/\[data-touch\]/g)?.length).toBe(5);
   });
 });

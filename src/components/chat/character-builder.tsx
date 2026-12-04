@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -173,7 +174,7 @@ function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
               <Sparkles className="size-3.5" />
               Make one in Image
             </Link>
-            <div className="flex flex-wrap justify-center gap-1.5 pt-1" role="radiogroup" aria-label="Colours">
+            <div className="flex flex-wrap justify-center gap-1.5 pt-1" role="radiogroup" aria-label="Colours" onKeyDown={radioKeys}>
               {PALETTES.map((p) => {
                 const on = p[0] === d.accent[0] && p[1] === d.accent[1];
                 return (
@@ -182,6 +183,7 @@ function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
                     type="button"
                     role="radio"
                     aria-checked={on}
+                    tabIndex={radioTab(on)}
                     aria-label={`Colours ${p.join(" and ")}`}
                     onClick={() => setD({ ...d, accent: p })}
                     className={cn("size-6 rounded-full ring-offset-2 ring-offset-background", on && "ring-2 ring-foreground")}
