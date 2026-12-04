@@ -85,6 +85,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCreateGeneration, useEngineMode, useGenerationActions, useIsAccount, useIsOwner, useLikelyVisitor, useSaveElement, useStatus } from "@/lib/api";
 import { askDeleteForGood } from "@/components/studio/delete-for-good";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { placeholdersOn } from "@/lib/demo-mode";
 import { ELEMENT_KINDS, type ElementKind } from "@/lib/catalog/elements";
 import { OPERATION_LABELS, type Generation, type OutputFile } from "@/lib/catalog/types";
@@ -376,13 +377,14 @@ export function SaveElementForm({ g, o, onDone }: { g: Generation; o: OutputFile
           className="h-9 w-full rounded-lg border bg-background px-3 text-[14px] outline-none focus:border-primary focus:ring-4 focus:ring-brand-faint"
         />
       </div>
-      <div role="radiogroup" aria-label="Kind" className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
+      <div role="radiogroup" aria-label="Kind" onKeyDown={radioKeys} className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
         {ELEMENT_KINDS.filter((k) => k.kind !== "voice").map((k) => (
           <button
             key={k.kind}
             type="button"
             role="radio"
             aria-checked={kind === k.kind}
+            tabIndex={radioTab(kind === k.kind)}
             onClick={() => setKind(k.kind)}
             className={cn("h-7 flex-1 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors", kind === k.kind ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
           >

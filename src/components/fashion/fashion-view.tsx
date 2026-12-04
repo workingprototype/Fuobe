@@ -178,8 +178,8 @@ export function FashionView() {
             <h2 tabIndex={-1} data-step-heading className="font-heading text-[26px] leading-tight outline-none">Select a template</h2>
             <p className="text-[14px] text-muted-foreground">Choose a template or aesthetic for the photo set</p>
           </div>
-          <div role="radiogroup" aria-label="Templates" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-            {FASHION.map((x) => {
+          <div role="radiogroup" aria-label="Templates" onKeyDown={radioKeys} className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {FASHION.map((x, i) => {
               const sel = x.id === s.templateId;
               return (
                 <div key={x.id} data-picker-card className={cn("relative min-w-0", CLEAR_OF_BAR)}>
@@ -198,6 +198,7 @@ export function FashionView() {
                     type="button"
                     role="radio"
                     aria-checked={sel}
+                    tabIndex={radioTab(sel || (i === 0 && !t))}
                     onClick={(e) => (dispatch({ type: "template", id: x.id }), showPicked(e.currentTarget))}
                     className={cn("mt-1.5 block w-full rounded px-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50", CLEAR_OF_BAR)}
                   >

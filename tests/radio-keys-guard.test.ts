@@ -15,11 +15,8 @@ const KNOWN: Record<string, number> = {
   "src/components/canvas/board.tsx": 1,
   "src/components/cinema/blockout-panel.tsx": 1,
   "src/components/cinema/soul-builders.tsx": 2,
-  "src/components/fashion/fashion-view.tsx": 1,
   "src/components/genjutsu/openjutsu-panels.tsx": 1,
   "src/components/gpu/connect-choice.tsx": 1,
-  "src/components/home/body-double-showcase.tsx": 1,
-  "src/components/home-view.tsx": 1,
   "src/components/library/filters.tsx": 4,
   "src/components/library/folders.tsx": 1,
   "src/components/library/view-options.tsx": 1,
@@ -27,8 +24,6 @@ const KNOWN: Record<string, number> = {
   "src/components/model3d/model3d-studio.tsx": 2,
   "src/components/model3d/splat-viewer.tsx": 1,
   "src/components/settings-form.tsx": 1,
-  "src/components/studio/frames-strip.tsx": 2,
-  "src/components/studio/result-actions.tsx": 1,
   "src/components/studio/run-on.tsx": 1,
 };
 

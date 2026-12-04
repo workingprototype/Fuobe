@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { usePlayInView } from "@/components/body-double/use-play-in-view";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { BODY_DOUBLE_DEMOS, BODY_LOOKS, type BodyLookId, bodyDoubleSample } from "@/lib/catalog/body-double";
 import { cn } from "@/lib/utils";
 
@@ -50,13 +51,14 @@ export function BodyDoubleShowcase({ className }: { className?: string }) {
         )}
         <span className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white">{look ? look.label : "Motion capture"}</span>
       </div>
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Show Body Double">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Show Body Double" onKeyDown={radioKeys}>
         {chips.map((c) => (
           <button
             key={c.value}
             type="button"
             role="radio"
             aria-checked={shown === c.value}
+            tabIndex={radioTab(shown === c.value)}
             onClick={() => setShown(c.value)}
             onPointerEnter={(e) => {
               if (c.value !== "motion") warm(c.value);

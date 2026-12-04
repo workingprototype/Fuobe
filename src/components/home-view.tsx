@@ -19,6 +19,7 @@ import { pendingWords } from "@/lib/pending-words";
 import { runStage, STAGE_WORDS } from "@/lib/run-stage";
 import { CONNECT_GPU_EVENT, signInHref, useEngine, useGenerations, useHydrated, useIsOwner, useStatus } from "@/lib/api";
 import { EngineSwitch } from "@/components/studio/engine-switch";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import type { Generation } from "@/lib/catalog/types";
 import { issueStartToken, START_PARAM } from "@/lib/composer";
 import { FIRST_RUN_KEY, FIRST_RUN_SCRIPT, FUOBE_REPO, nothingConnected as noConnection, showFirstRun, startLine, type StartQuote } from "@/lib/connections";
@@ -327,13 +328,14 @@ export function HomeView({
   };
 
   const modeRow = (
-    <div role="radiogroup" aria-label="What to make" className="scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
+    <div role="radiogroup" aria-label="What to make" onKeyDown={radioKeys} className="scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
       {MODES.map((m) => (
         <button
           key={m.id}
           type="button"
           role="radio"
           aria-checked={mode.id === m.id}
+          tabIndex={radioTab(mode.id === m.id)}
           onClick={() => setMode(m)}
           className={cn(
             "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3",

@@ -30,6 +30,7 @@ import { FRAMES_HINT, frameRange, frameRole, frameTimes, KEYFRAME_SNAP, MAX_KEYF
 import type { FrameAttachment } from "@/lib/composer";
 import { cn } from "@/lib/utils";
 import { ACCEPT, kindOfFile, MediaSlot, SlotPreview, wrongKindMessage, type SlotValue } from "./media-slot";
+import { radioKeys, radioTab } from "./radio-keys";
 
 export interface FramesNotice {
   text: string;
@@ -437,6 +438,8 @@ function Ruler({
 /** One gap's timing on the strip, between its two keyframes: frames and speed, and a popover to change them and its words. */
 function GapChip({ index, gap, fps, engine, onChange }: { index: number; gap: GapTiming; fps: PlaybackFps; engine: Engine; onChange: (g: GapTiming) => void }) {
   const can = ENGINE_TIMING[engine];
+  // The Tab stop: the speed picked, or the first one this engine has when the pick isn't one of them.
+  const speedTab = can.speeds.includes(gap.speed) ? gap.speed : can.speeds[0];
   const name = `keyframes ${index + 1} and ${index + 2}`;
   // The GPU-only speeds are pointed out only where the GPU is there to switch to (the owner, both engines on).
   const visitor = useLikelyVisitor();
@@ -474,7 +477,7 @@ function GapChip({ index, gap, fps, engine, onChange }: { index: number; gap: Ga
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] text-muted-foreground">Speed</span>
-            <div role="radiogroup" aria-label="Speed" className="flex items-center gap-0.5 rounded-full bg-muted p-0.5">
+            <div role="radiogroup" aria-label="Speed" onKeyDown={radioKeys} className="flex items-center gap-0.5 rounded-full bg-muted p-0.5">
               {SPEEDS.map((sp) => {
                 const allowed = can.speeds.includes(sp);
                 return (
@@ -483,6 +486,7 @@ function GapChip({ index, gap, fps, engine, onChange }: { index: number; gap: Ga
                     type="button"
                     role="radio"
                     aria-checked={gap.speed === sp}
+                    tabIndex={radioTab(sp === speedTab)}
                     disabled={!allowed}
                     title={allowed || !gpuHint ? undefined : "On your GPU"}
                     onClick={() => onChange({ ...gap, speed: sp })}
@@ -513,15 +517,16 @@ function AnimationOptions({ animation }: { animation: FramesAnimation }) {
   const rates = ENGINE_TIMING[animation.engine].rates;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-[12px]">
-      <div role="radiogroup" aria-label="Playback" className="flex items-center gap-1.5">
+      <div role="radiogroup" aria-label="Playback" onKeyDown={radioKeys} className="flex items-center gap-1.5">
         <span className="text-muted-foreground">Playback</span>
         <div className="flex items-center gap-0.5 rounded-full bg-muted p-0.5">
-          {rates.map((r) => (
+          {rates.map((r, i) => (
             <button
               key={r}
               type="button"
               role="radio"
               aria-checked={animation.timing.fps === r}
+              tabIndex={radioTab(animation.timing.fps === r || (i === 0 && !rates.includes(animation.timing.fps)))}
               onClick={() => animation.onTiming({ ...animation.timing, fps: r })}
               className={cn("h-6 rounded-full px-2 font-medium tabular-nums", animation.timing.fps === r ? "bg-background shadow-soft" : "hover:bg-background/60")}
             >
