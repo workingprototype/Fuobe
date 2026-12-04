@@ -5,7 +5,7 @@ import { ArrowUp, Clapperboard, Film, ImagePlus, LayoutGrid, Loader2, Minus, Plu
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,9 @@ import { ratioValue } from "@/lib/format";
 import { responseError, toastError } from "@/lib/refusals";
 import { BoardExample, hasBoardExample } from "@/components/empty-examples";
 import { clearKept, useKeptDraft } from "@/lib/kept-draft";
-import { parseStoryboardDraft, STORYBOARD_DRAFT_KEY, storyboardDraftEmpty, type StoryboardDraft } from "@/lib/storyboard-draft";
+import { insertAt, parseStoryboardDraft, removeAt, STORYBOARD_DRAFT_KEY, storyboardDraftEmpty, type StoryboardDraft } from "@/lib/storyboard-draft";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 const ASPECTS: readonly string[] = STORYBOARD_ASPECTS;
 
@@ -121,9 +123,11 @@ function RatioPill({ value, onChange, problem }: { value: string; onChange: (v: 
   });
   const note = useUnavailableNote(opts);
   const held = opts.find((o) => o.value === value)?.unavailable;
+  // The one Tab stop: the picked shape, else the first that can be picked.
+  const stop = opts.find((o) => o.value === value && !note.isUnavailable(o))?.value ?? opts.find((o) => !note.isUnavailable(o))?.value ?? opts[0]?.value;
   return (
     <div className="contents">
-      <div role="radiogroup" aria-label="Aspect ratio" className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
+      <div role="radiogroup" aria-label="Aspect ratio" onKeyDown={radioKeys} className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
         {opts.map((o) => {
           const off = note.isUnavailable(o);
           return (
@@ -132,6 +136,7 @@ function RatioPill({ value, onChange, problem }: { value: string; onChange: (v: 
               type="button"
               role="radio"
               aria-checked={value === o.value && !off}
+              tabIndex={radioTab(stop === o.value)}
               onClick={() => note.press(o, onChange)}
               {...note.optionProps(o)}
               className={cn("h-7 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition", value === o.value && !off && "bg-background text-foreground shadow-soft", off && UNAVAILABLE_OPTION)}
@@ -153,13 +158,14 @@ function PartnerPill({ value, onChange, names }: { value?: StoryboardPartner; on
     ...STORYBOARD_PARTNER_IDS.map((p) => ({ v: p, label: names[p] ?? p, title: `The frames on ${names[p] ?? p}, a partner model (frame 1 stays on Fuobe Soul in a look)` })),
   ];
   return (
-    <div role="radiogroup" aria-label="Frames made on" className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
+    <div role="radiogroup" aria-label="Frames made on" onKeyDown={radioKeys} className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
       {options.map((o) => (
         <button
           key={o.v ?? "fuobe"}
           type="button"
           role="radio"
           aria-checked={value === o.v}
+          tabIndex={radioTab(value === o.v)}
           title={o.title}
           onClick={() => onChange(o.v)}
           className={cn("h-7 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition", value === o.v && "bg-background text-foreground shadow-soft")}
@@ -178,13 +184,14 @@ function NextScenePill({ value, onChange }: { value?: StoryboardNextScene; onCha
     { v: "classic", label: "Classic", title: "Each next frame on the model boards used before" },
   ];
   return (
-    <div role="radiogroup" aria-label="Next frames made on" className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
+    <div role="radiogroup" aria-label="Next frames made on" onKeyDown={radioKeys} className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
       {options.map((o) => (
         <button
           key={o.v ?? "qwen-21"}
           type="button"
           role="radio"
           aria-checked={value === o.v}
+          tabIndex={radioTab(value === o.v)}
           title={o.title}
           onClick={() => onChange(o.v)}
           className={cn("h-7 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition", value === o.v && "bg-background text-foreground shadow-soft")}
@@ -203,13 +210,14 @@ function SheetPill({ value, onChange }: { value: boolean; onChange: (v: boolean)
     { v: true, label: "One sheet", title: "Every panel drawn together on one page, then cut into frames" },
   ];
   return (
-    <div role="radiogroup" aria-label="How the board is drawn" className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
+    <div role="radiogroup" aria-label="How the board is drawn" onKeyDown={radioKeys} className="flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
       {options.map((o) => (
         <button
           key={String(o.v)}
           type="button"
           role="radio"
           aria-checked={value === o.v}
+          tabIndex={radioTab(value === o.v)}
           title={o.title}
           onClick={() => onChange(o.v)}
           className={cn("inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition", value === o.v && "bg-background text-foreground shadow-soft")}
@@ -264,7 +272,7 @@ function FrameTile({ g, index, ratio, onOpen }: { g: Generation; index: number; 
             <button onClick={() => onOpen(g)} className="block size-full cursor-zoom-in bg-muted" aria-label={`Open frame ${index + 1}`}>
               <MediaThumb output={o} />
             </button>
-            <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end gap-1 bg-gradient-to-t from-black/60 to-transparent p-2 pt-8 transition-opacity group-focus-within/tile:opacity-100 sm:opacity-0 sm:group-hover/tile:opacity-100">
+            <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end gap-1 bg-gradient-to-t from-black/60 to-transparent p-2 pt-8 transition-opacity motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-hover/tile:opacity-100 pointer-fine:group-focus-within/tile:opacity-100">
               <Link
                 href={`/video?image=${encodeURIComponent(o.url)}&prompt=${encodeURIComponent(g.request.frame?.scene ?? "")}`}
                 className="pointer-events-auto inline-flex h-7 items-center gap-1 rounded-full bg-white/20 px-2.5 text-[12px] font-medium whitespace-nowrap text-white backdrop-blur hover:bg-white/30"
@@ -353,7 +361,7 @@ function SheetPanels({ g, sheet, onOpen }: { g: Generation; sheet: SheetFrames; 
                 style={{ backgroundImage: `url("${o.url}")`, ...sheetPanelStyle(p.box) }}
                 aria-label={`Open the sheet at panel ${i + 1}`}
               />
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end gap-1 bg-gradient-to-t from-black/60 to-transparent p-2 pt-8 transition-opacity group-focus-within/tile:opacity-100 sm:opacity-0 sm:group-hover/tile:opacity-100">
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end gap-1 bg-gradient-to-t from-black/60 to-transparent p-2 pt-8 transition-opacity motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-hover/tile:opacity-100 pointer-fine:group-focus-within/tile:opacity-100">
                 <button type="button" className={action} disabled={!!busy} onClick={() => void use(i, "video")}>
                   {busy === `video-${i}` ? <Loader2 className="size-3.5 animate-spin" /> : <Clapperboard className="size-3.5" />} Animate
                 </button>
@@ -639,6 +647,42 @@ export function StoryboardView({
   });
 
   const ready = (mode === "auto" ? story.trim().length > 3 : scenes.some((s) => s.trim())) && (sheet || !refs.some((r) => r.uploading));
+  useRunShortcut(() => submit.mutate(), ready && !submit.isPending && !estimate.isError);
+
+  // The frame boxes, so Add frame and Remove move the focus to the box that matters.
+  const sceneBoxes = useRef<(HTMLTextAreaElement | null)[]>([]);
+  const focusScene = (i: number) => requestAnimationFrame(() => sceneBoxes.current[i]?.focus());
+  const frameMax = sheet ? sheetLimit : MAX_FRAMES;
+  const addFrame = () => {
+    setScenes((xs) => [...xs, ""]);
+    focusScene(scenes.length);
+  };
+  const removeFrame = (i: number) => {
+    if (scenes.length <= 1) return;
+    const text = scenes[i];
+    setScenes((xs) => removeAt(xs, i));
+    focusScene(Math.max(0, i - 1));
+    // Words typed in it can be put back.
+    if (!text.trim()) return;
+    toast(`Frame ${i + 1} removed`, {
+      id: "storyboard-frame",
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const back = insertAt(scenesNow.current, i, text, frameMax);
+          if (!back) return void toast(`Frame ${i + 1} needs a free place: remove a frame first`, { id: "storyboard-frame" });
+          setScenes(back);
+          setMode("manual");
+          focusScene(Math.min(i, back.length - 1));
+        },
+      },
+    });
+  };
+  // The frames as they are now, for an Undo pressed later.
+  const scenesNow = useRef(scenes);
+  useEffect(() => {
+    scenesNow.current = scenes;
+  }, [scenes]);
   const addRef = (f: File) => {
     const id = nanoid(6);
     void fileToSlot(f, (v) =>
@@ -673,13 +717,14 @@ export function StoryboardView({
             {!sheet && lookName && !refs.length ? ` Frame 1 sets the ${lookName} look.` : ""}
           </p>
           <div className="mt-6 rounded-[20px] border bg-background p-3 text-left shadow-soft focus-within:border-primary focus-within:ring-4 focus-within:ring-brand-faint sm:rounded-composer">
-            <div role="radiogroup" aria-label="How to write it" className="mb-2 flex items-center gap-1 rounded-full bg-muted p-0.5 text-[13px] font-medium sm:w-fit">
+            <div role="radiogroup" aria-label="How to write it" onKeyDown={radioKeys} className="mb-2 flex items-center gap-1 rounded-full bg-muted p-0.5 text-[13px] font-medium sm:w-fit">
               {(["auto", "manual"] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
                   role="radio"
                   aria-checked={mode === k}
+                  tabIndex={radioTab(mode === k)}
                   onClick={() => setMode(k)}
                   className={cn("h-8 flex-1 rounded-full px-4 whitespace-nowrap text-muted-foreground transition", mode === k && "bg-background text-foreground shadow-soft")}
                 >
@@ -703,6 +748,9 @@ export function StoryboardView({
                   <div key={i} className="flex items-start gap-2 rounded-xl border bg-muted/40 p-1.5 pl-2.5">
                     <span className="mt-1.5 font-mono text-[12px] font-semibold text-muted-foreground">{i + 1}</span>
                     <textarea
+                      ref={(el) => {
+                        sceneBoxes.current[i] = el;
+                      }}
                       value={s}
                       onChange={(e) => setScenes((xs) => xs.map((x, j) => (j === i ? e.target.value : x)))}
                       rows={1}
@@ -712,7 +760,8 @@ export function StoryboardView({
                     />
                     <button
                       type="button"
-                      onClick={() => setScenes((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : xs))}
+                      data-touch
+                      onClick={() => removeFrame(i)}
                       className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent"
                       aria-label={`Remove frame ${i + 1}`}
                     >
@@ -720,8 +769,8 @@ export function StoryboardView({
                     </button>
                   </div>
                 ))}
-                {scenes.length < (sheet ? sheetLimit : MAX_FRAMES) && (
-                  <button type="button" onClick={() => setScenes((xs) => [...xs, ""])} className="inline-flex items-center gap-1 px-1 text-[12px] font-medium text-brand-text hover:underline">
+                {scenes.length < frameMax && (
+                  <button type="button" onClick={addFrame} className="inline-flex items-center gap-1 px-1 text-[12px] font-medium text-brand-text hover:underline">
                     <Plus className="size-3" /> Add frame
                   </button>
                 )}
@@ -742,6 +791,7 @@ export function StoryboardView({
                   {r.uploading && <Loader2 className="absolute inset-0 m-auto size-4 animate-spin" />}
                   <button
                     type="button"
+                    data-touch
                     onClick={() => setRefs((rs) => rs.filter((x) => x.id !== r.id))}
                     className="absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-foreground/80 text-background"
                     aria-label="Remove reference"
@@ -792,6 +842,7 @@ export function StoryboardView({
               {!sheet && lookName && ` Every frame gets the ${lookName} look's grade${aspect === "21:9" ? ", made at 16:9 and cropped to 21:9" : ""}.`}
             </p>
           </div>
+          <RunShortcutHint className="mt-2" />
         </div>
 
         {feed.isLoading ? (

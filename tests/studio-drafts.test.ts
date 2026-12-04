@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { keptText } from "@/lib/kept-draft";
 import { MAX_FRAMES } from "@/lib/catalog/storyboard";
-import { parseStoryboardDraft } from "@/lib/storyboard-draft";
+import { insertAt, parseStoryboardDraft, removeAt } from "@/lib/storyboard-draft";
 import { categoriesFor } from "@/lib/influencer";
 import { parseInfluencerDraft } from "@/lib/influencer-draft";
 
@@ -68,5 +68,22 @@ describe("parseInfluencerDraft", () => {
     expect(d.start).toBe("scratch");
     expect(d.active).toBe("tier");
     expect(d.photo).toBeNull();
+  });
+});
+
+describe("storyboard frames: removeAt / insertAt", () => {
+  it("removes a frame and keeps the last one", () => {
+    expect(removeAt(["a", "b", "c"], 1)).toEqual(["a", "c"]);
+    expect(removeAt(["a"], 0)).toEqual(["a"]);
+    expect(removeAt(["a", "b"], 5)).toEqual(["a", "b"]);
+  });
+  it("puts a frame back where it was, or at the end", () => {
+    expect(insertAt(["a", "c"], 1, "b")).toEqual(["a", "b", "c"]);
+    expect(insertAt(["a"], 4, "b")).toEqual(["a", "b"]);
+    expect(insertAt([], 0, "a")).toEqual(["a"]);
+  });
+  it("makes room in a full list from an empty frame, else gives up", () => {
+    expect(insertAt(["a", "", "c"], 0, "z", 3)).toEqual(["z", "a", "c"]);
+    expect(insertAt(["a", "b", "c"], 0, "z", 3)).toBeNull();
   });
 });

@@ -36,3 +36,21 @@ export function parseStoryboardDraft(v: unknown): StoryboardDraft | null {
   };
   return storyboardDraftEmpty(d) ? null : d;
 }
+
+/** The frames without the one at `i` (the last frame stays: a board has at least one). */
+export const removeAt = (xs: string[], i: number): string[] => (xs.length > 1 && i >= 0 && i < xs.length ? xs.filter((_, j) => j !== i) : xs);
+
+/**
+ * A removed frame put back at `i` (or at the end when the list got shorter). A full list first gives up an empty frame
+ * from the end; null when every frame holds words.
+ */
+export function insertAt(xs: string[], i: number, text: string, max = MAX_FRAMES): string[] | null {
+  let list = xs;
+  if (list.length >= max) {
+    const empty = list.findLastIndex((s) => !s.trim());
+    if (empty < 0) return null;
+    list = list.filter((_, j) => j !== empty);
+  }
+  const at = Math.max(0, Math.min(i, list.length));
+  return [...list.slice(0, at), text, ...list.slice(at)];
+}
