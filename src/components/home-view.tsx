@@ -240,6 +240,18 @@ export function HomeView({
   const [seed, setSeed] = useState(0);
   // Typing in the light composer when the studio's arrives: the words and the caret move over.
   const typing = useRef(false);
+  // The row moves between composers (the studio's arrives, Live uses the light one): the picked chip keeps the focus.
+  const rowHadFocus = useRef(false);
+  const keepRowFocus = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    if (rowHadFocus.current) {
+      rowHadFocus.current = false;
+      el.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    }
+    return () => {
+      rowHadFocus.current = el.contains(document.activeElement);
+    };
+  }, []);
   const wantStudio = useCallback(() => {
     void loadStudioComposer().then((c) => {
       typing.current = document.activeElement === box.current;
@@ -328,7 +340,7 @@ export function HomeView({
   };
 
   const modeRow = (
-    <div role="radiogroup" aria-label="What to make" onKeyDown={radioKeys} className="scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
+    <div role="radiogroup" aria-label="What to make" ref={keepRowFocus} onKeyDown={radioKeys} className="scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
       {MODES.map((m) => (
         <button
           key={m.id}
