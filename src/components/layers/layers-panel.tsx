@@ -349,11 +349,23 @@ function LayerRow({
     }
     deleteLayer(node.id);
   };
-  const finishRename = () => {
+  // One end per rename: Enter or Esc unmounts the box, and its blur then must not save again (or save what Esc undid).
+  const ended = useRef(false);
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const startRename = () => {
+    ended.current = false;
+    setDraft(node.name);
+    setRenaming(true);
+  };
+  const finishRename = (save: boolean, refocus: boolean) => {
+    if (ended.current) return;
+    ended.current = true;
     setRenaming(false);
     const name = draft.trim();
-    if (name && name !== node.name) commit(updateNode(doc, node.id, { name }));
+    if (save && name && name !== node.name) commit(updateNode(doc, node.id, { name }));
     else setDraft(node.name);
+    // From the keyboard: back on the layer, not lost on the page.
+    if (refocus) requestAnimationFrame(() => nameButton.current?.focus());
   };
 
   return (
@@ -381,7 +393,7 @@ function LayerRow({
         >
           <GripVertical className="size-4" />
         </button>
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => select(node.id)} onDoubleClick={() => setRenaming(true)} aria-pressed={selected} aria-label={`Select layer ${node.name}`}>
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" ref={nameButton} onClick={() => select(node.id)} onDoubleClick={startRename} aria-pressed={selected} aria-label={`Select layer ${node.name}`}>
           <LayerThumb node={node} />
           <span className="min-w-0 flex-1">
             {renaming ? null : <span className={cn("block truncate text-[13px]", selected && "font-medium text-brand-text")}>{node.name}</span>}
@@ -405,12 +417,13 @@ function LayerRow({
             className="absolute top-2 right-16 left-[4.25rem] h-7 text-[13px]"
             onChange={(e) => setDraft(e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
-            onBlur={finishRename}
+            onBlur={() => finishRename(true, false)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") finishRename();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) finishRename(true, true);
               if (e.key === "Escape") {
-                setDraft(node.name);
-                setRenaming(false);
+                e.preventDefault();
+                e.stopPropagation();
+                finishRename(false, true);
               }
             }}
           />
@@ -432,7 +445,7 @@ function LayerRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem onSelect={() => setTimeout(() => setRenaming(true), 50)}>
+            <DropdownMenuItem onSelect={() => setTimeout(startRename, 50)}>
               <Pencil /> Rename layer
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => (roomFor(doc) ? commit(duplicateNode(doc, node.id, nanoid(8))) : toast.error(new LayerLimitError().message, { id: "layers-limit" }))}>

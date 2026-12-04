@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowDownAZ, ArrowUp, AtSign, ChevronRight, Clock, Folder, FolderInput, FolderPlus, Heart, Home, Library, ListOrdered, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -144,10 +144,22 @@ function FolderRow({
   const reorder = (dir: -1 | 1) =>
     void Promise.all(reorderFolders(siblings, node.id, dir).map((c) => actions.update(c.id, { position: c.position }))).catch((e) => toastError(e));
   const parent = node.parentId ? folders.find((f) => f.id === node.parentId) : undefined;
-  const commit = () => {
+  // One end per rename: Enter or Esc unmounts the box, and its blur then must not save again (or save what Esc undid).
+  const ended = useRef(false);
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const startRename = () => {
+    ended.current = false;
+    setName(node.name);
+    setRenaming(true);
+  };
+  const endRename = (save: boolean, refocus: boolean) => {
+    if (ended.current) return;
+    ended.current = true;
     setRenaming(false);
-    if (name.trim() && name.trim() !== node.name) void actions.update(node.id, { name: name.trim() }).catch((e) => toastError(e));
+    if (save && name.trim() && name.trim() !== node.name) void actions.update(node.id, { name: name.trim() }).catch((e) => toastError(e));
     else setName(node.name);
+    // From the keyboard: back on the folder, not lost on the page.
+    if (refocus) requestAnimationFrame(() => nameButton.current?.focus());
   };
   return (
     <li>
@@ -184,19 +196,21 @@ function FolderRow({
             value={name}
             autoFocus
             onChange={(e) => setName(e.target.value.slice(0, 60))}
-            onBlur={commit}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => endRename(true, false)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") commit();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) endRename(true, true);
               if (e.key === "Escape") {
-                setName(node.name);
-                setRenaming(false);
+                e.preventDefault();
+                e.stopPropagation();
+                endRename(false, true);
               }
             }}
             className="h-7 flex-1 px-1.5 text-[13px]"
             aria-label="Folder name"
           />
         ) : (
-          <button type="button" onClick={() => setView({ kind: "folder", id: node.id })} onDoubleClick={() => setRenaming(true)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+          <button ref={nameButton} type="button" onClick={() => setView({ kind: "folder", id: node.id })} onDoubleClick={startRename} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
             <span className="size-2.5 shrink-0 rounded-full border" style={node.color ? { background: node.color, borderColor: node.color } : undefined} />
             <span className="truncate">{node.name}</span>
             {node.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
@@ -214,7 +228,7 @@ function FolderRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52">
-            <DropdownMenuItem onClick={() => setRenaming(true)}>
+            <DropdownMenuItem onClick={startRename}>
               <Pencil /> Rename
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void actions.create({ name: "New scene", parentId: node.id }).then(() => !expanded && toggle(node.id))}>
