@@ -56,7 +56,10 @@ export function useCleanVoicePref(): [boolean, (on: boolean) => void] {
   return [on, writePref];
 }
 
-/** Where the switch shows: "guest" (it asks to sign up), "ok", or "hidden" (cloud-only install, or an account without its GPU). "ok" until hydrated. */
+/**
+ * Where the switch shows: "guest" (it asks to sign up), "ok", or "hidden" (cloud-only install, or an account without its
+ * GPU). "ok" until the page has hydrated, as the server rendered it.
+ */
 export function useCleanVoiceAvailability(): "ok" | "guest" | "hidden" {
   const guest = useIsGuest();
   const mode = useEngineMode();
