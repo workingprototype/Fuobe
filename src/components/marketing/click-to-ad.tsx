@@ -21,6 +21,7 @@ import { RunPlaceChip, useRunPlace } from "@/components/studio/run-place-chip";
 import { IN_BROWSER, mainModel } from "@/lib/run-place";
 import type { StarterCardData } from "@/lib/starters/types";
 import { cn } from "@/lib/utils";
+import { useSingleFlight } from "@/lib/single-flight";
 import { toastError } from "@/lib/refusals";
 import { templateCover } from "@/lib/template-covers";
 import { recipeKey } from "@/lib/motion/recipe";
@@ -301,7 +302,8 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
       setWriting(false);
     }
   };
-  const generate = async () => {
+  // One press, one run: a second press (or Enter) while it starts gets the same run.
+  const generate = useSingleFlight(async () => {
     if (visitor) return;
     if (blocker) return void toast(blocker, { id: "c2a-blocker" });
     setBusy(true);
@@ -317,7 +319,7 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   return (
     <div className="flex min-h-content min-w-0 flex-col">

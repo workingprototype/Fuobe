@@ -21,6 +21,7 @@ import { useAskBeforeUpload, useModelAccess } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
 import type { ExampleRowData } from "@/lib/examples/types";
 import { cn } from "@/lib/utils";
+import { useSingleFlight } from "@/lib/single-flight";
 import { UNAVAILABLE_OPTION, UnavailableNote, useUnavailableNote } from "@/components/ui/unavailable";
 import { listWords, type Unavailable } from "@/lib/unavailable";
 import { toastError } from "@/lib/refusals";
@@ -330,7 +331,8 @@ export function AdMultiplier({ models, examples }: { models: Record<string, Mode
   const used = mentionedImages(prompt).filter((n) => n <= images.length);
   const missing = mentionedImages(prompt).filter((n) => n > images.length);
 
-  const generate = async () => {
+  // One press, one run: a second press (or Enter) while it starts gets the same run.
+  const generate = useSingleFlight(async () => {
     if (place?.where === "unavailable") return void toast(place.tip, { id: "mult-blocker" });
     if (blocker || !body || !video || !cut) return void toast(blocker ?? "Upload a reference video", { id: "mult-blocker" });
     setBusy(sections ? "Reading the frames…" : "Starting…");
@@ -347,7 +349,7 @@ export function AdMultiplier({ models, examples }: { models: Record<string, Mode
     } finally {
       setBusy(null);
     }
-  };
+  });
 
   return (
     <div className="flex min-h-content min-w-0 flex-col">

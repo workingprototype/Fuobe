@@ -22,6 +22,7 @@ import { useIsOwner, useLikelyVisitor, useModelAccess, usePlaceName } from "@/li
 import { keepOffered, offered } from "@/lib/model-access";
 import type { StarterCardData } from "@/lib/starters/types";
 import { cn } from "@/lib/utils";
+import { useSingleFlight } from "@/lib/single-flight";
 import { addRuns, send, useBrands, useEstimate, useProducts } from "./hooks";
 import { KineticTemplate } from "./kinetic-template";
 import type { MarketingRun } from "@/lib/catalog/marketing";
@@ -437,7 +438,8 @@ export function MarketingStudio({ models, starters = [] }: { models: Record<stri
       if (!a || !(composer.current?.contains(a) || a.closest("[data-radix-popper-content-wrapper], [role=dialog]"))) setEngaged(false);
     });
 
-  const generate = async () => {
+  // One press, one run: a second press (or Enter) while it starts gets the same run.
+  const generate = useSingleFlight(async () => {
     if (visitor) {
       if (way) router.push(way.href);
       return;
@@ -461,7 +463,7 @@ export function MarketingStudio({ models, starters = [] }: { models: Record<stri
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   const toggleKind = (k: "image" | "video") => {
     if (k === kind) return;
