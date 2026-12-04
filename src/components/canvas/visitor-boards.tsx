@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useDeleteWithUndo } from "@/components/use-delete-with-undo";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -110,6 +111,8 @@ export function VisitorBoards({ account }: { account: boolean }) {
   const saved = useAccountCanvases({ enabled: account });
   const [renaming, setRenaming] = useState<Board | null>(null);
   const [draft, setDraft] = useState("");
+  // A board saved to the account goes for good: asked first, then Undo for a moment. A browser draft: Undo only.
+  const [deleting, setDeleting] = useState<Board | null>(null);
   const refresh = useCallback(() => void qc.invalidateQueries({ queryKey: ["account-canvases"], exact: true }), [qc]);
   // A deleted board leaves the list at once; the delete is sent once its Undo has passed (or the page is left).
   const sendDelete = useCallback(
@@ -187,7 +190,7 @@ export function VisitorBoards({ account }: { account: boolean }) {
               setDraft(nameOf(b));
               setRenaming(b);
             }}
-            onDelete={() => del.remove([boardKey(b)])}
+            onDelete={() => (b.where === "account" ? setDeleting(b) : del.remove([boardKey(b)]))}
           />
         ))}
         <Link
@@ -225,6 +228,27 @@ export function VisitorBoards({ account }: { account: boolean }) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{deleting ? nameOf(deleting) : ""}”?</AlertDialogTitle>
+            <AlertDialogDescription>The board is removed for good.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deleting) del.remove([boardKey(deleting)]);
+                setDeleting(null);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

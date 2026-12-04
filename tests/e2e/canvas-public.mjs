@@ -229,7 +229,8 @@ try {
         check(`${tag}: rename sticks`, (await renamed.count()) === 1);
         await renamed.getByRole("button", { name: /^Actions for/ }).click();
         await page.getByRole("menuitem", { name: "Delete" }).click();
-        // Delete with Undo: the board leaves at once, and the delete is sent once the Undo toast closes.
+        // Asked first (it goes for good), then Undo: the delete is sent once the Undo toast closes.
+        await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
         await page.locator("[data-sonner-toast]").filter({ hasText: /Canvas deleted/ }).waitFor();
         await page.waitForTimeout(7500);
         await page.reload({ waitUntil: "load" });

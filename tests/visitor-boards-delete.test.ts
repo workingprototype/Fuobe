@@ -18,3 +18,11 @@ describe("visitor board delete keys", () => {
     expect(parseBoardKey("account:")).toBeNull();
   });
 });
+
+describe("deleting a board", () => {
+  it("asks first for a board saved to the account (it goes for good), and gives a browser draft Undo only", () => {
+    const src = require("node:fs").readFileSync("src/components/canvas/visitor-boards.tsx", "utf8") as string;
+    expect(src).toContain('onDelete={() => (b.where === "account" ? setDeleting(b) : del.remove([boardKey(b)]))}');
+    expect(src).toContain("<AlertDialogDescription>The board is removed for good.</AlertDialogDescription>");
+  });
+});

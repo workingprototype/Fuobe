@@ -87,7 +87,8 @@ function useWaiting(store: DeleteStore): ReadonlySet<string> {
 
 /** The ids waiting under this key (left out of lists until they go, or back with Undo), from anywhere on the page. */
 export function useWaitingDeletes(key: string): ReadonlySet<string> {
-  return useWaiting(sharedStore(key));
+  // The same wait as useDeleteWithUndo's (whichever makes the store first sets it): a paused toast keeps its Undo.
+  return useWaiting(sharedStore(key, DELETE_WAIT_MS + DELETE_SAFETY_MS));
 }
 
 export interface DeleteWithUndoOptions {
