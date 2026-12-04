@@ -11,9 +11,11 @@ import type { SlotValue } from "@/components/studio/media-slot";
 import { MediaDrop } from "@/components/av/media-drop";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { uploadFile } from "@/lib/api";
-import { HOOK_SECONDS, hookSignals, hookSummary, SILENCE_DB, VIRALITY_PARITY, type HookSignal, type SignalId, type Verdict } from "@/lib/av/virality";
+import { HOOK_SECONDS, hookDoneLine, hookSignals, hookSummary, SILENCE_DB, VIRALITY_PARITY, type HookSignal, type SignalId, type Verdict } from "@/lib/av/virality";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
+import { reducedMotion } from "@/lib/ui-motion";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { measureHook, type HookMeasure } from "./measure";
 
 type Run =
@@ -62,6 +64,14 @@ export function ViralityStudio() {
       if (!ctrl.signal.aborted) setRun({ ref, status: "error", message: (e as Error).message || "Couldn't read this video" });
     }
   };
+  const running = current?.status === "running";
+  useRunShortcut(() => void go(), !!clip && !running);
+  // A finished check comes into view once (a phone shows it below the fold).
+  const results = useRef<HTMLDivElement>(null);
+  const done = current?.status === "done" ? current : null;
+  useEffect(() => {
+    if (done) results.current?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  }, [done]);
   return (
     <ToolShell title="Hook check" engineSwitch={false}>
       <ToolHero title="Will your first 3 seconds hold?" subtitle="See how your opening lands: movement, cuts, faces, text and sound, checked right in your browser. Free, and nothing is uploaded." />
@@ -86,12 +96,16 @@ export function ViralityStudio() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="lg" className={cn("rounded-full", (!clip || clip.uploading) && "bg-muted text-muted-foreground hover:bg-muted")} onClick={go} disabled={current?.status === "running"}>
+          <Button size="lg" className={cn("rounded-full", (!clip || clip.uploading) && "bg-muted text-muted-foreground hover:bg-muted")} onClick={go} disabled={running}>
             {current?.status === "running" ? <Loader2 className="size-4 animate-spin" /> : current?.status === "done" ? <RefreshCw className="size-4" /> : <TrendingUp className="size-4" />}
             {current?.status === "done" ? "Check again" : "Check the hook"}
           </Button>
           <p className="text-[12px] text-muted-foreground">Runs in your browser · nothing is uploaded</p>
+          <RunShortcutHint className="w-full justify-start sm:ml-auto sm:w-auto" />
         </div>
+        <p role="status" className="sr-only">
+          {done ? hookDoneLine(hookSummary(done.signals)) : ""}
+        </p>
         {current?.status === "running" && (
           <div className="rounded-2xl border bg-background p-3 shadow-soft" role="status" aria-live="polite">
             <div className="mb-2 flex items-center justify-between text-[13px]">
@@ -107,7 +121,11 @@ export function ViralityStudio() {
             <p className="mt-1 text-muted-foreground">{current.message}</p>
           </div>
         )}
-        {current?.status === "done" && <Results clip={clip!} measure={current.measure} signals={current.signals} />}
+        {done && (
+          <div ref={results} className="scroll-mt-4">
+            <Results clip={clip!} measure={done.measure} signals={done.signals} />
+          </div>
+        )}
         <ParityNote />
       </div>
     </ToolShell>
@@ -261,6 +279,8 @@ function NextSteps({ clip, measure, byId }: { clip: SlotValue; measure: HookMeas
   const weak = (id: SignalId) => byId[id]?.verdict === "weak";
   // A clip read in this browser only (blob:) can't go to another studio: that studio asks for it again.
   const video = clip.ref.startsWith("blob:") ? "" : new URLSearchParams({ video: clip.ref }).toString();
+  // Captions opens an uploaded file of this site with it (an example clip isn't one).
+  const captionsVideo = clip.ref.startsWith("/api/files/") ? video : "";
   return (
     <Panel title="Next steps">
       <div className="flex flex-wrap gap-2">
@@ -271,7 +291,7 @@ function NextSteps({ clip, measure, byId }: { clip: SlotValue; measure: HookMeas
         )}
         {(weak("text") || byId.text?.verdict === "unknown") && (
           <Button asChild variant="outline" className="rounded-full">
-            <Link href="/video-tools/captions" prefetch={false}>
+            <Link href={captionsVideo ? `/video-tools/captions?${captionsVideo}` : "/video-tools/captions"} prefetch={false}>
               <Subtitles className="size-4" /> Add captions
             </Link>
           </Button>

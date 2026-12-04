@@ -5,6 +5,7 @@ import { insertAt, parseStoryboardDraft, removeAt } from "@/lib/storyboard-draft
 import { categoriesFor } from "@/lib/influencer";
 import { parseInfluencerDraft } from "@/lib/influencer-draft";
 import { parseCharacterSheetDraft, sameCast } from "@/lib/character-sheet-draft";
+import { hookDoneLine } from "@/lib/av/virality";
 import { FASHION, FASHION_START, fashionReducer, type CastAnswers, type CastFieldData } from "@/lib/catalog/packs";
 
 describe("keptText", () => {
@@ -137,5 +138,13 @@ describe("Fashion Factory: Start over undone", () => {
     expect(reset).toEqual(FASHION_START);
     expect(fashionReducer(reset, { type: "restore", state: before })).toEqual(before);
     expect(before.step).toBe("generation");
+  });
+});
+
+describe("hookDoneLine", () => {
+  it("names each verdict that has a count, in the page's order", () => {
+    expect(hookDoneLine({ strong: 3, ok: 0, weak: 1, unknown: 0 })).toBe("Hook check done: 3 strong, 1 to improve");
+    expect(hookDoneLine({ strong: 0, ok: 2, weak: 0, unknown: 1 })).toBe("Hook check done: 2 fine, 1 not measured");
+    expect(hookDoneLine({ strong: 0, ok: 0, weak: 0, unknown: 0 })).toBe("Hook check done");
   });
 });

@@ -211,3 +211,11 @@ export function hookSummary(signals: HookSignal[]): Record<Verdict, number> {
   for (const s of signals) out[s.verdict]++;
   return out;
 }
+
+const DONE_WORDS: Record<Verdict, string> = { strong: "strong", ok: "fine", weak: "to improve", unknown: "not measured" };
+
+/** What a screen reader hears when the check ends: "Hook check done: 3 strong, 1 to improve". */
+export function hookDoneLine(counts: Record<Verdict, number>): string {
+  const parts = (["strong", "ok", "weak", "unknown"] as Verdict[]).filter((v) => counts[v] > 0).map((v) => `${counts[v]} ${DONE_WORDS[v]}`);
+  return parts.length ? `Hook check done: ${parts.join(", ")}` : "Hook check done";
+}
