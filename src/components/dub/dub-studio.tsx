@@ -19,7 +19,7 @@ import { SourceLanguageSelect, TargetLanguages } from "@/components/av/language-
 import { MediaDrop } from "@/components/av/media-drop";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
-import { CONNECT_GPU_EVENT, useEngine, useIsOwner, useModelAccess, useStatus, type ConnectGpuDetail } from "@/lib/api";
+import { CONNECT_GPU_EVENT, useEngine, useHydrated, useIsOwner, useModelAccess, useStatus, type ConnectGpuDetail } from "@/lib/api";
 import { isPlaceholder } from "@/lib/demo-mode";
 import { keepOffered, offered } from "@/lib/model-access";
 import { cueProblems } from "@/lib/av/cue-edit";
@@ -132,8 +132,11 @@ function NewDub({ onStarted }: { onStarted: (id: string) => void }) {
   const { create } = useDubActions();
   const [video, setVideo] = useState<SlotValue | null>(null);
   const [duration, setDuration] = useState<number | undefined>(undefined);
-  // An account with its key and no GPU starts on One shot: the review's translation runs on its GPU (stepsNeedGpu).
-  const keyOnly = stepsNeedGpu(useStatus().data?.viewer);
+  // An account with its key and no GPU starts on One shot: the review's translation runs on its GPU (stepsNeedGpu). Known once
+  // the page has hydrated, as the server rendered it.
+  const hydrated = useHydrated();
+  const viewer = useStatus().data?.viewer;
+  const keyOnly = hydrated && stepsNeedGpu(viewer);
   const cloudOffered = engineMode !== "open";
   const [pickedMode, setMode] = useState<"steps" | "oneshot" | null>(null);
   const mode = pickedMode ?? (keyOnly && cloudOffered ? "oneshot" : "steps");

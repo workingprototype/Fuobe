@@ -2,7 +2,7 @@
 
 import { Cpu, KeyRound } from "lucide-react";
 import { useCallback } from "react";
-import { askToSignUp, CONNECT_GPU_EVENT, useIsOwner, useStatus, type ConnectGpuDetail } from "@/lib/api";
+import { askToSignUp, CONNECT_GPU_EVENT, useHydrated, useIsOwner, useStatus, type ConnectGpuDetail } from "@/lib/api";
 import { ownSetupAction, ownSetupDetail, ownSetupLabel, ownSetupOnly, ownSetupShort, ownSetupStep, type OwnSetup, type OwnSetupStep, type OwnSetupViewer } from "@/lib/own-setup";
 import { Button } from "@/components/ui/button";
 import { openAddKey } from "@/components/keys/your-keys";
@@ -97,11 +97,12 @@ export function OwnSetupNote({ setup, children, onOpen, className }: { setup: Ow
   );
 }
 
-/** Who is looking, as own-setup.ts reads it: null for the owner (and on the owner's own install). */
+/** Who is looking, as own-setup.ts reads it: null for the owner (and on the owner's own install), and until hydrated. */
 export function useOwnSetupViewer(): OwnSetupViewer | null {
   const owner = useIsOwner();
   const v = useStatus().data?.viewer;
-  if (owner || !v) return null;
+  const hydrated = useHydrated();
+  if (!hydrated || owner || !v) return null;
   return { kind: v.kind, gpu: v.gpu, keys: v.keys };
 }
 

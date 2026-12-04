@@ -15,7 +15,7 @@ import { LookCard } from "@/components/shorts/preset-card";
 import { useSubmitGuard } from "@/components/shorts/hooks";
 import { ClipBar, ClipDrop, costText, Field, Segmented, tabKeys } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
-import { uploadFile, useEngine, useModelAccess, useStatus } from "@/lib/api";
+import { uploadFile, useEngine, useHydrated, useModelAccess, useStatus } from "@/lib/api";
 import { paidSuffix, placeholdersOn } from "@/lib/demo-mode";
 import { keepOffered, offered } from "@/lib/model-access";
 import {
@@ -443,8 +443,10 @@ function Editor({
   const estimate = useMixedEstimate(body);
   const est = estimate.data;
   // The preview frame is a run of its own: on the cloud its button says its price (the estimate's, per frame), else "· paid";
-  // nothing on your GPU (free) or while placeholders are on.
-  const placeholders = placeholdersOn(useStatus().data?.demoMode);
+  // nothing on your GPU (free) or while placeholders are on. Known once the page has hydrated, as the server rendered it.
+  const hydrated = useHydrated();
+  const demoMode = useStatus().data?.demoMode;
+  const placeholders = hydrated && placeholdersOn(demoMode);
   const previewPaid = cloud && !(est ? est.demo : placeholders) ? paidSuffix(est?.previewUsd) : "";
 
   // A new clip, preset or engine starts without a preview (and so does another frame editor: the preview is its own work).

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { Slider } from "@/components/ui/slider";
 import { kindOfFile, MAX_MB, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
-import { askToSignUp, uploadFile, useIsAccount, useIsGuest, useViewer } from "@/lib/api";
+import { askToSignUp, uploadFile, useIsAccount, useIsGuest, useIsOwner } from "@/lib/api";
 import { applyPreset, CONTROLS, describeGrade, FRAGMENT, isNeutral, NEUTRAL, PRESETS, uniforms, VERTEX, type Grade } from "@/lib/grade";
 import { cn } from "@/lib/utils";
 import { loseContext as loseGlContext, releaseVideo } from "@/lib/media-release";
@@ -165,7 +165,7 @@ function Grader() {
   const [saving, setSaving] = useState<null | { to: "download" | "library"; progress?: number }>(null);
   const [saved, setSaved] = useState<string | null>(null);
   // The owner saves to the studio's library, an account to its own runs; a guest's Save asks it to sign up first.
-  const owner = useViewer().data?.owner;
+  const owner = useIsOwner();
   const account = useIsAccount();
   const guest = useIsGuest();
   const canSave = !!owner || account || guest;
