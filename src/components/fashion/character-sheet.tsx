@@ -31,6 +31,9 @@ import { toastError } from "@/lib/refusals";
 import { refusedBeforeRun } from "@/lib/run-place";
 import { SheetExample } from "@/components/empty-examples";
 import { linkTab, TabFromLink } from "@/components/nav/tab-from-link";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { useKeptDraft } from "@/lib/kept-draft";
+import { CHARACTER_SHEET_DRAFT_KEY, characterSheetDraftEmpty, parseCharacterSheetDraft, sameCast, type CharacterSheetDraft } from "@/lib/character-sheet-draft";
 
 type Mode = "reference" | "cast" | "describe";
 const MODES: [Mode, string][] = [
@@ -209,6 +212,32 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
   const [ids, setIds] = useState<string[]>([]);
   const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  // A tab opened from a link (?mode=) or a picture sent here wins over the tab kept from before.
+  const linked = useRef(false);
+  const linkMode = useCallback((m: Mode) => {
+    linked.current = true;
+    setMode(m);
+  }, []);
+  // The details, the Soul Cast answers and the description come back after a reload or a trip elsewhere.
+  useKeptDraft<CharacterSheetDraft>(
+    CHARACTER_SHEET_DRAFT_KEY,
+    { mode, details, cast, brief },
+    (v) => parseCharacterSheetDraft(v, fields, defaults),
+    (d) => {
+      if (!linked.current) setMode(d.mode);
+      setDetails(d.details);
+      setCast(d.cast);
+      setBrief(d.brief);
+    },
+    (d) => characterSheetDraftEmpty(d, defaults),
+  );
+  // Randomize and Reset change many answers at once: one tap puts them back.
+  const changeCast = (next: CastAnswers, said: string) => {
+    const before = cast;
+    if (sameCast(before, next)) return;
+    setCast(next);
+    toast(said, { id: "cast-undo", action: { label: "Undo", onClick: () => setCast(before) } });
+  };
   const run = useRun<Record<string, unknown>>("/api/photodump/character");
   const { data } = useGenerations({ features: ["character-sheet", "app:app-ai-influencer"], limit: 60 });
   // This visit's sheets; after a reload, the most recent ones.
@@ -238,6 +267,7 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
   };
   // A result sent here ("Make a character sheet" under a picture): the first reference photo, From Reference.
   const takeHandoff = useCallback((url: string) => {
+    linked.current = true;
     setMode("reference");
     setPhotos((xs) => (xs.some((x) => x.ref === url) ? xs : [{ ref: url, preview: url, kind: "image" as const, id: nanoid(8) }, ...xs].slice(0, SHEET_MAX_REFS)));
   }, []);
@@ -257,13 +287,14 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
         }),
       );
     }, "run");
+  useRunShortcut(create, !run.isPending && !uploading);
 
   return (
     <PageShell wide>
       <Suspense fallback={null}>
         <HandoffImage onImage={takeHandoff} />
       </Suspense>
-      <TabFromLink param="mode" ids={MODE_IDS} onTab={setMode} />
+      <TabFromLink param="mode" ids={MODE_IDS} onTab={linkMode} />
       <PageHeader title="Character Sheet" description="Build your AI avatar: a consistent character for your videos, from a reference or defined from scratch.">
         <EngineSwitch value={engine} onChange={setEngine} />
       </PageHeader>
@@ -322,7 +353,7 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
                           <Loader2 className="size-4 animate-spin" />
                         </span>
                       )}
-                      <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((xs) => xs.filter((x) => x !== p))} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background">
+                      <button type="button" data-touch aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((xs) => xs.filter((x) => x !== p))} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background">
                         <X className="size-3" />
                       </button>
                     </div>
@@ -337,10 +368,10 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="mr-auto text-[13px] text-muted-foreground">Build your film&apos;s cast from scratch - genre, budget, appearance, and every detail in between.</p>
-                <Button variant="outline" size="sm" onClick={() => setCast((v) => randomCast(fields, v))}>
+                <Button variant="outline" size="sm" onClick={() => changeCast(randomCast(fields, cast), "Cast randomized")}>
                   <Shuffle /> Randomize
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setCast(defaults)}>
+                <Button variant="ghost" size="sm" onClick={() => changeCast(defaults, "Cast reset")}>
                   <RotateCcw /> Reset
                 </Button>
               </div>
@@ -372,6 +403,7 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
               {run.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />} {run.isPending ? "Submitting..." : "Create AI Avatar"}
             </Button>
           </div>
+          <RunShortcutHint />
         </section>
 
         <section className="min-w-0 space-y-3" aria-label="Your sheets">

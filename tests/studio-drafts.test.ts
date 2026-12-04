@@ -4,6 +4,8 @@ import { MAX_FRAMES } from "@/lib/catalog/storyboard";
 import { insertAt, parseStoryboardDraft, removeAt } from "@/lib/storyboard-draft";
 import { categoriesFor } from "@/lib/influencer";
 import { parseInfluencerDraft } from "@/lib/influencer-draft";
+import { parseCharacterSheetDraft, sameCast } from "@/lib/character-sheet-draft";
+import type { CastAnswers, CastFieldData } from "@/lib/catalog/packs";
 
 describe("keptText", () => {
   it("caps strings and drops anything else", () => {
@@ -85,5 +87,40 @@ describe("storyboard frames: removeAt / insertAt", () => {
   it("makes room in a full list from an empty frame, else gives up", () => {
     expect(insertAt(["a", "", "c"], 0, "z", 3)).toEqual(["z", "a", "c"]);
     expect(insertAt(["a", "b", "c"], 0, "z", 3)).toBeNull();
+  });
+});
+
+describe("parseCharacterSheetDraft", () => {
+  const fields: CastFieldData[] = [
+    { key: "genre", label: "Genre", tab: "Basics", kind: "list", options: ["Drama", "Western"], default: "Drama" },
+    { key: "age", label: "Age", tab: "Basics", kind: "ruler", options: [20, 30, 40] },
+    { key: "traits", label: "Traits", tab: "Look", kind: "multi", options: ["Freckles", "Scar"] },
+    { key: "hair", label: "Hair", tab: "Look", kind: "list", options: ["Curls"], manual: true },
+  ];
+  const defaults: CastAnswers = { genre: "Drama" };
+  it("keeps only answers the form offers", () => {
+    const d = parseCharacterSheetDraft(
+      { mode: "cast", details: "denim", cast: { genre: "Western", age: 30, traits: ["Scar", "Wings", 4], hair: "Bald", hair_text: "silver bob", extra: "x" }, brief: "" },
+      fields,
+      defaults,
+    )!;
+    expect(d.mode).toBe("cast");
+    expect(d.cast).toEqual({ genre: "Western", age: 30, traits: ["Scar"], hair_text: "silver bob" });
+  });
+  it("is null for junk or a form at its start", () => {
+    expect(parseCharacterSheetDraft(null, fields, defaults)).toBeNull();
+    expect(parseCharacterSheetDraft([], fields, defaults)).toBeNull();
+    expect(parseCharacterSheetDraft({ mode: "cast", cast: { genre: "Drama", age: "30" }, details: " " }, fields, defaults)).toBeNull();
+  });
+  it("falls back on an unknown tab and caps the words", () => {
+    const d = parseCharacterSheetDraft({ mode: "nope", brief: "b".repeat(5000) }, fields, defaults)!;
+    expect(d.mode).toBe("reference");
+    expect(d.brief).toHaveLength(4000);
+    expect(d.cast).toEqual(defaults);
+  });
+  it("sameCast ignores order and left-out answers", () => {
+    expect(sameCast({ a: 1, b: undefined }, { a: 1 })).toBe(true);
+    expect(sameCast({ a: ["x", "y"] }, { a: ["x", "y"] })).toBe(true);
+    expect(sameCast({ a: 1 }, { a: 2 })).toBe(false);
   });
 });
