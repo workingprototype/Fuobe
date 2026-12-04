@@ -46,7 +46,14 @@ import {
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow, useSwapFade } from "@/components/ui/tab-row";
 import { toastError } from "@/lib/refusals";
+import { useKeptDraft } from "@/lib/kept-draft";
+import { INFLUENCER_DRAFT_KEY, influencerDraftEmpty, parseInfluencerDraft, uploadedUrl, type InfluencerDraft } from "@/lib/influencer-draft";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { CATEGORY_ICON, LockButton, OptionTiles, pickRule, TierPanel } from "./option-panel";
+
+/** A file kept in the draft: uploaded and on the server (not one still uploading, or kept in this browser for sign-up). */
+const keptRef = (v: SlotValue | null | undefined) => (v && !v.uploading && !v.held && uploadedUrl(v.ref) ? v.ref : null);
+const keptSlot = (url: string, i: number): SlotValue => ({ id: `kept-${i}`, ref: url, preview: url, kind: "image" });
 
 const STARTS: [InfluencerStart, string][] = [
   ["scratch", "From scratch"],
@@ -139,6 +146,21 @@ export function InfluencerBuilder() {
   const [picked, setModelId] = useState(CLOUD_MODELS[0].id);
   const [ids, setIds] = useState<string[]>([]);
   const clothingInput = useRef<HTMLInputElement>(null);
+  // The build comes back after a reload or a trip to another page.
+  useKeptDraft<InfluencerDraft>(
+    INFLUENCER_DRAFT_KEY,
+    { state, direction, start, active, photo: keptRef(photo), clothing: clothing.flatMap((c) => keptRef(c) ?? []) },
+    parseInfluencerDraft,
+    (d) => {
+      setState(d.state);
+      setDirection(d.direction);
+      setStart(d.start);
+      setActive(d.active);
+      setPhoto(d.photo ? keptSlot(d.photo, 0) : null);
+      setClothing(d.clothing.map((url, i) => keptSlot(url, i + 1)));
+    },
+    influencerDraftEmpty,
+  );
   // Models switched off in Settings → Models & licences leave the menu, and the pick falls back to one that is on.
   const access = useModelAccess();
   const cloudModels = useMemo(() => keepOffered(CLOUD_MODELS, (m) => offered(access, m.id, "cloud")), [access]);
@@ -216,6 +238,7 @@ export function InfluencerBuilder() {
         }),
       );
     }, "run");
+  useRunShortcut(create, !run.isPending && !uploading);
 
   return (
     <PageShell wide>
@@ -362,7 +385,7 @@ export function InfluencerBuilder() {
                         <Loader2 className="size-4 animate-spin" />
                       </span>
                     )}
-                    <button type="button" aria-label={`Remove clothing reference ${i + 1}`} onClick={() => setClothing((xs) => xs.filter((x) => x !== c))} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background">
+                    <button type="button" data-touch aria-label={`Remove clothing reference ${i + 1}`} onClick={() => setClothing((xs) => xs.filter((x) => x !== c))} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background">
                       <X className="size-3" />
                     </button>
                   </div>
@@ -424,6 +447,7 @@ export function InfluencerBuilder() {
             <Button className="w-full" onClick={create} disabled={run.isPending || uploading}>
               {run.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />} {run.isPending ? "Starting…" : "Generate character sheet"}
             </Button>
+            <RunShortcutHint />
           </div>
         </aside>
       </div>

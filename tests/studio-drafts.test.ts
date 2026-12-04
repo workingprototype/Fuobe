@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { keptText } from "@/lib/kept-draft";
 import { MAX_FRAMES } from "@/lib/catalog/storyboard";
 import { parseStoryboardDraft } from "@/lib/storyboard-draft";
+import { categoriesFor } from "@/lib/influencer";
+import { parseInfluencerDraft } from "@/lib/influencer-draft";
 
 describe("keptText", () => {
   it("caps strings and drops anything else", () => {
@@ -33,5 +35,38 @@ describe("parseStoryboardDraft", () => {
     expect(parseStoryboardDraft({ story: "a sea", count: -3 })!.count).toBe(2);
     expect(parseStoryboardDraft({ story: "a sea", count: "4" })!.count).toBe(4);
     expect(parseStoryboardDraft({ story: "a sea", scenes: [] })!.scenes).toEqual(["", "", ""]);
+  });
+});
+
+describe("parseInfluencerDraft", () => {
+  const cat = categoriesFor("normal")[0];
+  const opt = cat.options[0].id;
+  it("reads a build back with its uploaded files only", () => {
+    const d = parseInfluencerDraft({
+      state: { tier: "normal", picks: { [cat.id]: [opt] }, locked: [] },
+      direction: "a ceramicist",
+      start: "face",
+      active: cat.id,
+      photo: "/api/files/a.png",
+      clothing: ["/api/files/b.png", "blob:http://x/1", "data:image/png;base64,AA", "//evil.example/c.png", "https://cdn.example/d.png"],
+    })!;
+    expect(d.state.picks[cat.id]).toEqual([opt]);
+    expect(d.start).toBe("face");
+    expect(d.active).toBe(cat.id);
+    expect(d.photo).toBe("/api/files/a.png");
+    expect(d.clothing).toEqual(["/api/files/b.png", "https://cdn.example/d.png"]);
+  });
+  it("is null for junk, an unknown type or a build with nothing chosen", () => {
+    expect(parseInfluencerDraft(null)).toBeNull();
+    expect(parseInfluencerDraft("x")).toBeNull();
+    expect(parseInfluencerDraft({ state: { tier: "dragon-lord", picks: { [cat.id]: [opt] } }, direction: "hi" })).toBeNull();
+    expect(parseInfluencerDraft({ state: { tier: "normal", picks: {}, locked: [] }, direction: " ", start: "scratch" })).toBeNull();
+  });
+  it("drops picks the type doesn't show and a closed category", () => {
+    const d = parseInfluencerDraft({ state: { tier: "normal", picks: { [cat.id]: ["no-such-option"], nope: ["x"] } }, direction: "hi", start: "moon", active: "nope", photo: "blob:x" })!;
+    expect(d.state.picks).toEqual({});
+    expect(d.start).toBe("scratch");
+    expect(d.active).toBe("tier");
+    expect(d.photo).toBeNull();
   });
 });
