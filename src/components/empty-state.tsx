@@ -100,9 +100,16 @@ function SearchButton() {
 
 const noSubscribe = () => () => {};
 
+/** The Navigation API lists only this site's entries (a link followed inside the app counts); else the referrer. */
+function cameFromThisSite(): boolean {
+  const index = (window as { navigation?: { currentEntry?: { index: number } | null } }).navigation?.currentEntry?.index;
+  if (typeof index === "number") return index > 0;
+  return cameFromHere(document.referrer, window.location.origin) && window.history.length > 1;
+}
+
 /** Back to the page before, when that was on this site (read after hydration: the server has no referrer). */
 function GoBackButton() {
-  const here = useSyncExternalStore(noSubscribe, () => cameFromHere(document.referrer, window.location.origin) && window.history.length > 1, () => false);
+  const here = useSyncExternalStore(noSubscribe, cameFromThisSite, () => false);
   if (!here) return null;
   return (
     <Button variant="outline" onClick={() => window.history.back()}>
