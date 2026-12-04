@@ -22,6 +22,7 @@ import { chainState } from "@/lib/catalog/shorts";
 import { downloadHref, downloadName } from "@/lib/library";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { useEvolutionActions, useEvolutionEstimate, type EvolutionBody } from "./hooks";
 
 const LIMITS = `MP4, MOV or WebM · ${EVOLUTION.minSeconds}–${EVOLUTION.maxSeconds} s · ${EVOLUTION.maxBytes / 1024 / 1024} MB`;
@@ -146,6 +147,7 @@ export function EvolutionTool() {
       })
       .catch((e: Error) => toastError(e));
   };
+  useRunShortcut(start, !!clip && !blocker && !!body && !actions.run.isPending);
 
   const addMany = (files: FileList | null) => {
     const room = EVOLUTION.maxReferences - refs.length;
@@ -297,6 +299,7 @@ export function EvolutionTool() {
                     {actions.run.isPending ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />} Evolve
                   </Button>
                 </div>
+                <RunShortcutHint className="justify-end" />
                 {est && notes.length > 0 && !blocker && (
                   <ul className="space-y-1 text-[12px] leading-snug text-muted-foreground">
                     {notes.map((n) => (

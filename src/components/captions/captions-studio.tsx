@@ -15,6 +15,7 @@ import { MediaDrop } from "@/components/av/media-drop";
 import { StepList } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { useCreateGeneration, useEngine, useGenerations } from "@/lib/api";
 import { useVoiceFirstLive, useVoiceFirstShown, VoiceFirstSwitch } from "@/components/audio-tools/voice-first-switch";
 import { voiceFirstDefault } from "@/lib/av/voice-first";
@@ -215,6 +216,8 @@ function Editor({ video, restored, onReplace }: { video: SlotValue; restored: Sa
   };
   const transcribing = t && (t.status === "queued" || t.status === "running");
   const name = (video.name ?? "captions").replace(/\.[a-z0-9]+$/i, "");
+  // Ctrl+Enter: Transcribe until there are lines, then Burn captions.
+  useRunShortcut(() => (cues.length ? burn() : transcribe()), cues.length ? !create.isPending && !(usesCues(route) && problems.length > 0) : !create.isPending && !transcribing);
 
   return (
     <div className="grid gap-4 pt-4 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
@@ -267,6 +270,7 @@ function Editor({ video, restored, onReplace }: { video: SlotValue; restored: Sa
                 {transcribing ? <Loader2 className="size-4 animate-spin" /> : <Captions className="size-4" />}
                 {transcribing ? "Transcribing…" : "Transcribe the speech"}
               </Button>
+              <RunShortcutHint className="mt-2 justify-start" />
               <p className="mt-2 text-[12px] text-muted-foreground">{engine === "open" ? "Detects 30 languages." : "ElevenLabs Scribe v2 (word timings, ≈ $0.008 per minute)."}</p>
               {voiceFirstShown && <VoiceFirstSwitch className="mt-3" engine={engine} on={cleanFirst} onChange={setVoiceFirst} seconds={duration} />}
               {t && <StepList className="mt-3" steps={[{ key: "t", label: "Transcript", g: t }]} />}
@@ -310,6 +314,7 @@ function Editor({ video, restored, onReplace }: { video: SlotValue; restored: Sa
               <Download className="size-3.5" /> .vtt
             </Button>
           </div>
+          {cues.length > 0 && <RunShortcutHint className="mt-2 justify-start" />}
           {usesCues(route) && problems.length > 0 && cues.length > 0 && <p className="mt-2 text-[12px] text-muted-foreground">Fix first: {problems.join(" · ")}</p>}
         </Panel>
       </div>

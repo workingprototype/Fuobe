@@ -62,6 +62,7 @@ import { RefineOption } from "./refine-option";
 import { OtherSides, useOtherSidesOffered } from "./other-sides";
 import { IDOL_VIEWS_NOTE, canMakeOtherSides, fillOtherSides } from "@/lib/av/idol-views";
 import { HI3D_MODEL, withRefine, type Hi3dResolution } from "@/lib/av/hi3d";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 /** A model's name, as the picker shows it (the page reads it from the catalog). */
 export interface Model3dInfo {
@@ -404,6 +405,7 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
       onError: (e) => toastError(e),
     });
   };
+  useRunShortcut(go, !!modelId && !blocker && !create.isPending);
   const items = (results.data ?? []).filter((g) => g.feature !== "image-to-3d-step");
   const setSide = (s: ViewSide) => (v: SlotValue | null) => setViews((cur) => ({ ...cur, [s]: v }));
   // From several images on your GPU, with only the front in: Idol 3D makes the other three sides from it (idol-8).
@@ -474,9 +476,6 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
               id="m3d-text"
               value={text}
               onChange={(e) => setText(e.target.value.slice(0, MAX_3D_PROMPT))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go();
-              }}
               placeholder="A brass ship's lantern with a glass globe and a carry ring"
               className="min-h-28 rounded-xl"
             />
@@ -505,7 +504,12 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
                   id="m3d-object"
                   value={object}
                   onChange={(e) => setObject(e.target.value.slice(0, 200))}
-                  onKeyDown={(e) => e.key === "Enter" && go()}
+                  onKeyDown={(e) => {
+                    // Enter runs it; Ctrl+Enter is left to the Run shortcut, so it runs once.
+                    if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    go();
+                  }}
                   placeholder="the green armchair"
                   className="h-9 rounded-full"
                 />
@@ -589,6 +593,7 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
               <Button size="lg" className={cn("mt-4 w-full rounded-full", blocker && "bg-muted text-muted-foreground hover:bg-muted")} onClick={go} disabled={create.isPending}>
                 {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <Box className="size-4" />} {mode === "splat" ? "Make the splat" : "Make it 3D"}
               </Button>
+              <RunShortcutHint className="mt-2" />
               {site ? (
                 // Hosted runs: the same place chip as the studios (its panel says the place, the wait, or the setup).
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground" aria-live="polite">

@@ -12,6 +12,7 @@ import { formatCueTime, parseCueTime } from "@/lib/av/cue-edit";
 import { probeBlob, probeUrl } from "@/lib/media-probe";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { MediaDrop } from "./media-drop";
 import { useDraft } from "./use-draft";
 import { Panel, ToolHero, ToolShell } from "./tool-shell";
@@ -84,6 +85,7 @@ export function TrimTool() {
       { onSuccess: () => toast.success("Trimming"), onError: (e) => toastError(e) },
     );
   };
+  useRunShortcut(trim, !!video && !video.uploading && !!range && !create.isPending);
   const typed = !!unread && unread.length == null;
   const total = unread?.length ?? length;
   return (
@@ -125,6 +127,7 @@ export function TrimTool() {
                 {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <Scissors className="size-4" />} Trim
               </Button>
             </div>
+            <RunShortcutHint className="mt-2 justify-end" />
           </Panel>
         )}
       </div>

@@ -31,6 +31,7 @@ import { katanaChanged } from "@/lib/studio-advanced";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { usePoolRun } from "@/components/studio/pool-price";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { useKatanaActions, useKatanaJobs, useKatanaPreview, type KatanaBody } from "./hooks";
 
 type SplitMode = "fixed" | "scenes";
@@ -166,6 +167,7 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
       onError: (e) => toastError(e),
     });
   };
+  useRunShortcut(() => poolRun.go(go), !blocker && !!body && !start.isPending && scanning === null && !poolRun.off);
 
   return (
     <ToolShell title="Katana">
@@ -343,6 +345,7 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
               {start.isPending ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Recreate
             </Button>
           </div>
+          <RunShortcutHint className="justify-end" />
         </div>
       </div>
       {examples && hydrated && (guest || (jobs.isSuccess && !jobs.data.length)) && <ExampleRow row={examples} className="mt-12" />}

@@ -51,6 +51,7 @@ import type { Cue } from "@/lib/cues";
 import { toolPoolPrice } from "@/lib/run-place";
 import { cn } from "@/lib/utils";
 import { usePoolRun } from "@/components/studio/pool-price";
+import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { toastError } from "@/lib/refusals";
 import { useDubActions, useDubPrice, useDubSessions, useVoicePrice } from "./hooks";
@@ -195,6 +196,7 @@ function NewDub({ onStarted }: { onStarted: (id: string) => void }) {
       },
     ));
   };
+  useRunShortcut(start, !blocker && !needsGpu && !create.isPending && !poolRun.off);
   return (
     <div className="pb-10">
       <ToolHero title="Speak every language" subtitle="Translate the speech, keep the speaker's voice and re-sync the lips. Review every line before it's spoken." />
@@ -360,6 +362,7 @@ function NewDub({ onStarted }: { onStarted: (id: string) => void }) {
             </div>
           </div>
         )}
+        {!needsGpu && <RunShortcutHint className="justify-end" />}
         {blocker && (
           <p id="dub-blocker" className="sr-only">
             {blocker}
@@ -676,6 +679,7 @@ function Review({ s, lang, time, onSeek }: { s: DubSessionView; lang: string; ti
       ),
     );
   };
+  useRunShortcut(() => start(cues), !voice.isPending && stage !== "voicing" && !problems.length && !poolRun.off);
   return (
     <>
       <Panel
@@ -719,6 +723,7 @@ function Review({ s, lang, time, onSeek }: { s: DubSessionView; lang: string; ti
             </Button>
           </div>
         </div>
+        <RunShortcutHint className="mt-2 justify-end" />
         {voiceOnly(s) && <p className="mt-3 text-[12px] text-muted-foreground">No music or effects were separated from this clip, so the new voice will play alone.</p>}
         {runs.length > 0 && <StepList steps={voiceRows(s, lang)} className="mt-4" />}
       </Panel>
