@@ -4,6 +4,7 @@ import { Check, Pencil, Plus } from "lucide-react";
 import { memo } from "react";
 import { PresetPreview, usePreviewPlayback } from "@/components/preset-preview";
 import { isCover, type PresetPreview as Preview } from "@/lib/preset-cards";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { LookMotif } from "./look-motif";
 
@@ -86,7 +87,7 @@ export function CustomCard({
 }) {
   const tiles = references.slice(0, 4);
   return (
-    <div className={cn("group/card relative flex min-w-0 flex-col gap-2 rounded-xl p-1.5 transition-colors hover:bg-accent", selected && "bg-brand-faint hover:bg-brand-faint-hover")}>
+    <div className={cn(REVEAL_GROUP, "group/card relative flex min-w-0 flex-col gap-2 rounded-xl p-1.5 transition-colors hover:bg-accent", selected && "bg-brand-faint hover:bg-brand-faint-hover")}>
       <button
         type="button"
         onClick={() => onSelect(id)}
@@ -115,7 +116,8 @@ export function CustomCard({
         type="button"
         onClick={() => onEdit(id)}
         aria-label={`Edit ${name}`}
-        className="absolute right-2 bottom-[2.6rem] grid size-7 place-items-center rounded-full text-muted-foreground opacity-100 transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100"
+        data-touch
+        className={cn(HOVER_REVEAL, "absolute right-2 bottom-[2.6rem] grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground")}
       >
         <Pencil className="size-3.5" />
       </button>

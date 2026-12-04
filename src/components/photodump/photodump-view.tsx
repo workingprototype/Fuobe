@@ -17,6 +17,7 @@ import { keepOffered, offered } from "@/lib/model-access";
 import { customPack, DEFAULT_ASPECT, MAX_PACK_REFS, MAX_SELFIE_MB, PACKS, PHOTODUMP_ASPECTS, PHOTODUMP_MODELS, PHOTODUMP_SOUL, soulIdOf, type Pack } from "@/lib/catalog/packs";
 import type { Generation } from "@/lib/catalog/types";
 import { timeAgo } from "@/lib/format";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { linkTab, TabFromLink } from "@/components/nav/tab-from-link";
@@ -295,7 +296,7 @@ export function PhotodumpView() {
             {shown.map((p) => {
               const sel = p.id === packId;
               return (
-                <div key={p.id} data-picker-card className={cn("group/pack relative min-w-0", CLEAR_OF_BAR)}>
+                <div key={p.id} data-picker-card className={cn(REVEAL_GROUP, "group/pack relative min-w-0", CLEAR_OF_BAR)}>
                   <button
                     type="button"
                     aria-pressed={sel}
@@ -323,7 +324,8 @@ export function PhotodumpView() {
                         (next?.matches("[data-picker-card]") ? next.querySelector<HTMLElement>("button") : createPackButton.current)?.focus();
                         deletePack.remove([p.id]);
                       }}
-                      className="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-background/90 opacity-100 shadow-soft transition sm:opacity-0 sm:group-hover/pack:opacity-100 sm:focus-visible:opacity-100"
+                      data-touch
+                      className={cn(HOVER_REVEAL, "absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-background/90 shadow-soft")}
                     >
                       <Trash2 className="size-3.5" />
                     </button>

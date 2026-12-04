@@ -5,6 +5,7 @@ import Link from "next/link";
 import { MediaThumb } from "@/components/studio/feed";
 import { formatLength, genreInfo, getStyle, type EpisodeCard as Card, type FacelessChannel } from "@/lib/catalog/faceless";
 import { timeAgo } from "@/lib/format";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { StyleArt } from "./style-art";
 
@@ -91,7 +92,7 @@ export function EpisodeTile({ ep, href, onLike }: { ep: Card; href: string; onLi
   const film = ep.poster?.outputs.find((o) => o.kind === "video");
   const vertical = ep.aspect === "9:16";
   return (
-    <div className="group/card relative min-w-0 animate-fade-up">
+    <div className={cn(REVEAL_GROUP, "group/card relative min-w-0 animate-fade-up")}>
       <Link href={href} className="card-motion block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Open ${ep.title}`}>
         <div className={cn("relative overflow-hidden rounded-xl bg-muted", vertical ? "aspect-[4/5]" : "aspect-video")}>
           {picture ? (
@@ -135,8 +136,8 @@ export function EpisodeTile({ ep, href, onLike }: { ep: Card; href: string; onLi
           aria-pressed={ep.favorite}
           aria-label={ep.favorite ? `Unlike ${ep.title}` : `Like ${ep.title}`}
           className={cn(
-            "absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition-opacity hover:bg-black/65 focus-visible:opacity-100",
-            ep.favorite ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100",
+            "absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65",
+            ep.favorite ? undefined : HOVER_REVEAL,
           )}
         >
           <Heart className={cn("size-4", ep.favorite && "fill-highlight text-highlight")} />

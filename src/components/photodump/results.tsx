@@ -9,6 +9,7 @@ import { Viewer } from "@/components/studio/viewer";
 import { askDeleteForGood } from "@/components/studio/delete-for-good";
 import { useGenerationActions, useIsAccount } from "@/lib/api";
 import type { Generation, OutputFile } from "@/lib/catalog/types";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { downloadZip } from "@/lib/zip-download";
@@ -145,7 +146,7 @@ export function ResultsGrid({
           const sel = picked === url;
           const idx = done.indexOf(t);
           return (
-            <div key={t.key} className="group/tile relative overflow-hidden rounded-xl bg-muted animate-fade-up" style={{ aspectRatio: ratio }}>
+            <div key={t.key} className={cn(REVEAL_GROUP, "group/tile relative overflow-hidden rounded-xl bg-muted animate-fade-up")} style={{ aspectRatio: ratio }}>
               <button
                 type="button"
                 onClick={() => (onPick ? onPick(url) : setOpen(idx))}
@@ -160,7 +161,7 @@ export function ResultsGrid({
                   <Check className="size-3.5" />
                 </span>
               )}
-              <div className="absolute top-2 right-2 flex gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within/tile:opacity-100 sm:group-hover/tile:opacity-100">
+              <div className={cn(HOVER_REVEAL, "absolute top-2 right-2 flex gap-1")}>
                 {onPick && <IconLink label="View" icon={Maximize2} onClick={() => setOpen(idx)} />}
                 <IconLink href={`/video?image=${encodeURIComponent(url)}`} label="Animate" icon={Film} />
                 <IconLink href={`/edit?image=${encodeURIComponent(url)}`} label="Edit" icon={Pencil} />

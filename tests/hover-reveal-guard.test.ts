@@ -12,10 +12,6 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(__dirname, "..");
 
 const KNOWN: Record<string, number> = {
-  "src/components/faceless/cards.tsx": 1,
-  "src/components/photodump/photodump-view.tsx": 1,
-  "src/components/photodump/results.tsx": 1,
-  "src/components/shorts/preset-card.tsx": 1,
   "src/components/studio/feed.tsx": 1,
   "src/components/studio/model-picker.tsx": 1,
 };
