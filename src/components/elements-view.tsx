@@ -3,7 +3,7 @@
 import { AtSign, AudioLines, Check, Clapperboard, Copy, GraduationCap, Image as ImageIcon, Loader2, Mic, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
 import { PageHeader, PageShell } from "@/components/page-shell";
@@ -45,6 +45,7 @@ import { copyText } from "@/lib/clipboard";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
 import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
+import { elementBlocker } from "@/lib/element-list";
 import { toastError } from "@/lib/refusals";
 import { voiceOrigin } from "@/lib/voice-design";
 
@@ -117,6 +118,8 @@ function PhotoGrid({ photos, setPhotos }: { photos: SlotValue[]; setPhotos: Reac
               </div>
             )}
             <button
+              type="button"
+              data-touch
               onClick={() => setPhotos((ps) => ps.filter((x) => x.id !== p.id))}
               className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-foreground/80 text-background"
               aria-label="Remove photo"
@@ -161,16 +164,19 @@ interface ElementDialogProps {
   onSaved?: (el: StudioElement) => void;
 }
 
-/** Create or edit an element. */
+/** Create or edit an element. A tap outside doesn't close it once something is typed or added (Esc and Close still do). */
 export function ElementDialog(props: ElementDialogProps) {
+  const dirty = useRef(false);
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-[560px]">{props.open && <ElementForm {...props} />}</DialogContent>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-[560px]" onInteractOutside={(e) => dirty.current && e.preventDefault()}>
+        {props.open && <ElementForm {...props} dirty={dirty} />}
+      </DialogContent>
     </Dialog>
   );
 }
 
-function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved }: ElementDialogProps) {
+function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved, dirty }: ElementDialogProps & { dirty: React.RefObject<boolean> }) {
   const save = useSaveElement();
   const [kind, setKind] = useState<ElementKind>(element?.kind ?? defaultKind);
   const [name, setName] = useState(element?.name ?? "");
@@ -193,9 +199,20 @@ function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved
     },
     [],
   );
-  const canSave = !!name.trim() && (refs.length > 0 || !!description.trim()) && !uploading && !save.isPending;
+  const blocker = elementBlocker({ name, refs: refs.length, description, uploading });
+  const canSave = !blocker && !save.isPending;
+  // Something typed or added that a tap outside would lose.
+  const changed = name !== (element?.name ?? "") || description !== (element?.description ?? "") || photos.length !== (element?.references.length ?? 0) || photos.some((p, i) => p.ref !== element?.references[i]);
+  useEffect(() => {
+    dirty.current = changed;
+    return () => {
+      dirty.current = false;
+    };
+  }, [changed, dirty]);
 
-  const submit = () =>
+  const submit = () => {
+    if (save.isPending) return;
+    if (blocker) return void toast(blocker, { id: "element-blocker" });
     save.mutate(
       { id: element?.id, name, kind, description: description || null, references: refs },
       {
@@ -207,6 +224,7 @@ function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved
         onError: (e) => toastError(e),
       },
     );
+  };
 
   return (
     <>
@@ -221,6 +239,7 @@ function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved
             return (
               <button
                 key={k.kind}
+                type="button"
                 onClick={() => setKind(k.kind)}
                 className={cn(
                   "flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-[12px] font-medium text-muted-foreground transition",
@@ -234,18 +253,27 @@ function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved
           })}
         </div>
       )}
-      <div className="space-y-1.5">
+      {/* Enter in the name saves. */}
+      <form
+        className="space-y-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
         <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={`Name, e.g. ${EXAMPLES[kind].name}`}
+          aria-label="Name"
+          enterKeyHint="done"
           autoFocus
         />
         <p className="flex items-center gap-1 px-1 text-[12px] text-muted-foreground">
           <AtSign className="size-3" />
           {name.trim() ? handleFor(name) : "handle"} <span className="text-muted-foreground">— how you mention it in prompts</span>
         </p>
-      </div>
+      </form>
       <Textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
@@ -279,7 +307,12 @@ function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved
           </>
         )}
       </div>
-      <DialogFooter>
+      <DialogFooter className="sm:items-center">
+        {blocker && (
+          <p className="text-[12px] text-muted-foreground max-sm:text-center sm:mr-auto" aria-live="polite">
+            {blocker}
+          </p>
+        )}
         <Button disabled={!canSave} onClick={submit}>
           {save.isPending && <Loader2 className="animate-spin" />} {element ? "Save" : `Create ${elementKindInfo(kind).label.toLowerCase()}`}
         </Button>
