@@ -16,6 +16,8 @@ interface BoxProps {
   accepts?: (f: File) => boolean;
   /** The files it takes (it asks first whoever its upload would refuse, as for a drop on it). */
   take: (files: File[]) => void;
+  /** Its element: while it is hidden (a closed section keeps what is inside rendered), nothing goes to it. */
+  el?: { current: HTMLElement | null };
 }
 
 type Entry = { empty: boolean; props: { current: BoxProps } };
@@ -23,10 +25,18 @@ type Entry = { empty: boolean; props: { current: BoxProps } };
 /** The drop boxes and slots on the page, in the order they became empty (newest last). */
 const boxes: Entry[] = [];
 
-const snapshot = (): (DropBox & { entry: Entry })[] =>
-  boxes.map((e) => ({ kinds: e.props.current.kinds, multiple: e.props.current.multiple, accepts: e.props.current.accepts, empty: e.empty, entry: e }));
+/** On the page and shown (an element inside something hidden has no boxes of its own). */
+const shown = (e: Entry) => {
+  const el = e.props.current.el?.current;
+  if (!el) return true;
+  // A closed section hides with until-found (content-visibility), which only checkVisibility sees.
+  return el.isConnected && (typeof el.checkVisibility === "function" ? el.checkVisibility() : el.getClientRects().length > 0);
+};
 
-/** Every box on the page (empty or filled), for what a drop no box took says. */
+const snapshot = (): (DropBox & { entry: Entry })[] =>
+  boxes.filter(shown).map((e) => ({ kinds: e.props.current.kinds, multiple: e.props.current.multiple, accepts: e.props.current.accepts, empty: e.empty, entry: e }));
+
+/** Every box shown on the page (empty or filled), for what a drop no box took says. */
 export const pageBoxes = (): DropBox[] => snapshot();
 
 /** Files pasted or dropped outside every box: the newest empty box that takes one of them gets them. True when one did. */

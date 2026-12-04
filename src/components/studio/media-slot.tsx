@@ -452,6 +452,7 @@ export function MediaSlot({
   /** True when the upload would be refused and its card opened instead. */
   const refused = () => !local && askFirst();
   const choose = () => refused() || input.current?.click();
+  const slotEl = useRef<HTMLDivElement>(null);
   // A file pasted on the page, or dropped outside every box, fills the newest empty tile that takes it.
   useNewestEmptyBox({
     empty: !value,
@@ -460,6 +461,7 @@ export function MediaSlot({
     take: (files) => {
       if (files[0] && !refused()) handleFile(files[0]);
     },
+    el: slotEl,
   });
   const up = useUploadState(value);
   const input = useRef<HTMLInputElement>(null);
@@ -473,6 +475,7 @@ export function MediaSlot({
       <Tooltip>
         <TooltipTrigger asChild>
           <div
+            ref={slotEl}
             data-slot-key={slotKey}
             className={cn("group/slot relative shrink-0 rounded-xl", dim)}
             onDragOver={(e) => {

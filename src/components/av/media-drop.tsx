@@ -113,6 +113,7 @@ export function MediaDrop({
   const main = kinds[0];
   const input = useRef<HTMLInputElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
+  const rootEl = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
   const [picking, setPicking] = useState(false);
   const askFirst = useAskBeforeUpload({ gpuOnly });
@@ -151,7 +152,7 @@ export function MediaDrop({
   };
 
   // Ctrl+V / ⌘V outside a text field, or a file dropped outside every box, fills the newest empty drop that takes it.
-  useNewestEmptyBox({ empty: !value && !disabled, kinds, multiple: multiple && !!onFiles, take: takeAll });
+  useNewestEmptyBox({ empty: !value && !disabled, kinds, multiple: multiple && !!onFiles, take: takeAll, el: rootEl });
 
   // After Remove, the focus goes to Upload (the button that fills it again).
   const refocus = useRef(false);
@@ -254,7 +255,7 @@ export function MediaDrop({
 
   if (buttons) {
     return (
-      <div className={cn("flex flex-wrap items-center gap-1.5 rounded-3xl transition-colors", over && "bg-brand-faint ring-2 ring-primary", className)} {...dropHandlers}>
+      <div ref={rootEl} className={cn("flex flex-wrap items-center gap-1.5 rounded-3xl transition-colors", over && "bg-brand-faint ring-2 ring-primary", className)} {...dropHandlers}>
         {row}
         {children}
         {fileInput}
@@ -266,7 +267,7 @@ export function MediaDrop({
     const tall = compact ? "max-h-[38vh]" : "max-h-[52vh]";
     const shown = (kinds as readonly MediaKind[]).includes(value.kind) ? (value.kind as DropKind) : main;
     return (
-      <div className={cn("overflow-hidden rounded-2xl border bg-background shadow-soft", className)}>
+      <div ref={rootEl} className={cn("overflow-hidden rounded-2xl border bg-background shadow-soft", className)}>
         {preview && (
           <div className={cn("relative grid place-items-center bg-media", tall)}>
             {shown === "video" ? (
@@ -348,7 +349,8 @@ export function MediaDrop({
                 <Loader2 className="size-3 animate-spin" /> Uploading…{up && <span className="tabular-nums">{up.percent}%</span>}
               </span>
             ))}
-          {up && !up.failed ? (
+          {/* With the preview, Cancel sits on it beside the percentage. */}
+          {!preview && up && !up.failed ? (
             <Button variant="ghost" size="sm" className={cn("rounded-full", TOUCH)} onClick={remove}>
               Cancel
             </Button>
@@ -368,6 +370,7 @@ export function MediaDrop({
 
   return (
     <div
+      ref={rootEl}
       aria-disabled={disabled || undefined}
       className={cn(
         "relative flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border-strong bg-background px-4 py-10 text-center transition-colors sm:py-14",
