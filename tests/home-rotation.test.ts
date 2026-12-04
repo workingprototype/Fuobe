@@ -18,7 +18,7 @@ import {
 
 // homeShowcase() is kept with "use cache" and cacheLife, which only a Next render reads.
 vi.mock("next/cache", () => ({ cacheLife: () => {} }));
-const { homeDay, homeRowSpecs } = await import("@/lib/home-showcase");
+const { HOME_TOP_BAND, homeDay, homeRowSpecs } = await import("@/lib/home-showcase");
 
 /*
  * Home's rows change by the UTC day (src/lib/home-rotation.ts): the same rows all day for everyone, other rows the next
@@ -195,6 +195,10 @@ describe("Home's rows", () => {
       const all = [...home.effects, ...home.motions, ...home.reveals].map((r) => r.card.id).concat(ids(home.beforeAfter));
       expect(new Set(all).size).toBe(all.length);
     }
+  });
+
+  it("take turns only with premium covers, whatever a hand-picked list holds", () => {
+    for (const spec of Object.values(rows)) for (const { id } of spec.pool) expect(featuredBand(id), id).toBeLessThanOrEqual(HOME_TOP_BAND);
   });
 
   it("are the same all day and a different mix the next, in every row", () => {

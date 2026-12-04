@@ -436,7 +436,8 @@ export function homeRowSpecs() {
   const spec = <T extends { id: string }>(row: keyof typeof HOME_LEAD, list: readonly T[], more: readonly T[], extra?: Partial<RowSpec<T>>): RowSpec<T> => ({
     row,
     lead: list.slice(0, HOME_LEAD[row]),
-    pool: [...list.slice(HOME_LEAD[row]), ...more],
+    // Only premium covers take turns on Home (a hand-picked list may hold a lower one: it stays where it is listed elsewhere).
+    pool: [...list.slice(HOME_LEAD[row]), ...more].filter((it) => featuredBand(it.id) <= HOME_TOP_BAND),
     show: list.length,
     top: HOME_TOP[row],
     ...extra,
