@@ -45,7 +45,7 @@ function RowAction({ label, line, onClick, disabled, children }: { label: string
           disabled={disabled}
           onClick={onClick}
           aria-label={`${label} (line ${line + 1})`}
-          className="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+          className="grid size-7 place-items-center rounded-full text-muted-foreground pointer-coarse:size-11 hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
         >
           {children}
         </button>
