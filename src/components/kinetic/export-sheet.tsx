@@ -2,12 +2,13 @@
 
 import { Check, Clapperboard, Grid3x3, ImageIcon, Loader2, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { canMakeMp4 } from "@/components/motion/render";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { templateLengths, templateSizes } from "@/lib/motion/template";
-import { setDuration, setExport, setFps, setSize, type KineticDoc } from "@/lib/motion/kinetic-doc";
-import { templateOf, type KineticEntry } from "@/lib/motion/kinetic-catalog";
+import { exportMore, setDuration, setExport, setFps, setSize, type KineticDoc } from "@/lib/motion/kinetic-doc";
+import { startRecipe, templateOf, type KineticEntry } from "@/lib/motion/kinetic-catalog";
 import { customSizeProblem, exportSize, KINETIC_FPS, SIZE_LABELS, type SizePreset } from "@/lib/motion/sizes";
 import { cn } from "@/lib/utils";
 import { Choices, iconButton, Segmented, sheetClass, SliderField } from "./controls";
@@ -96,6 +97,9 @@ export function ExportSheet({
   const px = exportSize(r.size);
   const custom = typeof r.size !== "string";
   const busy = jobLine(jobs.job);
+  // Frame rate, motion blur and shutter sit under "Advanced", the rate counted against the scene's opening recipe.
+  const start = useMemo(() => startRecipe(entry), [entry]);
+  const more = exportMore(r, start);
   const title = useRef<HTMLHeadingElement>(null);
   const out = (kind: JobKind, label: string, Icon: typeof Clapperboard) => {
     const mine = jobs.job?.kind === kind;
@@ -161,10 +165,7 @@ export function ExportSheet({
             />
             {custom && <CustomSize key={`${px.w}x${px.h}`} value={r.size as { w: number; h: number }} onChange={(s) => editor.apply((d) => setSize(d, s))} />}
           </div>
-          <Choices label="Frame rate" choices={KINETIC_FPS.map((f) => ({ id: String(f), label: `${f} fps` }))} value={String(r.fps)} onChange={(f) => editor.apply((d) => setFps(d, Number(f) as typeof r.fps))} note={r.fps === 60 ? "twice the frames" : undefined} />
           {lengths.max > lengths.min && <SliderField label="Length" unit="s" display={(v) => `${v} s`} value={r.duration} min={lengths.min} max={lengths.max} step={lengths.max - lengths.min <= 2 ? 0.5 : 1} onChange={(v) => editor.apply((d) => setDuration(d, v), { gesture: true })} onEnd={editor.end} />}
-          <SliderField label="Motion blur samples" display={(v) => (v <= 1 ? "Off" : String(v))} value={r.export.blurSamples} min={1} max={32} step={1} onChange={(v) => editor.apply((d) => setExport(d, { blurSamples: v }), { gesture: true })} onEnd={editor.end} />
-          <SliderField label="Shutter" unit="°" display={(v) => `${Math.round(v)}°`} value={r.export.shutter} min={0} max={360} step={15} onChange={(v) => editor.apply((d) => setExport(d, { shutter: v }), { gesture: true })} onEnd={editor.end} disabled={r.export.blurSamples <= 1} />
           <Segmented
             label="Quality"
             choices={[
@@ -174,6 +175,11 @@ export function ExportSheet({
             value={r.export.quality ?? "standard"}
             onChange={(q) => editor.apply((d) => setExport(d, { quality: q === "high" ? "high" : undefined }))}
           />
+          <Disclosure id="kinetic.export.advanced" label="Advanced" contents={more.names} changed={more.changed} triggerClassName="min-h-11 text-[13px]" contentClassName="space-y-4">
+            <Choices label="Frame rate" choices={KINETIC_FPS.map((f) => ({ id: String(f), label: `${f} fps` }))} value={String(r.fps)} onChange={(f) => editor.apply((d) => setFps(d, Number(f) as typeof r.fps))} note={r.fps === 60 ? "twice the frames" : undefined} />
+            <SliderField label="Motion blur samples" display={(v) => (v <= 1 ? "Off" : String(v))} value={r.export.blurSamples} min={1} max={32} step={1} onChange={(v) => editor.apply((d) => setExport(d, { blurSamples: v }), { gesture: true })} onEnd={editor.end} />
+            <SliderField label="Shutter" unit="°" display={(v) => `${Math.round(v)}°`} value={r.export.shutter} min={0} max={360} step={15} onChange={(v) => editor.apply((d) => setExport(d, { shutter: v }), { gesture: true })} onEnd={editor.end} disabled={r.export.blurSamples <= 1} />
+          </Disclosure>
           <p className="text-[12px] text-muted-foreground tabular-nums">
             {px.w - (px.w % 2)} × {px.h - (px.h % 2)} · {r.fps} fps · {r.duration} s
           </p>

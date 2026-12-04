@@ -259,6 +259,8 @@ try {
   await op.screenshot({ path: path.join(out, "owner-group-1440.png") });
   await closeAll(op);
   await op.getByRole("button", { name: "Export options" }).click();
+  const advanced = op.locator("[data-kinetic-sheet=export]").getByRole("button", { name: /^Advanced/ });
+  if ((await advanced.getAttribute("aria-expanded")) !== "true") await advanced.click();
   await op.getByRole("radio", { name: "60 fps" }).click();
   const clipKey = await recipeKeyOf(op);
   const t0 = Date.now();

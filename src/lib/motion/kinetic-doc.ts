@@ -5,7 +5,7 @@
 
 import { entryForRecipe, startRecipe, templateOf, type KineticEntry } from "./kinetic-catalog";
 import { tidyRecipe } from "./edit";
-import type { Recipe, VideoLayer } from "./recipe";
+import { DEFAULT_EXPORT, type Recipe, type VideoLayer } from "./recipe";
 import type { SizeSpec } from "./sizes";
 import type { EasyGroup } from "@/lib/catalog/marketing";
 import { MORE_EASY, templateLengths, type TemplateBrand } from "./template";
@@ -81,6 +81,12 @@ export function kineticMore(d: KineticDoc, e: KineticEntry, start: Recipe, easy:
   const from = docFrom(start);
   const changed = groups.filter((g) => easyValue(d, e, g.id) !== easyValue(from, e, g.id)).length + (length && d.recipe.duration !== start.duration ? 1 : 0);
   return { groups, length, names: [...groups.map((g) => g.label), ...(length ? ["Length"] : [])], changed };
+}
+
+/** The export sheet's "Advanced": frame rate (against the scene's opening recipe `start`), motion blur and shutter. */
+export function exportMore(r: Recipe, start: Recipe): { names: string[]; changed: number } {
+  const changed = (r.fps !== start.fps ? 1 : 0) + (r.export.blurSamples !== DEFAULT_EXPORT.blurSamples ? 1 : 0) + (r.export.shutter !== DEFAULT_EXPORT.shutter ? 1 : 0);
+  return { names: ["Frame rate", "Motion blur", "Shutter"], changed };
 }
 
 export function brandOf(d: KineticDoc): TemplateBrand {
