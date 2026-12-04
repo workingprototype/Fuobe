@@ -109,9 +109,11 @@ describe("visitors see every model and every setup step", () => {
   });
 
   it("opens the setup card on a refused upload with progress, as a fetch does", () => {
-    const up = read("src/lib/upload.ts");
-    expect(up).toContain("GUEST_PROMPT_EVENT");
-    expect(up).toContain("CONNECT_GPU_EVENT");
+    // The upload's refusal goes through the fetch watcher's own cards (tests/guest-prompt.test.ts runs it).
+    expect(read("src/lib/upload.ts")).toContain("inspectUploadResponse(res)");
+    const api = read("src/lib/api.ts");
+    expect(api).toContain("export function inspectUploadResponse");
+    expect(api).toContain("GUEST_PROMPT_EVENT : CONNECT_GPU_EVENT");
     expect(read("src/components/shorts/use-source-clip.ts")).toContain("refusalShown(e)");
   });
 

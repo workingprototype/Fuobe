@@ -35,6 +35,7 @@ import { runGpuCheck } from "@/hooks/use-gpu";
 import { askToSignUp, assetUsage, CONNECT_GPU_EVENT, enhance, GUEST_PROMPT_EVENT, helperSignIn, refusalCard, signInHref, watchGuestRefusals, writeLyrics } from "@/lib/api";
 import { CONNECT_GPU_HEADER, CONNECT_GPU_MESSAGE, CONNECT_GPU_UPLOAD_MESSAGE, CONNECT_NEEDS_HEADER, GUEST_HEADER, GUEST_LIBRARY_MESSAGE, GUEST_RUN_MESSAGE, SIGN_IN_CODE } from "@/lib/guest-access";
 import { refusalShown, toastError } from "@/lib/refusals";
+import { fakeXhr } from "./helpers/fake-xhr";
 
 const answer = (status: number, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
@@ -54,46 +55,11 @@ function page(pathname: string, search = "") {
     details.push((e as CustomEvent).detail ?? null);
   });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => server(input instanceof Request ? new URL(input.url).pathname : String(input), init));
-  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  // An upload with its progress goes by XMLHttpRequest: answered by the same server.
+  vi.stubGlobal("XMLHttpRequest", fakeXhr((url, init) => server(url, init)));
   watchGuestRefusals();
 }
 
-/** An upload with its progress (postFileWithProgress) goes by XMLHttpRequest: answered by the same `server`. */
-class FakeXhr {
-  status = 0;
-  response: unknown = null;
-  responseType = "";
-  upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onabort: (() => void) | null = null;
-  private method = "GET";
-  private url = "";
-  private headers = new Headers();
-  open(method: string, url: string) {
-    this.method = method;
-    this.url = url;
-  }
-  setRequestHeader() {}
-  getResponseHeader(name: string) {
-    return this.headers.get(name);
-  }
-  getAllResponseHeaders() {
-    return [...this.headers].map(([k, v]) => `${k}: ${v}`).join("\r\n");
-  }
-  abort() {
-    this.onabort?.();
-  }
-  send(body: unknown) {
-    void (async () => {
-      const res = server(this.url, { method: this.method, body: body as BodyInit });
-      this.status = res.status;
-      this.headers = res.headers;
-      this.response = await res.json().catch(() => null);
-      this.onload?.();
-    })();
-  }
-}
 
 const picture = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "photo.png", { type: "image/png" });
 

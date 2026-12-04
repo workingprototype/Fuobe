@@ -52,6 +52,7 @@ import {
 import { getModel } from "@/lib/catalog";
 import { HUB_MODES, modeHref } from "@/lib/hubs";
 import { tempDir } from "./helpers/temp-dir";
+import { fakeXhr } from "./helpers/fake-xhr";
 
 // Audio → Split soundtrack (DBS D1): the planner, the mixer maths and the API in demo mode.
 const SURROUND_NOTE =
@@ -674,6 +675,7 @@ describe("the soundtrack while it uploads (the page's source)", () => {
   beforeEach(() => {
     toasts.error.length = 0;
     vi.stubGlobal("fetch", async () => server());
+    vi.stubGlobal("XMLHttpRequest", fakeXhr(() => server()));
   });
   afterEach(() => vi.unstubAllGlobals());
 
