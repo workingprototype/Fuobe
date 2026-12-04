@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cueReducer, formatCueTime, normalizeCues, parseCueTime, type CueAction } from "@/lib/av/cue-edit";
 import type { Cue } from "@/lib/cues";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { useDraft } from "./use-draft";
 
@@ -40,6 +41,7 @@ function RowAction({ label, line, onClick, disabled, children }: { label: string
       <TooltipTrigger asChild>
         <button
           type="button"
+          data-touch
           disabled={disabled}
           onClick={onClick}
           aria-label={`${label} (line ${line + 1})`}
@@ -98,7 +100,7 @@ const Row = memo(function Row({
   );
   const splitAtCaret = () => dispatch({ type: "split", index, caret: text.current?.selectionStart ?? undefined });
   return (
-    <li data-cue={index} className={cn("group/cue rounded-xl border px-2 py-1.5 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_76px]", active ? "border-primary bg-brand-faint/50" : "border-transparent hover:border-border")}>
+    <li data-cue={index} className={cn(REVEAL_GROUP, "rounded-xl border px-2 py-1.5 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_76px]", active ? "border-primary bg-brand-faint/50" : "border-transparent hover:border-border")}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
         <button type="button" onClick={() => onSeek?.(cue.start)} className="mr-1 font-mono text-[11px] text-muted-foreground tabular-nums hover:text-brand-text" aria-label={`Play from line ${index + 1}`}>
           {String(index + 1).padStart(2, "0")}
@@ -106,7 +108,8 @@ const Row = memo(function Row({
         {timeInput("start", start, setStart)}
         <span className="text-muted-foreground">→</span>
         {timeInput("end", end, setEnd)}
-        <div className="ml-auto flex items-center opacity-100 sm:opacity-0 sm:group-focus-within/cue:opacity-100 sm:group-hover/cue:opacity-100">
+        {/* On a touch screen they always show (nothing to hover with). */}
+        <div className={cn("ml-auto flex items-center", HOVER_REVEAL)}>
           {onFixLine && (
             <RowAction label="Fix this line: change what was said" line={index} onClick={() => onFixLine(index)} disabled={!cue.text.trim()}>
               <TextCursorInput className="size-3.5" />
