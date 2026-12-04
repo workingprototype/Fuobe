@@ -166,17 +166,17 @@ interface ElementDialogProps {
 
 /** Create or edit an element. A tap outside doesn't close it once something is typed or added (Esc and Close still do). */
 export function ElementDialog(props: ElementDialogProps) {
-  const dirty = useRef(false);
+  const dirtyRef = useRef(false);
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-[560px]" onInteractOutside={(e) => dirty.current && e.preventDefault()}>
-        {props.open && <ElementForm {...props} dirty={dirty} />}
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-[560px]" onInteractOutside={(e) => dirtyRef.current && e.preventDefault()}>
+        {props.open && <ElementForm {...props} dirtyRef={dirtyRef} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved, dirty }: ElementDialogProps & { dirty: React.RefObject<boolean> }) {
+function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved, dirtyRef }: ElementDialogProps & { dirtyRef: React.RefObject<boolean> }) {
   const save = useSaveElement();
   const [kind, setKind] = useState<ElementKind>(element?.kind ?? defaultKind);
   const [name, setName] = useState(element?.name ?? "");
@@ -204,11 +204,11 @@ function ElementForm({ onOpenChange, element, defaultKind = "character", onSaved
   // Something typed or added that a tap outside would lose.
   const changed = name !== (element?.name ?? "") || description !== (element?.description ?? "") || photos.length !== (element?.references.length ?? 0) || photos.some((p, i) => p.ref !== element?.references[i]);
   useEffect(() => {
-    dirty.current = changed;
+    dirtyRef.current = changed;
     return () => {
-      dirty.current = false;
+      dirtyRef.current = false;
     };
-  }, [changed, dirty]);
+  }, [changed, dirtyRef]);
 
   const submit = () => {
     if (save.isPending) return;

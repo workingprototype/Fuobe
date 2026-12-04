@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 /**
  * One run at a time: a call while the last one is still pending gets that same promise back (a double click, or Enter
@@ -24,6 +24,6 @@ export function useSingleFlight<A extends unknown[], R>(fn: (...args: A) => R | 
   useEffect(() => {
     latest.current = fn;
   });
-  const [run] = useState(() => singleFlight((...args: A) => latest.current(...args)));
-  return run;
+  const flight = useRef<((...args: A) => Promise<R>) | null>(null);
+  return useCallback((...args: A) => (flight.current ??= singleFlight((...a: A) => latest.current(...a)))(...args), []);
 }

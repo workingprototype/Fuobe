@@ -212,7 +212,7 @@ export function useDeleteProduct() {
       // Out of every cached list first, so it doesn't show again while the delete is answered.
       const gone = (p: Product) => !ids.includes(p.id);
       qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (old) => old?.filter(gone));
-      qc.setQueriesData<BrandView | unknown>({ queryKey: ["brands"] }, (old) => (old && typeof old === "object" && "products" in old ? { ...(old as BrandView), products: (old as BrandView).products.filter(gone) } : old));
+      qc.setQueriesData({ queryKey: ["brands"] }, (old: unknown) => (old && typeof old === "object" && "products" in old ? { ...(old as BrandView), products: (old as BrandView).products.filter(gone) } : old));
       const failed = (e?: unknown) => {
         void qc.invalidateQueries({ queryKey: ["products"] });
         void qc.invalidateQueries({ queryKey: ["brands"] });
