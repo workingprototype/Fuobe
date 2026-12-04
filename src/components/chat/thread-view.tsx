@@ -64,8 +64,9 @@ export function ThreadView({ id }: { id: string }) {
   const busy = state.phase === "waiting" || state.phase === "writing";
   // The last reply when one started being written: a different last reply after it is the new one, said once.
   const lastReplyId = t?.messages.findLast((m) => m.role === "assistant")?.id ?? null;
-  const [replyFrom, setReplyFrom] = useState<{ busy: boolean; before?: string | null }>({ busy });
-  if (replyFrom.busy !== busy) setReplyFrom(busy ? { busy, before: lastReplyId } : { busy, before: replyFrom.before });
+  const [replyFrom, setReplyFrom] = useState<{ id: string; busy: boolean; before?: string | null }>({ id, busy });
+  if (replyFrom.id !== id) setReplyFrom({ id, busy });
+  else if (replyFrom.busy !== busy) setReplyFrom(busy ? { id, busy, before: lastReplyId } : { id, busy, before: replyFrom.before });
 
   // A new chat arrives with the person's first message: ask for its reply once.
   const asked = useRef(false);
