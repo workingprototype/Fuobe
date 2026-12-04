@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { boardKey, parseBoardKey, type Board } from "@/components/canvas/visitor-boards";
 
@@ -21,7 +22,7 @@ describe("visitor board delete keys", () => {
 
 describe("deleting a board", () => {
   it("asks first for a board saved to the account (it goes for good), and gives a browser draft Undo only", () => {
-    const src = require("node:fs").readFileSync("src/components/canvas/visitor-boards.tsx", "utf8") as string;
+    const src = fs.readFileSync("src/components/canvas/visitor-boards.tsx", "utf8");
     expect(src).toContain('onDelete={() => (b.where === "account" ? setDeleting(b) : del.remove([boardKey(b)]))}');
     expect(src).toContain("<AlertDialogDescription>The board is removed for good.</AlertDialogDescription>");
   });
