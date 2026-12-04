@@ -1,6 +1,7 @@
 "use client";
 
 import { Play, Search, Zap } from "lucide-react";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useEdgeFade } from "@/components/studio/use-edge-fade";
 import { useIsOwner } from "@/lib/api";
@@ -75,9 +76,9 @@ export function TemplateGallery({ category, onCategory, media, onMedia, selected
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search templates" aria-label="Search templates" className="h-8 w-44 rounded-full border bg-background pr-3 pl-8 text-[13px] outline-none focus:border-primary" />
           </label>
-          <div role="radiogroup" aria-label="Media" className="inline-flex rounded-full bg-muted p-0.5">
+          <div role="radiogroup" aria-label="Media" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
             {(["all", "image", "video"] as const).map((m) => (
-              <button key={m} role="radio" aria-checked={media === m} onClick={() => onMedia(m)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", media === m && "bg-background text-foreground shadow-soft")}>
+              <button key={m} type="button" role="radio" aria-checked={media === m} tabIndex={radioTab(media === m)} onClick={() => onMedia(m)} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", media === m && "bg-background text-foreground shadow-soft")}>
                 {m === "all" ? "All" : m === "image" ? "Images" : "Videos"}
               </button>
             ))}

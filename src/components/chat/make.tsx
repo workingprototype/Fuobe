@@ -1,6 +1,7 @@
 "use client";
 
 import { Clapperboard, ImageIcon, Music4 } from "lucide-react";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -68,7 +69,7 @@ export function MakeBox({ owner, guest }: { owner: boolean; guest: boolean }) {
           owner ? (
             <span className="px-1 text-[12.5px] text-muted-foreground">Shows you the plan, then runs it</span>
           ) : (
-            <span className="flex items-center gap-1" role="radiogroup" aria-label="Studio">
+            <span className="flex items-center gap-1" role="radiogroup" aria-label="Studio" onKeyDown={radioKeys}>
               {STUDIOS.map((s) => {
                 const Icon = s.icon;
                 const on = s.id === studio;
@@ -78,6 +79,7 @@ export function MakeBox({ owner, guest }: { owner: boolean; guest: boolean }) {
                     type="button"
                     role="radio"
                     aria-checked={on}
+                    tabIndex={radioTab(on)}
                     onClick={() => setStudio(s.id)}
                     className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium", on ? "bg-brand-faint text-brand-text" : "text-muted-foreground hover:bg-accent")}
                   >
