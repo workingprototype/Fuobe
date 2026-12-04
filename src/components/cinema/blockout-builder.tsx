@@ -40,6 +40,7 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import type { BlockoutEngine, PaneRect, ViewMode } from "./blockout-engine";
 import { ClipPicker, ReferenceClipVideo, ScoreHelp, type ReferenceClip } from "./blockout-staging";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 /**
  * Blockout to film, the builder (package blockout-film): place grey boxes, walls, a doorway, stairs, a door, a mannequin
@@ -79,6 +80,11 @@ const ASPECTS = ["16:9", "21:9", "4:3", "1:1", "9:16"];
 const fmt = (t: number) => `${t.toFixed(1)} s`;
 /** Where the timeline leaves keys alone: fields take every key, buttons take Space, the slider takes Home and End. */
 const TYPING = "input, textarea, select, [contenteditable]";
+/** A segmented choice: the arrow keys and Home / End pick in it, and don't also move the timeline. */
+const groupKeys = (e: KeyboardEvent<HTMLElement>) => {
+  radioKeys(e);
+  if (e.defaultPrevented) e.stopPropagation();
+};
 const PRESSABLE = "button, a, summary, [role=radio], [role=tab], [role=menuitem], [role=checkbox], [role=switch]";
 const near = (a: number, b: number) => Math.abs(a - b) < 0.05;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -459,7 +465,7 @@ export default function BlockoutBuilder({ initial, onClose, onDone, onChange }: 
                 <Redo2 className="size-4" />
               </button>
             </div>
-            <div className="inline-flex h-8 shrink-0 rounded-full bg-white/10 p-0.5" role="radiogroup" aria-label="View">
+            <div className="inline-flex h-8 shrink-0 rounded-full bg-white/10 p-0.5" role="radiogroup" onKeyDown={groupKeys} aria-label="View">
               {(
                 [
                   ["edit", "Build", Move3d],
@@ -472,6 +478,7 @@ export default function BlockoutBuilder({ initial, onClose, onDone, onChange }: 
                   type="button"
                   role="radio"
                   aria-checked={mode === id}
+                  tabIndex={radioTab(mode === id)}
                   onClick={() => setMode(id)}
                   className={cn("inline-flex items-center gap-1 rounded-full px-2 text-[12.5px] font-medium sm:px-2.5", mode === id ? "bg-white text-black" : "text-white/80 hover:text-white")}
                 >
@@ -722,14 +729,14 @@ export default function BlockoutBuilder({ initial, onClose, onDone, onChange }: 
                 ) : (
                   <>
                     <Input value={prim.name} onChange={(e) => updatePrim(prim.id, (p) => ({ ...p, name: e.target.value.slice(0, 60) }), typed)} aria-label="Name" className="h-8 text-[13px]" />
-                    <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Gizmo">
+                    <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={groupKeys} aria-label="Gizmo">
                       {(
                         [
                           ["translate", "Move", Move3d],
                           ["rotate", "Turn", RotateCw],
                         ] as const
                       ).map(([id, label, Icon]) => (
-                        <button key={id} type="button" role="radio" aria-checked={gizmo === id} onClick={() => setGizmo(id)} className={cn("inline-flex items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium", gizmo === id ? "bg-background shadow-soft" : "text-muted-foreground")}>
+                        <button key={id} type="button" role="radio" aria-checked={gizmo === id} tabIndex={radioTab(gizmo === id)} onClick={() => setGizmo(id)} className={cn("inline-flex items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium", gizmo === id ? "bg-background shadow-soft" : "text-muted-foreground")}>
                           <Icon className="size-3.5" /> {label}
                         </button>
                       ))}

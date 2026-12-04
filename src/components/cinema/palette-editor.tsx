@@ -10,6 +10,8 @@ import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { HARMONIES, harmonyPalette, hexToRgb, hslToHex, kmeans, rgbToHex, rgbToHsl, type Harmony, type RGB } from "./color-math";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 
 interface Point {
   /** 0–1 across the image. */
@@ -308,13 +310,14 @@ function ColorWheel({ onColors }: { onColors: (hex: string[]) => void }) {
             <Shuffle /> Random
           </Button>
         </div>
-        <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Harmony">
+        <div className="flex flex-wrap gap-1" role="radiogroup" onKeyDown={radioKeys} aria-label="Harmony">
           {HARMONIES.map((h) => (
             <button
               key={h.id}
               type="button"
               role="radio"
               aria-checked={harmony === h.id}
+              tabIndex={radioTab(harmony === h.id)}
               onClick={() => {
                 setHarmony(h.id);
                 update(base, h.id);
@@ -406,7 +409,7 @@ function EditorBody({ onClose, onSave }: { onClose: () => void; onSave: (p: { na
                 setHex(next);
                 setDrag(null);
               }}
-              className="group/sw relative"
+              className={cn(REVEAL_GROUP, "group/sw relative")}
             >
               <label className="block size-9 cursor-pointer rounded-lg border shadow-soft" style={{ background: h }} title={h}>
                 <input
@@ -419,8 +422,9 @@ function EditorBody({ onClose, onSave }: { onClose: () => void; onSave: (p: { na
               </label>
               <button
                 type="button"
+                data-touch
                 onClick={() => setHex(hex.filter((_, j) => j !== i))}
-                className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full bg-foreground text-background opacity-100 sm:opacity-0 sm:group-hover/sw:opacity-100"
+                className={cn("absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full bg-foreground text-background", HOVER_REVEAL)}
                 aria-label={`Remove colour ${i + 1}`}
               >
                 <X className="size-2.5" />

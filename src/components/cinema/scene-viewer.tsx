@@ -29,6 +29,7 @@ import { FilmButton, OPEN_SECONDS, PathKeys, PathOptions } from "./scene-path";
 import { WORLDCAST_SECONDS } from "@/lib/catalog/worldcast-plan";
 import type { PropHandle, SceneEngine, SceneInfo } from "./scene-engine";
 import { AddPropDialog, MakingWatch, PropsPanel, propName } from "./scene-props";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 /**
  * The full-screen 3D scene viewer (the parity studio's "3D Scene", parity-delta-4.md §4.4): fly with W A S D Q E
@@ -602,13 +603,14 @@ export default function SceneViewer({ take, projectId, engine, onEngine, setting
         </label>
       </Section>
       <Section title="Frame" value={aspect}>
-        <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Frame ratio">
+        <div className="grid grid-cols-4 gap-1" role="radiogroup" onKeyDown={radioKeys} aria-label="Frame ratio">
           {IMAGE_ASPECTS.map((a) => (
             <button
               key={a}
               type="button"
               role="radio"
               aria-checked={aspect === a}
+              tabIndex={radioTab(aspect === a)}
               onClick={() => setAspect(a)}
               className={cn("h-8 rounded-lg font-mono text-[11.5px]", aspect === a ? "bg-primary text-primary-foreground" : "bg-secondary hover:bg-accent")}
             >
@@ -618,13 +620,14 @@ export default function SceneViewer({ take, projectId, engine, onEngine, setting
         </div>
       </Section>
       <Section title="Speed">
-        <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Flying speed">
+        <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label="Flying speed">
           {SPEEDS.map((s) => (
             <button
               key={s.label}
               type="button"
               role="radio"
               aria-checked={speed === s.value}
+              tabIndex={radioTab(speed === s.value)}
               onClick={() => setSpeed(s.value)}
               className={cn("rounded-full px-3 text-[12.5px] font-medium", speed === s.value ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
             >

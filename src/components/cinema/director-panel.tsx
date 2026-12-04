@@ -38,6 +38,8 @@ import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { MoveChips, MoveList, prefetchMoves } from "./camera-moves";
 import { PaletteEditor } from "./palette-editor";
 import { ClipAvatar, ElementThumb } from "@/components/element-thumb";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 
 type Patch = (p: Partial<DirectorSettings>) => void;
 
@@ -73,15 +75,18 @@ function PanelHeader({ title, subtitle }: { title: string; subtitle: string }) {
 /** Option cards in a grid: name and what it does; Auto first. */
 function OptionGrid({ options, value, onChange, cols = 2 }: { options: DirectorOption[]; value: string | null | undefined; onChange: (slug: string | null) => void; cols?: 2 | 3 }) {
   return (
-    <div className={cn("grid gap-1.5", cols === 3 ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2")} role="radiogroup">
-      {options.map((o) => {
+    <div className={cn("grid gap-1.5", cols === 3 ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2")} role="radiogroup" onKeyDown={radioKeys}>
+      {options.map((o, i) => {
         const sel = (value ?? null) === o.slug;
+        // With none picked, the first is the Tab stop.
+        const tab = sel || (i === 0 && !options.some((x) => (value ?? null) === x.slug));
         return (
           <button
             key={o.name}
             type="button"
             role="radio"
             aria-checked={sel}
+            tabIndex={radioTab(tab)}
             onClick={() => onChange(o.slug)}
             className={cn(
               "flex flex-col items-start gap-0.5 rounded-lg border px-2.5 py-2 text-left transition-colors",
@@ -121,13 +126,14 @@ function Carousel({ kind, title, subtitle, options, value, onChange, disabled }:
         </button>
       </div>
       <p className="mt-1.5 min-h-[2.4em] text-[12.5px] leading-snug">{disabled ?? cur.description}</p>
-      <div className="mt-1.5 flex flex-wrap gap-1" role="radiogroup" aria-label={`Select ${kind}`}>
+      <div className="mt-1.5 flex flex-wrap gap-1" role="radiogroup" onKeyDown={radioKeys} aria-label={`Select ${kind}`}>
         {options.map((o) => (
           <button
             key={o.name}
             type="button"
             role="radio"
             aria-checked={o === cur}
+            tabIndex={radioTab(o === cur)}
             disabled={!!disabled}
             onClick={() => onChange(o.slug)}
             className={cn("h-6 rounded-full px-2 text-[12px] font-medium transition-colors", o === cur ? "bg-primary text-primary-foreground" : "bg-secondary hover:bg-accent")}
@@ -323,7 +329,7 @@ export function PaletteChip({
                 <span className="block text-[11.5px] text-muted-foreground">No palette: the prompt drives the grade</span>
               </button>
               {mine.map((p) => (
-                <div key={`mine-${p.name}`} className={cn("group/pal relative rounded-lg border px-2.5 py-2 transition-colors", isSel("custom", p.name) ? "border-primary bg-brand-faint" : "hover:bg-accent")}>
+                <div key={`mine-${p.name}`} className={cn(REVEAL_GROUP, "group/pal relative rounded-lg border px-2.5 py-2 transition-colors", isSel("custom", p.name) ? "border-primary bg-brand-faint" : "hover:bg-accent")}>
                   <button type="button" className="block w-full text-left" onClick={() => onChange({ palette: { kind: "custom", name: p.name, hex: p.hex } })}>
                     <span className="flex items-center gap-1 text-[13px] font-medium">
                       {p.name} <span className="rounded-full bg-secondary px-1.5 text-[10px] text-muted-foreground">yours</span>
@@ -333,7 +339,8 @@ export function PaletteChip({
                   <button
                     type="button"
                     onClick={() => onSave(saved.filter((x) => x !== p))}
-                    className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-destructive sm:opacity-0 sm:group-hover/pal:opacity-100"
+                    data-touch
+                    className={cn("absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-destructive", HOVER_REVEAL)}
                     aria-label={`Delete ${p.name}`}
                   >
                     <Trash2 className="size-3.5" />
@@ -525,15 +532,17 @@ export function LightingChip({ settings, onChange }: { settings: DirectorSetting
         </TabRow>
         <div className="max-h-[min(56vh,440px)] overflow-y-auto pr-0.5">
           {tab === "presets" ? (
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" role="radiogroup">
-              {[...LIGHTING_PRESETS].sort((a, b) => Number(!!a.slug) - Number(!!b.slug)).map((p) => {
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" role="radiogroup" onKeyDown={radioKeys}>
+              {[...LIGHTING_PRESETS].sort((a, b) => Number(!!a.slug) - Number(!!b.slug)).map((p, i) => {
                 const sel = p.slug ? lighting?.kind === "preset" && lighting.slug === p.slug : !lighting;
+                // A custom rig picks none of these: the first is the Tab stop then.
                 return (
                   <button
                     key={p.name}
                     type="button"
                     role="radio"
                     aria-checked={sel}
+                    tabIndex={radioTab(sel || (i === 0 && lighting?.kind === "custom"))}
                     onClick={() => onChange({ lighting: p.slug ? { kind: "preset", slug: p.slug } : null })}
                     className={cn("flex items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors", sel ? "border-primary bg-brand-faint" : "hover:bg-accent")}
                   >
@@ -630,13 +639,14 @@ export function EmotionChip({ settings, onChange, characters }: { settings: Dire
                     })}
                   </div>
                   {cur && step && (
-                    <div className="flex gap-1 pl-0.5" role="radiogroup" aria-label={`${c.handle} intensity`}>
+                    <div className="flex gap-1 pl-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label={`${c.handle} intensity`}>
                       {step.family.steps.map((s, i) => (
                         <button
                           key={s.name}
                           type="button"
                           role="radio"
                           aria-checked={cur.step === i}
+                          tabIndex={radioTab(cur.step === i)}
                           onClick={() => set(c.handle, { family: cur.family, step: i })}
                           className={cn("h-6 flex-1 rounded-md text-[11.5px] font-medium", cur.step === i ? "text-white" : "bg-secondary hover:bg-accent")}
                           style={cur.step === i ? { background: step.family.colors[i] } : undefined}

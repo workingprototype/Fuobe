@@ -10,6 +10,7 @@ import { WORLDCAST_SECONDS } from "@/lib/catalog/worldcast-plan";
 import { WORLDCAST_RUN } from "@/lib/worldcast";
 import type { Engine } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 /**
  * Fly path in Cinema's 3D scene (build plan N7-5), the controls: the keys as chips with "+ Keyframe" and Preview (a strip
@@ -147,13 +148,14 @@ export function PathOptions({ engine, preset, onPreset, duration, onDuration, re
             About {OPEN_SECONDS} s <span className="text-muted-foreground">· {PATH_FRAMES} frames at {PATH_FPS} fps on your GPU</span>
           </p>
         ) : (
-          <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Length">
+          <div className="flex flex-wrap gap-1" role="radiogroup" onKeyDown={radioKeys} aria-label="Length">
             {PATH_DURATIONS.map((s) => (
               <button
                 key={s}
                 type="button"
                 role="radio"
                 aria-checked={duration === s}
+                tabIndex={radioTab(duration === s)}
                 disabled={disabled}
                 onClick={() => onDuration(s)}
                 className={cn("h-8 min-w-11 rounded-full px-2.5 font-mono text-[12px]", duration === s ? "bg-primary text-primary-foreground" : "bg-secondary hover:bg-accent")}
@@ -167,13 +169,14 @@ export function PathOptions({ engine, preset, onPreset, duration, onDuration, re
       {resolutions.length > 1 && (
         <div className="space-y-1.5">
           <p className="text-[12px] text-muted-foreground">Quality</p>
-          <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Quality">
+          <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label="Quality">
             {resolutions.map((r) => (
               <button
                 key={r}
                 type="button"
                 role="radio"
                 aria-checked={resolution === r}
+                tabIndex={radioTab(resolution === r)}
                 disabled={disabled}
                 onClick={() => onResolution(r)}
                 className={cn("rounded-full px-3 text-[12.5px] font-medium", resolution === r ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}

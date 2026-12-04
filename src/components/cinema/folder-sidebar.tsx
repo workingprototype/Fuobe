@@ -20,6 +20,7 @@ import { EMOTION_FAMILIES, type CinemaFolder } from "@/lib/catalog/cinema";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useFolderActions } from "./hooks";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 /** Which feed the workspace shows. */
 export type CinemaView = { kind: "home" } | { kind: "studio" } | { kind: "elements" } | { kind: "favorites" } | { kind: "folder"; id: string };
@@ -221,7 +222,7 @@ function FolderRow({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="hidden size-6 shrink-0 place-items-center rounded-md text-muted-foreground group-focus-within/row:grid group-hover/row:grid hover:bg-accent hover:text-foreground data-[state=open]:grid max-lg:grid"
+              className="hidden size-6 shrink-0 place-items-center rounded-md text-muted-foreground group-focus-within/row:grid group-hover/row:grid hover:bg-accent hover:text-foreground data-[state=open]:grid max-lg:grid pointer-coarse:grid"
               aria-label={`${node.name} actions`}
             >
               <MoreHorizontal className="size-3.5" />
@@ -247,12 +248,32 @@ function FolderRow({
                 </DropdownMenuItem>
               </>
             )}
-            <div className="flex flex-wrap gap-1 px-2 py-1.5" role="radiogroup" aria-label="Folder colour">
-              <button type="button" onClick={() => void actions.update(node.id, { color: null })} className={cn("size-5 rounded-full border", !node.color && "ring-2 ring-primary ring-offset-1 ring-offset-popover")} aria-label="No colour" />
+            <div
+              className="flex flex-wrap gap-1 px-2 py-1.5"
+              role="radiogroup"
+              aria-label="Folder colour"
+              onKeyDown={(e) => {
+                // The arrow keys pick a colour here, not the next menu item.
+                radioKeys(e);
+                if (e.defaultPrevented) e.stopPropagation();
+              }}
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!node.color}
+                tabIndex={radioTab(!node.color)}
+                onClick={() => void actions.update(node.id, { color: null })}
+                className={cn("size-5 rounded-full border", !node.color && "ring-2 ring-primary ring-offset-1 ring-offset-popover")}
+                aria-label="No colour"
+              />
               {FOLDER_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
+                  role="radio"
+                  aria-checked={node.color === c}
+                  tabIndex={radioTab(node.color === c)}
                   onClick={() => void actions.update(node.id, { color: c })}
                   className={cn("size-5 rounded-full", node.color === c && "ring-2 ring-primary ring-offset-1 ring-offset-popover")}
                   style={{ background: c }}

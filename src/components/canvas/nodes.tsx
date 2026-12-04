@@ -143,12 +143,19 @@ import { PATH_PRESETS } from "@/lib/camera-path";
 import { exactDefaults } from "@/lib/exact-orbit";
 import { EXAMPLE_FEATURE, NodeIcon, PORT_COLOR, useEditorActions, useEditorGlobals, useEditorSelector, useNodeResults, useNodeView, type EditorSnapshot, type NodeResults } from "./canvas-context";
 import { ElementThumb } from "@/components/element-thumb";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 /** A node on the board: a graph node, or a group, comment pin or drawing (./board.tsx). */
 export type FlowNode = Node<CanvasNodeData, CanvasNodeType | BoardType>;
 
 /** Interactive controls inside a node must not drag the node or zoom the board. */
 const NO_DRAG = "nodrag nopan nowheel";
+
+/** A segmented choice inside a node: the arrow keys pick, and don't also nudge the selected node. */
+function nodeRadioKeys(e: React.KeyboardEvent<HTMLElement>) {
+  radioKeys(e);
+  if (e.defaultPrevented) e.stopPropagation();
+}
 const chip = cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-secondary px-2.5 text-[12px] font-medium text-secondary-foreground transition-colors hover:bg-accent", NO_DRAG);
 
 function asNode(id: string, type: CanvasNodeType, data: CanvasNodeData): CanvasNode {
@@ -951,9 +958,9 @@ const GeneratorNode = memo(function GeneratorNode({ id, type: flowType, data, se
       {ports.length > 0 && <div className="border-b py-1">{ports.map((p) => <InPort key={p.id} port={p} count={v.counts[p.id] ?? 0} />)}</div>}
       <div className="space-y-2 p-3">
         {variants && (
-          <div className={cn("inline-grid h-7 grid-cols-2 rounded-full bg-muted p-0.5 text-[12px] font-medium", NO_DRAG)} role="radiogroup" aria-label={`${variants[0]} or ${variants[1]}`}>
+          <div className={cn("inline-grid h-7 grid-cols-2 rounded-full bg-muted p-0.5 text-[12px] font-medium", NO_DRAG)} role="radiogroup" onKeyDown={nodeRadioKeys} aria-label={`${variants[0]} or ${variants[1]}`}>
             {variants.map((k) => (
-              <button key={k} role="radio" aria-checked={(data.mediaKind ?? variants[0]) === k} disabled={g.readOnly} onClick={() => setVariant(k)} className={cn("rounded-full px-2.5 capitalize", (data.mediaKind ?? variants[0]) === k ? "bg-background shadow-soft" : "text-muted-foreground")}>
+              <button key={k} role="radio" aria-checked={(data.mediaKind ?? variants[0]) === k} tabIndex={radioTab((data.mediaKind ?? variants[0]) === k)} disabled={g.readOnly} onClick={() => setVariant(k)} className={cn("rounded-full px-2.5 capitalize", (data.mediaKind ?? variants[0]) === k ? "bg-background shadow-soft" : "text-muted-foreground")}>
                 {k}
               </button>
             ))}
@@ -1262,9 +1269,9 @@ function ConcatPanel({ id, data, engine }: { id: string; data: CanvasNodeData; e
       <div className={cn("flex flex-wrap items-center gap-1.5", g.readOnly && "pointer-events-none")}>
         <OptionSelect label="Aspect ratio" value={ratio} options={[...CONCAT_RATIOS]} onChange={(v) => actions.update(id, { params: { ...data.params, aspectRatio: v } })} />
         {(g.mode === "both" || !engine) && (
-          <div className={cn("inline-flex h-7 rounded-full bg-muted p-0.5 text-[12px] font-medium", NO_DRAG)} role="radiogroup" aria-label="Engine">
+          <div className={cn("inline-flex h-7 rounded-full bg-muted p-0.5 text-[12px] font-medium", NO_DRAG)} role="radiogroup" onKeyDown={nodeRadioKeys} aria-label="Engine">
             {(g.mode === "both" ? (["cloud", "open"] as const) : [g.mode]).map((e) => (
-              <button key={e} role="radio" aria-checked={engine === e} onClick={() => actions.update(id, { modelId: CONCAT_MODELS[e] })} className={cn("rounded-full px-2.5", engine === e ? "bg-background shadow-soft" : "text-muted-foreground")}>
+              <button key={e} role="radio" aria-checked={engine === e} tabIndex={radioTab(engine === e)} onClick={() => actions.update(id, { modelId: CONCAT_MODELS[e] })} className={cn("rounded-full px-2.5", engine === e ? "bg-background shadow-soft" : "text-muted-foreground")}>
                 {e === "cloud" ? "Cloud" : "Open source"}
               </button>
             ))}

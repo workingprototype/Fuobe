@@ -8,6 +8,8 @@ import { ELEMENT_ICONS } from "@/components/studio/prompt-input";
 import { useElements } from "@/lib/api";
 import { ELEMENT_KINDS, type StudioElement } from "@/lib/catalog/elements";
 import { ElementThumb } from "@/components/element-thumb";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
+import { cn } from "@/lib/utils";
 
 /** "My Elements": the characters, locations and props every shot can @mention. */
 export function ElementsPanel({ onMention, onCast, onLocation }: { onMention: (el: StudioElement) => void; onCast: () => void; onLocation: () => void }) {
@@ -53,7 +55,7 @@ export function ElementsPanel({ onMention, onCast, onLocation }: { onMention: (e
                 .map((el) => {
                   const Icon = ELEMENT_ICONS[el.kind];
                   return (
-                    <div key={el.id} className="group/el relative overflow-hidden rounded-xl border bg-card">
+                    <div key={el.id} className={cn(REVEAL_GROUP, "group/el relative overflow-hidden rounded-xl border bg-card")}>
                       <button type="button" onClick={() => onMention(el)} className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Add @${el.handle} to the prompt`}>
                         <div className="aspect-[4/3] bg-muted">
                           {el.references[0] ? (
@@ -69,7 +71,7 @@ export function ElementsPanel({ onMention, onCast, onLocation }: { onMention: (e
                       </button>
                       <Link
                         href={`/elements/${el.id}`}
-                        className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-black/45 text-white opacity-100 backdrop-blur sm:opacity-0 sm:group-hover/el:opacity-100 focus-visible:opacity-100"
+                        className={cn("absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-black/45 text-white backdrop-blur", HOVER_REVEAL)}
                         aria-label={`Open ${el.name}`}
                       >
                         <ExternalLink className="size-3.5" />

@@ -62,6 +62,7 @@ import { firstFrame, mediaDuration } from "./media";
 import { formatUsd } from "./money";
 import { placeholdersOn } from "@/lib/demo-mode";
 import { plainTagline } from "@/lib/plain-tagline";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 const chip = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors";
 const chipIdle = "bg-secondary text-secondary-foreground hover:bg-accent";
@@ -69,13 +70,14 @@ const chipOn = "bg-brand-faint text-brand-text hover:bg-brand-faint-hover";
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; icon?: typeof Video }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div className="inline-flex h-8 shrink-0 rounded-full bg-muted p-0.5" role="radiogroup" aria-label={label}>
+    <div className="inline-flex h-8 shrink-0 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label={label}>
       {options.map((o) => (
         <button
           key={o.id}
           type="button"
           role="radio"
           aria-checked={value === o.id}
+          tabIndex={radioTab(value === o.id)}
           onClick={() => onChange(o.id)}
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium transition-colors",
@@ -740,7 +742,7 @@ export function PromptBar(props: PromptBarProps) {
             <span className="block truncate font-medium text-foreground">{draft.source.label}</span>
             Selected take
           </span>
-          <div className="scrollbar-none flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-0.5" role="radiogroup" aria-label="What to do with the take">
+          <div className="scrollbar-none flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label="What to do with the take">
             {ACTIONS.map((a) => (
               <Tooltip key={a.id}>
                 <TooltipTrigger asChild>
@@ -748,6 +750,7 @@ export function PromptBar(props: PromptBarProps) {
                     type="button"
                     role="radio"
                     aria-checked={draft.action === a.id}
+                    tabIndex={radioTab(draft.action === a.id)}
                     onClick={() => setDraft({ action: a.id })}
                     className={cn(
                       "inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium",

@@ -70,6 +70,7 @@ import { copyWithToast } from "@/lib/clipboard";
 import { toastError } from "@/lib/refusals";
 import { MoveToItems } from "./folder-sidebar";
 import { foreign, useItemActions, type CinemaGeneration } from "./hooks";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 type Layout = "square" | "masonry" | "list";
 type TypeFilter = "all" | "image" | "video" | "audio";
@@ -783,7 +784,7 @@ export function CinemaFeed({
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="hidden h-8 rounded-full bg-muted p-0.5 sm:inline-flex" role="radiogroup" aria-label="Layout">
+        <div className="hidden h-8 rounded-full bg-muted p-0.5 sm:inline-flex" role="radiogroup" onKeyDown={radioKeys} aria-label="Layout">
           {layouts.map(([id, Icon, label]) => (
             <Tooltip key={id}>
               <TooltipTrigger asChild>
@@ -791,6 +792,7 @@ export function CinemaFeed({
                   type="button"
                   role="radio"
                   aria-checked={prefs.layout === id}
+                  tabIndex={radioTab(prefs.layout === id)}
                   aria-label={label}
                   onClick={() => setPrefs({ layout: id })}
                   className={cn("grid w-8 place-items-center rounded-full", prefs.layout === id ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}

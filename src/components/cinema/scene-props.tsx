@@ -18,6 +18,7 @@ import { toastError } from "@/lib/refusals";
 import { MAX_PROPS, propCandidate, propMakerBlocker, wrapDeg, type PropCandidate, type SceneProp } from "@/lib/scene-props";
 import { cn } from "@/lib/utils";
 import type { PropHandle } from "./scene-engine";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 
 /**
  * Props in Cinema's 3D scene (idol-9): "Add a prop" (a splat from the Library, Idol 3D and TripoSplat on either engine,
@@ -152,13 +153,14 @@ function MakeFromPicture({ onMaking }: { onMaking: (generationId: string) => voi
             <div className="min-w-0 flex-1 space-y-2 text-[13px]">
               <p>One object, whole, on a plain background works best. Idol 3D makes it on your GPU (open source), and it lands in the scene when it&apos;s ready.</p>
               {visitor && <OwnSetupChip setup={PROP_SETUP} />}
-              <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Idol 3D quality">
+              <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label="Idol 3D quality">
                 {IDOL_QUALITIES.map((q) => (
                   <button
                     key={q.id}
                     type="button"
                     role="radio"
                     aria-checked={quality === q.id}
+                    tabIndex={radioTab(quality === q.id)}
                     title={q.hint}
                     onClick={() => setQuality(q.id)}
                     className={cn("rounded-full px-3 text-[12.5px] font-medium", quality === q.id ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
@@ -289,13 +291,14 @@ export function PropsPanel({
       )}
       {current && !loading[current.id] && (
         <div className="space-y-3 rounded-lg bg-muted/50 p-2.5">
-          <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Handle">
+          <div className="grid grid-cols-3 gap-1" role="radiogroup" onKeyDown={radioKeys} aria-label="Handle">
             {HANDLES.map((h) => (
               <button
                 key={h.id}
                 type="button"
                 role="radio"
                 aria-checked={handle === h.id}
+                tabIndex={radioTab(handle === h.id)}
                 onClick={() => onHandle(h.id)}
                 className={cn("flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium", handle === h.id ? "bg-primary text-primary-foreground" : "bg-background hover:bg-accent")}
               >
