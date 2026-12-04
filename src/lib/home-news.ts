@@ -44,3 +44,15 @@ export function shortDate(iso: string): string {
   const [, month, day] = iso.split("-").map(Number);
   return `${day} ${MONTHS[month - 1]}`;
 }
+
+/**
+ * How the strip lays out where it's a grid, so every row it shows is full and it stays short: two a row from sm (two rows
+ * at most), three or four from lg (whichever shows more, four on a tie), and how many items fit those full rows. A phone
+ * scrolls all of them.
+ */
+export function newsColumns(n: number): { sm: { cols: number; show: number }; lg: { cols: number; show: number } } {
+  const full = (cols: number) => ({ cols, show: Math.floor(n / cols) * cols });
+  const sm = { cols: Math.min(2, n), show: Math.min(full(Math.min(2, n)).show, 4) };
+  const lg = n < 3 ? full(n) : [full(4), full(3)].reduce((a, b) => (b.show > a.show ? b : a));
+  return { sm, lg };
+}

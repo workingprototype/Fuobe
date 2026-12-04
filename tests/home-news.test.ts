@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { getPreset } from "@/lib/catalog";
 import { MODEL_ADDED, PRESET_ADDED } from "@/lib/catalog-added.generated";
-import { NEWS_DAYS, NEWS_MAX, NEWS_MIN, newThisWeek, shortDate, type NewsItem } from "@/lib/home-news";
+import { NEWS_DAYS, NEWS_MAX, NEWS_MIN, newsColumns, newThisWeek, shortDate, type NewsItem } from "@/lib/home-news";
 import { dayIso, isoDay } from "@/lib/home-rotation";
 import { addedOn, NAV_ENTRIES } from "@/lib/nav-model";
 import { featuredBand } from "@/lib/preset-featured";
@@ -33,6 +33,21 @@ describe("New this week", () => {
     expect(newThisWeek(many, DAY)).toHaveLength(NEWS_MAX);
     expect(newThisWeek(many.slice(0, NEWS_MIN), DAY)).toHaveLength(NEWS_MIN);
     expect(newThisWeek([item(1, "not a date"), item(2, "2026-12-01"), item(3, "2026-12-01")], DAY)).toEqual([]);
+  });
+
+  it("lays out only full rows where it's a grid: two a row (two rows at most) from sm, three or four from lg", () => {
+    expect(newsColumns(3)).toEqual({ sm: { cols: 2, show: 2 }, lg: { cols: 3, show: 3 } });
+    expect(newsColumns(4)).toEqual({ sm: { cols: 2, show: 4 }, lg: { cols: 4, show: 4 } });
+    expect(newsColumns(5)).toEqual({ sm: { cols: 2, show: 4 }, lg: { cols: 4, show: 4 } });
+    expect(newsColumns(6)).toEqual({ sm: { cols: 2, show: 4 }, lg: { cols: 3, show: 6 } });
+    expect(newsColumns(7)).toEqual({ sm: { cols: 2, show: 4 }, lg: { cols: 3, show: 6 } });
+    expect(newsColumns(8)).toEqual({ sm: { cols: 2, show: 4 }, lg: { cols: 4, show: 8 } });
+    for (let n = NEWS_MIN; n <= NEWS_MAX; n++) {
+      const { sm, lg } = newsColumns(n);
+      expect(sm.show % sm.cols).toBe(0);
+      expect(lg.show % lg.cols).toBe(0);
+      expect(lg.show).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it("writes its day short", () => {
