@@ -71,14 +71,16 @@ export function clearComposerDraft(scope: string): void {
 /**
  * What a key press in a chat's message box does while one can change the last message:
  * - Esc while changing it: stop changing it (the box gets back what it held before);
+ * - Esc while a reply is being written (and nothing is being changed): stop the reply;
  * - Up in an empty box (no modifier keys): change the last message.
  */
 export function editKey(
   e: { key: string; shiftKey?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; isComposing?: boolean },
-  s: { editing: boolean; empty: boolean; canEditLast: boolean },
-): "cancel" | "edit-last" | null {
+  s: { editing: boolean; empty: boolean; canEditLast: boolean; busy?: boolean },
+): "cancel" | "stop" | "edit-last" | null {
   if (e.isComposing) return null;
   if (e.key === "Escape" && s.editing) return "cancel";
+  if (e.key === "Escape" && s.busy && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) return "stop";
   if (e.key === "ArrowUp" && s.empty && !s.editing && s.canEditLast && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) return "edit-last";
   return null;
 }

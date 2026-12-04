@@ -199,7 +199,7 @@ export const ChatComposer = forwardRef<
         )}
         <div className="min-w-0 flex-1">{footer}</div>
         {busy && onStop ? (
-          <Button size="icon" variant="secondary" className="size-10 shrink-0 rounded-full" onClick={onStop} aria-label="Stop the reply">
+          <Button size="icon" variant="secondary" className="size-10 shrink-0 rounded-full" onClick={onStop} aria-label="Stop the reply" title="Stop the reply (Esc)">
             <Square className="size-3.5 fill-current" />
           </Button>
         ) : (

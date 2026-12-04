@@ -106,6 +106,14 @@ describe("editKey", () => {
     expect(editKey({ key: "Escape" }, base)).toBeNull();
     expect(editKey({ key: "Enter" }, { ...base, editing: true })).toBeNull();
   });
+  it("Esc stops a reply being written, unless a message is being changed", () => {
+    expect(editKey({ key: "Escape" }, { ...base, busy: true })).toBe("stop");
+    expect(editKey({ key: "Escape" }, { ...base, busy: true, empty: false })).toBe("stop");
+    expect(editKey({ key: "Escape" }, { ...base, busy: true, editing: true })).toBe("cancel");
+    expect(editKey({ key: "Escape", isComposing: true }, { ...base, busy: true })).toBeNull();
+    expect(editKey({ key: "Escape", ctrlKey: true }, { ...base, busy: true })).toBeNull();
+    expect(editKey({ key: "Escape" }, { ...base, busy: false })).toBeNull();
+  });
 });
 
 // A box as useComposerDraft drives it: each render runs one step; a restore that changes the words renders again.

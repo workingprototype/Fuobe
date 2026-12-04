@@ -461,13 +461,14 @@ export function ThreadView({ id }: { id: string }) {
             onSend={send}
             // A change to the last message is never kept as the chat's draft (a reload would send it as a new message).
             draftKey={editing ? undefined : `chat:${id}`}
-            // Esc stops changing the last message; Up in an empty box changes it.
+            // Esc stops changing the last message, or else stops a reply being written; Up in an empty box changes the last message.
             onKey={(e, box) => {
-              const k = editKey({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { editing: !!editing, empty: !box.text && !box.image, canEditLast: canEdit(lastUser) });
+              const k = editKey({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { editing: !!editing, empty: !box.text && !box.image, canEditLast: canEdit(lastUser), busy });
               if (!k) return false;
               e.preventDefault();
               e.stopPropagation();
               if (k === "cancel") cancelEdit();
+              else if (k === "stop") stop();
               else if (lastUser) startEdit(lastUser);
               return true;
             }}
