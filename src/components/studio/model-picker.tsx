@@ -205,7 +205,8 @@ export function ModelRow({
         }}
         className={cn(
           "grid size-7 shrink-0 place-items-center rounded-full text-subtle-foreground transition hover:bg-accent hover:text-foreground focus-visible:opacity-100",
-          starred ? "text-highlight-foreground" : "opacity-100 sm:opacity-0 sm:group-hover/command-item:opacity-100 sm:group-data-selected/command-item:opacity-100",
+          // Shown on a touch screen (nothing to hover with); with a mouse, on the row under it or highlighted.
+          starred ? "text-highlight-foreground" : "opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/command-item:opacity-100 pointer-fine:group-data-selected/command-item:opacity-100",
         )}
       >
         <Star className={cn("size-3.5!", starred && "fill-highlight text-highlight-foreground")} />

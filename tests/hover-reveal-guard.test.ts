@@ -12,8 +12,6 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(__dirname, "..");
 
 const KNOWN: Record<string, number> = {
-  "src/components/studio/feed.tsx": 1,
-  "src/components/studio/model-picker.tsx": 1,
 };
 
 function sources(dir: string): string[] {

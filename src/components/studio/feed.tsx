@@ -52,6 +52,10 @@ import { reservedRowHeight, useArrival, useEnter, useFollowRow, useLiveRun, useM
 import { AiTag, useAiTag } from "./ai-tag";
 import { RunWords } from "@/components/run-words";
 import { draggableMedia, setMediaDrag } from "@/lib/media-drag";
+import { feedMove } from "@/lib/card-nav";
+import { RESULTS_SHORTCUTS } from "@/lib/shortcuts";
+import { REVEAL_GROUP, HOVER_REVEAL } from "@/lib/ui-classes";
+import { useShortcuts } from "@/components/nav/shortcut-registry";
 
 export { MediaThumb } from "./result-media";
 export { downloadName } from "@/lib/library";
@@ -462,6 +466,21 @@ function DraftButton({ g, draftId }: { g: Generation; draftId: string }) {
 /** Results drag into the composer by their address (src/lib/media-drag.ts). */
 const FEED_ORIGIN = () => (typeof window === "undefined" ? "http://localhost" : window.location.origin);
 
+/** Arrow keys from a tile's Open button to the next one that way in its feed (lib/card-nav.ts feedMove). */
+function moveInFeed(from: HTMLElement, key: string): boolean {
+  const feed = from.closest("[data-feed]");
+  if (!feed) return false;
+  const tiles = [...feed.querySelectorAll(":scope > [data-gen-id]")].map((g) => [...g.querySelectorAll<HTMLElement>("[data-feed-open]")]);
+  const group = tiles.findIndex((t) => t.includes(from));
+  if (group < 0) return false;
+  const to = feedMove(key, { group, tile: tiles[group].indexOf(from) }, tiles.map((t) => t.length));
+  const el = to && tiles[to.group][to.tile];
+  if (!el) return false;
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: "nearest" });
+  return true;
+}
+
 const SHOW_ON_HOVER = "opacity-0 transition-opacity duration-100 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100";
 
 const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }: { g: Generation; index: number; ratio: number; layered?: boolean; count: number }) {
@@ -493,6 +512,12 @@ const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }:
         onClick={(e) => {
           e.stopPropagation();
           feed.open(g, index);
+        }}
+        data-feed-open=""
+        onKeyDown={(e) => {
+          // The arrows move between results; a part that keeps its keys, and keys held with a modifier, are left alone.
+          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.currentTarget.closest("[data-hotkeys-off]")) return;
+          if (moveInFeed(e.currentTarget, e.key)) e.preventDefault();
         }}
         className="pointer-events-none absolute inset-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       />
@@ -571,7 +596,7 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
   ].filter((x, i, all) => x && all.indexOf(x) === i);
 
   return (
-    <section ref={enter} data-gen-id={g.id} className="group/gen scroll-mt-20 space-y-2.5 [contain-intrinsic-size:auto_330px] [content-visibility:auto]">
+    <section ref={enter} data-gen-id={g.id} className={cn("scroll-mt-20 space-y-2.5 [contain-intrinsic-size:auto_330px] [content-visibility:auto]", REVEAL_GROUP)}>
       <header className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="line-clamp-2 font-heading text-[19px] leading-snug" title={g.prompt ?? undefined}>
@@ -605,7 +630,7 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
           </p>
           <MadeNote g={g} className="mt-0.5" />
         </div>
-        <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/gen:opacity-100 sm:focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+        <div className={cn("flex shrink-0 items-center gap-0.5", HOVER_REVEAL)}>
           {feed.reuse && (
             <button
               onClick={() => feed.reuse?.(g)}
@@ -736,6 +761,8 @@ export function Feed({
   const hasReuse = !!onReuse;
   const aiTag = useAiTag();
   const openAt = useCallback((g: Generation, index: number) => setOpen({ id: g.id, index }), []);
+  // The arrows between results are listed under ? while there are results to move between.
+  useShortcuts(items.some((g) => g.status === "succeeded") ? RESULTS_SHORTCUTS : undefined);
   // Run again (or Retry) pressed twice in a moment for one result sends it once: a double press is never two runs.
   const pressed = useRef(new Map<string, number>());
   const retry = useCallback((g: Generation) => {
@@ -768,7 +795,7 @@ export function Feed({
   const makingGroups = [...making].reverse().map((m, i) => <MakingGroup key={`making-${m.at}-${i}`} at={m.at} request={m.request} pool={goesToPool(m.request)} />);
   if (!items.length)
     return makingGroups.length ? (
-      <div ref={top} className="space-y-9">
+      <div ref={top} data-feed="" className="space-y-9">
         {makingGroups}
       </div>
     ) : (
@@ -780,7 +807,7 @@ export function Feed({
   const pos = open ? flat.findIndex((f) => f.g.id === open.id && (f.i === open.index || isLayered(f.g))) : -1;
   return (
     <FeedCtx.Provider value={api}>
-      <div ref={top} className="space-y-9">
+      <div ref={top} data-feed="" className="space-y-9">
         {makingGroups}
         {items.map((g, i) => (
           <GenerationGroup key={g.id} g={g} newest={g.id === newest} first={i === 0} />
