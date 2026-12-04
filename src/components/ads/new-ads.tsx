@@ -85,6 +85,11 @@ export function NewAds({
   // useEstimate keys on the body's JSON, so a fresh object each render is fine.
   const body = items.length ? { brandId: brand.id, engine, items, ...(visual && { modelId: visual.id }), ...(drawn && { drawnWords: true }) } : null;
   const est = useEstimate<BatchEstimate>("/api/ads/estimate", body);
+  /** New picks added; a product waiting to be deleted stays picked (for Undo) only while there is room beside them. */
+  const withPicks = (s: string[], ids: string[]) => {
+    const all = [...new Set([...s, ...ids])];
+    return all.length <= MAX_PRODUCTS_PER_RUN ? all : [...new Set([...s.filter((x) => !del.waiting.has(x)), ...ids])].slice(0, MAX_PRODUCTS_PER_RUN);
+  };
   const toggle = (id: string) =>
     setSelected((s) => {
       if (s.includes(id)) return s.filter((x) => x !== id);
@@ -92,7 +97,7 @@ export function NewAds({
         toast(`Up to ${MAX_PRODUCTS_PER_RUN} products per run`);
         return s;
       }
-      return [...s, id];
+      return withPicks(s, [id]);
     });
   // One press, one run (the button, or Ctrl+Enter).
   const create = useSingleFlight(async () => {
@@ -127,8 +132,8 @@ export function NewAds({
           </div>
         </div>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <AddFromLink brandId={brand.id} limit={5} className="flex-1" placeholder="Add product from link" onAdded={(ps) => setSelected((s) => [...new Set([...s, ...ps.map((p) => p.id)])].slice(0, MAX_PRODUCTS_PER_RUN))} />
-          <UploadProductButton brandId={brand.id} onSaved={(p) => setSelected((s) => [...new Set([...s, p.id])].slice(0, MAX_PRODUCTS_PER_RUN))} />
+          <AddFromLink brandId={brand.id} limit={5} className="flex-1" placeholder="Add product from link" onAdded={(ps) => setSelected((s) => withPicks(s, ps.map((p) => p.id)))} />
+          <UploadProductButton brandId={brand.id} onSaved={(p) => setSelected((s) => withPicks(s, [p.id]))} />
         </div>
         {shownProducts.length ? (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
