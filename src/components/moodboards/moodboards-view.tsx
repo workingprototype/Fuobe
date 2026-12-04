@@ -288,24 +288,27 @@ export function MoodboardsView() {
           <DialogHeader>
             <DialogTitle>Rename moodboard</DialogTitle>
           </DialogHeader>
-          <Input value={newName} onChange={(e) => setNewName(e.target.value)} aria-label={COPY.nameLabel} autoFocus onFocus={(e) => e.currentTarget.select()} />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRenaming(null)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={rename.isPending}
-              onClick={() =>
-                renaming &&
-                rename.mutate(
-                  { id: renaming.id, name: newName },
-                  { onSuccess: () => (setRenaming(null), toast("Renamed")), onError: (e) => toastError(e) },
-                )
-              }
-            >
-              Save
-            </Button>
-          </DialogFooter>
+          {/* Enter saves; a blank name is never saved, and an unchanged one just closes. */}
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = newName.trim();
+              if (!renaming || !name || rename.isPending) return;
+              if (name === renaming.name) return void setRenaming(null);
+              rename.mutate({ id: renaming.id, name }, { onSuccess: () => (setRenaming(null), toast("Renamed")), onError: (e) => toastError(e) });
+            }}
+          >
+            <Input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={MOODBOARD_LIMITS.nameMax} aria-label={COPY.nameLabel} autoFocus onFocus={(e) => e.currentTarget.select()} />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRenaming(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={rename.isPending || !newName.trim()}>
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

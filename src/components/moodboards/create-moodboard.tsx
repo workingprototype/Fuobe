@@ -212,6 +212,7 @@ export function CreateMoodboardDialog({ open, onOpenChange, onCreated }: { open:
                   )}
                   <button
                     type="button"
+                    data-touch
                     onClick={() => remove(it)}
                     aria-label={`Remove image ${i + 1}`}
                     className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background"
