@@ -7,11 +7,12 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/components/ads/render";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { Slider } from "@/components/ui/slider";
 import { kindOfFile, MAX_MB, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
 import { askToSignUp, uploadFile, useIsAccount, useIsGuest, useIsOwner } from "@/lib/api";
-import { applyPreset, CONTROLS, describeGrade, FRAGMENT, isNeutral, NEUTRAL, PRESETS, uniforms, VERTEX, type Grade } from "@/lib/grade";
+import { applyPreset, CONTROLS, describeGrade, FRAGMENT, gradeChanged, isNeutral, MORE_GROUPS, NEUTRAL, PRESETS, uniforms, VERTEX, type Grade, type GradeControl } from "@/lib/grade";
 import { cn } from "@/lib/utils";
 import { loseContext as loseGlContext, releaseVideo } from "@/lib/media-release";
 import { responseError, toastError } from "@/lib/refusals";
@@ -422,8 +423,43 @@ function Grader() {
   };
   const rendering = (to: "download" | "library") => saving?.to === to && saving.progress !== undefined && `Rendering ${Math.round(saving.progress * 100)}%`;
 
-  const groups = useMemo(() => [...new Set(CONTROLS.map((c) => c.group))], []);
   const neutral = isNeutral(grade);
+  const sliders = (g: GradeControl["group"]) => (
+    <div key={g} className="space-y-3">
+      <p className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">{g}</p>
+      {CONTROLS.filter((c) => c.group === g).map((c) => (
+        <div key={c.key} className="space-y-1.5">
+          <div className="flex items-center justify-between text-[13px]">
+            <span id={`grade-${c.key}`}>{c.label}</span>
+            {/* The value resets with one press (a phone has no double-click); at its default it is a plain readout. */}
+            <button
+              type="button"
+              onClick={() => grade[c.key] !== NEUTRAL[c.key] && set(c.key, NEUTRAL[c.key])}
+              onKeyDown={(e) => e.key === "Backspace" && set(c.key, NEUTRAL[c.key])}
+              title={grade[c.key] !== NEUTRAL[c.key] ? "Reset" : undefined}
+              aria-label={grade[c.key] !== NEUTRAL[c.key] ? `Reset ${c.label}` : `${c.label}: at its default`}
+              aria-disabled={grade[c.key] === NEUTRAL[c.key] || undefined}
+              className={cn("rounded font-mono text-[12px] text-muted-foreground tabular-nums", grade[c.key] !== NEUTRAL[c.key] ? "cursor-pointer text-brand-text hover:underline" : "cursor-default")}
+            >
+              {c.min < 0 && grade[c.key] > 0 ? "+" : ""}
+              {grade[c.key]}
+              {c.max === 360 ? "°" : ""}
+            </button>
+          </div>
+          <Slider
+            value={[grade[c.key]]}
+            min={c.min}
+            max={c.max}
+            step={1}
+            disabled={!source}
+            aria-label={c.group === "Split tone" ? `Split tone ${c.label.toLowerCase()}` : c.label}
+            aria-valuetext={`${c.min < 0 && grade[c.key] > 0 ? "+" : ""}${grade[c.key]}${c.max === 360 ? "°" : ""}`}
+            onValueChange={([v]) => set(c.key, v)}
+          />
+        </div>
+      ))}
+    </div>
+  );
 
   const open = (next: Input) => {
     loseContext(renderer.current);
@@ -558,42 +594,10 @@ function Grader() {
                 ))}
               </div>
             </div>
-            {groups.map((g) => (
-              <div key={g} className="space-y-3">
-                <p className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">{g}</p>
-                {CONTROLS.filter((c) => c.group === g).map((c) => (
-                  <div key={c.key} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[13px]">
-                      <span id={`grade-${c.key}`}>{c.label}</span>
-                      {/* The value resets with one press (a phone has no double-click); at its default it is a plain readout. */}
-                      <button
-                        type="button"
-                        onClick={() => grade[c.key] !== NEUTRAL[c.key] && set(c.key, NEUTRAL[c.key])}
-                        onKeyDown={(e) => e.key === "Backspace" && set(c.key, NEUTRAL[c.key])}
-                        title={grade[c.key] !== NEUTRAL[c.key] ? "Reset" : undefined}
-                        aria-label={grade[c.key] !== NEUTRAL[c.key] ? `Reset ${c.label}` : `${c.label}: at its default`}
-                        aria-disabled={grade[c.key] === NEUTRAL[c.key] || undefined}
-                        className={cn("rounded font-mono text-[12px] text-muted-foreground tabular-nums", grade[c.key] !== NEUTRAL[c.key] ? "cursor-pointer text-brand-text hover:underline" : "cursor-default")}
-                      >
-                        {c.min < 0 && grade[c.key] > 0 ? "+" : ""}
-                        {grade[c.key]}
-                        {c.max === 360 ? "°" : ""}
-                      </button>
-                    </div>
-                    <Slider
-                      value={[grade[c.key]]}
-                      min={c.min}
-                      max={c.max}
-                      step={1}
-                      disabled={!source}
-                      aria-label={c.group === "Split tone" ? `Split tone ${c.label.toLowerCase()}` : c.label}
-                      aria-valuetext={`${c.min < 0 && grade[c.key] > 0 ? "+" : ""}${grade[c.key]}${c.max === 360 ? "°" : ""}`}
-                      onValueChange={([v]) => set(c.key, v)}
-                    />
-                  </div>
-                ))}
-              </div>
-            ))}
+            {sliders("Light")}
+            <Disclosure id="grade.more" label="More" contents={MORE_GROUPS} changed={gradeChanged(grade)} triggerClassName="text-[13px]" contentClassName="space-y-5">
+              {MORE_GROUPS.map(sliders)}
+            </Disclosure>
           </div>
           <div className="space-y-2 border-t p-3">
             {saving?.progress !== undefined && (

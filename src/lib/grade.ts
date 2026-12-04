@@ -125,6 +125,17 @@ export function isNeutral(g: Grade): boolean {
   return CONTROLS.every((c) => (c.group === "Split tone" && c.key !== "splitAmount") || g[c.key] === NEUTRAL[c.key]);
 }
 
+/** The groups the grading panels keep under "More". */
+export const MORE_GROUPS: readonly GradeControl["group"][] = ["Color", "Split tone", "Effects"];
+
+/** How many sliders in these groups differ from NEUTRAL (a split-tone hue counts only while the split tone has strength). */
+export function gradeChanged(g: Grade, groups: readonly GradeControl["group"][] = MORE_GROUPS): number {
+  return CONTROLS.filter((c) => {
+    if (!groups.includes(c.group) || g[c.key] === NEUTRAL[c.key]) return false;
+    return !(c.group === "Split tone" && c.key !== "splitAmount" && g.splitAmount === NEUTRAL.splitAmount);
+  }).length;
+}
+
 export const VERTEX = `
 attribute vec2 a_pos;
 varying vec2 v_uv;

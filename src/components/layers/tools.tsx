@@ -25,6 +25,7 @@ import { nanoid } from "nanoid";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,7 +33,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { applyPreset, CONTROLS, isNeutral, NEUTRAL, PRESETS, type Grade } from "@/lib/grade";
+import { applyPreset, CONTROLS, gradeChanged, isNeutral, MORE_GROUPS, NEUTRAL, PRESETS, type Grade, type GradeControl } from "@/lib/grade";
 import {
   addNodes,
   addRevision,
@@ -1307,7 +1308,16 @@ function GradeTool() {
     }
   };
 
-  const groups = ["Light", "Color", "Split tone", "Effects"] as const;
+  const group = (g: GradeControl["group"]) => (
+    <fieldset key={g} className="space-y-2.5">
+      <legend className="mb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{g}</legend>
+      {CONTROLS.filter((c) => c.group === g).map((c) => (
+        <Field key={c.key} label={c.label} hint={grade[c.key]}>
+          <Slider aria-label={c.label} min={c.min} max={c.max} step={1} value={[grade[c.key]]} onValueChange={([v]) => setGrade({ ...grade, [c.key]: v })} />
+        </Field>
+      ))}
+    </fieldset>
+  );
   return (
     <div className="space-y-4">
       <Scope node={node} />
@@ -1324,16 +1334,10 @@ function GradeTool() {
           }}
         />
       </Field>
-      {groups.map((g) => (
-        <fieldset key={g} className="space-y-2.5">
-          <legend className="mb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{g}</legend>
-          {CONTROLS.filter((c) => c.group === g).map((c) => (
-            <Field key={c.key} label={c.label} hint={grade[c.key]}>
-              <Slider aria-label={c.label} min={c.min} max={c.max} step={1} value={[grade[c.key]]} onValueChange={([v]) => setGrade({ ...grade, [c.key]: v })} />
-            </Field>
-          ))}
-        </fieldset>
-      ))}
+      {group("Light")}
+      <Disclosure id="layers.grade.more" label="More" contents={MORE_GROUPS} changed={gradeChanged(grade)} contentClassName="space-y-4">
+        {MORE_GROUPS.map(group)}
+      </Disclosure>
       <div className="sticky bottom-0 flex items-center justify-between gap-2 bg-background pt-2 pb-1">
         <Button
           variant="ghost"
