@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CHAT_KINDS, playFormat, writeTool, type CharacterCard } from "@/lib/chat/catalog";
 import type { Generation } from "@/lib/catalog/types";
+import { replyAnnouncement } from "@/lib/chat/announce";
 import { editKey } from "@/lib/chat/composer-draft";
 import { copyText } from "@/lib/clipboard";
 import type { ChatMessage, ChatThreadView } from "@/lib/chat/types";
@@ -61,6 +62,10 @@ export function ThreadView({ id }: { id: string }) {
   const del = useChatDelete();
   const mature = !!me.data?.mature;
   const busy = state.phase === "waiting" || state.phase === "writing";
+  // The last reply when one started being written: a different last reply after it is the new one, said once.
+  const lastReplyId = t?.messages.findLast((m) => m.role === "assistant")?.id ?? null;
+  const [replyFrom, setReplyFrom] = useState<{ busy: boolean; before?: string | null }>({ busy });
+  if (replyFrom.busy !== busy) setReplyFrom(busy ? { busy, before: lastReplyId } : { busy, before: replyFrom.before });
 
   // A new chat arrives with the person's first message: ask for its reply once.
   const asked = useRef(false);
@@ -171,6 +176,11 @@ export function ThreadView({ id }: { id: string }) {
   const label = !t ? "" : c ? c.tagline : t.kind === "play" ? (playFormat(t.play)?.name ?? "Workshop") : t.kind === "write" ? (writeTool(t.tool)?.name ?? "Write") : CHAT_KINDS.find((k) => k.id === t.kind)?.label;
   const lastAssistant = t?.messages.findLast((m) => m.role === "assistant");
   const lastUser = t?.messages.findLast((m) => m.role === "user");
+  const announcement = busy
+    ? replyAnnouncement("start", "", c?.name)
+    : replyFrom.before !== undefined && lastAssistant && lastAssistant.id !== replyFrom.before
+      ? replyAnnouncement("done", lastAssistant.content, c?.name)
+      : "";
   const canRetry = !!t && !busy && t.messages.at(-1)?.role === "assistant" && t.messages.length > 1;
   const canEdit = (m: ChatMessage | undefined): m is ChatMessage => !!m && !busy && m.id === lastUser?.id && !m.id.startsWith("tmp_");
   // Changing the last message: the box shows its words and picture; what it held before is kept for after.
@@ -343,7 +353,7 @@ export function ThreadView({ id }: { id: string }) {
                 );
               })}
               {busy && (
-                <li aria-live="polite" className={cn(t.messages.at(-1)?.role === "assistant" ? "mt-1" : "mt-5")}>
+                <li className={cn(t.messages.at(-1)?.role === "assistant" ? "mt-1" : "mt-5")}>
                   <Row character={c} tail>
                     {state.phase === "writing" ? (
                       <Bubble side="them" tail fresh>
@@ -356,7 +366,7 @@ export function ThreadView({ id }: { id: string }) {
                     )}
                   </Row>
                   {state.phase === "waiting" && (state.starting || (state.position ?? 0) > 0) && (
-                    <p className={cn("mt-1.5 text-[12px] text-muted-foreground", c && "ml-9")}>
+                    <p aria-live="polite" className={cn("mt-1.5 text-[12px] text-muted-foreground", c && "ml-9")}>
                       {state.starting && !state.position
                         ? "Warming up · just a moment"
                         : state.position === 1
@@ -423,6 +433,10 @@ export function ThreadView({ id }: { id: string }) {
           )}
         </div>
       </div>
+      {/* Said once as a reply starts and once with its words when it is done, never token by token. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
 
       <div className="relative shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
         {away && (
