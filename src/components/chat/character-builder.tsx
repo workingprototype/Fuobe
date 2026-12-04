@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ImagePlus, Loader2, Sparkles, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { uploadFile } from "@/lib/api";
 import { CHAT_LIMITS, MANGO_CHILLI, type CharacterCard } from "@/lib/chat/catalog";
-import { builderBlocker } from "@/lib/chat/character-draft";
+import { builderBlocker, clearCharacterDraft, readCharacterDraft, saveCharacterDraft, type CharacterDraft } from "@/lib/chat/character-draft";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { CharacterFace } from "./character-face";
@@ -38,18 +38,15 @@ const PALETTES: [string, string][] = [
   ["#0b3954", "#ff8552"],
 ];
 
-interface Draft {
-  name: string;
-  tagline: string;
-  persona: string;
-  scenario: string;
-  greeting: string;
-  mature: boolean;
-  accent: [string, string];
-  portrait: string | null;
-}
+type Draft = CharacterDraft;
 
 const EMPTY: Draft = { name: "", tagline: "", persona: "", scenario: "", greeting: "", mature: false, accent: PALETTES[0], portrait: null };
+
+/** The new character written so far (a mature one only while the mode is on), or blank. */
+const kept = (mature: boolean): Draft => {
+  const d = readCharacterDraft(EMPTY);
+  return d ? { ...d, mature: d.mature && mature } : EMPTY;
+};
 
 /** A portrait prompt for the Image studio from what the person wrote. */
 const portraitPrompt = (d: Draft) =>
@@ -68,7 +65,7 @@ export function CharacterBuilder(props: BuilderProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="max-h-[94svh] overflow-y-auto sm:max-w-[640px]">
-        {/* Made fresh each time it opens, from the character being edited or blank. */}
+        {/* Made each time it opens: from the character being edited, or from the new one written so far. */}
         {props.open && <BuilderBody key={props.editing?.id ?? "new"} {...props} />}
       </DialogContent>
     </Dialog>
@@ -78,8 +75,12 @@ export function CharacterBuilder(props: BuilderProps) {
 function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
   const qc = useQueryClient();
   const [d, setD] = useState<Draft>(() =>
-    editing ? { name: editing.name, tagline: editing.tagline, persona: editing.persona, scenario: editing.scenario, greeting: editing.greeting, mature: editing.mature, accent: editing.accent, portrait: editing.portrait } : EMPTY,
+    editing ? { name: editing.name, tagline: editing.tagline, persona: editing.persona, scenario: editing.scenario, greeting: editing.greeting, mature: editing.mature, accent: editing.accent, portrait: editing.portrait } : kept(mature),
   );
+  // A new character is kept as it is written, so closing the dialog or a reload loses nothing.
+  useEffect(() => {
+    if (!editing) saveCharacterDraft(d);
+  }, [d, editing]);
   const [preview, setPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -110,6 +111,7 @@ function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
       const c = editing
         ? await chatSend<CharacterCard>(`/api/chat/characters/${editing.id}`, "PATCH", d)
         : await chatSend<CharacterCard>("/api/chat/characters", "POST", d);
+      if (!editing) clearCharacterDraft();
       void qc.invalidateQueries({ queryKey: ["chat", "characters"] });
       onOpenChange(false);
       onSaved?.(c, start);
