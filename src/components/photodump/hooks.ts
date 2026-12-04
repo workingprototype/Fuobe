@@ -2,10 +2,12 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { nanoid } from "nanoid";
+import { useCallback } from "react";
+import { sayInDeleteToast, useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { COMPUTER_KICK_EVENT, useElements, useSaveElement, useViewer } from "@/lib/api";
 import type { StudioElement } from "@/lib/catalog/elements";
 import type { Generation } from "@/lib/catalog/types";
-import { responseError } from "@/lib/refusals";
+import { refusalShown, responseError } from "@/lib/refusals";
 import { withPoolRefusal } from "@/lib/run-place";
 
 /**
@@ -96,12 +98,46 @@ export function usePackActions() {
   const create = useMutation({ mutationFn: (b: { name: string; refs: string[] }) => post<UserPack>("/api/photodump/packs", b), onSuccess: done });
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/photodump/packs/${id}`, { method: "DELETE" });
+      const res = await fetch(packUrl(id), { method: "DELETE" });
       if (!res.ok && res.status !== 404) await json(res);
     },
     onSuccess: done,
   });
   return { create, remove };
+}
+
+const packUrl = (id: string) => `/api/photodump/packs/${encodeURIComponent(id)}`;
+
+const PACK_DELETES = "photodump-packs";
+
+/**
+ * Deleting a pack of your own: it leaves the list at once and the toast offers Undo; the delete is sent once that toast
+ * closes (or at once when the page is left). `waiting` holds the ids still waiting.
+ */
+export function useDeletePack() {
+  const qc = useQueryClient();
+  const remove = usePackActions().remove.mutateAsync;
+  const sendDelete = useCallback(
+    (ids: string[], { leaving }: { leaving: boolean }) => {
+      // Out of the cached list first, so it doesn't show again while the delete is answered.
+      qc.setQueryData<UserPack[]>(["photodump-packs"], (old) => old?.filter((p) => !ids.includes(p.id)));
+      const failed = (e?: unknown) => {
+        void qc.invalidateQueries({ queryKey: ["photodump-packs"] });
+        if (!refusalShown(e)) sayInDeleteToast(PACK_DELETES, "It couldn't be deleted. Try again.");
+      };
+      return Promise.all(
+        ids.map((id) =>
+          leaving ? fetch(packUrl(id), { method: "DELETE", keepalive: true }).then((r) => void (r.ok || r.status === 404 || failed()), () => failed()) : remove(id).catch(failed),
+        ),
+      );
+    },
+    [qc, remove],
+  );
+  return useDeleteWithUndo(sendDelete, {
+    key: PACK_DELETES,
+    pendingText: (n) => (n === 1 ? "Pack deleted" : `${n} packs deleted`),
+    keptText: (n) => (n === 1 ? "Pack kept" : `Kept all ${n}`),
+  });
 }
 
 /** An account's own character (src/server/photodump.ts PhotoCharacter). */

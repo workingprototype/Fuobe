@@ -24,7 +24,7 @@ import { toastError } from "@/lib/refusals";
 import { useAskFirst } from "./ask-first";
 import { CLEAR_OF_BAR, PICKED_GO, PICKER_BAR, showPicked } from "./clear-of-bar";
 import { PackCover } from "./covers";
-import { useOwnsElements, usePhotoCharacters, useRun, useRunPreview, usePackActions, useUserPacks } from "./hooks";
+import { useDeletePack, useOwnsElements, usePackActions, usePhotoCharacters, useRun, useRunPreview, useUserPacks } from "./hooks";
 import { DownloadAll, ResultsGrid, runState } from "./results";
 import { RunLine, Steps } from "./steps";
 import { CharacterPicker } from "./subject";
@@ -179,11 +179,15 @@ export function PhotodumpView() {
   const [batchId, setBatchId] = useState<string>();
   const [creatingPack, setCreatingPack] = useState(false);
   const userPacks = useUserPacks();
-  const { remove } = usePackActions();
+  // A deleted pack leaves at once and waits a moment with Undo; a picked one is unpicked meanwhile, and picked again
+  // with Undo (the pick stays, and only names a pack in the list).
+  const deletePack = useDeletePack();
+  const createPackButton = useRef<HTMLButtonElement>(null);
   const run = useRun<Record<string, unknown>>("/api/photodump");
   const runs = useRuns("photodump");
 
-  const all: Pack[] = useMemo(() => [...PACKS, ...(userPacks.data ?? []).map(customPack)], [userPacks.data]);
+  const waitingPacks = deletePack.waiting;
+  const all: Pack[] = useMemo(() => [...PACKS, ...(userPacks.data ?? []).filter((p) => !waitingPacks.has(p.id)).map(customPack)], [userPacks.data, waitingPacks]);
   const needle = q.trim().toLowerCase();
   const shown = all.filter(
     (p) =>
@@ -279,6 +283,7 @@ export function PhotodumpView() {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <button
+              ref={createPackButton}
               type="button"
               onClick={() => askFirst(() => setCreatingPack(true))}
               className="flex aspect-[3/4] flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -312,7 +317,12 @@ export function PhotodumpView() {
                     <button
                       type="button"
                       aria-label={`Delete pack ${p.name}`}
-                      onClick={() => remove.mutate(p.id, { onSuccess: () => (packId === p.id && setPackId(undefined), toast("Pack deleted")) })}
+                      onClick={(e) => {
+                        // The focus goes on to the next pack, else to Create pack.
+                        const next = e.currentTarget.closest("[data-picker-card]")?.nextElementSibling;
+                        (next?.matches("[data-picker-card]") ? next.querySelector<HTMLElement>("button") : createPackButton.current)?.focus();
+                        deletePack.remove([p.id]);
+                      }}
                       className="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-background/90 opacity-100 shadow-soft transition sm:opacity-0 sm:group-hover/pack:opacity-100 sm:focus-visible:opacity-100"
                     >
                       <Trash2 className="size-3.5" />
