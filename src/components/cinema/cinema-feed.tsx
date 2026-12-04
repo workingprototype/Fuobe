@@ -194,15 +194,15 @@ export interface FeedHandlers {
   scenePrice: string;
 }
 
-/**
- * A grid contact sheet and its tiles are one take: moving any of them to the Trash moves the lot. `forever`: whoever has
- * no Trash (a signed-in account) deletes it for good.
- */
 /** Ids in `prev` that `next` no longer holds (deletes that were sent or undone). */
 export function leftIds(prev: ReadonlySet<string>, next: ReadonlySet<string>): string[] {
   return [...prev].filter((id) => !next.has(id));
 }
 
+/**
+ * A grid contact sheet and its tiles are one take: moving any of them to the Trash moves the lot. `forever`: whoever has
+ * no Trash (a signed-in account) deletes it for good.
+ */
 export function deleteLabel(g: CinemaGeneration, forever = false): string {
   const tiles = g.tiles?.length ?? (g.feature === "cinema-grid" && g.outputs.length > 1 ? g.outputs.length - 1 : 0);
   if (forever) return tiles ? `Delete grid for good (sheet + ${tiles} tiles)…` : "Delete take for good…";
