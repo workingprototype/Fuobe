@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, AudioLines, Check, Clapperboard, Copy, GraduationCap, Image as ImageIcon, Loader2, Mic, Plus, Trash2, X } from "lucide-react";
+import { AtSign, AudioLines, Check, Clapperboard, Copy, GraduationCap, Image as ImageIcon, Loader2, Mic, Plus, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -45,7 +45,7 @@ import { copyText } from "@/lib/clipboard";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
 import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
-import { elementBlocker } from "@/lib/element-list";
+import { ELEMENT_SEARCH_FROM, elementBlocker, elementsView, tabFromParam, type ElementTab } from "@/lib/element-list";
 import { toastError } from "@/lib/refusals";
 import { voiceOrigin } from "@/lib/voice-design";
 
@@ -476,12 +476,24 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
   const sp = useSearchParams();
   const router = useRouter();
   const els = useElements();
-  const [tab, setTab] = useState<ElementKind | "all">("all");
+  // The picked kind lives in the address (?kind=), so a reload or Back keeps it.
+  const tab = tabFromParam(sp.get("kind"), KIND_IDS);
+  const goTo = (change: (q: URLSearchParams) => void) => {
+    const next = new URLSearchParams(sp.toString());
+    change(next);
+    const qs = next.toString();
+    router.replace(qs ? `/elements?${qs}` : "/elements", { scroll: false });
+  };
+  const setTab = (k: ElementTab) => goTo((p) => (k === "all" ? p.delete("kind") : p.set("kind", k)));
+  const [q, setQ] = useState("");
   const [open, setOpen] = useState(sp.get("new") === "1");
   // An element is saved to the studio's library, which is its owner's: a guest or an account is told so, not given a form.
   const visitor = useIsVisitor();
   const [kinds, kindsFade] = useEdgeFade<HTMLDivElement>();
-  const list = useMemo(() => (els.data ?? []).filter((e) => tab === "all" || e.kind === tab), [els.data, tab]);
+  // A search once the list is long (it stays while there is a word in it).
+  const searchable = (els.data?.length ?? 0) >= ELEMENT_SEARCH_FROM || !!q;
+  const search = searchable ? q.trim() : "";
+  const { shown: list, counts } = useMemo(() => elementsView(els.data ?? [], { kind: tab, q: search }), [els.data, tab, search]);
   // The ready elements this viewer sees (the page carries the covered ones; the owner's view loads every one), less the
   // ones already saved: an element keeps its starter's name.
   const { owner, starters } = useStarters("elements", given);
@@ -505,20 +517,44 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
           </Button>
         )}
       </PageHeader>
-      <div ref={kinds} style={kindsFade} role="group" aria-label="Kinds" className="scrollbar-none -mx-1 mb-5 flex gap-1 overflow-x-auto px-1">
-        {(["all", ...ELEMENT_KINDS.map((k) => k.kind)] as const).map((k) => (
-          <button
-            key={k}
-            onClick={() => setTab(k)}
-            aria-pressed={tab === k}
-            className={cn(
-              "h-8 shrink-0 rounded-full px-3 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent",
-              tab === k && "bg-secondary text-foreground",
-            )}
-          >
-            {k === "all" ? "All" : elementKindInfo(k).plural}
-          </button>
-        ))}
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div ref={kinds} style={kindsFade} role="group" aria-label="Kinds" className="scrollbar-none -mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1">
+          {(["all", ...KIND_IDS] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              aria-pressed={tab === k}
+              className={cn(
+                "h-8 shrink-0 rounded-full px-3 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent",
+                tab === k && "bg-secondary text-foreground",
+              )}
+            >
+              {k === "all" ? "All" : elementKindInfo(k).plural}
+              {els.data && <span className="ml-1.5 font-normal tabular-nums text-muted-foreground">{counts[k] ?? 0}</span>}
+            </button>
+          ))}
+        </div>
+        {searchable && (
+          <div className="relative w-full shrink-0 sm:w-56">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && q) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQ("");
+                }
+              }}
+              placeholder="Search elements"
+              aria-label="Search elements by name, handle or description"
+              className="h-9 rounded-full pl-9"
+            />
+          </div>
+        )}
       </div>
       {els.isLoading ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -531,7 +567,14 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
           {list.map((el) => (
             <ElementCard key={el.id} el={el} />
           ))}
-          {tab === "all" && <StarterSection surface="elements" starters={given} hide={(s) => !unsaved(s)} row className="col-span-full mt-8" />}
+          {tab === "all" && !search && <StarterSection surface="elements" starters={given} hide={(s) => !unsaved(s)} row className="col-span-full mt-8" />}
+        </div>
+      ) : search ? (
+        <div className="rounded-xl border border-dashed px-6 py-10 text-center" role="status">
+          <p className="text-[14px] text-muted-foreground">No elements match &ldquo;{search}&rdquo;</p>
+          <Button className="mt-3" variant="outline" size="sm" onClick={() => setQ("")}>
+            Clear
+          </Button>
         </div>
       ) : tab === "all" && hasStarters ? (
         <StarterSection surface="elements" starters={given} hide={(s) => !unsaved(s)} />
@@ -583,13 +626,15 @@ function ElementsBody({ starters: given }: { starters: StarterCardData[] }) {
         open={open && !visitor}
         onOpenChange={(o) => {
           setOpen(o);
-          if (!o && sp.get("new")) router.replace("/elements");
+          if (!o && sp.get("new")) goTo((p) => p.delete("new"));
         }}
         defaultKind={tab === "all" ? "character" : tab}
       />
     </PageShell>
   );
 }
+
+const KIND_IDS = ELEMENT_KINDS.map((k) => k.kind);
 
 /** starters: the ready elements (catalog cards, from the page), first while there are none, then in one row under them. */
 export function ElementsView({ starters = [] }: { starters?: StarterCardData[] }) {
