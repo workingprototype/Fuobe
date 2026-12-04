@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { StepList, type StepRow } from "@/components/av/step-list";
@@ -19,7 +20,7 @@ import { MediaSlot, type SlotValue } from "@/components/studio/media-slot";
 import { OwnSetupChip, useOwnSetupPress } from "@/components/own-setup";
 import type { OwnSetup } from "@/lib/own-setup";
 import { useEngine, useGenerations, useLikelyVisitor } from "@/lib/api";
-import { CLOUD_NOTE, GPU_NOTE, offlineRestorePrompt, RESTORE, RESTORE_UPSCALE, restoreNegative } from "@/lib/catalog/restore";
+import { CLOUD_NOTE, GPU_NOTE, offlineRestorePrompt, RESTORE, RESTORE_UPSCALE, restoreAdvancedChanged, restoreNegative } from "@/lib/catalog/restore";
 import type { Engine } from "@/lib/catalog/types";
 import { THEN_UPSCALE } from "@/lib/catalog/upscale-first";
 import { chainState } from "@/lib/catalog/shorts";
@@ -270,37 +271,6 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
                 </div>
               </Field>
 
-              <Field label="What it must not invent" htmlFor="restore-negative" hint="Modern things the period didn't have, then the damage to clean up">
-                <Textarea id="restore-negative" value={negative} onChange={(e) => setNegative(e.target.value)} maxLength={4000} rows={3} className="max-h-40 resize-y text-[13px]" />
-              </Field>
-
-              <div className="space-y-3">
-                <Toggle
-                  id="restore-4k"
-                  label="Restore to 4K"
-                  hint={open ? "Adds a detail pass at twice the size (Detail Refine IC-LoRA): restore first, refine second" : "Runs on your GPU (open source): the Detail Refine LoRA isn't hosted in the cloud"}
-                  checked={open && refine}
-                  disabled={!open}
-                  onChange={setRefine}
-                />
-                <Toggle
-                  id="restore-upscale"
-                  label="Then upscale"
-                  hint={`${open ? RESTORE_UPSCALE.open.label : RESTORE_UPSCALE.cloud.label}, after the restoration, in the same run${open ? " (free)" : " (priced in)"}${open && refine ? ". Restore to 4K already doubles the size" : ""}`}
-                  checked={upscale && !(open && refine)}
-                  disabled={open && refine}
-                  onChange={setUpscale}
-                />
-                <Toggle
-                  id="restore-interlaced"
-                  label="Interlaced source (TV, tape)"
-                  hint={open ? "Keeps one field of each frame before restoring, so combing isn't read as texture" : "Runs on your GPU (open source)"}
-                  checked={open && deinterlace}
-                  disabled={!open}
-                  onChange={setDeinterlace}
-                />
-              </div>
-
               <Field label={open ? "Reference picture (optional)" : "First frame in colour (optional)"} hint={open ? "True colours, a face or a sign: it guides every window" : "The cloud uses a picture as the clip's first frame"}>
                 <MediaSlot label="Reference" kind="image" value={reference} onChange={setReference} size="lg" />
               </Field>
@@ -310,6 +280,46 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
                   <Segmented label="Size" value={resolution} onChange={setResolution} options={RESTORE.cloudResolutions.map((r) => ({ value: r, label: r, hint: r === "1080p" ? "the card's canvas" : undefined }))} />
                 </Field>
               )}
+
+              <Disclosure
+                id="restore.advanced"
+                label="Advanced"
+                contents={["What it must not invent", "Restore to 4K", "Then upscale", "Interlaced source"]}
+                changed={restoreAdvancedChanged({ negative, refine: open && refine, upscale: upscale && !(open && refine), deinterlace: open && deinterlace }, DEFAULT_NEGATIVE)}
+                triggerClassName="text-[13px] font-semibold text-foreground"
+                contentClassName="space-y-4"
+              >
+                <Field label="What it must not invent" htmlFor="restore-negative" hint="Modern things the period didn't have, then the damage to clean up">
+                  <Textarea id="restore-negative" value={negative} onChange={(e) => setNegative(e.target.value)} maxLength={4000} rows={3} className="max-h-40 resize-y text-[13px]" />
+                </Field>
+
+                <div className="space-y-3">
+                  <Toggle
+                    id="restore-4k"
+                    label="Restore to 4K"
+                    hint={open ? "Adds a detail pass at twice the size (Detail Refine IC-LoRA): restore first, refine second" : "Runs on your GPU (open source): the Detail Refine LoRA isn't hosted in the cloud"}
+                    checked={open && refine}
+                    disabled={!open}
+                    onChange={setRefine}
+                  />
+                  <Toggle
+                    id="restore-upscale"
+                    label="Then upscale"
+                    hint={`${open ? RESTORE_UPSCALE.open.label : RESTORE_UPSCALE.cloud.label}, after the restoration, in the same run${open ? " (free)" : " (priced in)"}${open && refine ? ". Restore to 4K already doubles the size" : ""}`}
+                    checked={upscale && !(open && refine)}
+                    disabled={open && refine}
+                    onChange={setUpscale}
+                  />
+                  <Toggle
+                    id="restore-interlaced"
+                    label="Interlaced source (TV, tape)"
+                    hint={open ? "Keeps one field of each frame before restoring, so combing isn't read as texture" : "Runs on your GPU (open source)"}
+                    checked={open && deinterlace}
+                    disabled={!open}
+                    onChange={setDeinterlace}
+                  />
+                </div>
+              </Disclosure>
 
               <div className="space-y-3 border-t pt-3">
                 <div className="flex items-center gap-2">

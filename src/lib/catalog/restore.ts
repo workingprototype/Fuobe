@@ -645,5 +645,10 @@ export function meanChroma(rgba: ArrayLike<number>): number {
 /** Below this mean chroma a clip reads as black-and-white or toned (sepia, cyanotype) footage. */
 export const MONOCHROME_CHROMA = 24;
 
+/** How many of Restore's Advanced settings differ from their defaults: the negative words and the three switches. */
+export function restoreAdvancedChanged(o: { negative: string; refine: boolean; upscale: boolean; deinterlace: boolean }, defaultNegative: string = restoreNegative()): number {
+  return [o.negative.trim() !== defaultNegative.trim(), o.refine, o.upscale, o.deinterlace].filter(Boolean).length;
+}
+
 /** The Restore tool, with a clip handed over. */
 export const restoreHref = (url?: string) => (url ? `/video-tools/restore?video=${encodeURIComponent(url)}` : "/video-tools/restore");

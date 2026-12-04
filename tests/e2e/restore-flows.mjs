@@ -68,6 +68,10 @@ try {
     check("words written from the frames, editable", /natural colour/.test(words), words.slice(0, 60));
     await page.locator("#restore-prompt").fill(`${words} Edited.`);
     check("the written words stay editable", (await page.locator("#restore-prompt").inputValue()).endsWith("Edited."));
+    // The negative words and the switches sit under Advanced, closed at first.
+    const advanced = page.getByRole("button", { name: /^Advanced/ });
+    check("GPU: Advanced starts closed", (await advanced.getAttribute("aria-expanded")) === "false");
+    await advanced.click();
     const four = page.getByRole("switch", { name: /Restore to 4K/ });
     check("Restore to 4K is offered on the GPU", (await four.count()) > 0 && !(await four.isDisabled()));
     await four.click();
@@ -90,6 +94,7 @@ try {
     const { context, page } = await contextFor("cloud");
     await page.goto(`${app}/video-tools/restore?video=${encodeURIComponent(clip)}`, { waitUntil: "load" });
     await page.getByText(/in one pass a piece/).first().waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^Advanced/ }).click();
     const t = await text(page);
     check("cloud: one untiled pass a piece, in pieces of up to 97 frames", /704×1280 in one pass a piece · 2 pieces of up to 97 frames/.test(t));
     check("cloud: Restore to 4K says it runs on your GPU", /Runs on your GPU \(open source\)/.test(t) && (await page.getByRole("switch", { name: /Restore to 4K/ }).isDisabled()));
@@ -111,6 +116,7 @@ try {
     const then = page.getByRole("switch", { name: /Then upscale/ });
     await then.waitFor({ timeout: 30_000 });
     check("Restore opened from Upscale: Then upscale is on", (await then.getAttribute("aria-checked")) === "true");
+    check("Restore opened from Upscale: Advanced opens by itself with 1 changed", /1 changed/.test((await page.getByRole("button", { name: /^Advanced/ }).textContent()) ?? ""));
     await page.getByText(/Then upscaled on your GPU with SeedVR2/).first().waitFor({ timeout: 30_000 });
     check("Restore opened from Upscale: the upscale is in the plan", true);
 
