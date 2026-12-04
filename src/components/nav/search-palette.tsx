@@ -600,7 +600,7 @@ function Hints({ typed }: { typed: boolean }) {
   const mod = useModKey();
   const cap = "h-[22px] min-w-[22px] rounded-md border border-b-2 bg-secondary px-1.5 text-[11px] text-foreground";
   return (
-    <div className="flex h-[46px] shrink-0 items-center gap-3 border-t bg-muted/40 px-6 text-[12px] text-muted-foreground max-md:hidden [@media(hover:none)]:hidden">
+    <div className="flex h-[46px] shrink-0 items-center gap-2 border-t bg-muted/40 px-5 text-[12px] whitespace-nowrap text-muted-foreground max-md:hidden [@media(hover:none)]:hidden">
       <span className="flex items-center gap-1">
         <Kbd className={cap}>↑</Kbd>
         <Kbd className={cap}>↓</Kbd>
@@ -619,7 +619,7 @@ function Hints({ typed }: { typed: boolean }) {
         <Kbd className={cap}>Esc</Kbd> {typed ? "to clear" : "to close"}
       </span>
       <span className="ml-auto flex items-center gap-1.5">
-        Open it from anywhere with <Kbd className={cap}>/</Kbd> or <Kbd className={cap}>{mod === "⌘" ? "⌘K" : "Ctrl+K"}</Kbd>
+        From anywhere: <Kbd className={cap}>/</Kbd> or <Kbd className={cap}>{mod === "⌘" ? "⌘K" : "Ctrl+K"}</Kbd>
       </span>
     </div>
   );
