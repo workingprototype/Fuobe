@@ -1,6 +1,7 @@
 "use client";
 
 import { useOpenFree } from "@/components/studio/run-place-chip";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { Box, Clapperboard, Layers, Loader2, Plus, RotateCcw, Trash2, Upload, Volume2, VolumeX } from "lucide-react";
 import { nanoid } from "nanoid";
 import Link from "next/link";
@@ -560,9 +561,9 @@ export function BlockoutPanel(props: BlockoutPanelProps) {
           <section className={section} aria-label="Render">
             <h3 className={h3}>Render</h3>
             {engine === "cloud" ? (
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Cloud model">
-                {BLOCKOUT_MODELS.cloud.map((id) => (
-                  <button key={id} type="button" role="radio" aria-checked={draft.modelId === id} onClick={() => set({ modelId: id, resolution: undefined, prompt: null })} className={cn("rounded-xl border p-3 text-left", draft.modelId === id ? "border-primary bg-brand-faint" : "hover:bg-accent")}>
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Cloud model" onKeyDown={radioKeys}>
+                {BLOCKOUT_MODELS.cloud.map((id, i) => (
+                  <button key={id} type="button" role="radio" aria-checked={draft.modelId === id} tabIndex={radioTab(draft.modelId === id || (i === 0 && !BLOCKOUT_MODELS.cloud.some((m) => m === draft.modelId)))} onClick={() => set({ modelId: id, resolution: undefined, prompt: null })} className={cn("rounded-xl border p-3 text-left", draft.modelId === id ? "border-primary bg-brand-faint" : "hover:bg-accent")}>
                     <span className="block text-[13.5px] font-medium">{getModel(id)?.name ?? id}</span>
                     <span className="block text-[12px] text-muted-foreground">{MODEL_LINES[id]}</span>
                   </button>

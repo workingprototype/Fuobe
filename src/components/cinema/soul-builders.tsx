@@ -3,7 +3,7 @@
 import { useOpenFree } from "@/components/studio/run-place-chip";
 import { Check, Loader2, MapPin, RotateCcw, Shuffle, Sparkles, UserRoundPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useSoulFinish } from "@/components/studio/soul-finish";
 import { TurnaroundButton } from "@/components/turnaround/turnaround-dialog";
 import { useLikelyVisitor, useModelAccess, useSaveElement, useStatus } from "@/lib/api";
@@ -66,6 +67,8 @@ const fmt = (f: CastField, v: string | number) => (f.format ? f.format.replace("
 function Field({ f, values, set }: { f: CastField; values: CastValues; set: (patch: CastValues) => void }) {
   const v = values[f.key];
   const manualKey = `${f.key}_text`;
+  // A second press on a picked chip clears it; the arrow keys only ever pick.
+  const byKeys = useRef(false);
   return (
     <div className="space-y-2">
       <p className="text-[12.5px] font-medium">{f.question ?? f.label}</p>
@@ -96,8 +99,21 @@ function Field({ f, values, set }: { f: CastField; values: CastValues; set: (pat
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-1.5" role={f.kind === "multi" ? "group" : "radiogroup"} aria-label={f.label}>
-          {f.options.map((o) => {
+        <div
+          className="flex flex-wrap gap-1.5"
+          role={f.kind === "multi" ? "group" : "radiogroup"}
+          aria-label={f.label}
+          onKeyDown={
+            f.kind === "multi"
+              ? undefined
+              : (e) => {
+                  byKeys.current = true;
+                  radioKeys(e);
+                  byKeys.current = false;
+                }
+          }
+        >
+          {f.options.map((o, i) => {
             const sel = f.kind === "multi" ? Array.isArray(v) && v.includes(String(o)) : v === o;
             return (
               <button
@@ -105,11 +121,12 @@ function Field({ f, values, set }: { f: CastField; values: CastValues; set: (pat
                 type="button"
                 role={f.kind === "multi" ? "checkbox" : "radio"}
                 aria-checked={sel}
+                tabIndex={f.kind === "multi" ? undefined : radioTab(sel || (i === 0 && !f.options.includes(v as string | number)))}
                 onClick={() => {
                   if (f.kind === "multi") {
                     const cur = Array.isArray(v) ? v : [];
                     set({ [f.key]: sel ? cur.filter((x) => x !== o) : [...cur, String(o)] });
-                  } else set({ [f.key]: sel ? undefined : o });
+                  } else set({ [f.key]: sel && !byKeys.current ? undefined : o });
                 }}
                 className={cn("inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[12.5px] font-medium transition-colors", sel ? "border-primary bg-brand-faint text-brand-text" : "hover:bg-accent")}
               >
@@ -330,9 +347,9 @@ function SoulCast({ projectId, folderId, engine, context, brief, onOpenChange, c
           <RotateCcw /> Reset
         </Button>
         <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto">
-          <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Variants">
+          <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Variants" onKeyDown={radioKeys}>
             {[1, 2, 3, 4].map((n) => (
-              <button key={n} type="button" role="radio" aria-checked={batch === n} onClick={() => setBatch(n)} className={cn("w-8 rounded-full font-mono text-[12px]", batch === n ? "bg-background shadow-soft" : "text-muted-foreground")}>
+              <button key={n} type="button" role="radio" aria-checked={batch === n} tabIndex={radioTab(batch === n)} onClick={() => setBatch(n)} className={cn("w-8 rounded-full font-mono text-[12px]", batch === n ? "bg-background shadow-soft" : "text-muted-foreground")}>
                 ×{n}
               </button>
             ))}
@@ -456,9 +473,9 @@ function SoulLocation({ projectId, folderId, engine, settings, context, brief, o
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Variants">
+        <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" aria-label="Variants" onKeyDown={radioKeys}>
           {[1, 2, 3, 4].map((n) => (
-            <button key={n} type="button" role="radio" aria-checked={batch === n} onClick={() => setBatch(n)} className={cn("w-8 rounded-full font-mono text-[12px]", batch === n ? "bg-background shadow-soft" : "text-muted-foreground")}>
+            <button key={n} type="button" role="radio" aria-checked={batch === n} tabIndex={radioTab(batch === n)} onClick={() => setBatch(n)} className={cn("w-8 rounded-full font-mono text-[12px]", batch === n ? "bg-background shadow-soft" : "text-muted-foreground")}>
               ×{n}
             </button>
           ))}

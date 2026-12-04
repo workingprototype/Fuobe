@@ -5,6 +5,7 @@ import { Check, MoreHorizontal, Pencil, Play, RotateCcw, Trash2, Ungroup } from 
 import { memo, useEffect, useRef, useState } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { getModel } from "@/lib/catalog";
 import { ancestors, newId, type CanvasGraph } from "@/lib/catalog/canvas";
 import { BOARD_COLOR_LABEL, BOARD_COLORS, BOARD_LIMITS, COMMENT_AUTHOR, groupMembers, strokePath, type BoardColor, type CanvasComment, type CanvasGroup, type CanvasShape } from "@/lib/catalog/canvas-board";
@@ -128,14 +129,25 @@ export function commentNode(at: { x: number; y: number }): FlowNode {
 // Colour swatches (shapes, groups, the toolbar)
 
 export function Swatches({ value, onChange, className }: { value?: BoardColor; onChange: (c: BoardColor) => void; className?: string }) {
+  const picked = BOARD_COLORS.some((c) => c === value);
   return (
-    <div className={cn("flex items-center gap-1", className)} role="radiogroup" aria-label="Colour">
-      {BOARD_COLORS.map((c) => (
+    <div
+      className={cn("flex items-center gap-1", className)}
+      role="radiogroup"
+      aria-label="Colour"
+      onKeyDown={(e) => {
+        // The arrow keys pick a colour, and do not also nudge the shape or close the menu around them.
+        radioKeys(e);
+        if (e.defaultPrevented) e.stopPropagation();
+      }}
+    >
+      {BOARD_COLORS.map((c, i) => (
         <button
           key={c}
           type="button"
           role="radio"
           aria-checked={value === c}
+          tabIndex={radioTab(value === c || (i === 0 && !picked))}
           aria-label={BOARD_COLOR_LABEL[c]}
           title={BOARD_COLOR_LABEL[c]}
           onClick={() => onChange(c)}

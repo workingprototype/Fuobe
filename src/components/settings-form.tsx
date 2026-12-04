@@ -114,14 +114,15 @@ const ENGINE_MODES = [
 
 function EngineModePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div role="radiogroup" aria-label="Engine mode" className="grid gap-2 lg:grid-cols-3">
-      {ENGINE_MODES.map((m) => {
+    <div role="radiogroup" aria-label="Engine mode" onKeyDown={radioKeys} className="grid gap-2 lg:grid-cols-3">
+      {ENGINE_MODES.map((m, i) => {
         const active = value === m.value;
         return (
           <button
             key={m.value}
             role="radio"
             aria-checked={active}
+            tabIndex={radioTab(active || (i === 0 && !ENGINE_MODES.some((x) => x.value === value)))}
             onClick={() => !active && onChange(m.value)}
             className={cn(
               "flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors hover:bg-accent",
@@ -538,7 +539,8 @@ export function SettingsForm({ prices }: { prices?: string }) {
       (await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })).json(),
     onSuccess: (body: { error?: string }) => {
       if (body?.error) return toast.error(body.error);
-      toast.success("Saved");
+      // One toast, replaced by the next save (the arrow keys save on each press).
+      toast.success("Saved", { id: "settings-saved" });
       void qc.invalidateQueries({ queryKey: ["settings"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
       void qc.invalidateQueries({ queryKey: ["llm"] });
