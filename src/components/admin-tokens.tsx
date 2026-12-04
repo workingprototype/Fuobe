@@ -256,7 +256,7 @@ function AdminLog() {
   const rows = q.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <div className="space-y-1.5 sm:w-[36rem] sm:max-w-full">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 [--touch-y:4px]">
         <h4 className="flex-1 text-[12px] font-medium">Admin log</h4>
         <div role="group" aria-label="Show" className="flex gap-1">
           <Button size="sm" variant={changes ? "secondary" : "ghost"} className="h-7" aria-pressed={changes} onClick={() => setChanges(true)}>
@@ -330,7 +330,7 @@ export function AdminTokens() {
   return (
     <div className="space-y-3">
       <div className="space-y-1 sm:w-[36rem] sm:max-w-full">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 [--touch-y:4px]">
           <h3 className="flex-1 text-[13px] font-medium">Admin tokens</h3>
           {!making && q.data && (
             <Button size="sm" variant="secondary" className="h-8" onClick={() => setMaking(true)}>

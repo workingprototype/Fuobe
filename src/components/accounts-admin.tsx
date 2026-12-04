@@ -222,7 +222,7 @@ export function AccountsAdmin() {
               </Stat>
             </dl>
           )}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 [--touch-y:4px]">
             <Button asChild size="sm" variant="secondary" disabled={!total}>
               <Link href="/settings/runs">
                 <Images /> All accounts&apos; runs

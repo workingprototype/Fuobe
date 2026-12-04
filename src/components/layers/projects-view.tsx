@@ -161,7 +161,7 @@ function Capabilities() {
   const c = CAPABILITIES[at];
   return (
     <div className="mt-6">
-      <div className="flex items-center justify-center gap-1.5">
+      <div className="flex items-center justify-center gap-1.5 [--touch-x:3px]">
         <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label="Previous capability" onClick={() => setAt((at + CAPABILITIES.length - 1) % CAPABILITIES.length)}>
           <ChevronLeft />
         </Button>

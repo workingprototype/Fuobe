@@ -36,7 +36,7 @@ export function SetupCode({ setup, onPaste }: { setup: GenjutsuSetup; onPaste: (
   };
   return (
     // The same space between Copy setup, Paste setup and the engine switch after them (the ghost buttons' own padding counts).
-    <div className="mr-1 flex items-center gap-0.5">
+    <div className="mr-1 flex items-center gap-0.5 [--touch-x:1px]">
       <Button variant="ghost" size="sm" className="rounded-full" onClick={() => void copy()} aria-label="Copy setup">
         <Copy className="size-3.5" />
         <span className="hidden sm:inline">Copy setup</span>

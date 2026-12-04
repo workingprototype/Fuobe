@@ -327,6 +327,20 @@
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  /* A small Button (xs, sm, icon-xs, icon-sm) is a 44 px target under a finger: an invisible ::after that reaches past its
+     edges, layout unchanged. Base layer, so a button's own position or ::after classes win. A tight row caps the reach
+     past each edge with --touch-x / --touch-y, so neighbouring targets meet halfway. */
+  @media (pointer: coarse) {
+    [data-slot="button"]:is([data-size="xs"], [data-size="sm"], [data-size="icon-xs"], [data-size="icon-sm"]) {
+      position: relative;
+    }
+    [data-slot="button"]:is([data-size="xs"], [data-size="sm"], [data-size="icon-xs"], [data-size="icon-sm"])::after {
+      content: "";
+      position: absolute;
+      inset-inline: max(calc(-1 * var(--touch-x, 22px)), min(0px, calc(50% - 22px)));
+      inset-block: max(calc(-1 * var(--touch-y, 22px)), min(0px, calc(50% - 22px)));
+    }
+  }
 }
 
 @layer utilities {

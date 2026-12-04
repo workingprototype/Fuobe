@@ -191,10 +191,10 @@ function LayerList({ g, index, all, onPick, onAll }: { g: Generation; index: num
 
 /**
  * Two columns of actions, each icon then its name from the left edge, so the icons line up down each column whether a
- * name takes one line or (rarely, in a narrow panel) two.
+ * name takes one line or (rarely, in a narrow panel) two. Under a finger each target reaches halfway across the gaps.
  */
 const ACTION_GRID =
-  "@container/actions grid grid-cols-2 gap-2 [&>*]:h-auto [&>*]:min-h-8 [&>*]:py-1 [&>*]:justify-start [&>*]:whitespace-normal [&_[data-label]]:line-clamp-2 [&_[data-label]]:whitespace-normal [&_[data-label]]:text-left [&_[data-label]]:leading-tight";
+  "@container/actions grid grid-cols-2 gap-2 [--touch-x:4px] [--touch-y:4px] [&>*]:h-auto [&>*]:min-h-8 [&>*]:py-1 [&>*]:justify-start [&>*]:whitespace-normal [&_[data-label]]:line-clamp-2 [&_[data-label]]:whitespace-normal [&_[data-label]]:text-left [&_[data-label]]:leading-tight";
 
 /** Whether the viewer's "All N actions" list is open: remembered, so it stays as it was while browsing. */
 export const ALL_ACTIONS_ID = "viewer.actions";

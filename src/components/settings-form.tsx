@@ -435,7 +435,7 @@ function LocalLlmSettings({ get, set }: { get: (n: string) => PublicSetting | un
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
           <p className="text-[13px] font-medium">Found on this machine</p>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px]" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] [--touch-y:2px]" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
             {refresh.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />} Check again
           </Button>
         </div>
