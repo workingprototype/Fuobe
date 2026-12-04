@@ -92,7 +92,7 @@ function NodeCard({ node, index }: { node: CanvasNode; index: number }) {
               <button onClick={() => file.current?.click()} className={pill}>
                 <Upload className="size-4" /> {node.data.url ? "Replace" : "Upload"}
               </button>
-              <LibraryButton kind={kind} className={pill} onPick={(url, name) => actions.update(node.id, { url, name })} />
+              <LibraryButton kind={kind} className={pill} onPick={(url, name) => actions.update(node.id, { url, name })} onUpload={() => file.current?.click()} />
             </div>
             <input
               ref={file}

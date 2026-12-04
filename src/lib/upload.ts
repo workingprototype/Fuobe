@@ -1,4 +1,4 @@
-import { CONNECT_GPU_EVENT, GUEST_PROMPT_EVENT, refusalCard, type Asset, type ConnectGpuDetail } from "@/lib/api";
+import { inspectUploadResponse, type Asset } from "@/lib/api";
 import { KINETIC_UPLOAD_HEADER } from "@/lib/guest-access";
 import { responseError } from "@/lib/refusals";
 import { fitAfterRefusal, fitBeforeSend, type FileFit } from "@/lib/av/fit-file";
@@ -54,13 +54,14 @@ export async function postFile(file: File, signal?: AbortSignal, opts: { kinetic
 }
 
 /**
- * postFile with its progress (fetch can't report an upload's): the file as the body, its type and name in headers, so a
- * clip up to the viewer's limit is streamed to disk (a form is only taken from an account while small). Aborts with
- * `signal` (an AbortError).
+ * postFile with its progress (fetch can't report an upload's, 0 to 1): the file as the body, its type and name in
+ * headers, so a clip up to the viewer's limit is streamed to disk. Aborts with `signal` (an AbortError). A refusal opens
+ * its card as a fetch's does (inspectUploadResponse).
  */
-export async function postFileWithProgress(file: File, onProgress: (p: number) => void, signal?: AbortSignal): Promise<{ url: string; name?: string }> {
+export async function postFileWithProgress(file: File, onProgress: (p: number) => void, signal?: AbortSignal): Promise<Asset> {
   const ready = prepared(file);
   const first = ready instanceof File ? ready : await ready;
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   try {
     return await sendWithProgress(first, onProgress, signal);
   } catch (e) {
@@ -71,7 +72,17 @@ export async function postFileWithProgress(file: File, onProgress: (p: number) =
   }
 }
 
-function sendWithProgress(file: File, onProgress: (p: number) => void, signal?: AbortSignal): Promise<{ url: string; name?: string }> {
+/** The headers of a finished XMLHttpRequest, as a fetch's. */
+function xhrHeaders(xhr: XMLHttpRequest): Headers {
+  const h = new Headers();
+  for (const line of xhr.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+    const at = line.indexOf(":");
+    if (at > 0) h.append(line.slice(0, at).trim(), line.slice(at + 1).trim());
+  }
+  return h;
+}
+
+function sendWithProgress(file: File, onProgress: (p: number) => void, signal?: AbortSignal): Promise<Asset> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/uploads");
@@ -80,18 +91,18 @@ function sendWithProgress(file: File, onProgress: (p: number) => void, signal?: 
     xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
-      const body = xhr.response as { url?: string; name?: string; error?: string } | null;
-      if (xhr.status >= 200 && xhr.status < 300 && body?.url) return resolve({ url: body.url, name: body.name });
-      const err = Object.assign(new Error(body?.error ?? "That upload didn't go through. Please try again."), { status: xhr.status });
-      // A guest's upload (401 x-fuobe-guest) or an account's with no GPU or key of its own (403 x-fuobe-connect-gpu):
-      // the card that sets it up opens, as for a fetch (watchGuestRefusals), and the error says it's shown.
-      const guest = xhr.status === 401 && xhr.getResponseHeader("x-fuobe-guest") === "1";
-      const gpu = xhr.status === 403 && xhr.getResponseHeader("x-fuobe-connect-gpu") === "1";
-      if ((guest || gpu) && typeof window !== "undefined" && refusalCard(guest ? "guest" : "gpu", window.location)) {
-        window.dispatchEvent(new CustomEvent<ConnectGpuDetail>(guest ? GUEST_PROMPT_EVENT : CONNECT_GPU_EVENT, { detail: { action: "upload" } }));
-        Object.assign(err, { refusalShown: true });
+      const body = xhr.response as (Asset & { error?: string }) | null;
+      if (xhr.status >= 200 && xhr.status < 300 && body?.url) return resolve(body);
+      const message = body?.error ?? "That upload didn't go through. Please try again.";
+      // A refusal with its own card (a guest's "Create a free account", "Connect your GPU", …) opens it, as for a fetch,
+      // and the error says it's shown.
+      let err = new Error(message);
+      if (xhr.status >= 400 && xhr.status <= 599) {
+        const res = new Response(JSON.stringify(body ?? {}), { status: xhr.status, headers: xhrHeaders(xhr) });
+        inspectUploadResponse(res);
+        err = responseError(res, message);
       }
-      reject(err);
+      reject(Object.assign(err, { status: xhr.status }));
     };
     xhr.onerror = () => reject(new Error("That upload didn't finish — check your connection and try again."));
     xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));

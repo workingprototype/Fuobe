@@ -1868,11 +1868,8 @@ function readSetupHeader(v: string | null): OwnSetup | null {
   }
 }
 
-export function watchGuestRefusals(): void {
-  const w = window as typeof window & { __fuobeGuestFetch?: boolean };
-  if (w.__fuobeGuestFetch) return;
-  w.__fuobeGuestFetch = true;
-  const original = window.fetch.bind(window);
+/** The cards a refused or held response opens (watchGuestRefusals): for a fetch, or an upload sent another way. */
+function inspectResponse(res: Response, input: RequestInfo | URL, init: RequestInit | undefined, method: string): void {
   const open = (res: Response, kind: RefusalCard["kind"], path: string) => {
     if (!refusalCard(kind, window.location)) return;
     markRefusalShown(res);
@@ -1882,84 +1879,100 @@ export function watchGuestRefusals(): void {
     const setup = kind === "gpu" ? readSetupHeader(res.headers.get(OWN_SETUP_HEADER)) : null;
     window.dispatchEvent(new CustomEvent(kind === "guest" ? GUEST_PROMPT_EVENT : CONNECT_GPU_EVENT, { detail: { ...detail, ...(setup && { setup }) } }));
   };
+  if (res.status === 401 && res.headers.get("x-fuobe-guest") === "1" && method !== "GET" && method !== "HEAD") open(res, "guest", requestPath(input));
+  if (res.status === 403 && res.headers.get("x-fuobe-connect-gpu") === "1") open(res, "gpu", requestPath(input));
+  // The owner's run with nothing connected that runs it (Demo mode off): the connect card too, never an error toast.
+  // On a hosted page it offers the ComfyUI on this computer first; on the server's own machine, the server's address.
+  if (res.status === 422 && res.headers.get("x-fuobe-connect-gpu") === "1") open(res, "gpu", requestPath(input));
+  // A run started here, on the ComfyUI on this computer: the tab that runs it asks for it at once.
+  if (res.status === 201 && method === "POST" && requestPath(input) === "/api/generations") {
+    window.dispatchEvent(new Event(COMPUTER_KICK_EVENT));
+    // A run held until the billing service says ready: its card opens once (the run starts by itself).
+    res
+      .clone()
+      .json()
+      .then((b: { held?: { card?: { text?: string } & Omit<BillingRefusalDetail, "code" | "error"> } }) => {
+        const c = b.held?.card;
+        if (!c?.text || !refusalCard("gpu", window.location)) return;
+        const { text, ...look } = c;
+        window.dispatchEvent(new CustomEvent<BillingRefusalDetail>(BILLING_EVENT, { detail: { ...look, code: "held", error: text, heldRun: true } }));
+      })
+      .catch(() => {});
+  }
+  // An account's paid run without its own key for that provider (x-fuobe-add-key: fal | replicate): "Add your key".
+  const addKey = res.status === 403 ? res.headers.get(ADD_KEY_HEADER) : null;
+  if (isCloudProvider(addKey) && refusalCard("gpu", window.location)) {
+    markRefusalShown(res);
+    window.dispatchEvent(new CustomEvent(ADD_KEY_EVENT, { detail: { provider: addKey } }));
+  }
+  // A run the billing service refused (its own words, and a link or an offer): the billing card opens.
+  const billing = res.status >= 400 ? res.headers.get(BILLING_HEADER) : null;
+  if (billing && refusalCard("gpu", window.location)) {
+    markRefusalShown(res);
+    res
+      .clone()
+      .json()
+      .then((b: Omit<BillingRefusalDetail, "code">) => {
+        // A changed price: the card offers to run it at the new price (the same run, sent again with that price shown).
+        const q = b.quote;
+        const again =
+          billing === "price-changed" && method === "POST" && q && resendable(input, init) ? () => sendRunAgain(input, init, { [RUN_SHOWN_HEADER]: shownHeader(q) }) : undefined;
+        // Hosted runs: the same run on the account's own GPU, for the card's "Run on your GPU".
+        const own = method === "POST" && resendable(input, init) ? againAt(input, init, "own") : undefined;
+        // A run the service lets start once something clears (waitFor): the same run as a new press, sent by the card.
+        const fresh =
+          b.waitFor && method === "POST" && resendable(input, init)
+            ? () => sendRunAgain(input, { ...init, ...(typeof init?.body === "string" && { body: freshBody(init.body, newPressId) }) }, {})
+            : undefined;
+        window.dispatchEvent(
+          new CustomEvent<BillingRefusalDetail>(BILLING_EVENT, { detail: { ...b, code: billing, ...(again && { runAgain: again }), ...(own && { runOwn: own }), ...(fresh && { runFresh: fresh }) } }),
+        );
+      })
+      .catch(() => {});
+  }
+  // A run that named no place, whose account's own GPU didn't answer: offered on this studio's GPUs, never moved there
+  // by itself.
+  if (res.status === 409 && res.headers.get(PLACE_ASK_HEADER) === "1" && method === "POST" && resendable(input, init)) {
+    markRefusalShown(res);
+    // The studios' runs carry the place in their body; a tool's run in a header (every tool reads it).
+    const onPool = againAt(input, init, "pool");
+    const again = () => void onPool();
+    res
+      .clone()
+      .json()
+      .then((b: { error?: string; placeName?: string }) =>
+        toast(b.error ?? "Your GPU isn't answering right now.", { action: { label: `Run on ${(b.placeName ? placeOf(b.placeName) : knownPlace()).label}`, onClick: again } }),
+      )
+      .catch(() => {});
+  }
+  // A run the GPU pre-flight stopped (something missing on the viewer's ComfyUI): the guided fix opens with its plan.
+  if (res.status === 409 && res.headers.get("x-fuobe-gpu-setup") === "1") {
+    res
+      .clone()
+      .json()
+      .then((b: { ref?: string; plan?: unknown }) => b.ref && window.dispatchEvent(new CustomEvent(GPU_SETUP_EVENT, { detail: { ref: b.ref, plan: b.plan } })))
+      .catch(() => {});
+  }
+}
+
+/**
+ * An upload sent with XMLHttpRequest (postFileWithProgress), which the fetch watcher never sees: its refusal opens the
+ * same card, and `res` is marked so its error shows no toast on top. Never sent again by a card (its body isn't kept).
+ */
+export function inspectUploadResponse(res: Response): void {
+  if (typeof window !== "undefined") inspectResponse(res, "/api/uploads", { method: "POST", body: new Blob() }, "POST");
+}
+
+export function watchGuestRefusals(): void {
+  const w = window as typeof window & { __fuobeGuestFetch?: boolean };
+  if (w.__fuobeGuestFetch) return;
+  w.__fuobeGuestFetch = true;
+  const original = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     if (method !== "GET" && method !== "HEAD" && requestPath(input).startsWith("/api/")) lastPress = { path: window.location.pathname, t: Date.now() };
     const res = await original(input, init);
-    if (res.status === 401 && res.headers.get("x-fuobe-guest") === "1" && method !== "GET" && method !== "HEAD") open(res, "guest", requestPath(input));
-    if (res.status === 403 && res.headers.get("x-fuobe-connect-gpu") === "1") open(res, "gpu", requestPath(input));
-    // The owner's run with nothing connected that runs it (Demo mode off): the connect card too, never an error toast.
-    // On a hosted page it offers the ComfyUI on this computer first; on the server's own machine, the server's address.
-    if (res.status === 422 && res.headers.get("x-fuobe-connect-gpu") === "1") open(res, "gpu", requestPath(input));
-    // A run started here, on the ComfyUI on this computer: the tab that runs it asks for it at once.
-    if (res.status === 201 && method === "POST" && requestPath(input) === "/api/generations") {
-      window.dispatchEvent(new Event(COMPUTER_KICK_EVENT));
-      // A run held until the billing service says ready: its card opens once (the run starts by itself).
-      res
-        .clone()
-        .json()
-        .then((b: { held?: { card?: { text?: string } & Omit<BillingRefusalDetail, "code" | "error"> } }) => {
-          const c = b.held?.card;
-          if (!c?.text || !refusalCard("gpu", window.location)) return;
-          const { text, ...look } = c;
-          window.dispatchEvent(new CustomEvent<BillingRefusalDetail>(BILLING_EVENT, { detail: { ...look, code: "held", error: text, heldRun: true } }));
-        })
-        .catch(() => {});
-    }
-    // An account's paid run without its own key for that provider (x-fuobe-add-key: fal | replicate): "Add your key".
-    const addKey = res.status === 403 ? res.headers.get(ADD_KEY_HEADER) : null;
-    if (isCloudProvider(addKey) && refusalCard("gpu", window.location)) {
-      markRefusalShown(res);
-      window.dispatchEvent(new CustomEvent(ADD_KEY_EVENT, { detail: { provider: addKey } }));
-    }
-    // A run the billing service refused (its own words, and a link or an offer): the billing card opens.
-    const billing = res.status >= 400 ? res.headers.get(BILLING_HEADER) : null;
-    if (billing && refusalCard("gpu", window.location)) {
-      markRefusalShown(res);
-      res
-        .clone()
-        .json()
-        .then((b: Omit<BillingRefusalDetail, "code">) => {
-          // A changed price: the card offers to run it at the new price (the same run, sent again with that price shown).
-          const q = b.quote;
-          const again =
-            billing === "price-changed" && method === "POST" && q && resendable(input, init) ? () => sendRunAgain(input, init, { [RUN_SHOWN_HEADER]: shownHeader(q) }) : undefined;
-          // Hosted runs: the same run on the account's own GPU, for the card's "Run on your GPU".
-          const own = method === "POST" && resendable(input, init) ? againAt(input, init, "own") : undefined;
-          // A run the service lets start once something clears (waitFor): the same run as a new press, sent by the card.
-          const fresh =
-            b.waitFor && method === "POST" && resendable(input, init)
-              ? () => sendRunAgain(input, { ...init, ...(typeof init?.body === "string" && { body: freshBody(init.body, newPressId) }) }, {})
-              : undefined;
-          window.dispatchEvent(
-            new CustomEvent<BillingRefusalDetail>(BILLING_EVENT, { detail: { ...b, code: billing, ...(again && { runAgain: again }), ...(own && { runOwn: own }), ...(fresh && { runFresh: fresh }) } }),
-          );
-        })
-        .catch(() => {});
-    }
-    // A run that named no place, whose account's own GPU didn't answer: offered on this studio's GPUs, never moved there
-    // by itself.
-    if (res.status === 409 && res.headers.get(PLACE_ASK_HEADER) === "1" && method === "POST" && resendable(input, init)) {
-      markRefusalShown(res);
-      // The studios' runs carry the place in their body; a tool's run in a header (every tool reads it).
-      const onPool = againAt(input, init, "pool");
-      const again = () => void onPool();
-      res
-        .clone()
-        .json()
-        .then((b: { error?: string; placeName?: string }) =>
-          toast(b.error ?? "Your GPU isn't answering right now.", { action: { label: `Run on ${(b.placeName ? placeOf(b.placeName) : knownPlace()).label}`, onClick: again } }),
-        )
-        .catch(() => {});
-    }
-    // A run the GPU pre-flight stopped (something missing on the viewer's ComfyUI): the guided fix opens with its plan.
-    if (res.status === 409 && res.headers.get("x-fuobe-gpu-setup") === "1") {
-      res
-        .clone()
-        .json()
-        .then((b: { ref?: string; plan?: unknown }) => b.ref && window.dispatchEvent(new CustomEvent(GPU_SETUP_EVENT, { detail: { ref: b.ref, plan: b.plan } })))
-        .catch(() => {});
-    }
+    inspectResponse(res, input, init, method);
     return res;
   };
 }

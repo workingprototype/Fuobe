@@ -1381,7 +1381,7 @@ const CameraPathNode = memo(function CameraPathNode({ id, type, data, selected }
 
 const KIND_OF: Partial<Record<CanvasNodeType, "image" | "video" | "audio">> = { "image-input": "image", "video-input": "video", "audio-input": "audio" };
 
-function LibraryGrid({ kind, onPick }: { kind: MediaKind; onPick: (url: string, name?: string) => void }) {
+function LibraryGrid({ kind, onPick, onUpload }: { kind: MediaKind; onPick: (url: string, name?: string) => void; onUpload?: () => void }) {
   const assets = useAssets(undefined, kind);
   return (
     <>
@@ -1406,14 +1406,21 @@ function LibraryGrid({ kind, onPick }: { kind: MediaKind; onPick: (url: string, 
           ))}
         </div>
       ) : (
-        <p className="px-1 py-6 text-center text-sm text-muted-foreground">Nothing here yet.</p>
+        <div className="flex flex-col items-center gap-2 px-1 py-6 text-center">
+          <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+          {onUpload && (
+            <button type="button" className={chip} onClick={onUpload}>
+              <Upload className="size-3" /> Upload
+            </button>
+          )}
+        </div>
       )}
     </>
   );
 }
 
-/** Pick an image, video or audio file from the library: a popover on the board, a sheet on phones. */
-export function LibraryButton({ kind, onPick, className }: { kind: MediaKind; onPick: (url: string, name?: string) => void; className?: string }) {
+/** Pick an image, video or audio file from the library: a popover on the board, a sheet on phones. An empty one offers `onUpload`. */
+export function LibraryButton({ kind, onPick, onUpload, className }: { kind: MediaKind; onPick: (url: string, name?: string) => void; onUpload?: () => void; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <ResponsivePanel
@@ -1433,6 +1440,13 @@ export function LibraryButton({ kind, onPick, className }: { kind: MediaKind; on
           onPick(url, name);
           setOpen(false);
         }}
+        onUpload={
+          onUpload &&
+          (() => {
+            setOpen(false);
+            onUpload();
+          })
+        }
       />
     </ResponsivePanel>
   );
@@ -1520,7 +1534,7 @@ const MediaInputNode = memo(function MediaInputNode({ id, type, data, selected }
                 <Upload className="size-3" /> Replace
               </button>
             )}
-            <LibraryButton kind={kind} onPick={(url, name) => actions.update(id, { url, name })} />
+            <LibraryButton kind={kind} onPick={(url, name) => actions.update(id, { url, name })} onUpload={() => input.current?.click()} />
             {data.url && (
               <button className={chip} onClick={() => actions.update(id, { url: undefined, name: undefined })} aria-label="Remove file">
                 <X className="size-3" /> Remove

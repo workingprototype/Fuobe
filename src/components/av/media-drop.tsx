@@ -1,17 +1,17 @@
 "use client";
 
-import { AudioLines, ClipboardPaste, FileVideo, ImagePlus, Library, Loader2, RefreshCw, Upload, X, type LucideIcon } from "lucide-react";
+import { AudioLines, ClipboardPaste, FileVideo, ImagePlus, Library, Loader2, RefreshCw, RotateCcw, Upload, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { typesText } from "@/components/nav/search-context";
-import { ACCEPT, fileToSlot, kindOfFile, LibraryGrid, wrongKindMessage, type SlotValue } from "@/components/studio/media-slot";
+import { ACCEPT, fileToSlot, kindOfFile, LibraryGrid, useUploadState, wrongKindMessage, type SlotValue } from "@/components/studio/media-slot";
+import { useNewestEmptyBox } from "@/components/use-newest-empty-box";
 import { useAskBeforeUpload } from "@/lib/api";
 import type { MediaKind } from "@/lib/catalog/types";
 import { readMediaDrag } from "@/lib/media-drag";
 import { droppedResult, wrongKindsMessage } from "@/lib/media-drop";
-import { clipboardFile, filesOfKind, pastedFiles } from "@/lib/media-paste";
+import { clipboardFile, filesOfKind } from "@/lib/media-paste";
 import { cn } from "@/lib/utils";
 import { realDuration } from "./frame-sampler";
 
@@ -23,15 +23,13 @@ const WORDS: Record<DropKind, { upload: string; remove: string; Icon: LucideIcon
   audio: { upload: "Upload audio", remove: "Remove the audio", Icon: AudioLines },
 };
 
-/** The empty drops on the page, newest last: only the newest takes a paste (two tools never both fill from one Ctrl+V). */
-const pasteOwners: symbol[] = [];
-
 const noop = () => () => {};
 /** The Clipboard API can read pictures here (a secure page in a browser that has clipboard.read). */
 const canReadClipboard = () => typeof navigator !== "undefined" && typeof navigator.clipboard?.read === "function" && window.isSecureContext;
 
 /** 44 px buttons on touch screens. */
 const TOUCH = "pointer-coarse:h-11";
+const TOUCH_ICON = "pointer-coarse:size-11";
 
 /**
  * A large drop zone for the one video, photo or sound a tool works on: drop, click, paste, pick from the library, or drag
@@ -113,11 +111,12 @@ export function MediaDrop({
 }) {
   const kinds: readonly DropKind[] = typeof kind === "string" ? [kind] : kind;
   const main = kinds[0];
-  const kindsKey = kinds.join(",");
   const input = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
   const [over, setOver] = useState(false);
   const [picking, setPicking] = useState(false);
   const askFirst = useAskBeforeUpload({ gpuOnly });
+  const up = useUploadState(value);
   /** True when the upload would be refused and its card opened instead. */
   const refused = () => !local && askFirst();
   const choose = () => disabled || refused() || input.current?.click();
@@ -133,7 +132,9 @@ export function MediaDrop({
       const url = URL.createObjectURL(f);
       return void onChange({ ref: url, preview: url, kind: dk, name: f.name });
     }
-    void fileToSlot(f, onChange, dk);
+    // A new file in place of one still on its way: that upload stops.
+    up?.cancel();
+    void fileToSlot(f, onChange, dk, { keep: true });
   };
   /** Files from a pick, a drop or a paste: all of them to `onFiles` (multiple), else the first. */
   const takeAll = (files: File[]) => {
@@ -148,31 +149,22 @@ export function MediaDrop({
     }
     take(files[0]);
   };
-  const latest = useRef(takeAll);
-  useEffect(() => {
-    latest.current = takeAll;
-  });
 
-  // Ctrl+V / ⌘V anywhere on the page fills an empty drop, unless the paste goes into a text field.
-  const empty = !value && !disabled;
+  // Ctrl+V / ⌘V outside a text field, or a file dropped outside every box, fills the newest empty drop that takes it.
+  useNewestEmptyBox({ empty: !value && !disabled, kinds, multiple: multiple && !!onFiles, take: takeAll });
+
+  // After Remove, the focus goes to Upload (the button that fills it again).
+  const refocus = useRef(false);
   useEffect(() => {
-    if (!empty) return;
-    const me = Symbol("drop");
-    const takes = kindsKey.split(",") as DropKind[];
-    pasteOwners.push(me);
-    const onPaste = (e: ClipboardEvent) => {
-      if (pasteOwners[pasteOwners.length - 1] !== me || e.defaultPrevented || typesText(e.target)) return;
-      const files = pastedFiles(e.clipboardData, takes, kindOfFile);
-      if (!files.length) return;
-      e.preventDefault();
-      latest.current(multiple ? files : files.slice(0, 1));
-    };
-    window.addEventListener("paste", onPaste);
-    return () => {
-      window.removeEventListener("paste", onPaste);
-      pasteOwners.splice(pasteOwners.indexOf(me), 1);
-    };
-  }, [empty, kindsKey, multiple]);
+    if (value || !refocus.current) return;
+    refocus.current = false;
+    uploadButton.current?.focus();
+  }, [value]);
+  const remove = () => {
+    refocus.current = true;
+    if (up) up.cancel();
+    else onChange(null);
+  };
 
   // A Paste button where the browser lets a page read a copied picture.
   const pasteButton = useSyncExternalStore(noop, canReadClipboard, () => false) && kinds.includes("image");
@@ -236,6 +228,10 @@ export function MediaDrop({
               onChange(v);
               setPicking(false);
             }}
+            onUpload={() => {
+              setPicking(false);
+              choose();
+            }}
           />
         )}
       </PopoverContent>
@@ -243,7 +239,7 @@ export function MediaDrop({
   );
   const row = (
     <>
-      <Button size="sm" variant={buttons ? "outline" : "default"} className={cn("rounded-full", TOUCH)} disabled={disabled} onClick={choose}>
+      <Button ref={uploadButton} size="sm" variant={buttons ? "outline" : "default"} className={cn("rounded-full", TOUCH)} disabled={disabled} onClick={choose}>
         {buttons ? <Icon className="size-3.5" /> : <Upload className="size-3.5" />} {uploadLabel ?? (kinds.length > 1 ? "Upload" : WORDS[main].upload)}
       </Button>
       {pasteButton && (
@@ -313,10 +309,28 @@ export function MediaDrop({
               <img src={value.preview} alt={value.name ?? title} className={cn("w-full object-contain", tall)} />
             )}
             {value.uploading && (
-              <div className="absolute inset-0 grid place-items-center bg-background/50" role="status" aria-label="Uploading">
-                <span className="inline-flex items-center gap-2 rounded-full bg-background px-3 py-1.5 text-[13px] font-medium shadow-soft">
-                  <Loader2 className="size-3.5 animate-spin" /> Uploading…
-                </span>
+              <div className="absolute inset-0 grid place-items-center bg-background/50 p-3">
+                {up?.failed ? (
+                  <div className="flex max-w-xs flex-col items-center gap-2 rounded-2xl bg-background px-4 py-3 text-center shadow-soft">
+                    <p className="text-[13px] font-medium" role="alert">
+                      {up.failed}
+                    </p>
+                    <Button size="sm" className={cn("rounded-full", TOUCH)} onClick={up.retry}>
+                      <RotateCcw className="size-3.5" /> Try again
+                    </Button>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-background py-1 pr-1 pl-3 text-[13px] font-medium shadow-soft">
+                    <span role="status" className="inline-flex items-center gap-2 py-0.5">
+                      <Loader2 className="size-3.5 animate-spin" /> Uploading…{up && <span className="tabular-nums">{up.percent}%</span>}
+                    </span>
+                    {up && (
+                      <Button variant="ghost" size="sm" className={cn("h-7 rounded-full", TOUCH)} onClick={remove}>
+                        Cancel
+                      </Button>
+                    )}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -324,15 +338,26 @@ export function MediaDrop({
         <div className="flex min-w-0 items-center gap-1 px-3 py-2">
           {!preview && <Icon className="size-4 shrink-0 text-muted-foreground" />}
           <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{value.name ?? title}</p>
-          {!preview && value.uploading && (
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground" role="status">
-              <Loader2 className="size-3 animate-spin" /> Uploading…
-            </span>
+          {!preview && value.uploading &&
+            (up?.failed ? (
+              <Button variant="ghost" size="sm" className={cn("shrink-0 rounded-full", TOUCH)} title={up.failed} onClick={up.retry}>
+                <RotateCcw className="size-3.5" /> Try again
+              </Button>
+            ) : (
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground" role="status">
+                <Loader2 className="size-3 animate-spin" /> Uploading…{up && <span className="tabular-nums">{up.percent}%</span>}
+              </span>
+            ))}
+          {up && !up.failed ? (
+            <Button variant="ghost" size="sm" className={cn("rounded-full", TOUCH)} onClick={remove}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="ghost" size="sm" className={cn("rounded-full", TOUCH)} onClick={choose}>
+              <RefreshCw className="size-3.5" /> Replace
+            </Button>
           )}
-          <Button variant="ghost" size="sm" className="rounded-full" onClick={choose}>
-            <RefreshCw className="size-3.5" /> Replace
-          </Button>
-          <Button variant="ghost" size="icon-sm" className="rounded-full" aria-label={WORDS[shown].remove} onClick={() => onChange(null)}>
+          <Button variant="ghost" size="icon-sm" className={cn("rounded-full", TOUCH_ICON)} aria-label={WORDS[shown].remove} onClick={remove}>
             <X className="size-4" />
           </Button>
         </div>

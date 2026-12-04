@@ -1,22 +1,27 @@
 "use client";
 
-import { AudioLines, FileVideo, ImagePlus, Library, Loader2, Upload, X } from "lucide-react";
+import { AudioLines, FileVideo, ImagePlus, Library, Loader2, RotateCcw, Upload, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { signInHref, useAskBeforeUpload, useAssets, useIsGuest, type Asset } from "@/lib/api";
-import { toastError } from "@/lib/refusals";
-import { postFile } from "@/lib/upload";
+import { plainErrorMessage } from "@/lib/network-error";
+import { refusalShown, toastError } from "@/lib/refusals";
+import { postFile, postFileWithProgress } from "@/lib/upload";
+import { uploads, worthRetrying, type UploadState } from "@/lib/upload-progress";
+import { useNewestEmptyBox } from "@/components/use-newest-empty-box";
+import { tooBigMessage } from "@/lib/drop-boxes";
 import type { MediaKind } from "@/lib/catalog/types";
 import { PLACEHOLDER, slotCaption } from "@/lib/composer";
 import { dropHeld, holdFile, readHeld } from "@/lib/held-files";
 import { newestFirst } from "@/lib/media-order";
 import { cn } from "@/lib/utils";
+import { kindOfFile } from "@/lib/file-kind";
 import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import type { SketchMode, Stroke } from "./sketch-editor";
 
@@ -52,21 +57,7 @@ export const ACCEPT: Record<MediaKind, string> = {
 /** The largest file a studio takes, as the server does (src/app/api/uploads). */
 export const MAX_MB = 200;
 
-const EXT_KIND: [RegExp, MediaKind][] = [
-  [/\.(mp4|webm|mov|m4v)$/i, "video"],
-  [/\.(mp3|wav|ogg|flac|m4a|aac|opus|aif|aiff|caf|wma|amr)$/i, "audio"],
-  [/\.(txt|srt|vtt)$/i, "text"],
-  [/\.(glb|gltf)$/i, "model3d"],
-];
-
-/** What a file is, by its type (or its extension when the browser gives none). Anything else counts as an image. */
-export const kindOfFile = (f: File): MediaKind => {
-  if (f.type.startsWith("video/")) return "video";
-  if (f.type.startsWith("audio/")) return "audio";
-  if (f.type.startsWith("image/")) return "image";
-  if (f.type.startsWith("text/")) return "text";
-  return EXT_KIND.find(([re]) => re.test(f.name))?.[1] ?? "image";
-};
+export { kindOfFile };
 
 /** "Image only — drop a photo here": a tile was given the wrong kind of file. */
 export const wrongKindMessage = (kind: MediaKind) =>
@@ -75,24 +66,57 @@ export const wrongKindMessage = (kind: MediaKind) =>
 /** The file as it is: the server streams it (src/lib/upload.ts), and its error is the toast. */
 const upload = (file: File, signal?: AbortSignal): Promise<Asset> => postFile(file, signal);
 
+/** Over the size limit: said in a toast with what makes it fit. */
+function tooBig(file: File, kind: MediaKind): boolean {
+  if (file.size <= MAX_MB * 1024 * 1024) return false;
+  const m = tooBigMessage(kind, MAX_MB);
+  toast(m.title, { description: m.description });
+  return true;
+}
+
+const FAILED = "That upload didn't finish — please try again.";
+
 /**
- * Upload a File and stream state changes back: a local preview first (`uploading: true`), then
- * the server ref, or null on failure. Pass a signal to cancel (a removed attachment): an aborted
- * upload calls back nothing more. The preview's object URL is revoked once the upload settles.
+ * Upload a File and stream state changes back: a local preview first (`uploading: true`), then the server ref, or null
+ * on failure. Its percent, Cancel and (once failed) Try again are in `uploads` under the preview's address, for the box
+ * that shows it. Pass a signal to cancel (a removed attachment): an aborted upload calls back nothing more. `keep`: a
+ * failed upload keeps its preview (still `uploading`, so nothing runs with it) with Try again, instead of clearing. The
+ * preview's object URL is revoked once the upload settles.
  */
-export async function fileToSlot(file: File, onChange: (v: SlotValue | null) => void, kind?: MediaKind, opts: { signal?: AbortSignal } = {}): Promise<void> {
+export async function fileToSlot(
+  file: File,
+  onChange: (v: SlotValue | null) => void,
+  kind?: MediaKind,
+  opts: { signal?: AbortSignal; keep?: boolean } = {},
+): Promise<void> {
   const k: MediaKind = kind ?? kindOfFile(file);
-  if (file.size > MAX_MB * 1024 * 1024) {
-    toast.error(`That file's over ${MAX_MB} MB. Try a smaller one.`);
-    return;
-  }
+  if (tooBig(file, k) || opts.signal?.aborted) return;
   const preview = URL.createObjectURL(file);
   // Give the <img>/<video> a moment to switch to the server URL before the blob goes away.
   const revoke = () => setTimeout(() => URL.revokeObjectURL(preview), 1500);
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  opts.signal?.addEventListener("abort", stop, { once: true });
+  const done = () => {
+    opts.signal?.removeEventListener("abort", stop);
+    uploads.delete(preview);
+    revoke();
+  };
+  /** Cancel, or Remove on a failed one: the box is empty again. */
+  const cancel = () => {
+    ctl.abort();
+    done();
+    onChange(null);
+  };
+  uploads.set(preview, { percent: 0, cancel });
   onChange({ ref: "", preview, kind: k, name: file.name, uploading: true });
   try {
-    const asset = await upload(file, opts.signal);
-    if (opts.signal?.aborted) return;
+    const asset = await postFileWithProgress(file, (p) => uploads.progress(preview, p), ctl.signal);
+    if (ctl.signal.aborted) {
+      if (uploads.get(preview)) done();
+      return;
+    }
+    done();
     // The server knows best what the file is: a clip uploaded into an image slot doesn't stay there.
     if (kind && asset.kind && asset.kind !== kind) {
       onChange(null);
@@ -101,12 +125,29 @@ export async function fileToSlot(file: File, onChange: (v: SlotValue | null) => 
     }
     onChange({ ref: asset.url, preview: asset.url, kind: asset.kind, name: file.name });
   } catch (e) {
-    if (opts.signal?.aborted || (e as Error).name === "AbortError") return;
-    onChange(null);
-    // Refused with its own card ("Create a free account", "Connect your GPU"): nothing on top of it.
-    toastError(e, "That upload didn't finish — please try again.");
-  } finally {
-    revoke();
+    if (ctl.signal.aborted || (e as Error).name === "AbortError") {
+      // Stopped from outside (a removed attachment): nothing more is said. Cancel cleared it already.
+      if (uploads.get(preview)) done();
+      return;
+    }
+    // Refused with its own card ("Create a free account", "Connect your GPU"): nothing on top of it. Refused for the
+    // file itself (its size, its type): the same file again would be too, so nothing is kept.
+    if (!opts.keep || refusalShown(e) || !worthRetrying((e as { status?: number }).status)) {
+      done();
+      onChange(null);
+      toastError(e, FAILED);
+      return;
+    }
+    opts.signal?.removeEventListener("abort", stop);
+    uploads.set(preview, {
+      percent: 0,
+      failed: plainErrorMessage(e, FAILED) ?? FAILED,
+      cancel,
+      retry: () => {
+        done();
+        void fileToSlot(file, onChange, kind, opts);
+      },
+    });
   }
 }
 
@@ -115,11 +156,8 @@ export async function fileToSlot(file: File, onChange: (v: SlotValue | null) => 
  * check, and the file kept under `id` (held-files.ts). Null, said in a toast, for a file over the size limit.
  */
 export function heldSlot(file: File, id: string, kind?: MediaKind): SlotValue | null {
-  if (file.size > MAX_MB * 1024 * 1024) {
-    toast.error(`That file's over ${MAX_MB} MB. Try a smaller one.`);
-    return null;
-  }
   const k: MediaKind = kind ?? kindOfFile(file);
+  if (tooBig(file, k)) return null;
   void holdFile(id, file);
   return { id, ref: PLACEHOLDER[k], preview: URL.createObjectURL(file), kind: k, name: file.name, held: id };
 }
@@ -246,8 +284,21 @@ export function SlotLightbox({
   );
 }
 
-/** Grid of your uploads and results of one kind (or several). A guest's is empty, and says how to fill it. */
-export function LibraryGrid({ kinds, onPick }: { kinds: MediaKind[]; onPick: (v: SlotValue) => void }) {
+/** The upload behind a box's value (its preview's address): its percent, Cancel and Try again; undefined for none. */
+export function useUploadState(value: Pick<SlotValue, "preview" | "uploading"> | null | undefined): UploadState | undefined {
+  const key = value?.uploading ? value.preview : undefined;
+  return useSyncExternalStore(
+    uploads.subscribe,
+    () => uploads.get(key),
+    () => undefined,
+  );
+}
+
+/**
+ * Grid of your uploads and results of one kind (or several). A guest's is empty, and says how to fill it; an account's
+ * empty one offers `onUpload` (the box's own file chooser) right there.
+ */
+export function LibraryGrid({ kinds, onPick, onUpload }: { kinds: MediaKind[]; onPick: (v: SlotValue) => void; onUpload?: () => void }) {
   const [kind, setKind] = useState<MediaKind>(kinds[0] ?? "image");
   const assets = useAssets(undefined, kind);
   // Newest first: what was just made or uploaded is usually what goes in next.
@@ -302,13 +353,24 @@ export function LibraryGrid({ kinds, onPick }: { kinds: MediaKind[]; onPick: (v:
           to keep your uploads and results here.
         </p>
       ) : (
-        <p className="px-1 py-6 text-center text-sm text-muted-foreground">Nothing here yet. Uploads and results show up here.</p>
+        <div className="flex flex-col items-center gap-2 px-1 py-6 text-center">
+          <p className="text-sm text-muted-foreground">Nothing here yet. Uploads and results show up here.</p>
+          {onUpload && (
+            <button
+              type="button"
+              onClick={onUpload}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors hover:bg-muted pointer-coarse:h-11"
+            >
+              <Upload className="size-3.5" /> Upload
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-function LibraryPicker({ kind, onPick }: { kind: MediaKind; onPick: (v: SlotValue) => void }) {
+function LibraryPicker({ kind, onPick, onUpload }: { kind: MediaKind; onPick: (v: SlotValue) => void; onUpload: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -330,6 +392,10 @@ function LibraryPicker({ kind, onPick }: { kind: MediaKind; onPick: (v: SlotValu
             onPick={(v) => {
               onPick(v);
               setOpen(false);
+            }}
+            onUpload={() => {
+              setOpen(false);
+              onUpload();
             }}
           />
         )}
@@ -380,11 +446,22 @@ export function MediaSlot({
     // A tile takes its own kind only (a clip dropped on the Image tile would land as a video there).
     if (!(takes ? takes(f) : kindOfFile(f) === kind)) return void toast(wrongKindMessage(kind));
     if (onFile) onFile(f);
-    else void fileToSlot(f, onChange, kind);
+    else void fileToSlot(f, onChange, kind, { keep: true });
   };
   const askFirst = useAskBeforeUpload();
   /** True when the upload would be refused and its card opened instead. */
   const refused = () => !local && askFirst();
+  const choose = () => refused() || input.current?.click();
+  // A file pasted on the page, or dropped outside every box, fills the newest empty tile that takes it.
+  useNewestEmptyBox({
+    empty: !value,
+    kinds: [kind],
+    accepts: (f) => (takes ? takes(f) : kindOfFile(f) === kind),
+    take: (files) => {
+      if (files[0] && !refused()) handleFile(files[0]);
+    },
+  });
+  const up = useUploadState(value);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -423,15 +500,27 @@ export function MediaSlot({
                     {slotCaption(label)}
                   </span>
                 )}
-                {value.uploading && (
-                  <div className="absolute inset-0 grid place-items-center rounded-xl bg-background/60" role="status" aria-label="Uploading">
-                    <Loader2 className="size-4 animate-spin" />
-                  </div>
-                )}
+                {value.uploading &&
+                  (up?.failed ? (
+                    <button
+                      type="button"
+                      onClick={up.retry}
+                      title={up.failed}
+                      aria-label={`Try again: ${label}`}
+                      className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-xl bg-background/80 text-[10px] leading-tight font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      Try again
+                    </button>
+                  ) : (
+                    <div className="absolute inset-0 grid place-items-center rounded-xl bg-background/60" role="status" aria-label={up ? `Uploading, ${up.percent}%` : "Uploading"}>
+                      {up ? <span className="text-[11px] font-semibold tabular-nums">{up.percent}%</span> : <Loader2 className="size-4 animate-spin" />}
+                    </div>
+                  ))}
                 <button
-                  onClick={() => onChange(null)}
-                  className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background shadow-soft"
-                  aria-label={`Remove ${label}`}
+                  onClick={() => (up ? up.cancel() : onChange(null))}
+                  className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background shadow-soft after:absolute after:-inset-1.5 pointer-coarse:after:-inset-3"
+                  aria-label={up && !up.failed ? `Cancel the upload: ${label}` : `Remove ${label}`}
                 >
                   <X className="size-3" />
                 </button>
@@ -439,7 +528,7 @@ export function MediaSlot({
             ) : (
               <button
                 type="button"
-                onClick={() => refused() || input.current?.click()}
+                onClick={choose}
                 aria-label={`${label}${required ? " (required)" : ""}: upload`}
                 className={cn(
                   "flex size-full flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-border-strong text-muted-foreground transition-colors hover:border-primary hover:bg-brand-faint hover:text-brand-text",
@@ -450,7 +539,7 @@ export function MediaSlot({
                 <span className="line-clamp-2 max-w-full px-1 text-center text-[10px] leading-[1.1] font-medium">{label}</span>
               </button>
             )}
-            {!value && <LibraryPicker kind={kind} onPick={onChange} />}
+            {!value && <LibraryPicker kind={kind} onPick={onChange} onUpload={choose} />}
             <input
               ref={input}
               type="file"

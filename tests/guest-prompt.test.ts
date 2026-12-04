@@ -54,7 +54,45 @@ function page(pathname: string, search = "") {
     details.push((e as CustomEvent).detail ?? null);
   });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => server(input instanceof Request ? new URL(input.url).pathname : String(input), init));
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
   watchGuestRefusals();
+}
+
+/** An upload with its progress (postFileWithProgress) goes by XMLHttpRequest: answered by the same `server`. */
+class FakeXhr {
+  status = 0;
+  response: unknown = null;
+  responseType = "";
+  upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  private method = "GET";
+  private url = "";
+  private headers = new Headers();
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader() {}
+  getResponseHeader(name: string) {
+    return this.headers.get(name);
+  }
+  getAllResponseHeaders() {
+    return [...this.headers].map(([k, v]) => `${k}: ${v}`).join("\r\n");
+  }
+  abort() {
+    this.onabort?.();
+  }
+  send(body: unknown) {
+    void (async () => {
+      const res = server(this.url, { method: this.method, body: body as BodyInit });
+      this.status = res.status;
+      this.headers = res.headers;
+      this.response = await res.json().catch(() => null);
+      this.onload?.();
+    })();
+  }
 }
 
 const picture = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "photo.png", { type: "image/png" });
