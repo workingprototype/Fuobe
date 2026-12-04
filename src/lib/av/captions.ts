@@ -126,6 +126,18 @@ export function lookFor(route: BurnRoute, look: CaptionLook): CaptionLook {
   return BURN_CAPS[route].positions.includes(look.position) ? look : { ...look, position: "bottom" };
 }
 
+/** A new project's look. */
+export const DEFAULT_CAPTION_LOOK: CaptionLook = { style: "clean", size: "M", position: "bottom" };
+
+/** How many of size, position and colour differ from a new project's, as this burner draws them. */
+export function captionLookChanged(look: CaptionLook, route: BurnRoute): number {
+  return [
+    BURN_CAPS[route].sizes && look.size !== DEFAULT_CAPTION_LOOK.size,
+    lookFor(route, look).position !== DEFAULT_CAPTION_LOOK.position,
+    !!look.color,
+  ].filter(Boolean).length;
+}
+
 /** VEED's dynamic presets bill twice the basic rate. */
 const VEED_DYNAMIC = new Set(["glass", "whisper", "glide2", "fusion", "glide", "terminal", "handwritten", "backdrop", "backdrop2"]);
 

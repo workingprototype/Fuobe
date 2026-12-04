@@ -18,7 +18,6 @@ const KNOWN: Record<string, number> = {
   "src/components/body-double/body-double-tool.tsx": 1,
   "src/components/body-double/live-view.tsx": 1,
   "src/components/canvas/board.tsx": 1,
-  "src/components/captions/captions-studio.tsx": 4,
   "src/components/cinema/blockout-panel.tsx": 1,
   "src/components/cinema/soul-builders.tsx": 2,
   "src/components/dub/dub-studio.tsx": 1,

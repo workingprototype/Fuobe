@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Label } from "@/components/ui/label";
 import { Feed } from "@/components/studio/feed";
 import type { SlotValue } from "@/components/studio/media-slot";
@@ -16,6 +17,7 @@ import { StepList } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration } from "@/components/av/use-generation";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useCreateGeneration, useEngine, useGenerations } from "@/lib/api";
 import { useVoiceFirstLive, useVoiceFirstShown, VoiceFirstSwitch } from "@/components/audio-tools/voice-first-switch";
 import { voiceFirstDefault } from "@/lib/av/voice-first";
@@ -27,6 +29,8 @@ import {
   burnRequest,
   burnRouteFor,
   CAPTION_STYLES,
+  captionLookChanged,
+  DEFAULT_CAPTION_LOOK,
   lookFor,
   OPEN_FONT_SIZE,
   previewText,
@@ -61,8 +65,6 @@ function load(): Saved | null {
   }
 }
 
-const DEFAULT_LOOK: CaptionLook = { style: "clean", size: "M", position: "bottom" };
-
 /**
  * A hand-off: /video-tools/captions?video=<file>&transcript=<generation id> opens the editor on that
  * video and fills the lines from the transcript when it's done (Assist and MCP link the captions they
@@ -75,7 +77,7 @@ function handoff(): Saved | null {
   const transcriptId = p.get("transcript") || undefined;
   const local = load();
   if (local?.video.ref === video && (!transcriptId || local.transcriptId === transcriptId)) return local;
-  return { video: { ref: video, preview: video, kind: "video", name: video.split("/").pop() }, cues: [], look: DEFAULT_LOOK, ...(transcriptId && { transcriptId }) };
+  return { video: { ref: video, preview: video, kind: "video", name: video.split("/").pop() }, cues: [], look: DEFAULT_CAPTION_LOOK, ...(transcriptId && { transcriptId }) };
 }
 
 /** Leaving the handed-off video: a reload then shows this browser's own project. */
@@ -149,7 +151,7 @@ function Editor({ video, restored, onReplace }: { video: SlotValue; restored: Sa
   const router = useRouter();
   const create = useCreateGeneration();
   const editor = useCueEditor(restored?.cues ?? []);
-  const [look, setLook] = useState<CaptionLook>(restored?.look ?? DEFAULT_LOOK);
+  const [look, setLook] = useState<CaptionLook>(restored?.look ?? DEFAULT_CAPTION_LOOK);
   const [transcriptId, setTranscriptId] = useState<string | undefined>(restored?.transcriptId);
   const [source, setSource] = useState("auto");
   const [quick, setQuick] = useState(false);
@@ -291,7 +293,7 @@ function Editor({ video, restored, onReplace }: { video: SlotValue; restored: Sa
 
         <Panel title="Burn in">
           {engine === "cloud" && (
-            <div role="radiogroup" aria-label="Burner" className="mb-3 grid gap-2 sm:grid-cols-2">
+            <div role="radiogroup" aria-label="Burner" onKeyDown={radioKeys} className="mb-3 grid gap-2 sm:grid-cols-2">
               <RouteCard
                 on={!quick}
                 onClick={() => setQuick(false)}
@@ -324,7 +326,7 @@ function Editor({ video, restored, onReplace }: { video: SlotValue; restored: Sa
 
 function RouteCard({ on, onClick, icon, title, note }: { on: boolean; onClick: () => void; icon: React.ReactNode; title: string; note: string }) {
   return (
-    <button type="button" role="radio" aria-checked={on} onClick={onClick} className={cn("flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors", on ? "border-primary bg-brand-faint" : "hover:bg-accent")}>
+    <button type="button" role="radio" aria-checked={on} tabIndex={radioTab(on)} onClick={onClick} className={cn("flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors", on ? "border-primary bg-brand-faint" : "hover:bg-accent")}>
       <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-md", on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{icon}</span>
       <span className="min-w-0">
         <span className="block text-[13px] font-semibold">{title}</span>
@@ -426,15 +428,19 @@ function StylePanel({ look, route, onChange }: { look: CaptionLook; route: BurnR
   const seg = (on: boolean) => cn("h-7 rounded-full px-3 text-[12px] font-medium transition disabled:pointer-events-none disabled:opacity-40", on ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground");
   const caps = BURN_CAPS[route];
   const position = lookFor(route, look).position;
+  // A look kept from before with a style or size no longer listed: the first option is the Tab stop then.
+  const knownStyle = CAPTION_STYLES.some((s) => s.id === look.style);
+  const knownSize = SIZES.includes(look.size);
   return (
     <Panel title="Style">
-      <div role="radiogroup" aria-label="Caption style" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {CAPTION_STYLES.map((s) => (
+      <div role="radiogroup" aria-label="Caption style" onKeyDown={radioKeys} className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        {CAPTION_STYLES.map((s, i) => (
           <button
             key={s.id}
             type="button"
             role="radio"
             aria-checked={look.style === s.id}
+            tabIndex={radioTab(look.style === s.id || (i === 0 && !knownStyle))}
             onClick={() => onChange({ ...look, style: s.id, color: undefined })}
             className={cn("flex flex-col items-center gap-1 rounded-xl border p-2 transition-colors", look.style === s.id ? "border-primary bg-brand-faint" : "hover:bg-accent")}
           >
@@ -448,13 +454,27 @@ function StylePanel({ look, route, onChange }: { look: CaptionLook; route: BurnR
           </button>
         ))}
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <Disclosure
+        id="captions.style.more"
+        label={caps.sizes ? "Size, position and colour" : "Position and colour"}
+        changed={captionLookChanged(look, route)}
+        className="mt-2"
+        contentClassName="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2"
+      >
         {caps.sizes && (
           <div className="flex items-center gap-2">
             <span className="text-[12px] text-muted-foreground">Size</span>
-            <div role="radiogroup" aria-label="Size" className="inline-flex rounded-full bg-muted p-0.5">
-              {SIZES.map((s) => (
-                <button key={s} type="button" role="radio" aria-checked={look.size === s} onClick={() => onChange({ ...look, size: s })} className={seg(look.size === s)}>
+            <div role="radiogroup" aria-label="Size" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
+              {SIZES.map((s, i) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={look.size === s}
+                  tabIndex={radioTab(look.size === s || (i === 0 && !knownSize))}
+                  onClick={() => onChange({ ...look, size: s })}
+                  className={seg(look.size === s)}
+                >
                   {s}
                 </button>
               ))}
@@ -463,7 +483,7 @@ function StylePanel({ look, route, onChange }: { look: CaptionLook; route: BurnR
         )}
         <div className="flex items-center gap-2">
           <span className="text-[12px] text-muted-foreground">Position</span>
-          <div role="radiogroup" aria-label="Position" className="inline-flex rounded-full bg-muted p-0.5">
+          <div role="radiogroup" aria-label="Position" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
             {POSITIONS.map((p) => {
               const can = caps.positions.includes(p.id);
               return (
@@ -472,6 +492,7 @@ function StylePanel({ look, route, onChange }: { look: CaptionLook; route: BurnR
                   type="button"
                   role="radio"
                   aria-checked={position === p.id}
+                  tabIndex={radioTab(position === p.id)}
                   disabled={!can}
                   title={can ? undefined : "This burner draws at the top or the bottom"}
                   onClick={() => onChange({ ...look, position: p.id })}
@@ -493,7 +514,7 @@ function StylePanel({ look, route, onChange }: { look: CaptionLook; route: BurnR
             aria-label="Caption colour"
           />
         </label>
-      </div>
+      </Disclosure>
       <p className="mt-3 text-[12px] text-muted-foreground">{burnNote(route)}</p>
     </Panel>
   );
