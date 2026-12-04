@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { MediaSlot, type SlotValue } from "@/components/studio/media-slot";
-import { askToSignUp, useEngineMode, useIsGuest, useStatus } from "@/lib/api";
+import { askToSignUp, useEngineMode, useHydrated, useIsGuest, useStatus } from "@/lib/api";
 import { CLEAN_FEATURE } from "@/lib/av/clean-voice";
 import type { Generation } from "@/lib/catalog/types";
 import { responseError } from "@/lib/refusals";
@@ -56,11 +56,13 @@ export function useCleanVoicePref(): [boolean, (on: boolean) => void] {
   return [on, writePref];
 }
 
-/** Where the switch shows: "guest" (it asks to sign up), "ok", or "hidden" (cloud-only install, or an account without its GPU). */
+/** Where the switch shows: "guest" (it asks to sign up), "ok", or "hidden" (cloud-only install, or an account without its GPU). "ok" until hydrated. */
 export function useCleanVoiceAvailability(): "ok" | "guest" | "hidden" {
   const guest = useIsGuest();
   const mode = useEngineMode();
   const viewer = useStatus().data?.viewer;
+  const hydrated = useHydrated();
+  if (!hydrated) return "ok";
   if (guest) return "guest";
   if (viewer?.kind === "account") return viewer.gpu.connected ? "ok" : "hidden";
   return mode === "cloud" ? "hidden" : "ok";
