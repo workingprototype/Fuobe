@@ -48,6 +48,8 @@ import { cn } from "@/lib/utils";
 import { ratioValue } from "@/lib/format";
 import { responseError, toastError } from "@/lib/refusals";
 import { BoardExample, hasBoardExample } from "@/components/empty-examples";
+import { clearKept, useKeptDraft } from "@/lib/kept-draft";
+import { parseStoryboardDraft, STORYBOARD_DRAFT_KEY, storyboardDraftEmpty, type StoryboardDraft } from "@/lib/storyboard-draft";
 
 const ASPECTS: readonly string[] = STORYBOARD_ASPECTS;
 
@@ -523,9 +525,12 @@ export function StoryboardView({
   // A ready story fills the composer (for everyone: the price shows at once), from its
   // page's link (?starter=<id>) or its card here, then the composer comes into view.
   const storyRef = useRef<HTMLTextAreaElement>(null);
+  // A ready story opened from its link wins over the words kept from before.
+  const starterFilled = useRef(false);
   const applyStarter = (id: string) => {
     const s = Object.hasOwn(fills, id) ? fills[id] : undefined;
     if (s?.kind !== "storyboard") return false;
+    starterFilled.current = true;
     setMode("auto");
     setStory(s.story);
     setCount(Math.min(MAX_FRAMES, Math.max(2, s.frames)));
@@ -539,6 +544,22 @@ export function StoryboardView({
     return true;
   };
   const hasStarters = starters.some((s) => starterShown(s, !owner));
+  // The story, the frames and their settings come back after a reload or a trip elsewhere, until the board is made.
+  useKeptDraft<StoryboardDraft>(
+    STORYBOARD_DRAFT_KEY,
+    { mode, story, count, scenes, style, aspect },
+    parseStoryboardDraft,
+    (d) => {
+      if (starterFilled.current) return;
+      setMode(d.mode);
+      setStory(d.story);
+      setCount(d.count);
+      setScenes(d.scenes);
+      setStyle(d.style);
+      setAspect(d.aspect);
+    },
+    storyboardDraftEmpty,
+  );
   const feed = useGenerations({ features: ["storyboard", "storyboard-film"], limit: 240 });
   const titles = useBoardTitles();
   // A board with a look: each frame gets the look's grade and overlay here, once it's made.
@@ -608,6 +629,7 @@ export function StoryboardView({
       }),
     onSuccess: (b) => {
       boardRequest.current = nanoid();
+      clearKept(STORYBOARD_DRAFT_KEY);
       const idea = mode === "auto" ? story : scenes.find((s) => s.trim());
       if (b.batchId && idea?.trim()) saveTitle(b.batchId, idea);
       toast.success(sheet ? `${b.scenes.length} panels on the way, drawn together on one sheet` : `${b.scenes.length} frames on the way — each one builds on the last`);
