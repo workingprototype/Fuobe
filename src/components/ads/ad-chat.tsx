@@ -186,6 +186,7 @@ export function AdChat({ brand, products, engine, onBatch, onClose, className }:
               <input
                 placeholder="Your first name (optional)"
                 aria-label="Your first name"
+                data-hotkeys-off
                 onKeyDown={(e) => e.key === "Enter" && setName((e.target as HTMLInputElement).value)}
                 onBlur={(e) => e.target.value && setName(e.target.value)}
                 className="mt-2 h-8 w-full rounded-lg border bg-background px-2.5 text-[12px] outline-none focus:border-primary"

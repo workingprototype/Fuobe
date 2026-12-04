@@ -15,7 +15,8 @@ import { toastError } from "@/lib/refusals";
 import { useBrand, useBrandActions, useCreatives } from "@/components/marketing/hooks";
 import { MarketingHeader, useMarketingEngine } from "@/components/marketing/shell";
 import { AdChat } from "./ad-chat";
-import { CreativeGrid } from "./creative-grid";
+import { CREATIVE_DELETES, CreativeGrid } from "./creative-grid";
+import { useWaitingDeletes } from "@/components/use-delete-with-undo";
 import { NewAds } from "./new-ads";
 
 type Step = "kit" | "new" | "ads";
@@ -43,6 +44,9 @@ export function BrandWorkspace({ brandId }: { brandId: string }) {
   const { engine, setEngine } = useMarketingEngine();
   const view = useBrand(brandId);
   const creatives = useCreatives(brandId);
+  // The Ads step counts the ads still there: one waiting to be deleted (Undo in its toast) is left out.
+  const leaving = useWaitingDeletes(CREATIVE_DELETES);
+  const adCount = creatives.data?.filter((c) => !leaving.has(c.id)).length ?? 0;
   const actions = useBrandActions(brandId);
   const [step, setStep] = useState<Step | null>(null);
   const [chat, setChat] = useState(false);
@@ -120,7 +124,7 @@ export function BrandWorkspace({ brandId }: { brandId: string }) {
                   {STEPS.map((s) => (
                     <button key={s.id} type="button" aria-current={current === s.id ? "step" : undefined} onClick={() => setStep(s.id)} className={cn("h-8 rounded-full px-3.5 text-[13px] font-medium text-muted-foreground", current === s.id && "bg-background text-foreground shadow-soft")}>
                       {s.label}
-                      {s.id === "ads" && creatives.data?.length ? <span className="ml-1 font-mono text-[11px] text-muted-foreground">{creatives.data.length}</span> : null}
+                      {s.id === "ads" && adCount ? <span className="ml-1 font-mono text-[11px] text-muted-foreground">{adCount}</span> : null}
                     </button>
                   ))}
                 </nav>

@@ -110,7 +110,7 @@ function CreativeCard({ c, brand, ratio, product, n, onEdit, onRemove }: { c: Ad
   );
 }
 
-const CREATIVE_DELETES = "ad-creatives";
+export const CREATIVE_DELETES = "ad-creatives";
 
 /** Removing an ad: it leaves the grid at once with Undo in the toast; the delete is sent once that toast closes. */
 function useRemoveCreative(brandId: string) {
