@@ -262,6 +262,18 @@ export function chooseEraser(o: { engine: Engine; mode: RemoveMode; effects?: bo
   return { eraser: [eraser, ...erasersFor(o.engine, o.mode)].find((e) => fits(e) && on(e.id)) ?? eraser };
 }
 
+/**
+ * How many of the page's Advanced settings differ from their defaults: the eraser (against the one chooseEraser gives
+ * without a pick), the mask expansion and the original sound. A setting the page doesn't show is left undefined.
+ */
+export function removeAdvancedChanged(o: { eraser?: string; defaultEraser?: string; maskGrow?: number; sound?: string; soundDefault?: string }): number {
+  return [
+    !!o.eraser && !!o.defaultEraser && o.eraser !== o.defaultEraser,
+    o.maskGrow !== undefined && o.maskGrow !== REMOVE.maskGrow.default,
+    o.sound !== undefined && o.sound !== o.soundDefault,
+  ].filter(Boolean).length;
+}
+
 // ---------------------------------------------------------------------------
 // Words
 

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,6 +29,7 @@ import {
   REMOVE,
   REMOVE_EXAMPLES,
   REMOVE_MODES,
+  removeAdvancedChanged,
   rerollProblem,
   reviewOfOutput,
   type Eraser,
@@ -145,14 +147,20 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
   const choiceKey = `${engine}:${mode}`;
   // Erasers switched off in Settings → Models & licences leave the list, and the pick falls back to one that is on.
   const isOn = (id: string) => offered(access, id, engine);
-  const choice = chooseEraser({ engine, mode, effects: mode === "type" && effects, modelId: picked[choiceKey] ?? (personAsked && choiceKey === "open:type" ? PERSON_ERASER : undefined), offered: isOn });
+  const askedByPage = personAsked && choiceKey === "open:type" ? PERSON_ERASER : undefined;
+  const choice = chooseEraser({ engine, mode, effects: mode === "type" && effects, modelId: picked[choiceKey] ?? askedByPage, offered: isOn });
   const eraser: Eraser | null = "eraser" in choice ? choice.eraser : null;
+  // The eraser this page picks by itself (no pick of yours): Advanced counts a different one as changed.
+  const fallback = chooseEraser({ engine, mode, effects: mode === "type" && effects, modelId: askedByPage, offered: isOn });
+  const defaultEraser = "eraser" in fallback ? fallback.eraser.id : undefined;
   const options = keepOffered(
     erasersFor(engine, mode).filter((e) => !e.effects),
     (e) => isOn(e.id),
   );
   const everyone = !!eraser?.everyone;
   const h3 = !!eraser?.cleanFrame;
+  // A list to pick the eraser from (with shadows and reflections only one eraser does it).
+  const eraserList = eraser && options.length > 1 && !(mode === "type" && effects) ? eraser : null;
   // Removing a person with H3 runs on your GPU only (nothing hosted fills the person green for it): said on the cloud.
   const personOnCloud = personAsked && engine === "cloud";
   // H3 Person Removal switched off in Settings → Models & licences: said, so the fallback isn't a surprise.
@@ -221,7 +229,10 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
   // What of the clip's sound goes back: Everything until the split has passed a real run, then Music & effects only when a person is removed on your GPU.
   const [soundAsked, setOriginalSound] = useState<OriginalSound | null>(null);
   const soundLiveNow = useSoundLive(ORIGINAL_SOUND_FEATURE);
-  const originalSound = soundAsked ?? originalSoundDefault({ replacesPerson: !!eraser?.cleanFrame, engine, live: soundLiveNow });
+  // A clip without sound has nothing to put back (not known yet: offered).
+  const hasAudio = clip?.info?.hasAudio !== false;
+  const soundDefault = originalSoundDefault({ replacesPerson: !!eraser?.cleanFrame, engine, live: soundLiveNow });
+  const originalSound = soundAsked ?? soundDefault;
   const body: RemovalBody | null =
     ready && eraser && marked
       ? {
@@ -486,12 +497,8 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
                 </label>
               )}
 
-              {eraser && options.length > 1 && !(mode === "type" && effects) && (
-                <Field label="Eraser">
-                  <EraserList options={options} value={eraser.id} onChange={(id) => setPicked((p) => ({ ...p, [choiceKey]: id }))} />
-                </Field>
-              )}
-              {eraser && (options.length <= 1 || (mode === "type" && effects)) && (
+              {/* What runs, in one line: the other erasers are under Advanced. */}
+              {eraser && (
                 <p className="text-[12px] text-muted-foreground">
                   <span className="font-medium text-foreground">{eraser.label}</span> · {eraser.note}
                 </p>
@@ -521,24 +528,46 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
                 </p>
               )}
 
-              {h3 && (
-                <Field label="Mask expansion" htmlFor="remove-grow" hint={`${REMOVE.maskGrow.min}–${REMOVE.maskGrow.max} px`}>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="remove-grow"
-                      type="number"
-                      inputMode="numeric"
-                      min={REMOVE.maskGrow.min}
-                      max={REMOVE.maskGrow.max}
-                      value={maskGrow}
-                      onChange={(e) => setMaskGrow(Math.max(REMOVE.maskGrow.min, Math.min(REMOVE.maskGrow.max, Math.round(Number(e.target.value) || 0))))}
-                      className="h-9 w-24"
-                    />
-                    <span className="text-[12px] leading-snug text-muted-foreground">Grow it if a hand, hair or shadow shows outside the green; more makes H3 invent more background.</span>
-                  </div>
-                </Field>
+              {(eraserList || h3 || hasAudio) && (
+                <Disclosure
+                  id="remove-object.advanced"
+                  label="Advanced"
+                  contents={[eraserList && "Eraser", h3 && "Mask expansion", hasAudio && "Original sound"].filter((x): x is string => !!x)}
+                  changed={removeAdvancedChanged({
+                    eraser: eraserList?.id,
+                    defaultEraser,
+                    maskGrow: h3 ? maskGrow : undefined,
+                    sound: hasAudio ? (engine === "cloud" ? "everything" : originalSound) : undefined,
+                    soundDefault: engine === "cloud" ? "everything" : soundDefault,
+                  })}
+                  triggerClassName="text-[13px] font-semibold text-foreground"
+                  contentClassName="space-y-4"
+                >
+                  {eraserList && (
+                    <Field label="Eraser">
+                      <EraserList options={options} value={eraserList.id} onChange={(id) => setPicked((p) => ({ ...p, [choiceKey]: id }))} />
+                    </Field>
+                  )}
+                  {h3 && (
+                    <Field label="Mask expansion" htmlFor="remove-grow" hint={`${REMOVE.maskGrow.min}–${REMOVE.maskGrow.max} px`}>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id="remove-grow"
+                          type="number"
+                          inputMode="numeric"
+                          min={REMOVE.maskGrow.min}
+                          max={REMOVE.maskGrow.max}
+                          value={maskGrow}
+                          onChange={(e) => setMaskGrow(Math.max(REMOVE.maskGrow.min, Math.min(REMOVE.maskGrow.max, Math.round(Number(e.target.value) || 0))))}
+                          className="h-9 w-24"
+                        />
+                        <span className="text-[12px] leading-snug text-muted-foreground">Grow it if a hand, hair or shadow shows outside the green; more makes H3 invent more background.</span>
+                      </div>
+                    </Field>
+                  )}
+                  {hasAudio && <OriginalSoundPicker engine={engine} value={originalSound} onChange={setOriginalSound} />}
+                </Disclosure>
               )}
-              {clip?.info?.hasAudio !== false && <OriginalSoundPicker engine={engine} value={originalSound} onChange={setOriginalSound} />}
 
               <div className="space-y-3 border-t pt-3">
                 {body && est?.previewUsd != null && (
