@@ -245,7 +245,16 @@ export function LoginForm() {
             // Shown after a press ends, so the line it adds never moves a button out from under the pointer.
             const show = () => document.activeElement?.id !== "login-email" && setBetter(s);
             if (!pressing.current) show();
-            else window.addEventListener("pointerup", () => setTimeout(show, 0), { once: true });
+            else {
+              // The press ends (shown then) or is called off (nothing shown, and nothing left listening).
+              const end = (e: PointerEvent) => {
+                window.removeEventListener("pointerup", end, true);
+                window.removeEventListener("pointercancel", end, true);
+                if (e.type === "pointerup") setTimeout(show, 0);
+              };
+              window.addEventListener("pointerup", end, true);
+              window.addEventListener("pointercancel", end, true);
+            }
           }}
           className={cn(providers.length > 0 ? "mt-4" : "mt-5", "h-11")}
           aria-invalid={!!error}
