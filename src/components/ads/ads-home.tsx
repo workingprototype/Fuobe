@@ -18,6 +18,7 @@ import type { BrandKit } from "@/lib/catalog/marketing";
 import { timeAgo } from "@/lib/format";
 import type { ExampleRowData } from "@/lib/examples/types";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useBrandActions, useBrands } from "@/components/marketing/hooks";
@@ -27,7 +28,7 @@ function BrandCard({ brand, onDelete }: { brand: BrandKit; onDelete: () => void 
   const accent = brand.colors[0] ?? "#5d4bdb";
   const researching = brand.status === "researching";
   return (
-    <div className="group/brand relative animate-fade-up">
+    <div className={cn(REVEAL_GROUP, "relative animate-fade-up")}>
       <Link href={`/ads/${brand.id}`} className="block rounded-2xl border bg-background p-3 outline-none transition-shadow hover:shadow-soft focus-visible:ring-2 focus-visible:ring-ring">
         <div className="relative flex aspect-[16/9] items-center justify-center overflow-hidden rounded-xl" style={{ background: `linear-gradient(135deg, ${accent}, ${brand.colors[1] ?? accent})` }}>
           <div className="grid h-16 w-32 place-items-center rounded-xl bg-white/90 p-2 shadow-soft">
@@ -54,7 +55,7 @@ function BrandCard({ brand, onDelete }: { brand: BrandKit; onDelete: () => void 
       </Link>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button className="absolute top-5 right-5 grid size-8 place-items-center rounded-full bg-black/45 text-white opacity-100 backdrop-blur hover:bg-black/65 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/brand:opacity-100" aria-label={`${brand.name} actions`}>
+          <button className={cn(HOVER_REVEAL, "absolute top-5 right-5 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65 data-[state=open]:opacity-100")} aria-label={`${brand.name} actions`}>
             <MoreHorizontal className="size-4" />
           </button>
         </DropdownMenuTrigger>

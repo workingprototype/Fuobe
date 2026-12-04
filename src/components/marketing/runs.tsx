@@ -14,6 +14,7 @@ import { uploadFile, useGenerationActions } from "@/lib/api";
 import { FORMATS, overlayLayout, runStatus, type BrandKit, type MarketingRun, type RunFeature } from "@/lib/catalog/marketing";
 import type { Generation } from "@/lib/catalog/types";
 import { elapsed, formatCost, ratioValue, timeAgo } from "@/lib/format";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { addRuns, send, useBrands, useForgetRun, useRuns } from "./hooks";
@@ -114,7 +115,7 @@ function RunCard({ run, brand, onOpen, onCompose }: { run: MarketingRun; brand?:
       .finally(() => setAgain(false));
   };
   return (
-    <article className="group/run min-w-0 animate-fade-up">
+    <article className={cn(REVEAL_GROUP, "min-w-0 animate-fade-up")}>
       <div className="relative">
         {composed ? (
           <button onClick={() => onCompose(run)} className="relative block w-full overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ aspectRatio: ratio }} aria-label={`Edit the text of ${run.title}`}>
@@ -162,7 +163,7 @@ function RunCard({ run, brand, onOpen, onCompose }: { run: MarketingRun; brand?:
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white opacity-100 backdrop-blur transition-opacity hover:bg-black/65 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/run:opacity-100" aria-label={`${run.title} actions`}>
+            <button className={cn(HOVER_REVEAL, "absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65 data-[state=open]:opacity-100")} aria-label={`${run.title} actions`}>
               <MoreHorizontal className="size-4" />
             </button>
           </DropdownMenuTrigger>

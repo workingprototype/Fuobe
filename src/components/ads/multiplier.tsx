@@ -20,6 +20,7 @@ import { probeBlob, probeUrl } from "@/lib/media-probe";
 import { useAskBeforeUpload, useModelAccess } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
 import type { ExampleRowData } from "@/lib/examples/types";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { useSingleFlight } from "@/lib/single-flight";
 import { UNAVAILABLE_OPTION, UnavailableNote, useUnavailableNote } from "@/components/ui/unavailable";
@@ -144,13 +145,13 @@ function MentionImages({ value, onChange, onMention, max }: { value: string[]; o
       }}
     >
       {value.map((src, i) => (
-        <div key={src} className="group/img relative size-16 shrink-0 overflow-hidden rounded-xl bg-muted">
+        <div key={src} className={cn(REVEAL_GROUP, "relative size-16 shrink-0 overflow-hidden rounded-xl bg-muted")}>
           <button type="button" onClick={() => onMention?.(i + 1)} disabled={!onMention} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={onMention ? `Mention @image_${i + 1} in the prompt` : `Image ${i + 1}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={src} alt="" className="size-full object-cover" />
             <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center font-mono text-[10px] text-white">@image_{i + 1}</span>
           </button>
-          <button type="button" aria-label={`Remove image ${i + 1}`} onClick={() => onChange(value.filter((x) => x !== src))} className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/55 text-white opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100">
+          <button type="button" aria-label={`Remove image ${i + 1}`} onClick={() => onChange(value.filter((x) => x !== src))} data-touch className={cn(HOVER_REVEAL, "absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/55 text-white")}>
             <X className="size-3" />
           </button>
         </div>

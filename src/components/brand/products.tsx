@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { MAX_SELLING_POINTS, type Product } from "@/lib/catalog/marketing";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { refusalShown, toastError } from "@/lib/refusals";
 import { normalizeWebsite } from "@/lib/website";
@@ -238,7 +239,7 @@ export function useDeleteProduct() {
 export function ProductCard({ product, selected, onToggle, onEdit, onDelete, disabled }: { product: Product; selected?: boolean; onToggle?: () => void; onEdit?: () => void; onDelete?: () => void; disabled?: boolean }) {
   const selectable = !!onToggle;
   return (
-    <div className={cn("group/pc relative min-w-0 rounded-xl border bg-background p-2 transition-shadow", selected && "border-primary ring-4 ring-brand-faint", disabled && !selected && "opacity-60")}>
+    <div className={cn(REVEAL_GROUP, "relative min-w-0 rounded-xl border bg-background p-2 transition-shadow", selected && "border-primary ring-4 ring-brand-faint", disabled && !selected && "opacity-60")}>
       <button type="button" onClick={selectable ? onToggle : onEdit} disabled={disabled && !selected} aria-pressed={selectable ? selected : undefined} className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
         <ProductThumb product={product} className="aspect-square rounded-lg" />
         <p className="mt-2 truncate text-[13px] font-medium">{product.name}</p>
@@ -252,7 +253,7 @@ export function ProductCard({ product, selected, onToggle, onEdit, onDelete, dis
       {(onEdit || onDelete) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="absolute top-3.5 right-3.5 grid size-7 place-items-center rounded-full bg-black/45 text-white opacity-100 backdrop-blur sm:opacity-0 sm:group-hover/pc:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label={`${product.name} actions`}>
+            <button className={cn(HOVER_REVEAL, "absolute top-3.5 right-3.5 grid size-7 place-items-center rounded-full bg-black/45 text-white backdrop-blur data-[state=open]:opacity-100")} aria-label={`${product.name} actions`}>
               <MoreHorizontal className="size-4" />
             </button>
           </DropdownMenuTrigger>

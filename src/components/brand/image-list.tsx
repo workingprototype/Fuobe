@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { LibraryGrid } from "@/components/studio/media-slot";
 import { uploadFile } from "@/lib/api";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 
@@ -54,16 +55,16 @@ export function ImageList({ value, onChange, max = 8, label = "Add image", heroL
       }}
     >
       {value.map((src, i) => (
-        <div key={src} className={cn("group/img relative shrink-0 overflow-hidden rounded-xl bg-muted", dim)}>
+        <div key={src} className={cn(REVEAL_GROUP, "relative shrink-0 overflow-hidden rounded-xl bg-muted", dim)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} alt="" className="size-full object-cover" />
           {i === 0 && heroLabel && <span className="absolute inset-x-0 bottom-0 bg-black/50 py-0.5 text-center text-[10px] font-medium text-white">{heroLabel}</span>}
           {i > 0 && heroLabel && (
-            <button type="button" onClick={() => onChange([src, ...value.filter((x) => x !== src)])} className="absolute inset-x-0 bottom-0 bg-black/50 py-0.5 text-[10px] font-medium text-white opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 focus-visible:opacity-100">
+            <button type="button" onClick={() => onChange([src, ...value.filter((x) => x !== src)])} className={cn(HOVER_REVEAL, "absolute inset-x-0 bottom-0 bg-black/50 py-0.5 text-[10px] font-medium text-white")}>
               Make first
             </button>
           )}
-          <button type="button" aria-label="Remove image" onClick={() => onChange(value.filter((x) => x !== src))} className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/55 text-white opacity-100 sm:opacity-0 sm:group-hover/img:opacity-100 focus-visible:opacity-100">
+          <button type="button" data-touch aria-label="Remove image" onClick={() => onChange(value.filter((x) => x !== src))} className={cn(HOVER_REVEAL, "absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/55 text-white")}>
             <X className="size-3" />
           </button>
         </div>

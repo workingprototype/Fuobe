@@ -3,6 +3,7 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { ensureFont } from "@/components/ads/render";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 
 /** Small form pieces shared by the brand kit and product forms. */
@@ -103,7 +104,7 @@ function ColorSwatch({ hex, main, onChange, onRemove, onMain }: { hex: string; m
     setText(hex);
   }
   return (
-    <div className="group/sw relative w-16">
+    <div className={cn(REVEAL_GROUP, "relative w-16")}>
       <label className="block h-11 cursor-pointer overflow-hidden rounded-xl border shadow-soft" style={{ background: HEX.test(hex) ? hex : "#888" }}>
         <input type="color" value={HEX.test(hex) ? hex : "#888888"} onChange={(e) => onChange(e.target.value)} className="sr-only" aria-label={`Colour ${hex}${main ? " (main)" : ""}`} />
       </label>
@@ -118,13 +119,13 @@ function ColorSwatch({ hex, main, onChange, onRemove, onMain }: { hex: string; m
         className="mt-1 h-6 w-full rounded-md bg-transparent px-1 text-center font-mono text-[11px] outline-none focus:bg-muted"
       />
       {main && <span className="absolute top-1 left-1 rounded-full bg-black/45 px-1.5 text-[9px] font-semibold tracking-wide text-white uppercase">Main</span>}
-      <div className="absolute -top-1.5 -right-1.5 flex gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/sw:opacity-100 sm:group-focus-within/sw:opacity-100">
+      <div className={cn(HOVER_REVEAL, "absolute -top-1.5 -right-1.5 flex gap-0.5")}>
         {onMain && (
           <button type="button" onClick={onMain} className="h-5 rounded-full border bg-background px-1.5 text-[9px] font-semibold shadow-soft" aria-label="Make this the main colour">
             Main
           </button>
         )}
-        <button type="button" onClick={onRemove} className="grid size-5 place-items-center rounded-full border bg-background shadow-soft" aria-label={`Remove ${hex}`}>
+        <button type="button" data-touch onClick={onRemove} className="grid size-5 place-items-center rounded-full border bg-background shadow-soft" aria-label={`Remove ${hex}`}>
           <X className="size-3" />
         </button>
       </div>

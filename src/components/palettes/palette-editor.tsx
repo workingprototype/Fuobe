@@ -7,6 +7,7 @@ import { DetailTip } from "@/components/ui/detail-tip";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MANUAL_DEFAULT, MAX_COLORS, MAX_COLORS_RECRAFT, NAME_MAX, paletteError, randomPalettes, suggestName, withBackground } from "@/lib/catalog/palettes";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { ColorPicker } from "./color-picker";
 
@@ -54,7 +55,7 @@ export function PaletteEditor({ value, onChange, onSave, saving }: { value: Pale
         <div className="flex flex-wrap gap-2">
           {swatches.map((c, i) => (
             <Popover key={`${i}-${c}`} open={editing === i} onOpenChange={(o) => setEditing(o ? i : null)}>
-              <div className="group/sw relative">
+              <div className={cn(REVEAL_GROUP, "relative")}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
@@ -70,7 +71,8 @@ export function PaletteEditor({ value, onChange, onSave, saving }: { value: Pale
                   aria-label={`Remove color ${c}`}
                   title="Remove color"
                   onClick={() => remove(i)}
-                  className="absolute -top-1 -right-1 grid size-4 place-items-center rounded-full bg-foreground text-background opacity-100 transition sm:opacity-0 sm:group-hover/sw:opacity-100 sm:focus-visible:opacity-100"
+                  data-touch
+                  className={cn(HOVER_REVEAL, "absolute -top-1 -right-1 grid size-4 place-items-center rounded-full bg-foreground text-background")}
                 >
                   <X className="size-2.5" />
                 </button>

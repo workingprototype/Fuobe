@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { AD_ANGLES, AD_RATIOS, creativeStatusText, type AdCreative, type AdRatio, type BrandKit, type Product } from "@/lib/catalog/marketing";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { refusalShown, toastError } from "@/lib/refusals";
 import { sayInDeleteToast, useDeleteWithUndo } from "@/components/use-delete-with-undo";
@@ -34,7 +35,7 @@ function CreativeCard({ c, brand, ratio, product, n, onEdit, onRemove }: { c: Ad
   const angle = AD_ANGLES.find((a) => a.id === c.angle)?.name;
   const own = exportRatio(c, ratio);
   return (
-    <article className="group/ad min-w-0 animate-fade-up">
+    <article className={cn(REVEAL_GROUP, "min-w-0 animate-fade-up")}>
       <div className="relative">
         {ready || c.headline ? (
           <button type="button" onClick={onEdit} disabled={!ready} className="block w-full overflow-hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Edit ad: ${c.headline || "ad"}`}>
@@ -71,7 +72,7 @@ function CreativeCard({ c, brand, ratio, product, n, onEdit, onRemove }: { c: Ad
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white opacity-100 backdrop-blur hover:bg-black/65 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 sm:group-hover/ad:opacity-100" aria-label="Ad actions">
+            <button className={cn(HOVER_REVEAL, "absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65 data-[state=open]:opacity-100")} aria-label="Ad actions">
               <MoreHorizontal className="size-4" />
             </button>
           </DropdownMenuTrigger>
