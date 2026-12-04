@@ -379,3 +379,16 @@ describe("Cinema's World take", () => {
     expect(new Set(STUDIO_ROWS.map((r) => r.href)).size).toBe(STUDIO_ROWS.length);
   });
 });
+
+describe("the opening's Look", () => {
+  it("counts how they look, the perspective and the style that differ from a new world's", () => {
+    const o = W.newWorld(1).opening;
+    expect(W.openingLookChanged(o)).toBe(0);
+    expect(W.openingLookChanged({ ...o, details: "  " })).toBe(0);
+    expect(W.openingLookChanged({ ...o, style: "CG" })).toBe(1);
+    expect(W.openingLookChanged({ ...o, details: "red scarf", perspective: "first-person", style: "video game" })).toBe(3);
+    // A tidied script with no look set reads as the defaults.
+    expect(W.openingLookChanged(W.normalizeWorld({ opening: { words: "x", move: "still", seconds: 5 } }).opening)).toBe(0);
+    expect(W.openingLookChanged({})).toBe(0);
+  });
+});

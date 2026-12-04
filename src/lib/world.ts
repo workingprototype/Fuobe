@@ -105,9 +105,17 @@ export function allTurns(script: WorldScript): WorldTurn[] {
 
 export const newTurn = (): WorldTurn => ({ words: "", move: "orbit_90_ccw", seconds: 5 });
 
+/** The opening's look as a new world starts it. */
+export const OPENING_LOOK = { perspective: "third-person follow", style: "real-world footage" } as const satisfies Pick<WorldOpening, "perspective" | "style">;
+
+/** How many of the opening's look settings (how they look, the perspective, the style) differ from a new world's. */
+export function openingLookChanged(o: Pick<WorldOpening, "details" | "perspective" | "style">): number {
+  return (o.details?.trim() ? 1 : 0) + ((o.perspective ?? OPENING_LOOK.perspective) !== OPENING_LOOK.perspective ? 1 : 0) + ((o.style ?? OPENING_LOOK.style) !== OPENING_LOOK.style ? 1 : 0);
+}
+
 export function newWorld(seed = Math.floor(Math.random() * 2 ** 31)): WorldScript {
   return {
-    opening: { words: "", subject: "", details: "", action: "", perspective: "third-person follow", style: "real-world footage", move: "zoom_in", seconds: 5 },
+    opening: { words: "", subject: "", details: "", action: "", ...OPENING_LOOK, move: "zoom_in", seconds: 5 },
     turns: [],
     seed,
   };

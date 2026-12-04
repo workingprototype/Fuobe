@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useStatus } from "@/lib/api";
@@ -30,6 +31,7 @@ import {
   newWorld,
   nextTurn,
   normalizeWorld,
+  openingLookChanged,
   worldProblem,
   worldSeconds,
   type TurnState,
@@ -189,32 +191,9 @@ export function WorldPanel(props: WorldPanelProps) {
           className="min-h-0 resize-none text-[13px]"
           aria-label={opening ? "The world, in words" : `Turn ${k}: what changes`}
         />
-        {opening && (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Input value={w.opening.subject ?? ""} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, subject: e.target.value.slice(0, 120) } }))} placeholder="Who the camera follows (optional): a small orange fox" className="h-8 text-[13px]" aria-label="Who the camera follows" />
-            <Input value={w.opening.details ?? ""} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, details: e.target.value.slice(0, WORLD_LIMITS.maxWords) } }))} placeholder="How they look (optional)" className="h-8 text-[13px]" aria-label="How they look" />
-          </div>
-        )}
+        {opening && <Input value={w.opening.subject ?? ""} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, subject: e.target.value.slice(0, 120) } }))} placeholder="Who the camera follows (optional): a small orange fox" className="h-8 text-[13px]" aria-label="Who the camera follows" />}
         <Input value={t.action ?? ""} onChange={(e) => setTurn(k, { action: e.target.value.slice(0, WORLD_LIMITS.maxWords) })} placeholder={opening ? "What happens first (optional): the fox walks along the path" : "What they do (optional)"} className="h-8 text-[13px]" aria-label={opening ? "What happens first" : `Turn ${k}: what they do`} />
         <div className="flex flex-wrap items-center gap-2">
-          {opening && (
-            <>
-              <select value={w.opening.perspective} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, perspective: e.target.value as WorldScript["opening"]["perspective"] } }))} className={select} aria-label="Camera">
-                {PERSPECTIVES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <select value={w.opening.style} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, style: e.target.value as WorldScript["opening"]["style"] } }))} className={select} aria-label="Look">
-                {STYLES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
           <select value={t.move} onChange={(e) => setTurn(k, { move: e.target.value })} className={cn(select, "font-medium")} aria-label={opening ? "Opening camera move" : `Turn ${k}: camera move`} title={WORLD_MOVES.find((m) => m.id === t.move)?.description}>
             {WORLD_MOVES.map((m) => (
               <option key={m.id} value={m.id}>
@@ -237,6 +216,27 @@ export function WorldPanel(props: WorldPanelProps) {
             s
           </label>
         </div>
+        {opening && (
+          <Disclosure id="cinema.world.look" label="Look" contents={["How they look", "perspective", "style"]} changed={openingLookChanged(w.opening)} triggerClassName="text-[12.5px]" contentClassName="space-y-2 pt-2">
+            <Input value={w.opening.details ?? ""} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, details: e.target.value.slice(0, WORLD_LIMITS.maxWords) } }))} placeholder="How they look (optional)" className="h-8 text-[13px]" aria-label="How they look" />
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={w.opening.perspective} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, perspective: e.target.value as WorldScript["opening"]["perspective"] } }))} className={select} aria-label="Camera">
+                {PERSPECTIVES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <select value={w.opening.style} onChange={(e) => set((s) => ({ ...s, opening: { ...s.opening, style: e.target.value as WorldScript["opening"]["style"] } }))} className={select} aria-label="Look">
+                {STYLES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </Disclosure>
+        )}
         {clip?.url && <video src={clip.url} controls muted playsInline className="aspect-video w-full rounded-lg bg-black" aria-label={opening ? "The opening" : `Turn ${k}`} />}
         <div className="flex flex-wrap gap-1.5">
           {!clip && (
