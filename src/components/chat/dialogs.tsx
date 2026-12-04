@@ -139,14 +139,14 @@ export function ChatSettingsDialog({ open, onOpenChange, me }: { open: boolean; 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-[480px]">
+        <DialogContent className="max-h-[90svh] grid-cols-1 overflow-y-auto sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle>Chat settings</DialogTitle>
           </DialogHeader>
 
           <section className="space-y-3">
             <h3 className="text-[13px] font-medium text-muted-foreground">Who answers</h3>
-            <TabRow role="radiogroup" aria-label="Who answers" onKeyDown={radioKeys} fade={false} className="w-fit">
+            <TabRow role="radiogroup" aria-label="Who answers" onKeyDown={radioKeys} follow className="w-fit max-w-full">
               <button role="radio" aria-checked={engine === "site"} tabIndex={radioTab(engine === "site" || !me?.key)} className={TAB_PILL} {...onAttr(engine === "site")} onClick={() => engine !== "site" && void patch({ engine: "site" }, "engine")}>
                 Fuobe&apos;s free model
               </button>
@@ -502,7 +502,7 @@ export function ShareDialog({ thread, open, onOpenChange }: { thread: ChatThread
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-[520px]">
+      <DialogContent className="max-h-[92svh] grid-cols-1 overflow-y-auto sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>Share this chat</DialogTitle>
           <DialogDescription>
