@@ -4,7 +4,7 @@
  * and is saved with the result. The page starts from the template's showcase, so it opens on a finished piece.
  */
 
-import { FORMATS, KINETIC_SIZES, type MarketingTemplate } from "@/lib/catalog/marketing";
+import { FORMATS, KINETIC_SIZES, type EasyGroup, type MarketingTemplate } from "@/lib/catalog/marketing";
 import { unmarked } from "./marks";
 import { DEFAULT_EXPORT, type Recipe } from "./recipe";
 import { SHOWCASE_BRANDS, SHOWCASE_PHOTOS, SHOWCASE_PRODUCTS, SHOWCASES } from "./showcase";
@@ -78,6 +78,22 @@ export function initialState(t: MarketingTemplate, brand?: TemplateBrand | null)
     brand: brand ?? showcaseBrand(t),
     product: t.picture === "product" ? (s?.product ? SHOWCASE_PRODUCTS[s.product] : SHOWCASE_PRODUCTS.perfume) : t.picture === "photo" ? SHOWCASE_PHOTOS[s?.photo ?? "portrait"] : null,
   };
+}
+
+/** The Easy choices that sit under "More" (the Kinetic editor's and a Marketing template's), with Length. */
+export const MORE_EASY: readonly string[] = ["pace", "align"];
+
+/**
+ * A Marketing template's "More": the Easy choices it holds (Pace, Align, where the template has them), whether Length is
+ * there (a template with a range), their names, and how many differ from the state the template opened in.
+ */
+export function templateMore(t: MarketingTemplate, s: TemplateState, start: TemplateState = initialState(t)): { groups: EasyGroup[]; length: boolean; names: string[]; changed: number } {
+  const groups = (t.easy ?? []).filter((g) => MORE_EASY.includes(g.id));
+  const lengths = templateLengths(t);
+  const length = lengths.max > lengths.min;
+  const pick = (x: TemplateState, g: EasyGroup) => x.controls[g.id] ?? g.choices[0].id;
+  const changed = groups.filter((g) => pick(s, g) !== pick(start, g)).length + (length && s.duration !== start.duration ? 1 : 0);
+  return { groups, length, names: [...groups.map((g) => g.label), ...(length ? ["Length"] : [])], changed };
 }
 
 /** Whether the scene is the end card (its brand name is a field of its own, and its mark a choice). */

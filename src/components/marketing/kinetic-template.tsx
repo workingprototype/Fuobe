@@ -3,6 +3,7 @@
 import { Loader2, Save, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { BrandRow, kitBrand, useStoredBrand } from "@/components/motion/brand-row";
 import { EasyChips, LengthSlider, SizeChips, TypeChips } from "@/components/motion/easy-chips";
 import { shortenLine, TemplateFields } from "@/components/motion/fields";
@@ -17,7 +18,7 @@ import type { BrandKit, MarketingTemplate } from "@/lib/catalog/marketing";
 import { sceneFamilies } from "@/lib/motion/registry";
 import { SHOWCASE_PHOTOS, SHOWCASE_PRODUCT_THUMBS, SHOWCASE_PRODUCTS } from "@/lib/motion/showcase";
 import type { SizePreset } from "@/lib/motion/sizes";
-import { initialState, ownFiles, templateLengths, templateRecipe, templateSizes, templateWords, type TemplateBrand, type TemplateState } from "@/lib/motion/template";
+import { initialState, MORE_EASY, ownFiles, templateLengths, templateMore, templateRecipe, templateSizes, templateWords, type TemplateBrand, type TemplateState } from "@/lib/motion/template";
 import { IN_BROWSER } from "@/lib/run-place";
 import { cn } from "@/lib/utils";
 import { renderRecipe } from "./end-card-motion";
@@ -128,6 +129,11 @@ export function KineticTemplate({ template: t, onClose, kitId, onKit }: { templa
   const plan = usePlan(scene, recipe, inputs);
   const sizes = templateSizes(t);
   const lengths = templateLengths(t);
+  // Pace, Align and Length sit under "More", as in the Kinetic editor, counted against the state the template opened in.
+  const start = useMemo(() => initialState(t), [t]);
+  const more = templateMore(t, state, start);
+  const easyGroups = (t.easy ?? []).filter((g) => !MORE_EASY.includes(g.id));
+  const setEasy = (id: string, c: string) => setState((s) => ({ ...s, controls: { ...s.controls, [id]: c } }));
   const fields = t.fields ?? [];
   const overflow = plan?.overflow ?? [];
   const brandOver = overflow.includes("brand");
@@ -190,9 +196,14 @@ export function KineticTemplate({ template: t, onClose, kitId, onKit }: { templa
           )}
           {brandOver && <p className="text-[12px] text-destructive">Shorten the brand name to fit</p>}
           {!recipe.scene.startsWith("end-card/") && <TypeChips value={!!state.brandFonts} onChange={(brandFonts) => setState((s) => ({ ...s, brandFonts }))} />}
-          {t.easy && <EasyChips groups={t.easy} values={state.controls} onChange={(id, c) => setState((s) => ({ ...s, controls: { ...s.controls, [id]: c } }))} />}
+          {easyGroups.length > 0 && <EasyChips groups={easyGroups} values={state.controls} onChange={setEasy} />}
           <SizeChips sizes={sizes} value={state.size} onChange={(size) => setState((s) => ({ ...s, size }))} />
-          <LengthSlider min={lengths.min} max={lengths.max} value={recipe.duration} onChange={(duration) => setState((s) => ({ ...s, duration }))} />
+          {more.names.length > 0 && (
+            <Disclosure id="marketing.kinetic.more" label="More" contents={more.names} changed={more.changed} triggerClassName="min-h-11 text-[13px]" contentClassName="space-y-3">
+              {more.groups.length > 0 && <EasyChips groups={more.groups} values={state.controls} onChange={setEasy} />}
+              <LengthSlider min={lengths.min} max={lengths.max} value={recipe.duration} onChange={(duration) => setState((s) => ({ ...s, duration }))} />
+            </Disclosure>
+          )}
 
           <div className="space-y-2 pt-1">
             <Button className="h-11 w-full" onClick={save} disabled={!!line || overflow.length > 0 || !plan}>

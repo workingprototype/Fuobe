@@ -8,7 +8,7 @@ import { tidyRecipe } from "./edit";
 import type { Recipe, VideoLayer } from "./recipe";
 import type { SizeSpec } from "./sizes";
 import type { EasyGroup } from "@/lib/catalog/marketing";
-import { templateLengths, type TemplateBrand } from "./template";
+import { MORE_EASY, templateLengths, type TemplateBrand } from "./template";
 
 export interface KineticDoc {
   recipe: Recipe;
@@ -67,8 +67,8 @@ export function easyValue(d: KineticDoc, e: KineticEntry, group: string): string
   return typeof v === "string" ? v : g.choices[0].id;
 }
 
-/** The Easy choices that sit under the editor's "More", with Length. */
-export const MORE_EASY: readonly string[] = ["pace", "align"];
+/** The Easy choices that sit under the editor's "More", with Length (shared with Marketing's templates). */
+export { MORE_EASY };
 
 /**
  * The editor's "More": the Easy choices it holds (Pace, Align: Easy only, where the scene has them), whether Length is
