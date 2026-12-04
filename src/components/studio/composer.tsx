@@ -46,6 +46,7 @@ import { controlSetup, keyOnlySetup } from "@/lib/own-setup-controls";
 import { ownSetupDetail, ownSetupLabel, ownSetupShort } from "@/lib/own-setup";
 import { OwnSetupChip, useOwnSetupPress, useOwnSetupViewer } from "@/components/own-setup";
 import { HoldFilesCtx } from "@/lib/held-files";
+import { OwnFilesCtx } from "@/components/use-newest-empty-box";
 import { draftPrint, PENDING_WORDS, pendingStep, readDraft } from "@/lib/guest-draft";
 import { GuestDraftPathCtx, useGuestDraft } from "./guest-draft";
 import { currentModelId } from "@/lib/catalog/replaced";
@@ -2066,6 +2067,8 @@ export function Composer({ docked }: { docked: boolean }) {
     preset?.type === "effect";
 
   return (
+    // Files pasted or dropped on the page come here (studio-page.tsx, onPaste): its tiles stay out of the page-wide paste.
+    <OwnFilesCtx.Provider value>
     <div
       ref={root}
       className={cn(
@@ -2930,6 +2933,7 @@ export function Composer({ docked }: { docked: boolean }) {
         <p className="px-2 pt-1 text-[12px] text-warning">{model.name} ignores the end frame — pick Kling 2.5, Veo 3.1, Seedance or Wan 2.2 to use it.</p>
       )}
     </div>
+    </OwnFilesCtx.Provider>
   );
 }
 
