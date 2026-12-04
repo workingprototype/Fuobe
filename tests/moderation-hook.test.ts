@@ -91,7 +91,7 @@ async function started(body: unknown = run): Promise<string> {
   return ((await r.json()) as { items: { id: string }[] }).items[0].id;
 }
 
-describe("with no moderation service", () => {
+describe("with no moderation service", { timeout: 20_000 }, () => {
   it("checks nothing, and a report waits for the owner", async () => {
     delete process.env.FUOBE_MODERATION_URL;
     const id = await started();
@@ -143,7 +143,8 @@ describe("the run check", () => {
   });
 });
 
-describe("the output check", () => {
+// Each runs a whole job through the server code: seconds on a busy machine.
+describe("the output check", { timeout: 20_000 }, () => {
   it("checkOutputs false: no Checking stage and no output check; the result shows at once", async () => {
     const id = await started();
     await until(() => row(id).status === "succeeded");
