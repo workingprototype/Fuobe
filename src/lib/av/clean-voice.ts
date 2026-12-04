@@ -86,6 +86,14 @@ export const LEVEL_LABELS: Record<CleanLevel, string> = { match: "Match the orig
 export const LEVEL_NODE: Record<CleanLevel, string> = { match: "match input", voice: "-16 LUFS" };
 export const BACKGROUND_LABELS: Record<CleanBackground, string> = { remove: "Remove everything but the voice", keep: "Keep music & effects" };
 
+/** The page's Advanced settings as a new clean starts them. */
+export const CLEAN_ADVANCED_DEFAULTS: { model: ReuseModel; quality: CleanQuality; level: CleanLevel } = { model: "voice", quality: "auto", level: "match" };
+
+/** How many of Model, Quality and Level differ from their defaults. */
+export function cleanAdvancedChanged(o: { model: ReuseModel; quality: CleanQuality; level: CleanLevel }): number {
+  return (Object.keys(CLEAN_ADVANCED_DEFAULTS) as (keyof typeof CLEAN_ADVANCED_DEFAULTS)[]).filter((k) => o[k] !== CLEAN_ADVANCED_DEFAULTS[k]).length;
+}
+
 /** The quality control's value for the model (params.extra.rate): "auto", or a rate. */
 export const QUALITY_RATE: Record<CleanQuality, "auto" | "48000" | "16000"> = { auto: "auto", full: "48000", fast: "16000" };
 

@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Switch } from "@/components/ui/switch";
 import { Feed } from "@/components/studio/feed";
 import type { SlotValue } from "@/components/studio/media-slot";
@@ -19,11 +20,13 @@ import { GUEST_PROMPT_EVENT, useEngine, useGenerations, useHydrated, useIsGuest,
 import type { AudioToolPreview } from "@/lib/av/audio-tools";
 import {
   BACKGROUND_LABELS,
+  CLEAN_ADVANCED_DEFAULTS,
   CLEAN_FEATURE,
   CLEAN_NOTES,
   CLEAN_REMUX_FEATURE,
   CLOUD_ONLY_CLEAN_PROBLEM,
   CLOUD_CLEAN_PROBLEM,
+  cleanAdvancedChanged,
   cleanDefaults,
   durationWords,
   khz,
@@ -151,11 +154,11 @@ export function CleanVoiceTool({ app }: { app?: { name: string; description: str
   const guest = useIsGuest();
   const run = useAudioToolRun();
   const [source, setSource] = useState<Source | null>(null);
-  const [model, setModel] = useState<ReuseModel>("voice");
-  const [quality, setQuality] = useState<CleanQuality>("auto");
+  const [model, setModel] = useState<ReuseModel>(CLEAN_ADVANCED_DEFAULTS.model);
+  const [quality, setQuality] = useState<CleanQuality>(CLEAN_ADVANCED_DEFAULTS.quality);
   const [strength, setStrength] = useState<CleanStrength | null>(null);
   const [background, setBackground] = useState<CleanBackground | null>(null);
-  const [level, setLevel] = useState<CleanLevel>("match");
+  const [level, setLevel] = useState<CleanLevel>(CLEAN_ADVANCED_DEFAULTS.level);
   const [remux, setRemux] = useState(true);
   const [resultId, setResultId] = useState<string | null>(null);
   const [videoId, setVideoId] = useState<string | null>(null);
@@ -319,24 +322,8 @@ export function CleanVoiceTool({ app }: { app?: { name: string; description: str
               <Row label="Strength" hint={pickedStrength === "full" ? CLEAN_NOTES.gaps : "Leaves a little of the room under the voice, so pauses sound natural."}>
                 <Segmented label="Strength" value={pickedStrength} onChange={setStrength} options={(["full", "natural", "light"] as const).map((s) => ({ value: s, label: STRENGTH_LABELS[s] }))} />
               </Row>
-              {!guest && (
-              <Row label="Model" hint={model === "laughter" ? "Keep laughter keeps laughs and breaths a little more." : laughterMissing ? "Keep laughter isn't installed on your ComfyUI (models/reuse/NemotronLabs-RE-USE-laughter.safetensors)." : undefined}>
-                <Segmented
-                  label="Model"
-                  value={model}
-                  onChange={(m) => (m === "laughter" && laughterMissing ? toast("Keep laughter isn't installed — copy its download from Workflows → Clean up voice") : setModel(m))}
-                  options={(["voice", "laughter"] as const).map((m) => ({ value: m, label: `${REUSE_LABELS[m]}${m === "laughter" && laughterMissing ? " · not installed" : ""}` }))}
-                />
-              </Row>
-              )}
-              <Row label="Quality" hint={QUALITY_HINTS[quality]}>
-                <Segmented label="Quality" value={quality} onChange={setQuality} options={(["auto", "full", "fast"] as const).map((q) => ({ value: q, label: QUALITY_LABELS[q] }))} />
-              </Row>
               <Row label="Background" hint={pickedBackground === "keep" ? CLEAN_NOTES.keepNoise : CLEAN_NOTES.speaker}>
                 <Segmented label="Background" value={pickedBackground} onChange={setBackground} options={(["remove", "keep"] as const).map((b) => ({ value: b, label: BACKGROUND_LABELS[b] }))} />
-              </Row>
-              <Row label="Level">
-                <Segmented label="Level" value={level} onChange={setLevel} options={(["match", "voice"] as const).map((l) => ({ value: l, label: LEVEL_LABELS[l] }))} />
               </Row>
               {source.kind === "video" && (
                 <div className="flex items-center gap-2 sm:pl-[6.5rem]">
@@ -346,6 +333,31 @@ export function CleanVoiceTool({ app }: { app?: { name: string; description: str
                   </label>
                 </div>
               )}
+              <Disclosure
+                id="clean-voice.advanced"
+                label="Advanced"
+                contents={guest ? "Quality, level" : "Model, quality, level"}
+                changed={cleanAdvancedChanged({ model, quality, level })}
+                triggerClassName="text-[13px] font-semibold text-foreground"
+                contentClassName="space-y-3"
+              >
+                {!guest && (
+                  <Row label="Model" hint={model === "laughter" ? "Keep laughter keeps laughs and breaths a little more." : laughterMissing ? "Keep laughter isn't installed on your ComfyUI (models/reuse/NemotronLabs-RE-USE-laughter.safetensors)." : undefined}>
+                    <Segmented
+                      label="Model"
+                      value={model}
+                      onChange={(m) => (m === "laughter" && laughterMissing ? toast("Keep laughter isn't installed — copy its download from Workflows → Clean up voice") : setModel(m))}
+                      options={(["voice", "laughter"] as const).map((m) => ({ value: m, label: `${REUSE_LABELS[m]}${m === "laughter" && laughterMissing ? " · not installed" : ""}` }))}
+                    />
+                  </Row>
+                )}
+                <Row label="Quality" hint={QUALITY_HINTS[quality]}>
+                  <Segmented label="Quality" value={quality} onChange={setQuality} options={(["auto", "full", "fast"] as const).map((q) => ({ value: q, label: QUALITY_LABELS[q] }))} />
+                </Row>
+                <Row label="Level">
+                  <Segmented label="Level" value={level} onChange={setLevel} options={(["match", "voice"] as const).map((l) => ({ value: l, label: LEVEL_LABELS[l] }))} />
+                </Row>
+              </Disclosure>
             </div>
           </Panel>
         )}

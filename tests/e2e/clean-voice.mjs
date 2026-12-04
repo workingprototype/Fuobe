@@ -125,7 +125,12 @@ try {
       await page.screenshot({ path: path.join(out, `clean-cloud-${dname}-${theme}.png`), fullPage: true });
       await page.getByRole("button", { name: "Use open source" }).click();
       await page.getByText(/Free · your GPU|Placeholder · free/).waitFor({ timeout: 20_000 });
-      for (const g of ["Strength", "Model", "Quality", "Background", "Level"]) check(await page.getByRole("radiogroup", { name: g }).isVisible(), `${label}: the ${g} control`);
+      for (const g of ["Strength", "Background"]) check(await page.getByRole("radiogroup", { name: g }).isVisible(), `${label}: the ${g} control`);
+      // Model, Quality and Level sit under Advanced, closed at first.
+      const advanced = page.getByRole("button", { name: /^Advanced/ });
+      check((await advanced.getAttribute("aria-expanded")) === "false", `${label}: Advanced starts closed`);
+      await advanced.click();
+      for (const g of ["Model", "Quality", "Level"]) check(await page.getByRole("radiogroup", { name: g }).isVisible(), `${label}: the ${g} control under Advanced`);
       check((await page.getByRole("radio", { name: "Full", exact: true }).getAttribute("aria-checked")) === "true", `${label}: audio starts at Full strength`);
       await page.screenshot({ path: path.join(out, `clean-open-${dname}-${theme}.png`), fullPage: true });
       await noSideScroll(page, `${label} with a source`);
