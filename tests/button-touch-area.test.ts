@@ -34,4 +34,12 @@ describe("small buttons under a finger", () => {
     // A 44 px button reaches nowhere.
     expect(reach(44)).toBe(0);
   });
+
+  it("never reaches over the face of the control beside it", () => {
+    const coarse = globals.slice(globals.indexOf("@media (pointer: coarse) {\n    [data-slot=\"button\"]"));
+    // Right after another control (drawn under it): nothing back over that control.
+    expect(coarse).toMatch(/\[tabindex\]\) \+ \[data-slot="button"\]:is\([^)]*\)::after \{\s*inset-inline-start: 0;/);
+    // Right before a control drawn under it (not another small button): nothing forward over it.
+    expect(coarse).toMatch(/:has\(\+ :is\([^)]*\):not\(\[data-slot="button"\]:is\([^)]*\)\)\)::after \{\s*inset-inline-end: 0;/);
+  });
 });
