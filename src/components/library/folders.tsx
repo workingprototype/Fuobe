@@ -114,7 +114,21 @@ function useFolderDrag(folder: Folder) {
   };
 }
 
-/** Move a folder (drag and drop, the Move to menu) and say where it went, or why it didn't. */
+/**
+ * Where moved results came from, one group per folder (null: the top of the Library), so Undo puts each back. Those
+ * already in `to` didn't move and are left out.
+ */
+export function movesBack(gens: { id: string; folderId?: string | null }[], to: string | null): { folderId: string | null; ids: string[] }[] {
+  const groups = new Map<string | null, string[]>();
+  for (const g of gens) {
+    const from = g.folderId ?? null;
+    if (from === to) continue;
+    groups.set(from, [...(groups.get(from) ?? []), g.id]);
+  }
+  return [...groups.entries()].map(([folderId, ids]) => ({ folderId, ids }));
+}
+
+/** Move a folder (drag and drop, the Move to menu) and say where it went, or why it didn't; Undo moves it back. */
 export function useMoveFolder(all: Folder[]) {
   const actions = useFolderActions();
   return (id: string, target: Folder | null) => {
@@ -122,8 +136,21 @@ export function useMoveFolder(all: Folder[]) {
     if (!f) return;
     const error = folderMoveError(all, id, target?.id ?? null);
     if (error) return void toast(error);
+    const from = f.parentId ?? null;
     actions.update(id, { parentId: target?.id ?? null }).then(
-      () => toast.success(target ? `Moved “${f.name}” into “${target.name}”` : `Moved “${f.name}” to the top of your Library`),
+      () =>
+        toast.success(target ? `Moved “${f.name}” into “${target.name}”` : `Moved “${f.name}” to the top of your Library`, {
+          id: "folder-move",
+          duration: 6000,
+          action: {
+            label: "Undo",
+            onClick: () =>
+              void actions.update(id, { parentId: from }).then(
+                () => toast.success(`Moved “${f.name}” back`, { id: "folder-move", duration: 2000 }),
+                (e: Error) => toastError(e),
+              ),
+          },
+        }),
       (e: Error) => toastError(e),
     );
   };
@@ -320,7 +347,11 @@ function FolderMenu({ folder, all, onOpen, onGone, steps, triggerClassName }: { 
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={async () => {
-                await actions.remove(folder.id);
+                try {
+                  await actions.remove(folder.id);
+                } catch (e) {
+                  return void toastError(e);
+                }
                 toast("Folder deleted");
                 onGone?.();
               }}

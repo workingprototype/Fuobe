@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { AssetCard, cardRatio, type CardApi } from "@/components/library/asset-card";
 import { FilterBar, filterFields, filtersFor, filtersFromParams, filtersToParams, hasFilters, NO_FILTERS, type Filters } from "@/components/library/filters";
 import { SkillSuggestions } from "@/components/skills/skill-suggestions";
-import { FolderDialog, FolderHeader, FolderStrip, MoveMenuItems } from "@/components/library/folders";
+import { FolderDialog, FolderHeader, FolderStrip, MoveMenuItems, movesBack } from "@/components/library/folders";
 import { ReviewMenuItems } from "@/components/library/review";
 import { UploadDeleteProvider } from "@/components/library/upload-delete";
 import { askDeleteForGood, useDeletingIds } from "@/components/studio/delete-for-good";
@@ -540,8 +540,24 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
   const moveTo = async (list: string[], folderIdTo: string | null, name: string) => {
     const gens = list.map((id) => latest.current.items.find((g) => g.id === id)).filter((g): g is Generation => !!g);
     if (!gens.length) return;
+    // Where each came from, before the move: Undo puts each back in its own folder.
+    const back = movesBack(gens, folderIdTo);
     const n = await actions.move(gens, folderIdTo);
-    if (n) toast.success(folderIdTo ? `Moved ${n} to “${name}”` : `Took ${n} out of the folder`);
+    if (n)
+      toast.success(folderIdTo ? `Moved ${n} to “${name}”` : `Took ${n} out of the folder`, {
+        id: "library-move",
+        duration: 6000,
+        action: back.length
+          ? {
+              label: "Undo",
+              onClick: () =>
+                void Promise.all(back.map((b) => actions.move(gens.filter((g) => b.ids.includes(g.id)), b.folderId))).then((done) => {
+                  const k = done.reduce((a, x) => a + x, 0);
+                  if (k) toast.success(k === 1 ? "Moved back" : `Moved ${k} back`, { id: "library-move", duration: 2000 });
+                }),
+            }
+          : undefined,
+      });
     clear();
   };
 
