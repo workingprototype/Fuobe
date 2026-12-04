@@ -9,6 +9,7 @@ import { BackOnlineNotice } from "@/components/offline-pill";
 import { ThemeColorSync } from "@/components/theme-color-sync";
 import { DeleteForGoodHost } from "@/components/studio/delete-for-good";
 import { PageFilesGuard } from "@/components/page-files-guard";
+import { StorageClaim } from "@/components/storage-claim";
 import { AddKeyPrompt } from "@/components/keys/your-keys";
 import { CloudPanel } from "@/components/keys/cloud-panel";
 import { toast } from "sonner";
@@ -67,6 +68,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <Toaster position="top-center" gap={8} offset={{ top: TOAST_TOP }} mobileOffset={{ top: TOAST_TOP }} />
           <BackOnlineNotice />
           <PageFilesGuard />
+          <StorageClaim />
           <GuestPrompt />
           <DeleteForGoodHost />
           <AddKeyPrompt />

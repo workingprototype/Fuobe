@@ -7,7 +7,7 @@
 /** localStorage keys kept per person. */
 export const PERSON_LOCAL_PREFIXES = ["fuobe.promptHistory.", "fuobe.studioMemory."] as const;
 /** sessionStorage keys kept per person (the words typed per page, the attachments per page and studio, a studio form not run yet). */
-export const PERSON_SESSION_PREFIXES = ["fuobe:draft:", "fuobe:draft-files:", "fuobe:kept:"] as const;
+export const PERSON_SESSION_PREFIXES = ["fuobe:draft:", "fuobe:draft-files:", "fuobe:kept:", "fuobe:composer-draft:"] as const;
 /** Who the kept things belong to (viewerStamp): in localStorage for the browser, and in each tab's sessionStorage for its own. */
 export const STORAGE_VIEWER_KEY = "fuobe:storage-viewer";
 
@@ -88,6 +88,26 @@ export function claimStorage(stamp: string, stores: { local?: Storage; session?:
   } catch {
     return false;
   }
+}
+
+/** Who this page has claimed the browser's kept things for (claimForPage), or null until the viewer is known. */
+let pageClaim: string | null = null;
+const claimListeners = new Set<() => void>();
+
+/** Claims the kept things for whoever uses this page (StorageClaim, once the viewer is known); drafts read only after. */
+export function claimForPage(stamp: string): void {
+  claimStorage(stamp);
+  if (pageClaim === stamp) return;
+  pageClaim = stamp;
+  claimListeners.forEach((l) => l());
+}
+
+/** True once this page knows who is here and has forgotten what was kept for anyone else. */
+export const storageClaimed = (): boolean => pageClaim !== null;
+
+export function subscribeClaim(l: () => void): () => void {
+  claimListeners.add(l);
+  return () => void claimListeners.delete(l);
 }
 
 /** Signing out: nothing kept stays for whoever uses the browser next. */

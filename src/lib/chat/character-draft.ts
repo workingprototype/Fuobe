@@ -1,3 +1,5 @@
+import { storageClaimed } from "@/lib/viewer-storage";
+
 /** What the character builder holds while someone writes a character. */
 export interface CharacterDraft {
   name: string;
@@ -65,6 +67,8 @@ function store(): Storage | null {
 }
 
 export function readCharacterDraft(base: CharacterDraft): CharacterDraft | null {
+  // Not before the page knows who is here: it could be someone else's.
+  if (!storageClaimed()) return null;
   try {
     return parseCharacterDraft(store()?.getItem(CHARACTER_DRAFT_KEY), base);
   } catch {

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useStorageClaimed } from "@/components/storage-claim";
+import { storageClaimed } from "@/lib/viewer-storage";
 
 /**
  * A studio's form not run yet, kept in this tab (sessionStorage, per person: viewer-storage.ts) under `key`: a reload
@@ -8,6 +10,8 @@ import { useEffect, useRef } from "react";
  * match. Never throws: blocked or full storage keeps nothing. `parse` gets the stored JSON value and gives back null for anything it doesn't trust.
  */
 export function readKept<T>(key: string, parse: (v: unknown) => T | null): T | null {
+  // Not before the page knows who is here: it could be someone else's.
+  if (!storageClaimed()) return null;
   try {
     const raw = sessionStorage.getItem(key);
     return raw ? parse(JSON.parse(raw)) : null;
@@ -35,6 +39,7 @@ export const keptText = (v: unknown, max: number): string => (typeof v === "stri
  */
 export function useKeptDraft<T>(key: string, value: T, parse: (v: unknown) => T | null, restore: (d: T) => void, empty: (d: T) => boolean) {
   const json = JSON.stringify(value);
+  const claimed = useStorageClaimed();
   const read = useRef(false);
   const first = useRef(true);
   const latest = useRef({ parse, restore });
@@ -42,11 +47,11 @@ export function useKeptDraft<T>(key: string, value: T, parse: (v: unknown) => T 
     latest.current = { parse, restore };
   });
   useEffect(() => {
-    if (read.current) return;
+    if (read.current || !claimed) return;
     read.current = true;
     const kept = readKept(key, latest.current.parse);
     if (kept) latest.current.restore(kept);
-  }, [key]);
+  }, [key, claimed]);
   useEffect(() => {
     if (first.current) {
       first.current = false;

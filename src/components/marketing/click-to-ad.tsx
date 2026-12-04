@@ -25,6 +25,7 @@ import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { cn } from "@/lib/utils";
 import { useSingleFlight } from "@/lib/single-flight";
 import { parseScriptDraft, scriptAfterChange, scriptDraftKey } from "@/lib/ad-script";
+import { storageClaimed } from "@/lib/viewer-storage";
 import { toastError } from "@/lib/refusals";
 import { templateCover } from "@/lib/template-covers";
 import { recipeKey } from "@/lib/motion/recipe";
@@ -253,7 +254,7 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
     // This product's instructions and script from earlier in this tab.
     let draft = null;
     try {
-      draft = parseScriptDraft(sessionStorage.getItem(scriptDraftKey(p.id)));
+      if (storageClaimed()) draft = parseScriptDraft(sessionStorage.getItem(scriptDraftKey(p.id)));
     } catch {}
     setScript(draft?.script ?? null);
     setEdited(draft?.edited ?? false);

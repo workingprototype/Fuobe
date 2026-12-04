@@ -11,7 +11,7 @@ export interface ScriptDraft {
   edited: boolean;
 }
 
-export const scriptDraftKey = (productId: string) => `fuobe:c2a-script:${productId}`;
+export const scriptDraftKey = (productId: string) => `fuobe:kept:c2a-script:${productId}`;
 
 const MAX = 20_000;
 
