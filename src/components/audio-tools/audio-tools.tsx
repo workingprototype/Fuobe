@@ -214,7 +214,7 @@ function LoopBar({ clip, target, crossfade, engine }: { clip: number; target: nu
         ))}
         {engine === "cloud" && total > target && <div className="absolute inset-y-0 right-0 bg-background/70" style={{ width: `${((total - target) / total) * 100}%` }} />}
       </div>
-      <div className="mt-1 flex justify-between font-mono text-[11px] text-subtle-foreground">
+      <div className="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground">
         <span>0:00</span>
         {engine === "cloud" && total > target ? <span>asked {clock(target)} · makes {clock(total)}</span> : <span>{clock(total)}</span>}
       </div>

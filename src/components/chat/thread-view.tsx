@@ -309,7 +309,7 @@ export function ThreadView({ id }: { id: string }) {
                 const fresh = m.createdAt > openedAt || m.id.startsWith("tmp_");
                 return (
                   <li key={m.id} className={cn(first ? "mt-5" : "mt-1", i === 0 && "mt-0")}>
-                    {gap && i > 0 && <p className="mb-3 text-center text-[11.5px] text-subtle-foreground">{stamp(m.createdAt)}</p>}
+                    {gap && i > 0 && <p className="mb-3 text-center text-[11.5px] text-muted-foreground">{stamp(m.createdAt)}</p>}
                     {m.role === "user" ? (
                       <UserTurn
                         m={m}
@@ -472,7 +472,7 @@ export function ThreadView({ id }: { id: string }) {
             }}
             footer={<EngineLine me={me.data} />}
           />
-          <p className="mt-1.5 text-center text-[11.5px] text-subtle-foreground">{c ? "Write actions in *asterisks*. Replies by an AI model." : "Replies by an AI model."}</p>
+          <p className="mt-1.5 text-center text-[11.5px] text-muted-foreground">{c ? "Write actions in *asterisks*. Replies by an AI model." : "Replies by an AI model."}</p>
         </div>
       </div>
 

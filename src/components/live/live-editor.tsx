@@ -1289,7 +1289,7 @@ export function LiveEditor(props: LiveEditorProps) {
           <div className="mt-2 flex h-[46px] items-center gap-1.5 overflow-x-auto pb-0.5" data-live-tries={tries.length > 0 ? "" : undefined}>
             <span className="shrink-0 text-[11.5px] font-medium text-muted-foreground">{compose ? "Takes" : "Tries"}</span>
             {tries.length === 0 && (
-              <span className="truncate text-[11.5px] text-subtle-foreground">{compose ? "Each pause lands here. Tap one to go back to it." : "Pause while typing and each take lands here. Click one to keep it."}</span>
+              <span className="truncate text-[11.5px] text-muted-foreground">{compose ? "Each pause lands here. Tap one to go back to it." : "Pause while typing and each take lands here. Click one to keep it."}</span>
             )}
             {tries.map((t) => (
               <Tooltip key={t.key}>

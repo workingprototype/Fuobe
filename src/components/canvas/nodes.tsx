@@ -1342,7 +1342,7 @@ export function CameraPathFields({ data, onChange, disabled, label }: { data: Ca
       ) : (
         <p className="text-[12px] text-muted-foreground">{PATH_PRESETS.find((p) => p.id === pick)?.description}</p>
       )}
-      <p className="text-[11.5px] text-subtle-foreground">{keys.length} keyframes</p>
+      <p className="text-[11.5px] text-muted-foreground">{keys.length} keyframes</p>
     </div>
   );
 }
