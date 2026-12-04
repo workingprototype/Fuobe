@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FailedTile, PendingTile } from "@/components/studio/feed";
 import { MediaSlot, type SlotValue } from "@/components/studio/media-slot";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { MediaDrop } from "@/components/av/media-drop";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { HandoffImage } from "@/components/nav/next-steps";
@@ -125,36 +126,18 @@ function IdolSettings({
   photo: boolean;
   onPhoto: (v: boolean) => void;
 }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const move = (from: number, by: number) => {
-    const i = (from + by + IDOL_QUALITIES.length) % IDOL_QUALITIES.length;
-    onQuality(IDOL_QUALITIES[i].id);
-    refs.current[i]?.focus();
-  };
   return (
     <div className="mt-3 space-y-3">
       <div>
-        <div role="radiogroup" aria-label="Quality" className="grid grid-cols-2 gap-0.5 rounded-full bg-muted p-0.5">
-          {IDOL_QUALITIES.map((q, i) => (
+        <div role="radiogroup" aria-label="Quality" onKeyDown={radioKeys} className="grid grid-cols-2 gap-0.5 rounded-full bg-muted p-0.5">
+          {IDOL_QUALITIES.map((q) => (
             <button
               key={q.id}
-              ref={(el) => {
-                refs.current[i] = el;
-              }}
               type="button"
               role="radio"
               aria-checked={quality === q.id}
-              tabIndex={quality === q.id ? 0 : -1}
+              tabIndex={radioTab(quality === q.id)}
               onClick={() => onQuality(q.id)}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-                  e.preventDefault();
-                  move(i, 1);
-                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  move(i, -1);
-                }
-              }}
               className={cn("h-8 rounded-full px-3 text-[13px] font-medium", quality === q.id ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
             >
               {q.label}
@@ -202,35 +185,17 @@ function TrimSpikes({ on, onChange }: { on: boolean; onChange: (v: boolean) => v
 
 /** The five modes as one row of pills (wrapping on a phone); arrow keys move between them. */
 function ModePicker({ mode, onChange }: { mode: Model3dMode; onChange: (m: Model3dMode) => void }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const move = (from: number, by: number) => {
-    const i = (from + by + MODEL3D_MODES.length) % MODEL3D_MODES.length;
-    onChange(MODEL3D_MODES[i].id);
-    refs.current[i]?.focus();
-  };
   return (
-    <div role="radiogroup" aria-label="Make a 3D model" className="mx-auto mt-6 flex max-w-full flex-wrap justify-center gap-1.5">
-      {MODEL3D_MODES.map((m, i) => (
+    <div role="radiogroup" aria-label="Make a 3D model" onKeyDown={radioKeys} className="mx-auto mt-6 flex max-w-full flex-wrap justify-center gap-1.5">
+      {MODEL3D_MODES.map((m) => (
         <button
           key={m.id}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
           type="button"
           role="radio"
           aria-checked={mode === m.id}
-          tabIndex={mode === m.id ? 0 : -1}
+          tabIndex={radioTab(mode === m.id)}
           title={m.hint}
           onClick={() => onChange(m.id)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-              e.preventDefault();
-              move(i, 1);
-            } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-              e.preventDefault();
-              move(i, -1);
-            }
-          }}
           className={cn(
             "h-8 rounded-full border px-3.5 text-[13px] font-medium transition-colors",
             mode === m.id ? "border-foreground bg-foreground text-background" : "bg-background text-muted-foreground hover:border-border-strong hover:text-foreground",

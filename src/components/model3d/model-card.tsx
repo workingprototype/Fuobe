@@ -41,6 +41,7 @@ import { PoweredByHi3d, RefineDialog } from "./refine-option";
 import { canRefine, isRefined } from "@/lib/av/hi3d";
 import { PlaceholderChip } from "@/components/demo-mode";
 import { NextSteps } from "@/components/nav/next-steps";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { recordableType, recordTurntable } from "./turntable";
 import { hasWebgl2, SplatViewer, useReducedMotion } from "./splat-viewer";
 import { FALLBACK_TEXT, hazeCutoffFor, splatPose } from "@/lib/av/splat-view";
@@ -576,13 +577,14 @@ export function ModelCard({
         )}
         <PlaceholderChip g={g} className="absolute top-3 left-3 bg-highlight/40 text-foreground dark:text-foreground" />
         {choices.length > 1 && recording === null && (
-          <div role="radiogroup" aria-label="Show" className="absolute top-3 right-3 inline-flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end rounded-full bg-background/85 p-0.5 shadow-soft backdrop-blur">
-            {choices.map((c) => (
+          <div role="radiogroup" aria-label="Show" onKeyDown={radioKeys} className="absolute top-3 right-3 inline-flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end rounded-full bg-background/85 p-0.5 shadow-soft backdrop-blur">
+            {choices.map((c, i) => (
               <button
                 key={c.key}
                 type="button"
                 role="radio"
                 aria-checked={c.on}
+                tabIndex={radioTab(c.on || (i === 0 && !choices.some((x) => x.on)))}
                 onClick={() => pick(c.key)}
                 className={cn("h-6 max-w-32 truncate rounded-full px-2.5 text-[11px] font-medium transition", c.on ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
               >

@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { uploadFile, useViewer } from "@/lib/api";
 import { backgroundColor, DOUBLE_TAP, FALLBACK_TEXT, HAZE_MAX, HAZE_STEP, SPLAT_BACKGROUNDS, SPLAT_MAX_BYTES, stillFileName, type SplatBackground, type SplatPose } from "@/lib/av/splat-view";
 import { toastError } from "@/lib/refusals";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { cn } from "@/lib/utils";
 import type { SplatEngine } from "./splat-engine";
 
@@ -395,13 +396,14 @@ export function SplatViewer({
           <IconButton text="Turn it over" panel={panel} onClick={() => engineRef.current?.flip()}>
             <FlipVertical2 className="size-3.5 pointer-coarse:size-4" />
           </IconButton>
-          <div role="radiogroup" aria-label="Background" className="flex items-center gap-1 px-1 pointer-coarse:gap-0 pointer-coarse:px-0">
+          <div role="radiogroup" aria-label="Background" onKeyDown={radioKeys} className="flex items-center gap-1 px-1 pointer-coarse:gap-0 pointer-coarse:px-0">
             {SPLAT_BACKGROUNDS.map((b) => (
               <button
                 key={b.id}
                 type="button"
                 role="radio"
                 aria-checked={background === b.id}
+                tabIndex={radioTab(background === b.id)}
                 aria-label={`${b.label} background`}
                 title={`${b.label} background`}
                 onClick={() => setBackground(b.id)}
