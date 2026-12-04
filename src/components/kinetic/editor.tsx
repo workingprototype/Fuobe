@@ -286,7 +286,7 @@ export function Editor({ editor, doc, entry, onBack, onScene, missing }: { edito
       )}
       <SizeChips sizes={sizes} value={(typeof r.size === "string" ? r.size : "custom") as SizePreset} onChange={(s) => editor.apply((d) => setSize(d, s))} />
       {more.names.length > 0 && (
-        <Disclosure id="kinetic.more" label="More" contents={more.names} changed={more.changed} triggerClassName="text-[13px]" contentClassName="space-y-5 pt-3">
+        <Disclosure id="kinetic.more" label="More" contents={more.names} changed={more.changed} triggerClassName="min-h-11 text-[13px]" contentClassName="space-y-5 pt-3">
           {more.groups.map((g) => (
             <Choices key={g.id} label={g.label} choices={g.choices} value={easyValue(doc, entry, g.id)} onChange={(c) => editor.apply((d) => setEasy(d, entry, g.id, c))} />
           ))}

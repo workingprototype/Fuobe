@@ -336,7 +336,7 @@ export function WorldPanel(props: WorldPanelProps) {
             </ul>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <p className="min-w-0 flex-1 text-[12.5px]">
+            <p className="min-w-48 flex-1 text-[12.5px]">
               <span className="font-medium">{price}</span>
               <span className="text-muted-foreground"> · Hy-Nomas on your GPU · about {clipSeconds(allTurns(tidy)[target] ?? tidy.opening)} s a turn</span>
               {plan.blocker && <span className="block truncate text-[12px] text-muted-foreground">{plan.blocker}</span>}
