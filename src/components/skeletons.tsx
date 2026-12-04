@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { PageHeader, PageShell } from "@/components/page-shell";
 
 /*
@@ -110,3 +111,93 @@ export function PageSkeleton({ title, wide, rows = 4 }: { title?: string; wide?:
   );
 }
 
+/**
+ * A tool page with a title bar of its own (no hub): the real title in the same h-14 bar, then `children`, the page's body.
+ * `plain`: a bar that neither sticks nor blurs, as on pages whose bar scrolls away.
+ */
+export function ToolSkeleton({ title, plain, badge, className, children }: { title: string; plain?: boolean; badge?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={cn("flex min-w-0 flex-col", className ?? "min-h-content")} aria-busy="true" aria-label="Loading">
+      <div className={cn("flex h-14 shrink-0 items-center gap-2 px-4 sm:px-6", !plain && "max-md:sticky top-chrome z-20 bg-background/85 backdrop-blur")}>
+        <h1 className="min-w-0 truncate font-heading text-[22px] leading-none">{title}</h1>
+        {badge && <span className="ml-2 hidden rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success sm:inline">{badge}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A tool's centred opening words over its main box: the page's own words and spacing, so the box lands where the page's does. */
+export function ToolHeroSkeleton({
+  eyebrow,
+  heading,
+  sub,
+  className,
+  subClassName = "mx-auto mt-2 max-w-[560px] text-body text-muted-foreground",
+  children,
+}: {
+  eyebrow?: string;
+  heading: string;
+  sub?: string;
+  className: string;
+  subClassName?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={cn("text-center", className)}>
+      {eyebrow && <p className="text-[12px] font-semibold tracking-[0.14em] text-brand-text uppercase">{eyebrow}</p>}
+      <h2 className={cn("font-heading text-display text-balance", eyebrow && "mt-2")}>{heading}</h2>
+      {sub && <p className={subClassName}>{sub}</p>}
+      {children}
+    </div>
+  );
+}
+
+/** The one large box of a tool (its composer or drop box), in the page's own shape: `className` sets its height and corners. */
+export function ToolBoxSkeleton({ className }: { className?: string }) {
+  return <Skeleton className={cn("w-full rounded-[20px] border bg-muted/40 sm:rounded-composer", className)} />;
+}
+
+/**
+ * A list page (PageShell): the real title and line under it (`action`: what sits beside it; `header`: a page's own
+ * title row instead), then `children`, then a grid of cards in the page's own grid. `grid`: the page's grid classes;
+ * `card`: one card's picture (aspect and corners); `caption`: a line under each picture.
+ */
+export function ListSkeleton({
+  title,
+  description,
+  header,
+  action,
+  grid,
+  card,
+  cards = 10,
+  caption,
+  children,
+}: {
+  title: string;
+  description?: string;
+  header?: React.ReactNode;
+  action?: React.ReactNode;
+  grid: string;
+  card: string;
+  cards?: number;
+  caption?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <PageShell wide>
+      <div aria-busy="true" aria-label="Loading">
+        {header ?? <PageHeader title={title} description={description}>{action}</PageHeader>}
+        {children}
+        <div className={grid}>
+          {Array.from({ length: cards }, (_, i) => (
+            <div key={i} className="min-w-0">
+              <Skeleton className={card} />
+              {caption && <Skeleton className="mt-2 h-3.5 w-2/3" />}
+            </div>
+          ))}
+        </div>
+      </div>
+    </PageShell>
+  );
+}
