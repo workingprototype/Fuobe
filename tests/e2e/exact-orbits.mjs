@@ -164,7 +164,7 @@ for (const phone of [false, true]) {
         const more = page.locator('[data-disclosure="model3d.card.more"] > button').first();
         await more.waitFor({ timeout: 60_000 }).catch(() => {});
         if ((await more.getAttribute("aria-expanded", { timeout: 1000 }).catch(() => null)) === "false") await more.click();
-        const film = page.getByRole("button", { name: /Film it photoreal/ }).first();
+        const film = page.getByRole("button", { name: /^Film it photoreal/ }).first();
         await film.waitFor({ timeout: 60_000 });
         await film.scrollIntoViewIfNeeded();
         await page.getByText(/≈ \$0\.40|Placeholder · free/).first().waitFor({ timeout: 30_000 });
