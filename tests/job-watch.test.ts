@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { Generation } from "@/lib/catalog/types";
 import type { StreamEvent } from "@/lib/generation-stream";
 import {
+  batchText,
   dueJobs,
+  holdForOthers,
   keepListening,
   longestRunning,
   notificationText,
   OFFER_AFTER_MS,
   onPage,
+  readyBatch,
   runningJobs,
   seedWatch,
   SETTLE_MS,
@@ -18,6 +21,7 @@ import {
   STARTED_HERE_MS,
   titleWithCount,
   watchEvent,
+  type FinishedJob,
   type WatchState,
 } from "@/lib/job-watch";
 
@@ -279,5 +283,47 @@ describe("the page a run was started on", () => {
     const done = dueJobs(s, 101_000 + SETTLE_MS).done[0];
     expect(done.startedOn).toBeUndefined();
     expect(shouldToast({ visible: true, pathname: "/pricing", studioHref: "/image", startedOn: done.startedOn })).toBe(true);
+  });
+});
+
+describe("runs that finish together", () => {
+  const ready = (title: string): FinishedJob => {
+    const g = gen({ status: "succeeded", prompt: title, request: { feature: "image", modelId: "m", prompt: title } });
+    return { key: g.id, outcome: "ready", generation: g, results: 1 };
+  };
+  const failed = (): FinishedJob => {
+    const g = gen({ status: "failed", error: "No" });
+    return { key: g.id, outcome: "failed", generation: g, results: 0 };
+  };
+
+  it("are told once when two or more are ready; one alone keeps its own toast with Open", () => {
+    const one = ready("Sunset portrait");
+    expect(readyBatch([one])).toEqual({ batch: null, single: [one] });
+    expect(readyBatch([])).toEqual({ batch: null, single: [] });
+    const [a, b, c, f] = [ready("Sunset portrait"), ready("Neon street"), ready("Rain on glass"), failed()];
+    expect(readyBatch([a, f, b, c])).toEqual({ batch: [a, b, c], single: [f] });
+    // A failed run keeps its own message (it says why), also next to one ready result.
+    expect(readyBatch([a, f])).toEqual({ batch: null, single: [a, f] });
+  });
+
+  it("name the first two and count the rest, each name kept short", () => {
+    const [a, b, c] = [ready("Sunset portrait"), ready("Neon street"), ready("Rain on glass")];
+    expect(batchText([a, b, c])).toEqual({ title: "3 results are ready", body: "Sunset portrait, Neon street and 1 more" });
+    expect(batchText([a, b])).toEqual({ title: "2 results are ready", body: "Sunset portrait and Neon street" });
+    expect(batchText([a, b, c, ready("Four"), ready("Five")]).body).toBe("Sunset portrait, Neon street and 3 more");
+    const long = batchText([ready("A very long description of a picture that goes on and on and on"), b]).body;
+    expect(long.split(" and Neon")[0].length).toBeLessThanOrEqual(40);
+    expect(long).toContain("…");
+  });
+
+  it("wait for others that have just finished too, never longer than the settle time", () => {
+    const quiet: WatchState = { k: { key: "k", members: { g: "succeeded" }, since: 0, quietSince: 1000, last: null, failed: null } };
+    const running: WatchState = { k: { ...quiet.k, members: { g: "running" }, quietSince: null } };
+    expect(holdForOthers(quiet, 2000, 3000)).toBe(true);
+    expect(holdForOthers(quiet, null, 3000)).toBe(true);
+    expect(holdForOthers(quiet, 2000, 2000 + SETTLE_MS)).toBe(false);
+    // Still running, or nothing else at all: told now.
+    expect(holdForOthers(running, 2000, 3000)).toBe(false);
+    expect(holdForOthers({}, 2000, 3000)).toBe(false);
   });
 });

@@ -168,14 +168,44 @@ const NOUN: Record<MediaKind, [string, string]> = {
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
+/** A job's name: its batch's title (a storyboard, a film), else its result's. */
+const jobName = (g: Generation, max: number) => clip(g.request.batchTitle?.trim() || userTitle(g), max);
+
 /** The words of a notification: "Your video is ready" + its title; "Couldn't finish: <title>" + why. */
 export function notificationText(job: FinishedJob): { title: string; body: string } {
   const g = job.generation;
-  const name = clip(g.request.batchTitle?.trim() || userTitle(g), 120);
+  const name = jobName(g, 120);
   if (job.outcome === "failed") return { title: `Couldn’t finish: ${clip(name, 60)}`, body: clip(g.error?.trim() || "Something went wrong. Open Fuobe to try again.", 160) };
   const [one, many] = NOUN[g.kind] ?? NOUN.image;
   const title = job.results > 1 && g.kind !== "text" ? `${job.results} ${many} are ready` : `Your ${one} is ready`;
   return { title, body: name };
+}
+
+/**
+ * Jobs told at the same moment: two or more ready ones become one message (batchText), so runs that finish together
+ * are told once; a single ready job keeps its own, and a failed one always does (it says why). Order is kept.
+ */
+export function readyBatch(jobs: readonly FinishedJob[]): { batch: FinishedJob[] | null; single: FinishedJob[] } {
+  const ready = jobs.filter((j) => j.outcome === "ready");
+  if (ready.length < 2) return { batch: null, single: [...jobs] };
+  return { batch: ready, single: jobs.filter((j) => j.outcome !== "ready") };
+}
+
+/** The words for ready jobs told together: "3 results are ready" and their first names ("Sunset portrait, Neon street and 1 more"). */
+export function batchText(jobs: readonly FinishedJob[]): { title: string; body: string } {
+  const names = jobs.map((j) => jobName(j.generation, 40));
+  const shown = names.slice(0, 2);
+  const more = names.length - shown.length;
+  return { title: `${jobs.length} results are ready`, body: more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ") };
+}
+
+/**
+ * Whether jobs that are due wait for others that have just finished as well (still settling), so they're told
+ * together: never longer than `settle` ms after the first of them was due (`heldSince`).
+ */
+export function holdForOthers(state: WatchState, heldSince: number | null, now: number, settle = SETTLE_MS): boolean {
+  if (heldSince != null && now - heldSince >= settle) return false;
+  return Object.values(state).some((j) => j.quietSince != null);
 }
 
 /**

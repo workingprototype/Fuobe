@@ -7,10 +7,13 @@ import { toast } from "sonner";
 import { anotherTabVisible, keepStreamWhileHidden, lastPressHere, leadsStream, useGenerationEvents, useRunningGenerations } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import {
+  batchText,
   dueJobs,
+  holdForOthers,
   keepListening,
   longestRunning,
   notificationText,
+  readyBatch,
   readyCue,
   runningJobs,
   seedWatch,
@@ -131,9 +134,18 @@ export function JobNotifications() {
     [open],
   );
 
+  /** Several results ready at once: one toast ("3 results are ready") that opens the Library, where they are first. */
+  const toastBatch = useCallback(
+    (jobs: FinishedJob[]) => {
+      const { title, body } = batchText(jobs);
+      toast.success(title, { id: "job-batch", description: body, action: { label: "Open Library", onClick: () => router.push("/library") } });
+    },
+    [router],
+  );
+
   const notifying = useRef(0);
   const notify = useCallback(
-    async (job: FinishedJob) => {
+    async (note: { title: string; body: string; tag: string; onClick: () => void }) => {
       // Whether this tab heard the job finish as the stream's reader: asked before the wait below.
       const leader = leadsStream();
       if (!notificationsEnabled() || !leader || document.visibilityState !== "hidden") return;
@@ -152,22 +164,24 @@ export function JobNotifications() {
         otherVisible,
       });
       if (!ok) return;
-      const { title, body } = notificationText(job);
       try {
         // The tag replaces rather than repeats one job's notification (and dedupes tabs that each read their own stream).
-        const n = new Notification(title, { body, tag: `fuobe-${job.key}`, icon: "/favicon.ico" });
+        const n = new Notification(note.title, { body: note.body, tag: note.tag, icon: "/favicon.ico" });
         n.onclick = () => {
           n.close();
           window.focus();
-          // A result opens at once; a failed run first says why, with Open.
-          if (job.outcome === "failed") toastJob(job);
-          else void open(job);
+          note.onClick();
         };
       } catch {
         // Some mobile browsers only notify from a service worker: the tab title still shows it.
       }
     },
-    [open, toastJob],
+    [],
+  );
+  /** One job's notification: a result opens at once; a failed run first says why, with Open. */
+  const notifyJob = useCallback(
+    (job: FinishedJob) => void notify({ ...notificationText(job), tag: `fuobe-${job.key}`, onClick: () => (job.outcome === "failed" ? toastJob(job) : void open(job)) }),
+    [notify, open, toastJob],
   );
 
   // Sound and vibrate when a run is ready (Settings → Preferences): the browser lets sound start only after a tap or
@@ -187,26 +201,55 @@ export function JobNotifications() {
     if (c.vibrate) vibrateReady();
   }, []);
 
-  /** A finished job: on screen, a toast unless this page shows it already; hidden, the title's "(1 ready)" and a notification. */
+  /**
+   * Jobs finished together: on screen, a toast unless this page shows the result already; hidden, the title's
+   * "(1 ready)" and a notification. Two or more ready ones are told once (readyBatch), with one cue.
+   */
   const announce = useCallback(
-    (job: FinishedJob) => {
+    (done: FinishedJob[]) => {
       const visible = document.visibilityState === "visible";
-      void cue(job, visible);
+      const first = done.find((j) => j.outcome === "ready");
+      if (first) void cue(first, visible);
       if (!visible) {
-        if (job.outcome === "ready") setReady((n) => n + 1);
-        void notify(job);
+        const ready = done.filter((j) => j.outcome === "ready").length;
+        if (ready) setReady((n) => n + ready);
+        const { batch, single } = readyBatch(done);
+        if (batch) void notify({ ...batchText(batch), tag: "fuobe-ready-batch", onClick: () => router.push("/library") });
+        for (const job of single) notifyJob(job);
         return;
       }
-      if (shouldToast({ visible, pathname: window.location.pathname, studioHref: studioHrefFor(job.generation), startedOn: job.startedOn })) toastJob(job);
+      const told = done.filter((job) => shouldToast({ visible, pathname: window.location.pathname, studioHref: studioHrefFor(job.generation), startedOn: job.startedOn }));
+      const { batch, single } = readyBatch(told);
+      if (batch) toastBatch(batch);
+      for (const job of single) toastJob(job);
     },
-    [cue, notify, toastJob],
+    [cue, notify, notifyJob, router, toastBatch, toastJob],
   );
+
+  // Jobs due now wait a moment for others that have just finished too, so runs that finish together are told once.
+  const held = useRef<{ jobs: FinishedJob[]; since: number | null; timer: ReturnType<typeof setTimeout> | null }>({ jobs: [], since: null, timer: null });
+  useEffect(() => () => void (held.current.timer && clearTimeout(held.current.timer)), []);
+  // A look again while some wait (the check below, as it is then).
+  const checkAgain = useRef(() => {});
 
   const check = useCallback(() => {
     const now = Date.now();
     const { state, done } = dueJobs(watch.current, now);
     watch.current = state;
-    for (const job of done) announce(job);
+    const h = held.current;
+    if (done.length) {
+      h.jobs.push(...done);
+      h.since ??= now;
+    }
+    if (h.jobs.length) {
+      if (h.timer) clearTimeout(h.timer);
+      h.timer = null;
+      if (!holdForOthers(state, h.since, now)) {
+        const jobs = h.jobs;
+        held.current = { jobs: [], since: null, timer: null };
+        announce(jobs);
+      } else h.timer = setTimeout(() => checkAgain.current(), SETTLE_MS + 100);
+    }
     const p = latest.current;
     if (shouldOffer({ permission: p.permission, enabled: p.enabled, asked: p.asked, visible: document.visibilityState === "visible", runningFor: longestRunning(state, now) })) {
       p.markAsked();
@@ -225,6 +268,9 @@ export function JobNotifications() {
       });
     }
   }, [announce]);
+  useEffect(() => {
+    checkAgain.current = check;
+  }, [check]);
 
   useGenerationEvents((ev) => {
     const before = watch.current;
