@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { claimForPage } from "@/lib/viewer-storage";
 import {
   builderBlocker,
   CHARACTER_DRAFT_KEY,
@@ -62,6 +63,9 @@ describe("character draft storage", () => {
       removeItem: (k: string) => void m.delete(k),
     });
     saveCharacterDraft({ ...BASE, persona: "Warm" });
+    // Nothing comes back before the page knows who is here.
+    expect(readCharacterDraft(BASE)).toBeNull();
+    claimForPage("guest");
     expect(readCharacterDraft(BASE)?.persona).toBe("Warm");
     saveCharacterDraft(BASE);
     expect(m.has(CHARACTER_DRAFT_KEY)).toBe(false);
