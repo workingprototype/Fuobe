@@ -50,6 +50,8 @@ try {
     const { context, page } = await contextFor("open");
     await page.goto(`${app}/video-tools/remove-person?video=${encodeURIComponent(clip)}`, { waitUntil: "load" });
     await page.getByRole("heading", { name: "Remove a person from a video" }).first().waitFor({ timeout: 30_000 }).catch(() => {});
+    // The mask expansion sits under Advanced.
+    await page.getByRole("button", { name: /^Advanced/ }).click();
     await page.locator("#remove-grow").waitFor({ timeout: 60_000 });
     let t = await text(page);
     check("the tab: H3 Person Removal picked on your GPU", /H3 Person Removal/.test(t));
