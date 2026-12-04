@@ -22,6 +22,7 @@ import { IN_BROWSER, mainModel } from "@/lib/run-place";
 import type { StarterCardData } from "@/lib/starters/types";
 import { cn } from "@/lib/utils";
 import { useSingleFlight } from "@/lib/single-flight";
+import { parseScriptDraft, scriptAfterChange, scriptDraftKey } from "@/lib/ad-script";
 import { toastError } from "@/lib/refusals";
 import { templateCover } from "@/lib/template-covers";
 import { recipeKey } from "@/lib/motion/recipe";
@@ -171,6 +172,9 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
   const [mode, setMode] = useState<"auto" | "custom">("auto");
   const [instructions, setInstructions] = useState("");
   const [script, setScript] = useState<string | null>(null);
+  // The script as the person typed it stays when a setting changes (stale: written for other settings).
+  const [edited, setEdited] = useState(false);
+  const [stale, setStale] = useState(false);
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   // A product is saved to the studio's library and an ad doesn't run on an account's own GPU or key yet: a guest or an
@@ -244,8 +248,33 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
     setPicked(p.images.slice(0, 3));
     setName(p.name);
     setDesc(p.description ?? "");
-    setScript(null);
+    // This product's instructions and script from earlier in this tab.
+    let draft = null;
+    try {
+      draft = parseScriptDraft(sessionStorage.getItem(scriptDraftKey(p.id)));
+    } catch {}
+    setScript(draft?.script ?? null);
+    setEdited(draft?.edited ?? false);
+    setStale(false);
+    if (draft) setInstructions(draft.instructions);
     if (bits) setBrandBits(bits);
+  };
+  useEffect(() => {
+    if (!productId) return;
+    try {
+      const key = scriptDraftKey(productId);
+      if (!instructions && script === null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify({ instructions, script, edited }));
+    } catch {}
+  }, [productId, instructions, script, edited]);
+  const currentProduct = useRef(productId);
+  useEffect(() => {
+    currentProduct.current = productId;
+  }, [productId]);
+  /** Presenter, style or instructions changed: an edited script stays (with a word that Rewrite matches them). */
+  const settingChanged = () => {
+    if (edited && script !== null) setStale(true);
+    else setScript((s) => scriptAfterChange(s, edited));
   };
   const saveField = (patch: { name?: string; description?: string }) => {
     if (!product) return;
@@ -291,10 +320,28 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
 
   const writeScript = async () => {
     if (!productId) return;
+    const before = edited ? script : null;
+    const forProduct = productId;
     setWriting(true);
     try {
       const r = await send<{ script: string; by: "llm" | "rules" }>("/api/marketing/script", "POST", { engine, productId, styleId, presenter: withPresenter, instructions: mode === "custom" ? instructions : undefined });
+      if (currentProduct.current !== forProduct) return;
       setScript(r.script);
+      setEdited(false);
+      setStale(false);
+      // An edited script can come back.
+      if (before !== null && before !== r.script)
+        toast("Script rewritten", {
+          id: "c2a-rewritten",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              if (currentProduct.current !== forProduct) return;
+              setScript(before);
+              setEdited(true);
+            },
+          },
+        });
       if (r.by === "rules") toast("Written from your product's facts — connect Claude or a local model (Ollama, LM Studio or Unsloth Studio) in Settings for livelier scripts", { duration: 4000 });
     } catch (e) {
       toastError(e);
@@ -311,7 +358,11 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
       const endCard = withEndCard ? await endCardBody() : undefined;
       const r = await send<{ run: MarketingRun; script: string }>("/api/marketing/click-to-ad", "POST", { ...body, endCard });
       addRuns(qc, "click-to-ad", [r.run]);
-      setScript(r.script);
+      if (r.script !== script) {
+        setScript(r.script);
+        setEdited(false);
+        setStale(false);
+      }
       toast.success("Creating your video", { duration: 1600 });
       resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
@@ -445,7 +496,7 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
                   onPick={() => {
                     setStyleId(s.id);
                     setPresenter(null);
-                    setScript(null);
+                    if (s.id !== styleId) settingChanged();
                   }}
                 />
               ))}
@@ -456,7 +507,11 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
                   <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Who&apos;s in it</p>
                   <div role="radiogroup" aria-label="Presenter" className="inline-flex rounded-full bg-muted p-0.5">
                     {[true, false].map((v) => (
-                      <button key={String(v)} role="radio" aria-checked={withPresenter === v} onClick={() => (setPresenter(v), setScript(null))} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", withPresenter === v && "bg-background text-foreground shadow-soft")}>
+                      <button key={String(v)} role="radio" aria-checked={withPresenter === v} onClick={() => {
+                        if (withPresenter === v) return;
+                        setPresenter(v);
+                        settingChanged();
+                      }} className={cn("h-7 rounded-full px-3 text-[12px] font-medium text-muted-foreground", withPresenter === v && "bg-background text-foreground shadow-soft")}>
                         {v ? "A presenter" : "Product only"}
                       </button>
                     ))}
@@ -504,10 +559,25 @@ export function ClickToAd({ models, starters = [] }: { models: Record<string, Mo
                   </Button>
                 </div>
                 {mode === "custom" && (
-                  <textarea value={instructions} onChange={(e) => (setInstructions(e.target.value), setScript(null))} rows={2} className={areaCls} placeholder="Add specific instructions, e.g. highlight eco-friendly materials, mention free shipping" aria-label="Script instructions" />
+                  <textarea value={instructions} onChange={(e) => {
+                      setInstructions(e.target.value);
+                      settingChanged();
+                    }} rows={2} className={areaCls} placeholder="Add specific instructions, e.g. highlight eco-friendly materials, mention free shipping" aria-label="Script instructions" />
                 )}
                 {script !== null ? (
-                  <textarea value={script} onChange={(e) => setScript(e.target.value)} rows={4} className={areaCls} aria-label="Voiceover script" />
+                  <>
+                    <textarea
+                      value={script}
+                      onChange={(e) => {
+                        setScript(e.target.value);
+                        setEdited(true);
+                      }}
+                      rows={4}
+                      className={areaCls}
+                      aria-label="Voiceover script"
+                    />
+                    {edited && stale && <p className="text-[12px] text-muted-foreground">Press Rewrite to match the new settings</p>}
+                  </>
                 ) : (
                   <p className="rounded-xl bg-muted/60 px-3 py-2.5 text-[13px] text-muted-foreground">The voiceover is written when you generate — or press Write script to read and edit it first.</p>
                 )}
