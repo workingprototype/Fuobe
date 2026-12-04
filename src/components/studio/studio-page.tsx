@@ -511,8 +511,9 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
   // feed is fetched again meanwhile.
   const deleting = useDeletingIds();
   const items = useMemo(() => (deleting.size && feed.data ? feed.data.filter((g) => !deleting.has(g.id)) : (feed.data ?? EMPTY)), [feed.data, deleting]);
-  // While the feed loads (and in the prerendered shell) the page shows the hero and the composer, never a blank area.
-  const hasItems = items.length > 0;
+  // While the feed loads (and in the prerendered shell) the page shows the hero and the composer, never a blank area. The
+  // results show once the page has hydrated, as the server rendered it.
+  const hasItems = hydrated && items.length > 0;
   const offscreen = useOffscreenResults(feed.data);
   const catalog = useCatalog();
   const [live, setLive] = useState(false);
@@ -705,7 +706,7 @@ function StudioBody({ header, tabs, examples }: { header?: React.ReactNode; tabs
           {!hasItems && config.signature && <SoulPresetCards className={UNDER_COMPOSER} />}
           {/* The cards once the feed has answered (a studio with results would show the row, fetch its covers, then drop
               it); its skeleton until then, never a blank gap that fills in. */}
-          {!hasItems && !!examples?.cards.length && <StudioExamples row={examples} ready={!feed.isPending} />}
+          {!hasItems && !!examples?.cards.length && <StudioExamples row={examples} ready={hydrated && !feed.isPending} />}
         </div>
       </div>
 
