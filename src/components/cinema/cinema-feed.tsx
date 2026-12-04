@@ -31,6 +31,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { askDeleteForGood, useDeletingIds } from "@/components/studio/delete-for-good";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -196,9 +197,14 @@ export interface FeedHandlers {
  * A grid contact sheet and its tiles are one take: moving any of them to the Trash moves the lot. `forever`: whoever has
  * no Trash (a signed-in account) deletes it for good.
  */
+/** Ids in `prev` that `next` no longer holds (deletes that were sent or undone). */
+export function leftIds(prev: ReadonlySet<string>, next: ReadonlySet<string>): string[] {
+  return [...prev].filter((id) => !next.has(id));
+}
+
 export function deleteLabel(g: CinemaGeneration, forever = false): string {
   const tiles = g.tiles?.length ?? (g.feature === "cinema-grid" && g.outputs.length > 1 ? g.outputs.length - 1 : 0);
-  if (forever) return tiles ? `Delete grid (sheet + ${tiles} tiles)` : "Delete take";
+  if (forever) return tiles ? `Delete grid for good (sheet + ${tiles} tiles)…` : "Delete take for good…";
   return tiles ? `Move grid to Trash (sheet + ${tiles} tiles)` : "Move take to Trash";
 }
 
@@ -603,7 +609,7 @@ function FilterChips({ prefs, setPrefs, nested, onNested }: { prefs: Prefs; setP
 
 export function CinemaFeed({
   projectId,
-  items,
+  items: allItems,
   folders,
   title,
   empty,
@@ -625,6 +631,35 @@ export function CinemaFeed({
   const [prefs, setPrefs] = usePrefs();
   const actions = useItemActions(projectId);
   const qc = useQueryClient();
+  // An account's deletes for good wait a moment with Undo (studio/delete-for-good.tsx): those takes leave the feed
+  // meanwhile, and stay out until the takes are fetched again once they were sent or kept.
+  const deleting = useDeletingIds();
+  const [prevDeleting, setPrevDeleting] = useState(deleting);
+  const [settling, setSettling] = useState<ReadonlySet<string>>(() => new Set());
+  if (prevDeleting !== deleting) {
+    setPrevDeleting(deleting);
+    const left = leftIds(prevDeleting, deleting);
+    if (left.length) setSettling((s) => new Set([...s, ...left]));
+  }
+  useEffect(() => {
+    if (!settling.size) return;
+    const ids = [...settling];
+    // A moment for the deletes to land, then the server's word: deleted ones stay gone, kept ones come back.
+    const t = setTimeout(() => {
+      void qc.invalidateQueries({ queryKey: ["cinema"] }).finally(() =>
+        setSettling((s) => {
+          const next = new Set(s);
+          ids.forEach((id) => next.delete(id));
+          return next;
+        }),
+      );
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [settling, qc]);
+  const items = useMemo(
+    () => (deleting.size || settling.size ? allItems.filter((g) => !deleting.has(g.id) && !settling.has(g.id)) : allItems),
+    [allItems, deleting, settling],
+  );
   // Takes with a 2K finish under way or made: their menus don't offer Finish in 2K again.
   const finished = useMemo(() => finishedTakes(items), [items]);
   // Stills on Fuobe Soul Cinema and Soul Location's Movie look finish in the browser (the 21:9 crop, the grade).
@@ -695,6 +730,8 @@ export function CinemaFeed({
   // signed-in account) deletes for good.
   const owner = useIsOwner();
   const del = async (list: string[]) => {
+    // An account's Delete is for good: asked first, then a moment with Undo.
+    if (!owner) return void askDeleteForGood(items.filter((g) => list.includes(g.id)), () => setSelected(new Set()));
     setSelected(new Set());
     try {
       await actions.remove(list);
@@ -702,7 +739,6 @@ export function CinemaFeed({
       toastError(e);
       return;
     }
-    if (!owner) return void toast(list.length > 1 ? `${list.length} takes deleted` : "Deleted", { id: "cinema-trash", duration: 3000 });
     toast(list.length > 1 ? `${list.length} takes moved to Trash` : "Moved to Trash", {
       id: "cinema-trash",
       duration: 6000,
@@ -825,7 +861,7 @@ export function CinemaFeed({
             </DropdownMenu>
           )}
           <button type="button" onClick={() => void del(live)} className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-destructive hover:bg-destructive/10">
-            <Trash2 className="size-3.5" /> {owner ? "Move to Trash" : "Delete"}
+            <Trash2 className="size-3.5" /> {owner ? "Move to Trash" : "Delete for good…"}
           </button>
         </div>
       )}
