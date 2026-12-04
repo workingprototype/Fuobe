@@ -3,12 +3,13 @@
 import { Eye, EyeOff, Loader2, Lock, LogOut, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OAuthButtons, PROVIDER_LABEL } from "@/components/oauth-buttons";
 import { welcomePath } from "@/lib/after-signup";
 import { announceAuthChange, rememberViewer, signOut, useStatus, useViewer, type OAuthProviderId } from "@/lib/api";
+import { suggestEmail } from "@/lib/email-typo";
 import { fetchWithin } from "@/lib/fetch-within";
 import { LOGIN_WAIT_MS, loginFailure } from "@/lib/login-failure";
 import { safeNext } from "@/lib/safe-redirect";
@@ -63,6 +64,24 @@ export function LoginForm() {
   const [taken, setTaken] = useState(false);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [caps, setCaps] = useState(false);
+  // The password box was left (or the form sent) while too short: only then is the hint shown as a problem.
+  const [pwLeft, setPwLeft] = useState(false);
+  // "Did you mean name@gmail.com?" after the email box is left with a likely slip in its domain (sign up only).
+  const [better, setBetter] = useState<string | null>(null);
+  const pressing = useRef(false);
+  useEffect(() => {
+    const down = () => (pressing.current = true);
+    const up = () => (pressing.current = false);
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
   const next = safeNext(params.get("next"), typeof window === "undefined" ? "http://localhost" : window.location.origin);
   // Continue with Google or GitHub: only the providers this studio set up, and never on the owner's sign-in.
   const providers = mode === "owner" ? [] : (viewer.data?.oauth ?? []);
@@ -80,6 +99,10 @@ export function LoginForm() {
     setError(null);
     setOauthError(null);
     setTaken(false);
+    setPwLeft(false);
+    setBetter(null);
+    // The focus goes to the new form's first box, not left on the link that switched it.
+    requestAnimationFrame(() => document.getElementById(m === "owner" ? "login-password" : "login-email")?.focus());
     if (m === "owner") return;
     const q = new URLSearchParams(params.toString());
     if (m === "signup") q.set("signup", "1");
@@ -92,6 +115,11 @@ export function LoginForm() {
   const hosted = !!status.data?.viewer?.hosted;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === "signup" && password.length < 8) {
+      setPwLeft(true);
+      document.getElementById("login-password")?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     setOauthError(null);
@@ -198,11 +226,40 @@ export function LoginForm() {
           autoComplete="email"
           placeholder="Email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setBetter(null);
+          }}
+          onBlur={() => {
+            const s = mode === "signup" ? suggestEmail(email) : null;
+            // Shown after a press ends, so the line it adds never moves a button out from under the pointer.
+            const show = () => document.activeElement?.id !== "login-email" && setBetter(s);
+            if (!pressing.current) show();
+            else window.addEventListener("pointerup", () => setTimeout(show, 0), { once: true });
+          }}
           className={cn(providers.length > 0 ? "mt-4" : "mt-5", "h-11")}
           aria-invalid={!!error}
+          aria-describedby={better ? "email-hint" : undefined}
         />
       )}
+      <div aria-live="polite">
+        {better && mode === "signup" && (
+          <p id="email-hint" className="mt-1.5 text-[13px] text-muted-foreground">
+            Did you mean{" "}
+            <button
+              type="button"
+              className="font-medium break-all text-foreground underline underline-offset-4"
+              onClick={() => {
+                setEmail(better);
+                setBetter(null);
+              }}
+            >
+              {better}
+            </button>
+            ?
+          </p>
+        )}
+      </div>
       <div className={cn("relative", mode === "owner" ? "mt-5" : "mt-2.5")}>
         <Input
           type={shown ? "text" : "password"}
@@ -214,22 +271,34 @@ export function LoginForm() {
           placeholder={mode === "signup" ? "Password (at least 8 characters)" : "Password"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          onKeyDown={(e) => setCaps(e.getModifierState("CapsLock"))}
+          onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))}
+          onBlur={(e) => {
+            setCaps(false);
+            // Not when the focus only went to the eye button beside it.
+            if (password && e.relatedTarget?.id !== "login-show-password") setPwLeft(true);
+          }}
           className="h-11 pr-11"
-          aria-invalid={!!error || short}
-          aria-describedby={short ? "pw-hint" : undefined}
+          aria-invalid={!!error || (short && pwLeft)}
+          aria-describedby={cn(short && "pw-hint", caps && "caps-hint") || undefined}
         />
         <button
           type="button"
+          id="login-show-password"
           onClick={() => setShown((s) => !s)}
-          aria-label="Show password"
-          aria-pressed={shown}
+          aria-label={shown ? "Hide password" : "Show password"}
           className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
       </div>
+      {caps && (
+        <p id="caps-hint" className="mt-2 text-[13px] text-muted-foreground">
+          Caps Lock is on
+        </p>
+      )}
       {short && (
-        <p id="pw-hint" className="mt-2 text-[13px] text-destructive">
+        <p id="pw-hint" className={cn("mt-2 text-[13px]", pwLeft ? "text-destructive" : "text-muted-foreground")}>
           Use at least 8 characters ({8 - password.length} more)
         </p>
       )}
@@ -246,7 +315,7 @@ export function LoginForm() {
           )}
         </p>
       )}
-      <Button type="submit" className="mt-4 h-11 w-full" disabled={!password || (mode !== "owner" && !email) || (mode === "signup" && password.length < 8) || busy}>
+      <Button type="submit" className="mt-4 h-11 w-full" disabled={!password || (mode !== "owner" && !email) || busy}>
         {busy && <Loader2 className="animate-spin" />} {copy.button}
       </Button>
       {mode === "signup" && (
