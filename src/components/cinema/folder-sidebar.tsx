@@ -273,7 +273,8 @@ function FolderRow({
                 type="button"
                 role="radio"
                 aria-checked={!node.color}
-                tabIndex={radioTab(!node.color)}
+                // No colour, or one not in the row: this is the Tab stop.
+                tabIndex={radioTab(!node.color || !FOLDER_COLORS.includes(node.color))}
                 onClick={() => void actions.update(node.id, { color: null })}
                 className={cn("size-5 rounded-full border", !node.color && "ring-2 ring-primary ring-offset-1 ring-offset-popover")}
                 aria-label="No colour"

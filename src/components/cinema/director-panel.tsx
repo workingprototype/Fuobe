@@ -533,16 +533,17 @@ export function LightingChip({ settings, onChange }: { settings: DirectorSetting
         <div className="max-h-[min(56vh,440px)] overflow-y-auto pr-0.5">
           {tab === "presets" ? (
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" role="radiogroup" onKeyDown={radioKeys}>
-              {[...LIGHTING_PRESETS].sort((a, b) => Number(!!a.slug) - Number(!!b.slug)).map((p, i) => {
-                const sel = p.slug ? lighting?.kind === "preset" && lighting.slug === p.slug : !lighting;
-                // A custom rig picks none of these: the first is the Tab stop then.
+              {[...LIGHTING_PRESETS].sort((a, b) => Number(!!a.slug) - Number(!!b.slug)).map((p, i, all) => {
+                const picks = (q: (typeof all)[number]) => (q.slug ? lighting?.kind === "preset" && lighting.slug === q.slug : !lighting);
+                const sel = picks(p);
+                // A custom rig (or a preset no longer listed) picks none of these: the first is the Tab stop then.
                 return (
                   <button
                     key={p.name}
                     type="button"
                     role="radio"
                     aria-checked={sel}
-                    tabIndex={radioTab(sel || (i === 0 && lighting?.kind === "custom"))}
+                    tabIndex={radioTab(sel || (i === 0 && !all.some(picks)))}
                     onClick={() => onChange({ lighting: p.slug ? { kind: "preset", slug: p.slug } : null })}
                     className={cn("flex items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors", sel ? "border-primary bg-brand-faint" : "hover:bg-accent")}
                   >
