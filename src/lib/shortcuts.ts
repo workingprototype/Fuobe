@@ -62,6 +62,7 @@ const VIEWER: ShortcutGroup = {
     { keys: [k("R")], what: "Reuse settings" },
     { keys: [k("V")], what: "Run again" },
     { keys: [k("Z")], what: "Zoom in or out" },
+    { keys: [k("A")], what: "All actions" },
     { keys: [k(","), k(".")], what: "One frame back or forward" },
     { keys: [k("<"), k(">")], what: "Slower or faster" },
   ],
@@ -79,6 +80,73 @@ const LIBRARY: ShortcutGroup = {
   ],
 };
 
+/** A studio's feed of results: it lists its arrows while it shows results (components/studio/feed.tsx). */
+export const RESULTS_SHORTCUTS: ShortcutGroup = {
+  id: "results",
+  title: "Results",
+  items: [
+    { keys: [k("←"), k("→"), k("↑"), k("↓")], what: "Move between results" },
+    { keys: [k("Enter")], what: "Open" },
+  ],
+};
+
+/** A Canvas board's keys: it lists them while it is open on a keyboard (components/canvas/canvas-editor.tsx). */
+export const CANVAS_SHORTCUTS: ShortcutGroup = {
+  id: "canvas",
+  title: "Canvas",
+  items: [
+    { keys: [k("Enter", { mod: true })], what: "Run the selection, or everything" },
+    { keys: [k("Enter", { mod: true, shift: true })], what: "Run the selection again from the start" },
+    { keys: [k("D", { mod: true })], what: "Duplicate" },
+    { keys: [k("G", { mod: true })], what: "Group" },
+    { keys: [k("G", { mod: true, shift: true })], what: "Ungroup" },
+    { keys: [k("Z", { mod: true })], what: "Undo" },
+    { keys: [k("Z", { mod: true, shift: true })], what: "Redo" },
+    { keys: [k("V")], what: "Select" },
+    { keys: [k("H")], what: "Pan" },
+    { keys: [k("D")], what: "Draw" },
+    { keys: [k("E")], what: "Eraser" },
+    { keys: [k("N")], what: "Sticky note" },
+    { keys: [k("T", { shift: true })], what: "Table" },
+    { keys: [k("R")], what: "Shapes (again for the next shape)" },
+    { keys: [k("T")], what: "Text" },
+    { keys: [k("C")], what: "Comment" },
+    { keys: [k("Enter")], what: "Place the chosen note, shape, text or comment in the middle" },
+    { keys: [k("Esc")], what: "Back to Select" },
+  ],
+};
+
+/** The Layers editor's keys: it lists them while it is open on a keyboard (components/layers/layers-editor.tsx). */
+export const LAYERS_SHORTCUTS: ShortcutGroup = {
+  id: "layers",
+  title: "Layers",
+  items: [
+    { keys: [k("Z", { mod: true })], what: "Undo" },
+    { keys: [k("Z", { mod: true, shift: true })], what: "Redo" },
+    { keys: [k("D", { mod: true })], what: "Duplicate the layer" },
+    { keys: [k("Delete"), k("Backspace")], what: "Delete the layer" },
+    { keys: [k("←"), k("→"), k("↑"), k("↓")], what: "Nudge the layer (with Shift: 10 px)" },
+    { keys: [k("V")], what: "Select and move" },
+    { keys: [k("H")], what: "Pan" },
+    { keys: [k("Space")], what: "Pan while held" },
+    { keys: [k("B")], what: "Brush" },
+    { keys: [k("E")], what: "Eraser" },
+    { keys: [k("+"), k("-")], what: "Zoom in or out" },
+    { keys: [k("0")], what: "Fit to screen" },
+    { keys: [k("Esc")], what: "Unselect, or put the brush down" },
+  ],
+};
+
+/** An editor's undo and redo (the Kinetic editor lists them while it is open: components/kinetic/use-editor.ts). */
+export const EDITOR_UNDO: ShortcutGroup = {
+  id: "editor-undo",
+  title: "Editor",
+  items: [
+    { keys: [k("Z", { mod: true })], what: "Undo" },
+    { keys: [k("Z", { mod: true, shift: true })], what: "Redo" },
+  ],
+};
+
 /** A tool's Run key (useRunShortcut): it lists it while the tool is mounted. */
 export const RUN_SHORTCUTS: ShortcutGroup = {
   id: "tool",
@@ -87,7 +155,7 @@ export const RUN_SHORTCUTS: ShortcutGroup = {
 };
 
 /** Pages with keys of their own that are not the studio's: their prompt box and results are their own. */
-const OWN_KEYS = new Set(["chat", "canvas", "live-edit"]);
+const OWN_KEYS = new Set(["chat", "canvas", "layers", "live-edit"]);
 
 /** Home, and the create pages and studios with a feed of results that opens in the viewer. */
 function hasFeed(pathname: string): boolean {
@@ -105,9 +173,12 @@ export function routeShortcuts(pathname: string): ShortcutGroup[] {
   return [];
 }
 
-/** The order of the page's groups: where you type first, then the page, then the viewer; others after, as added. */
-const RANK: Record<string, number> = { composer: 0, tool: 1, library: 2, viewer: 3 };
-const rank = (g: ShortcutGroup) => RANK[g.id] ?? 4;
+/**
+ * The order of the page's groups: an editor's own keys first, then where you type, then the page's results, then the
+ * viewer; others after, as added.
+ */
+const RANK: Record<string, number> = { canvas: 0, layers: 0, "editor-undo": 0, composer: 1, tool: 2, library: 3, results: 3, viewer: 4 };
+const rank = (g: ShortcutGroup) => RANK[g.id] ?? 5;
 
 /**
  * What the sheet lists on `pathname`: the page's groups first (a group a page added replaces the route's group with the
@@ -129,6 +200,6 @@ export function keyLabel(spec: KeySpec, mod: "⌘" | "Ctrl"): string {
 
 /** The words a screen reader says for a key: "Control Shift Enter", "Command K". */
 export function keySpoken(spec: KeySpec, mod: "⌘" | "Ctrl"): string {
-  const names: Record<string, string> = { "↑": "Up arrow", "↓": "Down arrow", "←": "Left arrow", "→": "Right arrow", Esc: "Escape", ",": "Comma", ".": "Period", "<": "Less than", ">": "Greater than", "/": "Slash", "?": "Question mark" };
+  const names: Record<string, string> = { "↑": "Up arrow", "↓": "Down arrow", "←": "Left arrow", "→": "Right arrow", Esc: "Escape", ",": "Comma", ".": "Period", "<": "Less than", ">": "Greater than", "/": "Slash", "?": "Question mark", "+": "Plus", "-": "Minus" };
   return [spec.mod ? (mod === "⌘" ? "Command" : "Control") : "", spec.shift ? "Shift" : "", names[spec.key] ?? spec.key].filter(Boolean).join(" ");
 }

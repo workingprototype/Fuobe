@@ -42,6 +42,8 @@ import { loadImage, ratioOf, renderDoc, renderNative, renderSource, toBlob, uplo
 import { Stage } from "./stage";
 import { ToolRail } from "./tools";
 import { TopBar, type SaveState } from "./top-bar";
+import { useShortcuts } from "@/components/nav/shortcut-registry";
+import { LAYERS_SHORTCUTS } from "@/lib/shortcuts";
 import { LayersRequestError, saveCover, saveDoc, useLayerActions, useLayerProject } from "./use-layers";
 
 /** Focus is on a control that uses the arrow keys itself. */
@@ -108,6 +110,8 @@ function Editor({ view, refetch, models }: { view: LayerProjectView; refetch: ()
   const id = initial.project.id;
   const actions = useLayerActions();
   const isMobile = useIsMobile();
+  // Listed under ? on a keyboard (a phone has its own simpler view, without them).
+  useShortcuts(isMobile ? undefined : LAYERS_SHORTCUTS);
   const [engine, setEngine] = useEngine();
   const status = useStatus().data;
 

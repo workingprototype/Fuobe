@@ -121,6 +121,8 @@ import { BoardToolbar, PAGE_PANEL_ID, PageTabs, pageTabId, TOOL_KEYS, UndoRedo, 
 import { saveCanvas, useCanvasView, useRunCanvas, type CanvasView } from "./use-canvas";
 import { useSkillBuilder } from "@/components/skills/skill-builder-provider";
 import { KINETIC_RUN_EVENT } from "./kinetic-node";
+import { useShortcuts } from "@/components/nav/shortcut-registry";
+import { CANVAS_SHORTCUTS } from "@/lib/shortcuts";
 
 const GRID: [number, number] = [16, 16];
 const snap = (p: { x: number; y: number }) => ({ x: Math.round(p.x / GRID[0]) * GRID[0], y: Math.round(p.y / GRID[1]) * GRID[1] });
@@ -292,6 +294,8 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
   const rf = useReactFlow<FlowNode, Edge>();
   const { resolvedTheme } = useTheme();
   const isMobile = useIsMobile();
+  // Listed under ? on a keyboard (a phone's board is read-only and leaves the letters alone).
+  useShortcuts(isMobile ? undefined : CANVAS_SHORTCUTS);
   const [engine, setEngine, mode] = useEngine();
   const status = useStatus().data;
   const runM = useRunCanvas(id);

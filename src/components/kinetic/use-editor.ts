@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KineticDoc } from "@/lib/motion/kinetic-doc";
 import { canRedo, canUndo, change, redo, restore, settle, SETTLE_MS, startHistory, undo, type History } from "@/lib/history";
+import { useShortcuts } from "@/components/nav/shortcut-registry";
+import { EDITOR_UNDO } from "@/lib/shortcuts";
 
 /**
  * The editor's document with undo and redo for this visit. `apply` makes a change: a plain one is a step of its own; a
@@ -55,6 +57,8 @@ export function useKineticEditor() {
   }, [doUndo, doRedo]);
 
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  // Listed under ? while the editor is open.
+  useShortcuts(EDITOR_UNDO);
 
   return {
     doc: h?.present ?? null,

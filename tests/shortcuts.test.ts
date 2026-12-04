@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { COMPOSER_SHORTCUTS, GLOBAL_SHORTCUTS, keyLabel, keySpoken, routeShortcuts, RUN_SHORTCUTS, shortcutGroups, type ShortcutGroup } from "@/lib/shortcuts";
+import { CANVAS_SHORTCUTS, COMPOSER_SHORTCUTS, EDITOR_UNDO, GLOBAL_SHORTCUTS, keyLabel, keySpoken, LAYERS_SHORTCUTS, RESULTS_SHORTCUTS, routeShortcuts, RUN_SHORTCUTS, shortcutGroups, type ShortcutGroup } from "@/lib/shortcuts";
 
 const { questionOpens, shortcutsOpener, slashOpens } = await import("@/components/nav/search-context");
 const { addShortcuts } = await import("@/components/nav/shortcut-registry");
@@ -89,7 +89,7 @@ describe("what the sheet lists", () => {
     expect(ids(routeShortcuts("/"))).toEqual(["viewer"]);
     expect(ids(routeShortcuts("/image"))).toEqual(["viewer"]);
     expect(ids(routeShortcuts("/video"))).toEqual(["viewer"]);
-    for (const p of ["/settings", "/settings/models", "/chat", "/canvas", "/studios", "/live-edit"]) expect(routeShortcuts(p), p).toEqual([]);
+    for (const p of ["/settings", "/settings/models", "/chat", "/canvas", "/studios", "/live-edit", "/layers", "/layers/x"]) expect(routeShortcuts(p), p).toEqual([]);
   });
 
   it("lists the prompt box's keys only where the composer is on the page, and a tool's Run where it has one", () => {
@@ -121,6 +121,38 @@ describe("what the sheet lists", () => {
         expect(new Set(whats).size, g.id).toBe(whats.length);
         for (const w of whats) expect(w, w).toMatch(/^[A-Z][^.!]*$/);
       }
+  });
+
+  it("lists the editors' own keys first: Canvas, Layers and the Kinetic editor, each while it is open", () => {
+    // Layers keeps its own keys: the result viewer's do nothing there.
+    expect(ids(routeShortcuts("/layers/x"))).not.toContain("viewer");
+    expect(ids(shortcutGroups("/canvas/x", [CANVAS_SHORTCUTS]))).toEqual(["canvas", "everywhere"]);
+    expect(ids(shortcutGroups("/layers/x", [LAYERS_SHORTCUTS]))).toEqual(["layers", "everywhere"]);
+    expect(ids(shortcutGroups("/kinetic", [RUN_SHORTCUTS, EDITOR_UNDO]))).toEqual(["editor-undo", "tool", "viewer", "everywhere"]);
+    const read = (p: string) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+    expect(read("src/components/canvas/canvas-editor.tsx")).toContain("useShortcuts(isMobile ? undefined : CANVAS_SHORTCUTS)");
+    expect(read("src/components/layers/layers-editor.tsx")).toContain("useShortcuts(isMobile ? undefined : LAYERS_SHORTCUTS)");
+    expect(read("src/components/kinetic/use-editor.ts")).toContain("useShortcuts(EDITOR_UNDO)");
+  });
+
+  it("names every Canvas tool letter, and Shift+T for the table", () => {
+    const toolbar = fs.readFileSync(path.join(__dirname, "../src/components/canvas/toolbar.tsx"), "utf8");
+    const letters = [...(toolbar.match(/TOOL_KEYS[^=]*=\s*\{([^}]*)\}/)?.[1] ?? "").matchAll(/(\w):/g)].map((m) => m[1].toUpperCase());
+    expect(letters.length).toBeGreaterThan(5);
+    const plain = CANVAS_SHORTCUTS.items.flatMap((s) => s.keys.filter((x) => !x.mod && !x.shift).map((x) => x.key));
+    for (const l of letters) expect(plain, l).toContain(l);
+    expect(CANVAS_SHORTCUTS.items.some((s) => s.keys.some((x) => x.key === "T" && x.shift && !x.mod))).toBe(true);
+    for (const g of [CANVAS_SHORTCUTS, LAYERS_SHORTCUTS, EDITOR_UNDO, RESULTS_SHORTCUTS]) {
+      const whats = g.items.map((s) => s.what);
+      expect(new Set(whats).size, g.id).toBe(whats.length);
+      for (const w of whats) expect(w, w).toMatch(/^[A-Z][^.!]*$/);
+    }
+  });
+
+  it("lists the viewer's A (all actions), and a studio feed's arrows while it shows results", () => {
+    const viewer = routeShortcuts("/library").find((g) => g.id === "viewer");
+    expect(viewer?.items.some((s) => s.keys.some((x) => x.key === "A" && !x.mod))).toBe(true);
+    expect(ids(shortcutGroups("/image", [COMPOSER_SHORTCUTS, RESULTS_SHORTCUTS]))).toEqual(["composer", "results", "viewer", "everywhere"]);
   });
 
   it("registers a page's group while it is mounted and takes it away after", () => {
