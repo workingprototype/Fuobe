@@ -12,12 +12,9 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(__dirname, "..");
 
 const KNOWN: Record<string, number> = {
-  "src/components/audio-tools/before-after-audio.tsx": 1,
-  "src/components/audio-tools/design-voice-tool.tsx": 1,
   "src/components/canvas/board.tsx": 1,
   "src/components/cinema/blockout-panel.tsx": 1,
   "src/components/cinema/soul-builders.tsx": 2,
-  "src/components/dub/dub-studio.tsx": 1,
   "src/components/fashion/fashion-view.tsx": 1,
   "src/components/genjutsu/openjutsu-panels.tsx": 1,
   "src/components/gpu/connect-choice.tsx": 1,

@@ -4,6 +4,7 @@ import { Loader2, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { clock } from "@/lib/av/audio-tools";
 import { cn } from "@/lib/utils";
 
@@ -372,13 +373,14 @@ function Player({ before, after, labels = { before: "Before", after: "After" }, 
           {!ready ? <Loader2 className="size-3.5 animate-spin" /> : playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
           {playing ? "Pause" : "Play"}
         </Button>
-        <div role="radiogroup" aria-label="Hear" id={switchId} className="inline-flex gap-0.5 rounded-full bg-muted p-0.5">
+        <div role="radiogroup" aria-label="Hear" id={switchId} onKeyDown={radioKeys} className="inline-flex gap-0.5 rounded-full bg-muted p-0.5">
           {(["before", "after"] as const).map((s) => (
             <button
               key={s}
               type="button"
               role="radio"
               aria-checked={side === s}
+              tabIndex={radioTab(side === s)}
               onClick={() => pick(s)}
               className={cn("h-8 rounded-full px-3 text-[13px] font-medium transition", side === s ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
             >

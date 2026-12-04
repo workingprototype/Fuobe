@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { fileToSlot, useUploadState, type SlotValue } from "@/components/studio/media-slot";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { FitClipNote, useClipFit } from "@/components/av/fit-clip";
 import { getModel } from "@/lib/catalog";
 import { clipWindowProblem, sourceSeconds } from "@/lib/catalog/clip-windows";
@@ -220,7 +221,7 @@ function NewDub({ onStarted }: { onStarted: (id: string) => void }) {
           <FitClipNote fit={clipFit} className="pt-2" />
         </div>
         <Panel title="How">
-          <div role="radiogroup" aria-label="How to dub" className="grid gap-2 sm:grid-cols-2">
+          <div role="radiogroup" aria-label="How to dub" onKeyDown={radioKeys} className="grid gap-2 sm:grid-cols-2">
             <ModeCard
               on={!oneShot}
               icon={<Languages className="size-4" />}
@@ -398,6 +399,7 @@ function ModeCard({ on, disabled, icon, title, note, onClick }: { on: boolean; d
       type="button"
       role="radio"
       aria-checked={on}
+      tabIndex={radioTab(on)}
       disabled={disabled}
       onClick={onClick}
       className={cn(

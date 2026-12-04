@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useCreateGeneration, useEngine, useGenerations, useIsVisitor, useSaveElement } from "@/lib/api";
 import { getModel } from "@/lib/catalog";
 import { stepCostUsd } from "@/lib/catalog/faceless";
@@ -216,7 +217,7 @@ export function DesignVoiceTool() {
           <p className="mt-1.5 text-[12px] text-muted-foreground">Each take says this line. The take you save keeps it, which helps later lines sound the same.</p>
         </Panel>
         <Panel title="Model">
-          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Model">
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Model" onKeyDown={radioKeys}>
             {choices.map((m) => {
               const off = engine === "cloud" && !m.cloud;
               return (
@@ -225,6 +226,7 @@ export function DesignVoiceTool() {
                   type="button"
                   role="radio"
                   aria-checked={key === m.key}
+                  tabIndex={radioTab(key === m.key)}
                   onClick={() => setChoice(m.key)}
                   className={cn("min-w-0 rounded-xl border p-3 text-left transition-colors hover:bg-accent", key === m.key && "border-primary bg-brand-faint hover:bg-brand-faint")}
                 >
