@@ -819,8 +819,8 @@ export function StoryboardView({
               <RatioPill value={aspect} onChange={setAspect} problem={sheet ? undefined : (a) => boardShapeProblem({ engine, partner, look, aspectRatio: a })} />
               {!sheet && engine === "cloud" && <PartnerPill value={partner} onChange={setPartner} names={modelNames} />}
               {!sheet && engine === "open" && <NextScenePill value={nextScene} onChange={setNextScene} />}
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <span className="text-right text-[12px] leading-tight tabular-nums text-muted-foreground" aria-live="polite">
+              <div className="ml-auto flex max-w-full min-w-0 items-center gap-2">
+                <span className="min-w-0 text-right text-[12px] leading-tight tabular-nums text-muted-foreground" aria-live="polite">
                   {estimate.isError ? (
                     <span className="text-destructive">{(estimate.error as Error).message}</span>
                   ) : (
