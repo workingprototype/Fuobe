@@ -195,7 +195,14 @@ export function LoginForm() {
   const lead = !names ? copy.lead : mode === "signup" ? `Continue with ${names}, or use an email and a password.` : `Log in with ${names}, or with your email and password.`;
   const short = mode === "signup" && password.length > 0 && password.length < 8;
   return (
-    <form onSubmit={submit} className="w-full max-w-sm animate-fade-up rounded-2xl border bg-background p-7 shadow-soft">
+    <form
+      onSubmit={submit}
+      // Caps Lock as the keyboard reports it with each key in the form; the note stays put when a box is left, so the
+      // centred form never moves under a press.
+      onKeyDown={(e) => setCaps(e.getModifierState("CapsLock"))}
+      onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))}
+      className="w-full max-w-sm animate-fade-up rounded-2xl border bg-background p-7 shadow-soft"
+    >
       <div className="mb-5 grid size-11 place-items-center rounded-xl bg-primary text-primary-foreground">
         {mode === "signup" ? <Sparkles className="size-5" /> : <Lock className="size-5" />}
       </div>
@@ -271,10 +278,7 @@ export function LoginForm() {
           placeholder={mode === "signup" ? "Password (at least 8 characters)" : "Password"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => setCaps(e.getModifierState("CapsLock"))}
-          onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))}
           onBlur={(e) => {
-            setCaps(false);
             // Not when the focus only went to the eye button beside it.
             if (password && e.relatedTarget?.id !== "login-show-password") setPwLeft(true);
           }}

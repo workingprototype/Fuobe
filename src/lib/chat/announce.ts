@@ -2,11 +2,10 @@
 export const ANNOUNCE_CHARS = 300;
 
 /**
- * What a chat's status line says for a screen reader: once when a reply starts ("Aurelie is writing") and once when it is
- * done (its words, without markdown marks, cut at a word near ANNOUNCE_CHARS). Never every word as it streams in.
+ * What a chat's status line says for a screen reader when a reply is done: its words, without markdown marks, cut at a
+ * word near ANNOUNCE_CHARS. Said once, never every word as it streams in (the typing dots say who is writing).
  */
-export function replyAnnouncement(phase: "start" | "done", text: string, name?: string | null): string {
-  if (phase === "start") return name ? `${name} is writing` : "Writing a reply";
+export function replyAnnouncement(text: string): string {
   const plain = text
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")

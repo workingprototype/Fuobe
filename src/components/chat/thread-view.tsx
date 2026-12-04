@@ -177,11 +177,8 @@ export function ThreadView({ id }: { id: string }) {
   const label = !t ? "" : c ? c.tagline : t.kind === "play" ? (playFormat(t.play)?.name ?? "Workshop") : t.kind === "write" ? (writeTool(t.tool)?.name ?? "Write") : CHAT_KINDS.find((k) => k.id === t.kind)?.label;
   const lastAssistant = t?.messages.findLast((m) => m.role === "assistant");
   const lastUser = t?.messages.findLast((m) => m.role === "user");
-  const announcement = busy
-    ? replyAnnouncement("start", "", c?.name)
-    : replyFrom.before !== undefined && lastAssistant && lastAssistant.id !== replyFrom.before
-      ? replyAnnouncement("done", lastAssistant.content, c?.name)
-      : "";
+  // While it is written the typing dots say who is writing; once done, its words are said here once.
+  const announcement = !busy && replyFrom.before !== undefined && lastAssistant && lastAssistant.id !== replyFrom.before ? replyAnnouncement(lastAssistant.content) : "";
   const canRetry = !!t && !busy && t.messages.at(-1)?.role === "assistant" && t.messages.length > 1;
   const canEdit = (m: ChatMessage | undefined): m is ChatMessage => !!m && !busy && m.id === lastUser?.id && !m.id.startsWith("tmp_");
   // Changing the last message: the box shows its words and picture; what it held before is kept for after.
@@ -236,7 +233,7 @@ export function ThreadView({ id }: { id: string }) {
           )}
         </div>
         {t && (
-          <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
+          <Button variant="ghost" size="sm" onClick={() => setSharing(true)} aria-label={t.shareToken ? "Shared" : "Share"}>
             <Share2 />
             <span className="hidden sm:inline">{t.shareToken ? "Shared" : "Share"}</span>
           </Button>
@@ -434,7 +431,7 @@ export function ThreadView({ id }: { id: string }) {
           )}
         </div>
       </div>
-      {/* Said once as a reply starts and once with its words when it is done, never token by token. */}
+      {/* A finished reply's words, said once, never token by token. */}
       <p role="status" className="sr-only">
         {announcement}
       </p>
