@@ -731,7 +731,9 @@ export type FashionAction =
   | { type: "photosetStarted"; batchId: string }
   /** A failed base shot or outfit was retried: its new generation(s) take its place. */
   | { type: "retried"; from: string; to: string[] }
-  | { type: "reset" };
+  | { type: "reset" }
+  /** Start over undone: the whole state as it was. */
+  | { type: "restore"; state: FashionState };
 
 /** The exact message the parity studio shows when a step can't go on, or null. */
 export function fashionBlocker(s: FashionState, action: "next" | "outfit" | "photoset" = "next"): string | null {
@@ -790,6 +792,8 @@ export function fashionReducer(s: FashionState, a: FashionAction): FashionState 
     }
     case "reset":
       return FASHION_START;
+    case "restore":
+      return a.state;
   }
 }
 

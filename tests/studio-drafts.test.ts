@@ -5,7 +5,7 @@ import { insertAt, parseStoryboardDraft, removeAt } from "@/lib/storyboard-draft
 import { categoriesFor } from "@/lib/influencer";
 import { parseInfluencerDraft } from "@/lib/influencer-draft";
 import { parseCharacterSheetDraft, sameCast } from "@/lib/character-sheet-draft";
-import type { CastAnswers, CastFieldData } from "@/lib/catalog/packs";
+import { FASHION, FASHION_START, fashionReducer, type CastAnswers, type CastFieldData } from "@/lib/catalog/packs";
 
 describe("keptText", () => {
   it("caps strings and drops anything else", () => {
@@ -122,5 +122,20 @@ describe("parseCharacterSheetDraft", () => {
     expect(sameCast({ a: 1, b: undefined }, { a: 1 })).toBe(true);
     expect(sameCast({ a: ["x", "y"] }, { a: ["x", "y"] })).toBe(true);
     expect(sameCast({ a: 1 }, { a: 2 })).toBe(false);
+  });
+});
+
+describe("Fashion Factory: Start over undone", () => {
+  it("restore brings back the whole state as it was", () => {
+    let s = fashionReducer(FASHION_START, { type: "template", id: FASHION[0].id });
+    s = fashionReducer(s, { type: "next" });
+    s = fashionReducer(s, { type: "element", id: "el-1" });
+    s = fashionReducer(s, { type: "baseStarted", ids: ["g1", "g2"] });
+    s = fashionReducer(s, { type: "pickBase", url: "/api/files/base.png" });
+    const before = s;
+    const reset = fashionReducer(s, { type: "reset" });
+    expect(reset).toEqual(FASHION_START);
+    expect(fashionReducer(reset, { type: "restore", state: before })).toEqual(before);
+    expect(before.step).toBe("generation");
   });
 });

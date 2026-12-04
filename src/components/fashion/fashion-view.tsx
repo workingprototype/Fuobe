@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Library, Loader2, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,8 @@ import { CharacterPicker } from "@/components/photodump/subject";
 import { UploadBox } from "@/components/photodump/upload-box";
 import { useEngine, useGenerations, useModelAccess } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
-import { FASHION, FASHION_MODELS, FASHION_START, FASHION_STEPS, fashionBlocker, fashionReducer, getTemplate, type FashionState } from "@/lib/catalog/packs";
+import { FASHION, FASHION_MODELS, FASHION_START, FASHION_STEPS, fashionBlocker, fashionReducer, getTemplate, type FashionAction, type FashionState } from "@/lib/catalog/packs";
+import { reducedMotion } from "@/lib/ui-motion";
 import type { Generation } from "@/lib/catalog/types";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
@@ -42,7 +43,25 @@ const MODEL_LABELS: Record<string, string> = {
 
 /** /fashion-factory: template → character → pick 1 of 4 base shots → outfit → photoset. */
 export function FashionView() {
-  const [s, dispatch] = useStoredReducer<FashionState, Parameters<typeof fashionReducer>[1]>("fuobe.fashion", fashionReducer, FASHION_START);
+  const [s, store] = useStoredReducer<FashionState, FashionAction>("fuobe.fashion", fashionReducer, FASHION_START);
+  // A step changed by a press here brings its heading to the top and the focus onto it (not the step a reload restores).
+  const moved = useRef(false);
+  // The state now, for a press handled later (an Undo in a toast).
+  const now = useRef(s);
+  useEffect(() => {
+    now.current = s;
+  });
+  const dispatch = (a: FashionAction) => {
+    if (fashionReducer(now.current, a).step !== now.current.step) moved.current = true;
+    store(a);
+  };
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    const h = document.querySelector<HTMLElement>("[data-step-heading]");
+    h?.closest("section")?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    h?.focus({ preventScroll: true });
+  }, [s.step]);
   const [engine, setEngine] = useEngine();
   const [garment, setGarment] = useState<SlotValue | null>(null);
   const [pickedOutfit, setOutfitModel] = useState<string>();
@@ -95,7 +114,7 @@ export function FashionView() {
     send(baseBody, () =>
       base.mutate(baseBody, {
         onSuccess: (r) => dispatch({ type: "baseStarted", ids: r.items.map((g) => g.id) }),
-        onError: (e) => toastError(e, "JobSet wasn't created"),
+        onError: (e) => toastError(e, "Couldn't start these shots"),
       }),
     );
   };
@@ -104,7 +123,7 @@ export function FashionView() {
     send(outfitBody, () =>
       outfit.mutate(outfitBody, {
         onSuccess: (r) => dispatch({ type: "outfitStarted", ids: r.items.map((g) => g.id) }),
-        onError: (e) => toastError(e, "JobSet wasn't created"),
+        onError: (e) => toastError(e, "Couldn't start these shots"),
       }),
     );
   };
@@ -113,9 +132,27 @@ export function FashionView() {
     send(setBody, () =>
       photoset.mutate(setBody, {
         onSuccess: (r) => dispatch({ type: "photosetStarted", batchId: r.batchId ?? r.items[0]?.batchId ?? r.items[0]?.id }),
-        onError: (e) => toastError(e, "JobSet wasn't created"),
+        onError: (e) => toastError(e, "Couldn't start these shots"),
       }),
     );
+  };
+
+  // Start over drops the template, the character, the shots and the picks: Undo brings them all back.
+  const startOver = () => {
+    const before = s;
+    const beforeGarment = garment;
+    dispatch({ type: "reset" });
+    setGarment(null);
+    toast("Started over", {
+      id: "fashion-undo",
+      action: {
+        label: "Undo",
+        onClick: () => {
+          dispatch({ type: "restore", state: before });
+          setGarment(beforeGarment);
+        },
+      },
+    });
   };
 
   return (
@@ -123,7 +160,7 @@ export function FashionView() {
       <PageHeader title="Fashion Factory" description="Your product on one consistent model, across a full photoshoot.">
         <div className="flex items-center gap-2">
           {at > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => (dispatch({ type: "reset" }), setGarment(null))}>
+            <Button variant="ghost" size="sm" onClick={startOver}>
               <RotateCcw /> Start over
             </Button>
           )}
@@ -138,7 +175,7 @@ export function FashionView() {
       {s.step === "template" && (
         <section aria-label="Select a template" className="space-y-4">
           <div>
-            <h2 className="font-heading text-[26px] leading-tight">Select a template</h2>
+            <h2 tabIndex={-1} data-step-heading className="font-heading text-[26px] leading-tight outline-none">Select a template</h2>
             <p className="text-[14px] text-muted-foreground">Choose a template or aesthetic for the photo set</p>
           </div>
           <div role="radiogroup" aria-label="Templates" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -185,7 +222,7 @@ export function FashionView() {
       {s.step === "character" && t && (
         <section aria-label="Character" className="space-y-4">
           <div>
-            <h2 className="font-heading text-[26px] leading-tight">Pick your character</h2>
+            <h2 tabIndex={-1} data-step-heading className="font-heading text-[26px] leading-tight outline-none">Pick your character</h2>
             <p className="text-[14px] text-muted-foreground">Select or create the character who wears your product. Next makes 4 base shots in the {titleCase(t.name)} set at 3:4.</p>
           </div>
           <CharacterPicker value={s.elementId} onChange={(id) => dispatch({ type: "element", id })} />
@@ -201,7 +238,7 @@ export function FashionView() {
         <section aria-label="Generation" className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="font-heading text-[26px] leading-tight">See instant variations of the selected character</h2>
+              <h2 tabIndex={-1} data-step-heading className="font-heading text-[26px] leading-tight outline-none">See instant variations of the selected character</h2>
               <p className="text-[14px] text-muted-foreground">Pick the base shot to dress.</p>
             </div>
             <Button variant="outline" size="sm" onClick={startBase} disabled={base.isPending || busy(baseItems)}>
@@ -220,7 +257,7 @@ export function FashionView() {
       {s.step === "clothing" && t && (
         <section aria-label="Clothing" className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
           <div className="space-y-3">
-            <h2 className="font-heading text-[26px] leading-tight">Upload outfit</h2>
+            <h2 tabIndex={-1} data-step-heading className="font-heading text-[26px] leading-tight outline-none">Upload outfit</h2>
             <div className="grid grid-cols-2 gap-2">
               <div className="overflow-hidden rounded-xl bg-muted">
                 {s.base && (
@@ -265,7 +302,7 @@ export function FashionView() {
         <section aria-label="Photoset" className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="font-heading text-[26px] leading-tight">Get your photoset</h2>
+              <h2 tabIndex={-1} data-step-heading className="font-heading text-[26px] leading-tight outline-none">Get your photoset</h2>
               <p className="text-[14px] text-muted-foreground">{busy(setItems) ? `Shooting ${setItems.length} photos in the ${titleCase(t.name)} set…` : `${titleCase(t.name)} · ${setItems.length} photos`}</p>
             </div>
             <div className="flex flex-wrap gap-2">
