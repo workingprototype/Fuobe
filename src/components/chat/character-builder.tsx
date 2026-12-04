@@ -4,12 +4,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ImagePlus, Loader2, Sparkles, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { uploadFile } from "@/lib/api";
 import { CHAT_LIMITS, MANGO_CHILLI, type CharacterCard } from "@/lib/chat/catalog";
+import { builderBlocker } from "@/lib/chat/character-draft";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { CharacterFace } from "./character-face";
@@ -72,6 +83,7 @@ function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
   const [preview, setPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   const add = async (f: File | undefined) => {
@@ -89,7 +101,8 @@ function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
     }
   };
 
-  const ready = d.name.trim().length > 0 && d.persona.trim().length >= 10 && !uploading;
+  const blocker = builderBlocker(d, uploading);
+  const ready = !blocker;
 
   const save = async (start: boolean) => {
     setBusy(start ? "start" : "save");
@@ -232,20 +245,41 @@ function BuilderBody({ onOpenChange, editing, mature, onSaved }: BuilderProps) {
         </div>
         <DialogFooter className="items-center gap-2">
           {editing && (
-            <Button variant="ghost" onClick={() => void remove()} disabled={!!busy} className="mr-auto text-muted-foreground">
+            <Button variant="ghost" onClick={() => setAsking(true)} disabled={!!busy} className="mr-auto text-muted-foreground">
               {busy === "delete" ? <Loader2 className="animate-spin" /> : <Trash2 />}
               Delete
             </Button>
           )}
-          <Button variant="secondary" onClick={() => void save(false)} disabled={!ready || !!busy}>
+          {blocker && (
+            <p id="builder-blocker" className="order-last text-center text-[12.5px] text-muted-foreground sm:order-none sm:text-left">
+              {blocker}
+            </p>
+          )}
+          <Button variant="secondary" onClick={() => void save(false)} disabled={!ready || !!busy} aria-describedby={blocker ? "builder-blocker" : undefined}>
             {busy === "save" && <Loader2 className="animate-spin" />}
             Save
           </Button>
-          <Button onClick={() => void save(true)} disabled={!ready || !!busy}>
+          <Button onClick={() => void save(true)} disabled={!ready || !!busy} aria-describedby={blocker ? "builder-blocker" : undefined}>
             {busy === "start" && <Loader2 className="animate-spin" />}
             Save and chat
           </Button>
         </DialogFooter>
+        {editing && (
+          <AlertDialog open={asking} onOpenChange={setAsking}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete {editing.name}?</AlertDialogTitle>
+                <AlertDialogDescription>Chats with {editing.name} stay in your list.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={() => void remove()}>
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
     </>
   );
 }
