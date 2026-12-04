@@ -7,6 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ path: "/" }));
 const search = vi.hoisted(() => ({ open: () => {}, close: () => {}, warm: () => {}, isOpen: false }));
+/** Off: renders as the server does (useHydrated false). On: as the page does once it has loaded. */
+const hydration = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), useHydrated: () => hydration.on }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ prefetch: () => {}, push: () => {}, replace: () => {}, back: () => {}, refresh: () => {} }),
@@ -370,17 +373,25 @@ describe("runs going", () => {
 
   it("puts a dot on the Library tab and says how many for screen readers, and nothing while idle", () => {
     nav.path = "/";
-    const html = busy(createElement(PhoneTabs), [
+    const runs = [
       { id: "a", batchId: "b", status: "running" },
       { id: "c", batchId: "b", status: "queued" },
       { id: "d", batchId: null, status: "queued" },
-    ]);
-    const library = html.slice(html.indexOf('data-tab="library"'), html.indexOf('data-tab="you"'));
-    expect(library).toContain('data-dot="busy"');
-    expect(library).toContain('<span class="sr-only">, 2 running</span>');
-    expect(words(html).replace(/\s+/g, " ").trim()).toBe("Home Create Studios Library , 2 running You");
-    const idle = busy(createElement(PhoneTabs), []);
-    expect(idle).not.toContain('data-dot="busy"');
-    expect(idle).not.toContain("running");
+    ];
+    // The server's HTML (and so the page's first render) has no dot: it can't know the runs, and the two must match.
+    expect(busy(createElement(PhoneTabs), runs)).not.toContain('data-dot="busy"');
+    hydration.on = true;
+    try {
+      const html = busy(createElement(PhoneTabs), runs);
+      const library = html.slice(html.indexOf('data-tab="library"'), html.indexOf('data-tab="you"'));
+      expect(library).toContain('data-dot="busy"');
+      expect(library).toContain('<span class="sr-only">, 2 running</span>');
+      expect(words(html).replace(/\s+/g, " ").trim()).toBe("Home Create Studios Library , 2 running You");
+      const idle = busy(createElement(PhoneTabs), []);
+      expect(idle).not.toContain('data-dot="busy"');
+      expect(idle).not.toContain("running");
+    } finally {
+      hydration.on = false;
+    }
   });
 });

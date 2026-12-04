@@ -1,12 +1,17 @@
 "use client";
 
-import { useRunningGenerations } from "@/lib/api";
+import { useHydrated, useRunningGenerations } from "@/lib/api";
 import { runningJobs } from "@/lib/job-watch";
 import { cn } from "@/lib/utils";
 
-/** How many runs are going (jobs, as the tab title counts them): 0 until the list has loaded. */
+/**
+ * How many runs are going (jobs, as the tab title counts them): 0 until the list has loaded, and 0 until the page has
+ * loaded, so the first render matches the server's HTML even when the list is already known.
+ */
 export function useRunningJobCount(): number {
-  return runningJobs(useRunningGenerations().data ?? []);
+  const hydrated = useHydrated();
+  const jobs = runningJobs(useRunningGenerations().data ?? []);
+  return hydrated ? jobs : 0;
 }
 
 /** For the item's accessible name: ", 2 running". */
