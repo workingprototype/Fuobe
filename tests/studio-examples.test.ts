@@ -206,8 +206,9 @@ describe("the studios' examples", () => {
 
   it("shows only once the feed is known to be empty, and a loaded example goes to its own studio's composer", () => {
     const page = read("components", "studio", "studio-page.tsx");
-    // Its skeleton until the feed has answered; the cards then (a guest's after FEED_WAIT_MS at most), never for results.
-    expect(page).toMatch(/\{!hasItems && !!examples\?\.cards\.length && <StudioExamples row=\{examples\} ready=\{!feed\.isPending\} \/>\}/);
+    // Its skeleton until the page has hydrated and the feed has answered; the cards then (a guest's after FEED_WAIT_MS at
+    // most), never for results.
+    expect(page).toMatch(/\{!hasItems && !!examples\?\.cards\.length && <StudioExamples row=\{examples\} ready=\{hydrated && !feed\.isPending\} \/>\}/);
     expect(page).toMatch(/if \(!ready && !\(guest && waited\)\) return skeleton;/);
     expect(page).toMatch(/if \(ready \|\| !guest\) return;/);
     expect(read("components", "studio", "composer.tsx")).toMatch(/bridgeRef\.pick = pickPreset;/);

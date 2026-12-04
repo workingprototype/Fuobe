@@ -17,6 +17,7 @@ vi.mock("server-only", () => ({}));
 const who = vi.hoisted(() => ({ owner: false, viewer: { kind: "guest" } as { kind: "guest" | "account"; gpu?: { connected: boolean }; keys?: string[] } | undefined }));
 vi.mock("@/lib/api", () => ({
   useIsOwner: () => who.owner,
+  useHydrated: () => true,
   useStatus: () => ({ data: who.owner ? {} : { viewer: who.viewer } }),
   useEngine: () => ["open", () => {}, "both"],
   useModelAccess: () => undefined,

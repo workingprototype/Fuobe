@@ -12,6 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * file still opens "Create a free account", as before.
  */
 
+// The viewer hooks answer once the page has hydrated (useHydrated); `client.hydrated` renders the hooks as the client
+// does then, on top of the server renderer these tests use.
+const client = vi.hoisted(() => ({ hydrated: false }));
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  const useSyncExternalStore: typeof react.useSyncExternalStore = (subscribe, get, server) =>
+    client.hydrated ? get() : react.useSyncExternalStore(subscribe, get, server);
+  return { ...react, default: { ...react, useSyncExternalStore }, useSyncExternalStore };
+});
+
 /** This tab's storage, as a browser keeps it. */
 class MemoryStorage {
   private m = new Map<string, string>();
@@ -358,6 +368,9 @@ describe("a guest's files, kept in this browser", () => {
 });
 
 describe("attaching as a guest", () => {
+  // Attaching happens on a hydrated page.
+  beforeEach(() => void (client.hydrated = true));
+  afterEach(() => void (client.hydrated = false));
   function Probe({ hold }: { hold?: boolean }) {
     const ask = useAskBeforeUpload(hold === undefined ? {} : { hold });
     return createElement("span", null, String(ask()));
