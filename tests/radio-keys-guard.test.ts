@@ -12,11 +12,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(__dirname, "..");
 
 const KNOWN: Record<string, number> = {
-  "src/components/any-angle/any-angle-tool.tsx": 1,
   "src/components/audio-tools/before-after-audio.tsx": 1,
   "src/components/audio-tools/design-voice-tool.tsx": 1,
-  "src/components/body-double/body-double-tool.tsx": 1,
-  "src/components/body-double/live-view.tsx": 1,
   "src/components/canvas/board.tsx": 1,
   "src/components/cinema/blockout-panel.tsx": 1,
   "src/components/cinema/soul-builders.tsx": 2,
@@ -26,7 +23,6 @@ const KNOWN: Record<string, number> = {
   "src/components/gpu/connect-choice.tsx": 1,
   "src/components/home/body-double-showcase.tsx": 1,
   "src/components/home-view.tsx": 1,
-  "src/components/katana/katana-studio.tsx": 1,
   "src/components/library/filters.tsx": 4,
   "src/components/library/folders.tsx": 1,
   "src/components/library/view-options.tsx": 1,

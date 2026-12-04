@@ -21,6 +21,7 @@ import { MediaDrop } from "@/components/av/media-drop";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { ExampleRow } from "@/components/studio/example-row";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { useAskBeforeUpload, useEngine, useHydrated, useIsGuest, useModelAccess, usePlaceName, useStatus } from "@/lib/api";
 import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
 import { formatCueTime } from "@/lib/av/cue-edit";
@@ -213,13 +214,14 @@ export function KatanaStudio({ examples }: { examples?: ExampleRowData | null })
                 </span>
               }
             >
-              <div role="radiogroup" aria-label="How to cut the reference" className="inline-flex rounded-full bg-muted p-0.5">
+              <div role="radiogroup" aria-label="How to cut the reference" onKeyDown={radioKeys} className="inline-flex rounded-full bg-muted p-0.5">
                 {(["fixed", "scenes"] as const).map((x) => (
                   <button
                     key={x}
                     type="button"
                     role="radio"
                     aria-checked={mode === x}
+                    tabIndex={radioTab(mode === x)}
                     onClick={() => (x === "scenes" && !cuts ? void scan() : setMode(x))}
                     className={cn("h-7 rounded-full px-3 text-[12px] font-medium transition", mode === x ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
                   >

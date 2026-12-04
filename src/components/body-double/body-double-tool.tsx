@@ -11,6 +11,7 @@ import { MediaDrop } from "@/components/av/media-drop";
 import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import type { SlotValue } from "@/components/studio/media-slot";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { ModelViewer } from "@/components/studio/result-media";
 import { CompareSlider } from "@/components/studio/compare-slider";
 import { TileActions } from "@/components/studio/result-actions";
@@ -87,13 +88,14 @@ function useArrival(arrive: (mode: "photo" | "clip", v: SlotValue) => void) {
 function LookPicker({ value, onChange }: { value: BodyLookId; onChange: (v: BodyLookId) => void }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Look">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Look" onKeyDown={radioKeys}>
         {BODY_LOOKS.map((l) => (
           <button
             key={l.value}
             type="button"
             role="radio"
             aria-checked={value === l.value}
+            tabIndex={radioTab(value === l.value)}
             onClick={() => onChange(l.value)}
             className={cn(
               "h-8 rounded-full border px-3 text-[13px] outline-none transition focus-visible:ring-2 focus-visible:ring-ring",

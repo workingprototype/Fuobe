@@ -11,6 +11,7 @@ import { useRememberInput } from "@/components/av/remember-input";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration, useGenerationList } from "@/components/av/use-generation";
 import { RunPlaceChip, useOpenRunPlace } from "@/components/studio/run-place-chip";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { CompareSlider } from "@/components/studio/compare-slider";
 import { TileActions } from "@/components/studio/result-actions";
 import { compareSource } from "@/lib/compare-source";
@@ -290,9 +291,17 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
           </div>
         )}
         {out && (
-          <div role="radiogroup" aria-label="Show" className="absolute bottom-2 left-2 inline-flex rounded-full bg-background/85 p-0.5 text-[12px] font-medium shadow-soft backdrop-blur">
+          <div role="radiogroup" aria-label="Show" onKeyDown={radioKeys} className="absolute bottom-2 left-2 inline-flex rounded-full bg-background/85 p-0.5 text-[12px] font-medium shadow-soft backdrop-blur">
             {(["After", "Compare"] as const).map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={comparing === (k === "Compare")} onClick={() => setComparing(k === "Compare")} className={cn("min-h-11 rounded-full px-3", comparing === (k === "Compare") ? "bg-foreground text-background" : "text-muted-foreground")}>
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={comparing === (k === "Compare")}
+                tabIndex={radioTab(comparing === (k === "Compare"))}
+                onClick={() => setComparing(k === "Compare")}
+                className={cn("min-h-11 rounded-full px-3", comparing === (k === "Compare") ? "bg-foreground text-background" : "text-muted-foreground")}
+              >
                 {k}
               </button>
             ))}

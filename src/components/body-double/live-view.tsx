@@ -7,6 +7,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { type DrawBody, N_VERTS } from "@/lib/body-double/hmr";
 import type { Outline } from "@/lib/body-double/outline";
 import { BODY_DOUBLE_DEMOS, bodyDoubleSample } from "@/lib/catalog/body-double";
@@ -560,13 +561,14 @@ export function LiveView() {
           <canvas ref={orbitRef} className="block aspect-square w-full touch-none" aria-label="Your 3D body, turning" />
         </div>
         <div className="space-y-3 rounded-2xl border bg-card p-3">
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Look">
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Look" onKeyDown={radioKeys}>
             {LIVE_LOOKS.map((l) => (
               <button
                 key={l.value}
                 type="button"
                 role="radio"
                 aria-checked={look === l.value}
+                tabIndex={radioTab(look === l.value)}
                 onClick={() => setLook(l.value)}
                 className={cn(
                   "h-8 rounded-full border px-3 text-[13px] outline-none transition focus-visible:ring-2 focus-visible:ring-ring",
