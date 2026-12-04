@@ -1147,6 +1147,7 @@ function Inner({ starters: given }: { starters: StarterCardData[] }) {
           onReuse={reuseHrefFor(flat[pos].g) ? reuseRun : undefined}
           onPrev={pos > 0 ? () => step(flat[pos - 1]) : undefined}
           onNext={pos < flat.length - 1 ? () => step(flat[pos + 1]) : undefined}
+          position={{ at: pos + 1, of: flat.length }}
         />
       ) : open && extra?.id === open.id ? (
         <Viewer key={viewerKey} generation={extra} index={open.index < extra.outputs.length ? open.index : 0} onIndex={setOpenIndex} onClose={closeViewer} onReuse={reuseHrefFor(extra) ? reuseRun : undefined} />

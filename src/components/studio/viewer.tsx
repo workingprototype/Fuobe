@@ -22,6 +22,8 @@ import { knownPlace } from "@/lib/place-name";
 import { placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
 import { arrowPan } from "@/lib/zoom";
+import { reducedMotion } from "@/lib/ui-motion";
+import { swipeAxis, swipeFollow, swipeOutcome, VIDEO_CONTROLS_PX } from "@/lib/swipe";
 import { copyWithToast, useCanCopyImage } from "@/lib/clipboard";
 import { compareSource } from "@/lib/compare-source";
 import { CompareSlider } from "./compare-slider";
@@ -219,6 +221,7 @@ export function Viewer({
   onReuse,
   onIndex,
   onRunAgain,
+  position,
 }: {
   generation: Generation;
   index: number;
@@ -233,6 +236,8 @@ export function Viewer({
   onIndex?: (index: number) => void;
   /** Run the same request again (a studio feed's Run again). */
   onRunAgain?: (g: Generation) => boolean | void;
+  /** Where this result sits in the list it was opened from ("3 / 12"), counted from 1. */
+  position?: { at: number; of: number };
 }) {
   const o = g.outputs[index] ?? g.outputs[0];
   const layered = isLayered(g);
@@ -359,22 +364,59 @@ export function Viewer({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Swipe left / right to browse on touch screens.
-  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
-  const onTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    swipe.current = e.touches.length === 1 && !zoomed.current ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+  // One finger on a touch screen (lib/swipe.ts): sideways the picture follows it and browses, a quick swipe down closes.
+  // A zoomed picture pans instead; Compare's slider, a 3D model, a player's controls and the buttons keep their drags.
+  const slide = useRef<HTMLDivElement>(null);
+  const swipe = useRef<{ id: number; x: number; y: number; t: number; axis: "x" | "y" | null } | null>(null);
+  const setSlide = (dx: number, ease: boolean) => {
+    const el = slide.current;
+    if (!el) return;
+    el.style.transition = ease && !dx && el.style.transform && !reducedMotion() ? "transform 150ms ease-out" : "";
+    el.style.transform = dx ? `translateX(${dx}px)` : "";
   };
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const s = swipe.current;
+  const endSwipe = (ease: boolean) => {
     swipe.current = null;
-    const t = e.changedTouches[0];
-    if (!s || !t || Date.now() - s.t > 600) return;
-    const dx = t.clientX - s.x;
-    const dy = t.clientY - s.y;
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    if (dx < 0) onNext?.();
-    else onPrev?.();
+    setSlide(0, ease);
+  };
+  const swipeStarts = (e: React.PointerEvent<HTMLElement>): boolean => {
+    const t = e.target as Element;
+    // Not from a menu or popover opened from here (React passes its events up through the portal).
+    if (comparing || !e.currentTarget.contains(t)) return false;
+    if (t.closest("button,a,input,select,textarea,[role=slider],audio,model-viewer,canvas")) return false;
+    const video = t.closest("video");
+    return !video || e.clientY < video.getBoundingClientRect().bottom - VIDEO_CONTROLS_PX;
+  };
+  const onSwipeStart = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "mouse") return;
+    // A second finger: a pinch, not a swipe.
+    if (swipe.current) return endSwipe(true);
+    if (!e.isPrimary || zoomed.current || !swipeStarts(e)) return;
+    swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), axis: null };
+  };
+  const onSwipeMove = (e: React.PointerEvent<HTMLElement>) => {
+    const s = swipe.current;
+    if (!s || e.pointerId !== s.id) return;
+    if (zoomed.current) return endSwipe(false);
+    const dx = e.clientX - s.x;
+    s.axis ??= swipeAxis(dx, e.clientY - s.y);
+    // Under reduced motion the picture stays put until the swipe lands.
+    if (s.axis === "x" && !reducedMotion()) setSlide(swipeFollow(dx, !!onPrev, !!onNext), false);
+  };
+  const onSwipeEnd = (e: React.PointerEvent<HTMLElement>) => {
+    const s = swipe.current;
+    if (!s || e.pointerId !== s.id) return;
+    swipe.current = null;
+    const to = swipeOutcome({ dx: e.clientX - s.x, dy: e.clientY - s.y, ms: Date.now() - s.t, zoomed: zoomed.current, hasPrev: !!onPrev, hasNext: !!onNext });
+    if (to === "next" || to === "prev") {
+      setSlide(0, false);
+      (to === "next" ? onNext : onPrev)?.();
+      return;
+    }
+    setSlide(0, true);
+    if (to === "close") dismiss();
+  };
+  const onSwipeCancel = (e: React.PointerEvent<HTMLElement>) => {
+    if (swipe.current?.id === e.pointerId) endSwipe(true);
   };
 
   const primary = list.find((a) => a.placement === "primary");
@@ -577,6 +619,8 @@ export function Viewer({
       <ZoomImage key={o.url} src={o.url} alt={g.prompt ?? ""} className={cn(layered && "checkerboard")} apiRef={zoomApi} onZoomed={onZoomed} />
     );
 
+  const shownAt = position && position.of > 1 && position.at >= 1 && position.at <= position.of ? position : null;
+
   const topIcon = "grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11";
 
   return (
@@ -599,10 +643,27 @@ export function Viewer({
         className="flex h-[100svh] w-screen max-w-none gap-0 overflow-hidden rounded-none p-0 sm:max-w-none md:h-[min(92vh,900px)] md:w-[min(96vw,1400px)] md:rounded-xl"
       >
         <DialogTitle className="sr-only">{userTitle(g)}</DialogTitle>
-        <DialogDescription className="sr-only">Preview, actions and details</DialogDescription>
+        <DialogDescription className="sr-only">
+          {shownAt ? `Result ${shownAt.at} of ${shownAt.of}. ` : ""}Preview, actions and details
+        </DialogDescription>
         <div className="relative flex min-w-0 flex-1 flex-col bg-media">
-          <div className="relative flex min-h-0 flex-1 items-center justify-center p-0 md:p-2" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-            {media}
+          {/* Swipes take one finger here (a text keeps its own scroll, a 3D model its own turning); a pinch still zooms. */}
+          <div
+            className={cn("relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-0 md:p-2", o.kind === "text" ? "touch-pan-y" : o.kind !== "model3d" && "touch-pinch-zoom")}
+            onPointerDown={onSwipeStart}
+            onPointerMove={onSwipeMove}
+            onPointerUp={onSwipeEnd}
+            onPointerCancel={onSwipeCancel}
+          >
+            <div ref={slide} className="flex size-full min-h-0 min-w-0 items-center justify-center">
+              {media}
+            </div>
+            {/* Where it sits in the list: clear of the placeholder chip (left) and the phone's close button (right). */}
+            {shownAt && o.kind !== "text" && (
+              <span aria-hidden className="pointer-events-none absolute top-3 left-1/2 inline-flex h-7 -translate-x-1/2 items-center rounded-full bg-black/55 px-2.5 text-[12px] font-medium whitespace-nowrap text-white tabular-nums backdrop-blur">
+                {shownAt.at} / {shownAt.of}
+              </span>
+            )}
             {/* A placeholder says so here too, with the ways out (clear of the phone's close button on the right). */}
             <PlaceholderChip g={g} overlay className="absolute top-3 left-3 right-16 md:right-3" />
             {source && !zoomedNow && (
