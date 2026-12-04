@@ -19,6 +19,13 @@ export const LENS_STOPS = [18, 24, 35, 50, 85, 135, 200, 300];
 /** Whole and half stops from f/1.4 to f/16. */
 export const F_STOPS = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16];
 export const APERTURE = { min: 1.4, max: 16, default: 5.6 } as const;
+/** The viewer's opening camera settings that sit under "More camera": aperture, depth-of-field preview, flying speed. */
+export const MORE_CAMERA = { aperture: APERTURE.default as number, dof: true, speed: 1 };
+
+/** How many of the "More camera" settings differ from the viewer's opening ones. */
+export function sceneCameraChanged(v: { aperture: number; dof: boolean; speed: number }): number {
+  return (v.aperture !== MORE_CAMERA.aperture ? 1 : 0) + (v.dof !== MORE_CAMERA.dof ? 1 : 0) + (v.speed !== MORE_CAMERA.speed ? 1 : 0);
+}
 /** A full-frame sensor, in mm: the frame lines of every ratio sit inside it. */
 export const SENSOR = { width: 36, height: 24 } as const;
 

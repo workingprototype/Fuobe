@@ -5,6 +5,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useStat
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Kbd } from "@/components/ui/kbd";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -18,7 +19,7 @@ import { IMAGE_ASPECTS, PATH_MODELS, PATH_RENDER_FIRST, RECOMPOSE_MODELS, planCi
 import { PATH_FPS, PATH_FRAMES, PHOTO_KEY, addKey, flyPoseOf, framePoses, fromScenePose, keyAt, keyPose, presetKeys, removeKey, renderSize, type CameraKey } from "@/lib/camera-path";
 import type { Engine, Generation } from "@/lib/catalog/types";
 import { ACCESS_PLACE, offered } from "@/lib/model-access";
-import { APERTURE, FLY_KEYS, F_STOPS, LENS, LENS_STOPS, captureSize, formatStop, frameRect, ratioOf, scenePose, twoFinger, type Rect } from "@/lib/scene3d";
+import { FLY_KEYS, F_STOPS, LENS, LENS_STOPS, MORE_CAMERA, captureSize, formatStop, frameRect, ratioOf, sceneCameraChanged, scenePose, twoFinger, type Rect } from "@/lib/scene3d";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { SPLAT_MAX_BYTES } from "@/lib/av/splat-view";
@@ -114,10 +115,10 @@ export default function SceneViewer({ take, projectId, engine, onEngine, setting
   const [info, setInfo] = useState<SceneInfo | null>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [lens, setLens] = useState<number>(LENS.default);
-  const [aperture, setAperture] = useState<number>(APERTURE.default);
+  const [aperture, setAperture] = useState<number>(MORE_CAMERA.aperture);
   const [aspect, setAspect] = useState(take.aspect);
-  const [dof, setDof] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  const [dof, setDof] = useState(MORE_CAMERA.dof);
+  const [speed, setSpeed] = useState(MORE_CAMERA.speed);
   const [focus, setFocus] = useState<number | null>(null);
   const [help, setHelp] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -584,24 +585,6 @@ export default function SceneViewer({ take, projectId, engine, onEngine, setting
           ))}
         </div>
       </Section>
-      <Section title="Aperture" value={`f/${formatStop(aperture)}`}>
-        <Slider
-          min={0}
-          max={F_STOPS.length - 1}
-          step={1}
-          value={[Math.max(0, F_STOPS.indexOf(aperture))]}
-          onValueChange={([i]) => setAperture(F_STOPS[i])}
-          aria-label="Aperture"
-          aria-valuetext={`f/${formatStop(aperture)}`}
-        />
-        <label className="flex items-center justify-between gap-3 text-[13px]">
-          <span>
-            Preview depth of field
-            <span className="block text-[11.5px] text-muted-foreground">{focus ? `Focused at ${focus.toFixed(1)} m, on the centre of the frame` : "Focuses on the centre of the frame"}</span>
-          </span>
-          <Switch checked={dof} onCheckedChange={setDof} aria-label="Preview depth of field" />
-        </label>
-      </Section>
       <Section title="Frame" value={aspect}>
         <div className="grid grid-cols-4 gap-1" role="radiogroup" onKeyDown={radioKeys} aria-label="Frame ratio">
           {IMAGE_ASPECTS.map((a) => (
@@ -619,23 +602,43 @@ export default function SceneViewer({ take, projectId, engine, onEngine, setting
           ))}
         </div>
       </Section>
-      <Section title="Speed">
-        <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label="Flying speed">
-          {SPEEDS.map((s) => (
-            <button
-              key={s.label}
-              type="button"
-              role="radio"
-              aria-checked={speed === s.value}
-              tabIndex={radioTab(speed === s.value)}
-              onClick={() => setSpeed(s.value)}
-              className={cn("rounded-full px-3 text-[12.5px] font-medium", speed === s.value ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </Section>
+      <Disclosure id="cinema.scene.camera" label="More camera" contents={["Aperture", "depth of field", "flying speed"]} changed={sceneCameraChanged({ aperture, dof, speed })} triggerClassName="text-[13px]" contentClassName="space-y-6">
+        <Section title="Aperture" value={`f/${formatStop(aperture)}`}>
+          <Slider
+            min={0}
+            max={F_STOPS.length - 1}
+            step={1}
+            value={[Math.max(0, F_STOPS.indexOf(aperture))]}
+            onValueChange={([i]) => setAperture(F_STOPS[i])}
+            aria-label="Aperture"
+            aria-valuetext={`f/${formatStop(aperture)}`}
+          />
+          <label className="flex items-center justify-between gap-3 text-[13px]">
+            <span>
+              Preview depth of field
+              <span className="block text-[11.5px] text-muted-foreground">{focus ? `Focused at ${focus.toFixed(1)} m, on the centre of the frame` : "Focuses on the centre of the frame"}</span>
+            </span>
+            <Switch checked={dof} onCheckedChange={setDof} aria-label="Preview depth of field" />
+          </label>
+        </Section>
+        <Section title="Speed">
+          <div className="inline-flex h-8 rounded-full bg-muted p-0.5" role="radiogroup" onKeyDown={radioKeys} aria-label="Flying speed">
+            {SPEEDS.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                role="radio"
+                aria-checked={speed === s.value}
+                tabIndex={radioTab(speed === s.value)}
+                onClick={() => setSpeed(s.value)}
+                className={cn("rounded-full px-3 text-[12.5px] font-medium", speed === s.value ? "bg-background text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </Section>
+      </Disclosure>
     </div>
   );
 
@@ -967,8 +970,8 @@ export default function SceneViewer({ take, projectId, engine, onEngine, setting
         <aside className="hidden w-[320px] shrink-0 flex-col border-l bg-background md:flex" aria-label="Camera and re-render">
           <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
             {camera}
-            <Section title="Props">{propsPanel}</Section>
             {rerender}
+            <Section title="Props">{propsPanel}</Section>
             <Section title="Fly path">{pathOptions}</Section>
           </div>
           <div className="space-y-1.5 border-t p-4">

@@ -28,6 +28,9 @@ import {
   spectralColor,
   spectralValue,
   strafe,
+  sceneCameraChanged,
+  MORE_CAMERA,
+  APERTURE,
   twoFinger,
   type FlyPose,
   type Pixels,
@@ -339,5 +342,15 @@ describe("the captured camera → a recomposition", () => {
     expect(p).toContain("Shot on a 85 mm portrait telephoto lens at f/1.4, very shallow depth of field");
     expect(p.endsWith("make it dusk.")).toBe(true);
     expect(recomposePrompt(24, 11)).toContain("f/11, deep focus");
+  });
+});
+
+describe("More camera", () => {
+  it("counts aperture, depth-of-field preview and speed against the opening settings", () => {
+    expect(MORE_CAMERA).toEqual({ aperture: APERTURE.default, dof: true, speed: 1 });
+    expect(sceneCameraChanged(MORE_CAMERA)).toBe(0);
+    expect(sceneCameraChanged({ ...MORE_CAMERA, speed: 0.4 })).toBe(1);
+    expect(sceneCameraChanged({ ...MORE_CAMERA, aperture: 2.8 })).toBe(1);
+    expect(sceneCameraChanged({ aperture: 16, dof: false, speed: 2.5 })).toBe(3);
   });
 });
