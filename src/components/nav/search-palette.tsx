@@ -44,6 +44,7 @@ import { AlsoTile, BestRow, HitRow, RecentRow, ResultActionRow, sectionHeading, 
 import { currentOpenResult, resultActionHits, useOpenResult } from "@/lib/open-result";
 import type { OutputActionId } from "@/lib/output-actions";
 import { goToHash, samePageHash } from "@/components/use-hash-anchor";
+import { paletteKey } from "@/lib/palette-keys";
 
 /*
  * The search palette: one field that finds every studio, tool, app, camera motion, effect, model, setting and recent
@@ -97,8 +98,10 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
   // An action of the result open in the viewer, run once the palette has closed and focus is back in the viewer.
   const pendingAction = useRef<OutputActionId | null>(null);
 
+  // Esc with words typed clears them (PaletteBody says whether it did); with none it closes.
+  const clearTyped = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   const pick = useCallback(
-    (href: string, id?: string) => {
+    (href: string, id?: string, newTab?: boolean) => {
       onClose();
       if (isThemeAction(href)) return setTheme(resolvedTheme === "dark" ? "light" : "dark");
       if (href === SYSTEM_THEME_ACTION) return setTheme("system");
@@ -109,6 +112,8 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
         return openShortcuts();
       }
       if (isExternal(href)) return void window.open(href, "_blank", "noopener,noreferrer");
+      // Ctrl+Enter (⌘Enter): a page opens in a new tab and this one stays as it was, focus back where it was.
+      if (newTab && !samePageHash(href, window.location) && id !== "signup" && id !== "login") return void window.open(href, "_blank", "noopener");
       leaving.current = true;
       // A section of this page (Settings → Paid APIs while on Settings): as a link to it, so a folded section opens.
       const hash = samePageHash(href, window.location);
@@ -160,6 +165,10 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
           <DialogPrimitive.Content
             data-slot="search-palette"
             onCloseAutoFocus={restoreFocus}
+            onEscapeKeyDown={(e) => {
+              // An input method putting a word together takes its own Esc.
+              if (e.isComposing || clearTyped.current?.(e)) e.preventDefault();
+            }}
             className={cn(
               "fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-popover text-popover-foreground outline-none",
               "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
@@ -171,7 +180,7 @@ export function SearchPalette({ session, onClose, takeReturn }: { session: Palet
             <DialogPrimitive.Description className="sr-only">
               Find a studio, a tool, an app, a camera motion, an effect, a model, a setting or a recent creation, or browse every studio.
             </DialogPrimitive.Description>
-            <PaletteBody key={session.id} initialQuery={session.query ?? ""} initialGroup={session.group} initialScope={session.scope} onPick={pick} onOpenRecent={openRecent} onRunAction={runAction} onClose={onClose} />
+            <PaletteBody key={session.id} initialQuery={session.query ?? ""} initialGroup={session.group} initialScope={session.scope} onPick={pick} onOpenRecent={openRecent} onRunAction={runAction} onClose={onClose} clearRef={clearTyped} />
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
@@ -278,16 +287,20 @@ export function PaletteBody({
   onOpenRecent,
   onRunAction,
   onClose,
+  clearRef,
 }: {
   initialQuery: string;
   initialGroup?: LauncherGroupId;
   /** Search only these pages (an area's), until its chip is removed. */
   initialScope?: PaletteScope;
-  onPick: (href: string, id?: string) => void;
+  /** `newTab`: chosen with Ctrl+Enter (⌘Enter on a Mac). */
+  onPick: (href: string, id?: string, newTab?: boolean) => void;
   onOpenRecent: (g: Generation) => void;
   /** Runs an action of the result open in the viewer. */
   onRunAction?: (id: OutputActionId) => void;
   onClose: () => void;
+  /** Set here: clears what was typed on Esc, and says whether it did (the palette then stays open). */
+  clearRef?: React.RefObject<((e: KeyboardEvent) => boolean) | null>;
 }) {
   const [q, setQ] = useState(initialQuery);
   const [group, setGroup] = useState<Group>(initialGroup ?? "all");
@@ -306,6 +319,36 @@ export function PaletteBody({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useActiveDescendant(input, list);
+  // Said in the status line once the area's chip goes (Backspace in the empty field, or the chip's own X).
+  const [notice, setNotice] = useState("");
+  const type = (v: string) => {
+    setQ(v);
+    setNotice("");
+  };
+  const unscope = () => {
+    setScope(undefined);
+    setNotice("Searching everything");
+    input.current?.focus();
+  };
+  useEffect(() => {
+    if (!clearRef) return;
+    clearRef.current = (e) => {
+      if (paletteKey(e, { q, scope: !!scope }) !== "clear") return false;
+      type("");
+      input.current?.focus();
+      return true;
+    };
+    return () => {
+      clearRef.current = null;
+    };
+  });
+  // Ctrl+Enter (⌘Enter): set as the key goes down, before the list acts on its Enter; a click clears it.
+  const newTab = useRef(false);
+  const go = (href: string, id?: string) => {
+    const tab = newTab.current;
+    newTab.current = false;
+    onPick(href, id, tab);
+  };
 
   // Nothing a viewer can't see is searched (and before the viewer is known: what a guest may see).
   // Inside an area: its pages only (no apps, models or skills), until the chip is removed.
@@ -338,8 +381,8 @@ export function PaletteBody({
   const total = actionHits.length + result.best.length + result.also.length + result.groups.reduce((n, g) => n + g.hits.length, 0) + (searching ? recentItems.length : 0);
   const announce = useDebounced(searching ? (total ? `${total} result${total === 1 ? "" : "s"}` : "No results") : "", 300);
 
-  const pickHit = (h: NavHit) => onPick(h.href, h.id);
-  const pickTile = (e: NavEntry) => onPick(e.href, e.id);
+  const pickHit = (h: NavHit) => go(h.href, h.id);
+  const pickTile = (e: NavEntry) => go(e.href, e.id);
   const groupLabel = group === "all" ? undefined : LAUNCHER_GROUPS.find((g) => g.id === group)?.label;
 
   return (
@@ -350,6 +393,12 @@ export function PaletteBody({
       onValueChange={(value) => setMoved({ q, group, value })}
       label="Search Fuobe"
       className="flex min-h-0 flex-1 flex-col"
+      onKeyDownCapture={(e) => {
+        newTab.current = paletteKey({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { q, scope: !!scope }) === "new-tab";
+      }}
+      onPointerDownCapture={() => {
+        newTab.current = false;
+      }}
     >
       <div className="flex h-[68px] shrink-0 items-center gap-3.5 border-b border-brand-text/25 pr-3.5 pl-[22px] max-md:pl-4">
         <Search aria-hidden className="size-5 shrink-0 text-brand-text" />
@@ -357,10 +406,7 @@ export function PaletteBody({
           <button
             type="button"
             onKeyDown={keepKeys}
-            onClick={() => {
-              setScope(undefined);
-              input.current?.focus();
-            }}
+            onClick={unscope}
             aria-label={`Searching in ${scope.label}. Search everything instead`}
             className={cn(
               "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-brand-text/40 bg-brand-faint pr-1.5 pl-2.5 text-[13px] font-medium text-brand-text hover:bg-brand-faint/70 [@media(pointer:coarse)]:h-11",
@@ -374,7 +420,13 @@ export function PaletteBody({
         <CommandPrimitive.Input
           ref={input}
           value={q}
-          onValueChange={setQ}
+          onValueChange={type}
+          onKeyDown={(e) => {
+            // Backspace in the empty field leaves the area: everything is searched again.
+            if (paletteKey({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent.isComposing }, { q, scope: !!scope }) !== "unscope") return;
+            e.preventDefault();
+            unscope();
+          }}
           autoFocus
           placeholder="What do you want to make?"
           aria-label="Search studios, apps, motions and effects"
@@ -387,7 +439,7 @@ export function PaletteBody({
             aria-label="Clear search"
             onKeyDown={keepKeys}
             onClick={() => {
-              setQ("");
+              type("");
               input.current?.focus();
             }}
             className="nav-row grid size-10 shrink-0 place-items-center rounded-[10px] text-muted-foreground nav-hover:text-foreground max-md:size-11 [@media(pointer:coarse)]:size-11"
@@ -529,7 +581,7 @@ export function PaletteBody({
           <CommandPrimitive.Group heading="Jump back in" className={cn("mt-3 border-t pt-3", sectionHeading)}>
             <div className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-2">
               {jump.map(({ g, running }) => (
-                <RecentRow key={g.id} g={g} running={running} onOpen={running ? (r) => onPick(studioHrefFor(r)) : onOpenRecent} />
+                <RecentRow key={g.id} g={g} running={running} onOpen={running ? (r) => go(studioHrefFor(r)) : onOpenRecent} />
               ))}
             </div>
           </CommandPrimitive.Group>
@@ -537,14 +589,14 @@ export function PaletteBody({
       </CommandPrimitive.List>
 
       <div role="status" aria-live="polite" className="sr-only">
-        {announce}
+        {notice || announce}
       </div>
-      <Hints />
+      <Hints typed={!!q} />
     </CommandPrimitive>
   );
 }
 
-function Hints() {
+function Hints({ typed }: { typed: boolean }) {
   const mod = useModKey();
   const cap = "h-[22px] min-w-[22px] rounded-md border border-b-2 bg-secondary px-1.5 text-[11px] text-foreground";
   return (
@@ -560,7 +612,11 @@ function Hints() {
       </span>
       <span aria-hidden>·</span>
       <span className="flex items-center gap-2">
-        <Kbd className={cap}>Esc</Kbd> to close
+        <Kbd className={cap}>{mod === "⌘" ? "⌘Enter" : "Ctrl+Enter"}</Kbd> new tab
+      </span>
+      <span aria-hidden>·</span>
+      <span className="flex items-center gap-2">
+        <Kbd className={cap}>Esc</Kbd> {typed ? "to clear" : "to close"}
       </span>
       <span className="ml-auto flex items-center gap-1.5">
         Open it from anywhere with <Kbd className={cap}>/</Kbd> or <Kbd className={cap}>{mod === "⌘" ? "⌘K" : "Ctrl+K"}</Kbd>
