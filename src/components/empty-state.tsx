@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Compass, Home, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Compass, Home, RefreshCw, RotateCcw, Search, TriangleAlert, Undo2 } from "lucide-react";
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { useSearchPalette } from "@/components/nav/search-context";
 import { PhoneBar } from "@/components/phone-bar";
 import { Button } from "@/components/ui/button";
 import { isChunkLoadError, reloadForNewBuild, shouldReloadFor } from "@/lib/chunk-reload";
+import { cameFromHere, deadLinkQuery } from "@/lib/dead-link";
 import { keyCombo, useModKey } from "@/lib/keys";
 
 /** A calm full-page state (Liner style): serif headline, one muted line, one or two actions. */
@@ -86,6 +88,29 @@ function useTouchScreen(): boolean {
   return useSyncExternalStore(touchSubscribe, () => window.matchMedia(TOUCH).matches, () => false);
 }
 
+/** Search, already holding the words of the link that led here. */
+function SearchButton() {
+  const palette = useSearchPalette();
+  return (
+    <Button variant="outline" onClick={() => palette.open({ query: deadLinkQuery(window.location.pathname) })}>
+      <Search /> Search
+    </Button>
+  );
+}
+
+const noSubscribe = () => () => {};
+
+/** Back to the page before, when that was on this site (read after hydration: the server has no referrer). */
+function GoBackButton() {
+  const here = useSyncExternalStore(noSubscribe, () => cameFromHere(document.referrer, window.location.origin) && window.history.length > 1, () => false);
+  if (!here) return null;
+  return (
+    <Button variant="outline" onClick={() => window.history.back()}>
+      <Undo2 /> Go back
+    </Button>
+  );
+}
+
 /** "…or search with Ctrl+K." (⌘K on Apple keyboards); on a touch screen "…or tap Search to find it." */
 function SearchHint() {
   const mod = useModKey();
@@ -100,9 +125,11 @@ export function NotFoundState({ title = "This page isn’t here", children }: { 
       title={title}
       actions={
         <>
+          <GoBackButton />
           <Suspense fallback={null}>
             <SectionLink />
           </Suspense>
+          <SearchButton />
           <Button asChild>
             <Link href="/">
               <Home /> Back to Home
