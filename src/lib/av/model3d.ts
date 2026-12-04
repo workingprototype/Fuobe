@@ -472,6 +472,26 @@ export function animateSpinHref(v: Model3dView, turntable?: string): string | nu
   return null;
 }
 
+/**
+ * A finished model card's actions: the main downloads (`glb`, `splat`), `format:<name>`, `still`, `turntable`, `rig`,
+ * `refine`, `print`, `angle`, `retexture`, `film`, `spin`.
+ */
+export type ModelCardAction = "glb" | "splat" | "still" | "turntable" | "rig" | "refine" | "print" | "angle" | "retexture" | "film" | "spin" | `format:${string}`;
+
+const CARD_ROW = new Set<ModelCardAction>(["glb", "splat", "turntable", "spin"]);
+
+/**
+ * Where a card's actions go: the main download (the .glb, or a splat's files), the turntable and Animate the spin in
+ * the row, with any action running now; the rest under More. One action alone under More joins the row instead. Both
+ * keep the order of `present`.
+ */
+export function modelCardRow(present: readonly ModelCardAction[], busy: readonly ModelCardAction[] = []): { row: ModelCardAction[]; more: ModelCardAction[] } {
+  const inRow = (a: ModelCardAction) => CARD_ROW.has(a) || busy.includes(a);
+  const more = present.filter((a) => !inRow(a));
+  if (more.length <= 1) return { row: [...present], more: [] };
+  return { row: present.filter(inRow), more };
+}
+
 // ---------------------------------------------------------------------------
 // Film it photoreal: a photoreal orbit whose geometry matches the 3D model
 

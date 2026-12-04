@@ -192,6 +192,9 @@ try {
         await page.waitForTimeout(5000);
         await page.reload({ waitUntil: "load" });
         await page.waitForTimeout(2500);
+        // Retexture is under a card's More.
+        const more = page.locator('[data-disclosure="model3d.card.more"] > button').first();
+        if ((await more.getAttribute("aria-expanded", { timeout: 1000 }).catch(() => null)) === "false") await more.click();
         shown = await retexture.isVisible().catch(() => false);
       }
       check(`${tag}: a 3D result has Retexture`, shown);

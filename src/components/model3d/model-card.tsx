@@ -2,12 +2,29 @@
 
 import { Box, Camera, Clapperboard, Download, ImageIcon, Loader2, Paintbrush, Pause, PersonStanding, Play, Printer, Rotate3d, Sparkles, Video, Wand2 } from "lucide-react";
 import Link from "next/link";
-import { createElement, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { createElement, Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { uploadFile, useAskBeforeUpload, useEngine, useHydrated, useIsOwner, useModelAccess } from "@/lib/api";
 import { offered } from "@/lib/model-access";
-import { FINAL_3D, RETEXTURE_MODELS, animateSpinHref, animationName, finalBuildHref, firstFrameSrc, FRONT_YAW, model3dView, photorealAngle, photorealBody, stillOf, turnOrbit, type Model3dView } from "@/lib/av/model3d";
+import {
+  FINAL_3D,
+  RETEXTURE_MODELS,
+  animateSpinHref,
+  animationName,
+  finalBuildHref,
+  firstFrameSrc,
+  FRONT_YAW,
+  model3dView,
+  modelCardRow,
+  photorealAngle,
+  photorealBody,
+  stillOf,
+  turnOrbit,
+  type ModelCardAction,
+  type Model3dView,
+} from "@/lib/av/model3d";
 import { anyAngleHref } from "@/lib/catalog/any-angle";
 import { PATH_FPS, PATH_FRAMES } from "@/lib/camera-path";
 import { useFlyAround } from "@/components/fly-around-run";
@@ -316,6 +333,165 @@ export function ModelCard({
       <Box className="size-8" aria-hidden />
     </div>
   );
+  // The card's actions in order: the main ones in the row, the rest under More (modelCardRow).
+  const actions: { id: ModelCardAction; name: string; node: ReactNode }[] = [];
+  const add = (id: ModelCardAction, name: string, node: ReactNode) => void actions.push({ id, name, node });
+  if (view.splat) {
+    if (view.glb)
+      add(
+        "glb",
+        "3D model (.glb)",
+        <Button asChild variant="outline" size="sm" className="rounded-full">
+          <a href={view.glb} download={`${name}.glb`}>
+            <Download className="size-3.5" /> 3D model (.glb)
+          </a>
+        </Button>,
+      );
+    const splatName = view.glb ? `3D splat (.${view.splat.format})` : `.${view.splat.format}`;
+    add(
+      "splat",
+      splatName,
+      <Button asChild variant="outline" size="sm" className="rounded-full">
+        <a href={view.splat.url} download={`${name}.${view.splat.format}`}>
+          <Download className="size-3.5" /> {splatName}
+        </a>
+      </Button>,
+    );
+  } else if (view.glb)
+    add(
+      "glb",
+      ".glb",
+      <Button asChild variant="outline" size="sm" className="rounded-full">
+        <a href={view.glb} download={`${name}.glb`}>
+          <Download className="size-3.5" /> .glb
+        </a>
+      </Button>,
+    );
+  for (const [k, url] of Object.entries(view.formats)
+    .filter(([k]) => k !== "glb")
+    .slice(0, 4))
+    add(
+      `format:${k}`,
+      formatLabel(k),
+      <Button asChild variant="ghost" size="sm" className="rounded-full">
+        <a href={url} download>
+          {formatLabel(k)}
+        </a>
+      </Button>,
+    );
+  if (drawn)
+    add(
+      "still",
+      "Still",
+      <Button asChild variant="ghost" size="sm" className="rounded-full">
+        <a href={drawn} target="_blank" rel="noreferrer" aria-label="Open the still the model was built from">
+          <ImageIcon className="size-3.5" /> Still
+        </a>
+      </Button>,
+    );
+  if (clip)
+    add(
+      "turntable",
+      "Turntable",
+      <Button asChild variant="outline" size="sm" className="rounded-full">
+        <a href={clip} download={`${name} turntable.${view.turntable ? "mp4" : "webm"}`} aria-label="Download the turntable video">
+          <Video className="size-3.5" /> Turntable
+        </a>
+      </Button>,
+    );
+  else if (view.rendering)
+    add(
+      "turntable",
+      "Turntable",
+      // The server renders it after the job (one at a time): it shows up here when it's done.
+      <Button variant="outline" size="sm" className="rounded-full" disabled>
+        <Loader2 className="size-3.5 animate-spin" /> {view.rendering.queued ? "Turntable queued" : `Rendering turntable… ${Math.round(view.rendering.progress * 100)}%`}
+      </Button>,
+    );
+  else if (view.glb && !view.rigged)
+    add(
+      "turntable",
+      "Record turntable",
+      <Button variant="outline" size="sm" className="rounded-full" onClick={record} disabled={!canRecord || recording !== null || failed}>
+        <Clapperboard className="size-3.5" /> Record turntable
+      </Button>,
+    );
+  if (rigSource && !view.splat && g.op !== "splat")
+    add(
+      "rig",
+      view.rigged ? "Another animation" : "Rig & animate",
+      <Button variant="outline" size="sm" className="rounded-full" onClick={() => setRigging(true)}>
+        <PersonStanding className="size-3.5" /> {view.rigged ? "Another animation" : "Rig & animate"}
+      </Button>,
+    );
+  if (refinable)
+    add(
+      "refine",
+      "Refine this mesh",
+      <Button variant="outline" size="sm" className="rounded-full" onClick={() => press(refineSetup, () => setRefining(true))}>
+        <Wand2 className="size-3.5" /> Refine this mesh
+        <OwnSetupChip setup={refineSetup} />
+      </Button>,
+    );
+  if (view.glb && !view.splat && g.op !== "splat" && !view.rigged)
+    add(
+      "print",
+      "Print-ready",
+      <Button variant="outline" size="sm" className="rounded-full" onClick={() => setPrinting(true)}>
+        <Printer className="size-3.5" /> Print-ready
+      </Button>,
+    );
+  if (view.splat && view.photo)
+    add(
+      "angle",
+      "Shoot it from any angle",
+      <Button asChild variant="outline" size="sm" className="rounded-full">
+        <Link href={anyAngleHref(view.photo)} prefetch={false}>
+          <Rotate3d className="size-3.5" /> Shoot it from any angle
+        </Link>
+      </Button>,
+    );
+  if (view.glb && !view.rigged && !view.splat && g.op !== "splat" && canRetexture)
+    add(
+      "retexture",
+      "Retexture",
+      <Button variant="outline" size="sm" className="rounded-full" onClick={() => setRetexturing(true)}>
+        <Paintbrush className="size-3.5" /> Retexture
+      </Button>,
+    );
+  if (canFilm)
+    add(
+      "film",
+      "Film it photoreal",
+      <Button
+        variant="outline"
+        size="sm"
+        className="rounded-full"
+        onClick={film}
+        disabled={filmBusy || !!fly.preview.data?.blocker}
+        title={fly.preview.data?.blocker ?? (engine === "open" ? "The photo filmed going round the model, on your GPU" : "The photo filmed going round the model, in the cloud")}
+      >
+        {filmBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
+        {filming !== null ? `Recording the orbit… ${Math.round(filming * 100)}%` : "Film it photoreal"}
+        {filming === null && fly.price && <span className="text-muted-foreground">· {fly.price}</span>}
+      </Button>,
+    );
+  if (spin)
+    add(
+      "spin",
+      "Animate the spin",
+      <Button asChild size="sm" className="rounded-full">
+        <Link href={spin} prefetch={false}>
+          <Sparkles className="size-3.5" /> Animate the spin
+        </Link>
+      </Button>,
+    );
+  const byId = new Map(actions.map((a) => [a.id, a]));
+  // A film being recorded or sent keeps its progress in view.
+  const { row, more } = modelCardRow(
+    actions.map((a) => a.id),
+    filmBusy ? ["film"] : [],
+  );
   return (
     <article className="overflow-hidden rounded-2xl border bg-background shadow-soft">
       <div className="relative aspect-[4/3] bg-[radial-gradient(circle_at_50%_40%,var(--muted),var(--background))]" style={open3d && backdrop ? { background: backdrop } : undefined}>
@@ -428,116 +604,17 @@ export function ModelCard({
           <p className="text-[12px] text-muted-foreground">Not cleaned: this run used the core nodes. With ComfyUI-Idol installed and switched on, splat files come out cleaner.</p>
         )}
         <div className="flex flex-wrap gap-1.5">
-          {view.splat ? (
-            <>
-              {view.glb && (
-                <Button asChild variant="outline" size="sm" className="rounded-full">
-                  <a href={view.glb} download={`${name}.glb`}>
-                    <Download className="size-3.5" /> 3D model (.glb)
-                  </a>
-                </Button>
-              )}
-              <Button asChild variant="outline" size="sm" className="rounded-full">
-                <a href={view.splat.url} download={`${name}.${view.splat.format}`}>
-                  <Download className="size-3.5" /> {view.glb ? `3D splat (.${view.splat.format})` : `.${view.splat.format}`}
-                </a>
-              </Button>
-            </>
-          ) : (
-            view.glb && (
-              <Button asChild variant="outline" size="sm" className="rounded-full">
-                <a href={view.glb} download={`${name}.glb`}>
-                  <Download className="size-3.5" /> .glb
-                </a>
-              </Button>
-            )
-          )}
-          {Object.entries(view.formats)
-            .filter(([k]) => k !== "glb")
-            .slice(0, 4)
-            .map(([k, url]) => (
-              <Button key={k} asChild variant="ghost" size="sm" className="rounded-full">
-                <a href={url} download>
-                  {formatLabel(k)}
-                </a>
-              </Button>
-            ))}
-          {drawn && (
-            <Button asChild variant="ghost" size="sm" className="rounded-full">
-              <a href={drawn} target="_blank" rel="noreferrer" aria-label="Open the still the model was built from">
-                <ImageIcon className="size-3.5" /> Still
-              </a>
-            </Button>
-          )}
-          {clip ? (
-            <Button asChild variant="outline" size="sm" className="rounded-full">
-              <a href={clip} download={`${name} turntable.${view.turntable ? "mp4" : "webm"}`} aria-label="Download the turntable video">
-                <Video className="size-3.5" /> Turntable
-              </a>
-            </Button>
-          ) : view.rendering ? (
-            // The server renders it after the job (one at a time): it shows up here when it's done.
-            <Button variant="outline" size="sm" className="rounded-full" disabled>
-              <Loader2 className="size-3.5 animate-spin" /> {view.rendering.queued ? "Turntable queued" : `Rendering turntable… ${Math.round(view.rendering.progress * 100)}%`}
-            </Button>
-          ) : (
-            view.glb &&
-            !view.rigged && (
-              <Button variant="outline" size="sm" className="rounded-full" onClick={record} disabled={!canRecord || recording !== null || failed}>
-                <Clapperboard className="size-3.5" /> Record turntable
-              </Button>
-            )
-          )}
-          {rigSource && !view.splat && g.op !== "splat" && (
-            <Button variant="outline" size="sm" className="rounded-full" onClick={() => setRigging(true)}>
-              <PersonStanding className="size-3.5" /> {view.rigged ? "Another animation" : "Rig & animate"}
-            </Button>
-          )}
-          {refinable && (
-            <Button variant="outline" size="sm" className="rounded-full" onClick={() => press(refineSetup, () => setRefining(true))}>
-              <Wand2 className="size-3.5" /> Refine this mesh
-              <OwnSetupChip setup={refineSetup} />
-            </Button>
-          )}
-          {view.glb && !view.splat && g.op !== "splat" && !view.rigged && (
-            <Button variant="outline" size="sm" className="rounded-full" onClick={() => setPrinting(true)}>
-              <Printer className="size-3.5" /> Print-ready
-            </Button>
-          )}
-          {view.splat && view.photo && (
-            <Button asChild variant="outline" size="sm" className="rounded-full">
-              <Link href={anyAngleHref(view.photo)} prefetch={false}>
-                <Rotate3d className="size-3.5" /> Shoot it from any angle
-              </Link>
-            </Button>
-          )}
-          {view.glb && !view.rigged && !view.splat && g.op !== "splat" && canRetexture && (
-            <Button variant="outline" size="sm" className="rounded-full" onClick={() => setRetexturing(true)}>
-              <Paintbrush className="size-3.5" /> Retexture
-            </Button>
-          )}
-          {canFilm && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="rounded-full"
-              onClick={film}
-              disabled={filmBusy || !!fly.preview.data?.blocker}
-              title={fly.preview.data?.blocker ?? (engine === "open" ? "The photo filmed going round the model, on your GPU" : "The photo filmed going round the model, in the cloud")}
-            >
-              {filmBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
-              {filming !== null ? `Recording the orbit… ${Math.round(filming * 100)}%` : "Film it photoreal"}
-              {filming === null && fly.price && <span className="text-muted-foreground">· {fly.price}</span>}
-            </Button>
-          )}
-          {spin && (
-            <Button asChild size="sm" className="rounded-full">
-              <Link href={spin} prefetch={false}>
-                <Sparkles className="size-3.5" /> Animate the spin
-              </Link>
-            </Button>
-          )}
+          {row.map((id) => (
+            <Fragment key={id}>{byId.get(id)?.node}</Fragment>
+          ))}
         </div>
+        {more.length > 0 && (
+          <Disclosure id="model3d.card.more" label="More" contents={more.map((id) => byId.get(id)?.name ?? "")} contentClassName="flex flex-wrap gap-1.5 pt-1.5">
+            {more.map((id) => (
+              <Fragment key={id}>{byId.get(id)?.node}</Fragment>
+            ))}
+          </Disclosure>
+        )}
         {final && (
           <div className="space-y-1">
             <Button asChild variant="outline" size="sm" className="rounded-full">

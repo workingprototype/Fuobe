@@ -160,6 +160,10 @@ for (const phone of [false, true]) {
       {
         const { ctx, page } = await context(phone, scheme, "cloud");
         await page.goto(`${app}/image-to-3d`, { waitUntil: "load", timeout: 120_000 });
+        // Film it photoreal is under a card's More (one open state for every card).
+        const more = page.locator('[data-disclosure="model3d.card.more"] > button').first();
+        await more.waitFor({ timeout: 60_000 }).catch(() => {});
+        if ((await more.getAttribute("aria-expanded", { timeout: 1000 }).catch(() => null)) === "false") await more.click();
         const film = page.getByRole("button", { name: /Film it photoreal/ }).first();
         await film.waitFor({ timeout: 60_000 });
         await film.scrollIntoViewIfNeeded();
