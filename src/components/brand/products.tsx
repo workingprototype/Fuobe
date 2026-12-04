@@ -1,7 +1,8 @@
 "use client";
 
 import { Check, Link2, Loader2, MoreHorizontal, Package, Pencil, Plus, Trash2, Upload } from "lucide-react";
-import { useId, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +11,8 @@ import { MAX_SELLING_POINTS, type Product } from "@/lib/catalog/marketing";
 import { cn } from "@/lib/utils";
 import { refusalShown, toastError } from "@/lib/refusals";
 import { normalizeWebsite } from "@/lib/website";
-import { useProductActions, type ProductInput } from "@/components/marketing/hooks";
+import { useProductActions, type BrandView, type ProductInput } from "@/components/marketing/hooks";
+import { sayInDeleteToast, useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { areaCls, FieldRow, inputCls, TagInput } from "./fields";
 import { ImageList } from "./image-list";
 
@@ -193,6 +195,43 @@ export function ProductThumb({ product, className }: { product: Pick<Product, "i
       {product.images[0] ? <img src={product.images[0]} alt="" className="size-full object-cover" loading="lazy" /> : <Package className="size-5 text-muted-foreground" />}
     </div>
   );
+}
+
+const PRODUCT_DELETES = "ad-products";
+
+/**
+ * Deleting a product: it leaves the lists at once and the toast offers Undo; the delete is sent once that toast closes
+ * (or at once when the page is left). `waiting` holds the ids still waiting.
+ */
+export function useDeleteProduct() {
+  const qc = useQueryClient();
+  const remove = useProductActions().remove.mutateAsync;
+  const sendDelete = useCallback(
+    (ids: string[], { leaving }: { leaving: boolean }) => {
+      // Out of every cached list first, so it doesn't show again while the delete is answered.
+      const gone = (p: Product) => !ids.includes(p.id);
+      qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (old) => old?.filter(gone));
+      qc.setQueriesData<BrandView | unknown>({ queryKey: ["brands"] }, (old) => (old && typeof old === "object" && "products" in old ? { ...(old as BrandView), products: (old as BrandView).products.filter(gone) } : old));
+      const failed = (e?: unknown) => {
+        void qc.invalidateQueries({ queryKey: ["products"] });
+        void qc.invalidateQueries({ queryKey: ["brands"] });
+        if (!refusalShown(e)) sayInDeleteToast(PRODUCT_DELETES, "It couldn't be deleted. Try again.");
+      };
+      return Promise.all(
+        ids.map((id) =>
+          leaving
+            ? fetch(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }).then((r) => void (r.ok || r.status === 404 || failed()), () => failed())
+            : remove(id).catch(failed),
+        ),
+      );
+    },
+    [qc, remove],
+  );
+  return useDeleteWithUndo(sendDelete, {
+    key: PRODUCT_DELETES,
+    pendingText: (n) => (n === 1 ? "Product deleted" : `${n} products deleted`),
+    keptText: (n) => (n === 1 ? "Product kept" : `Kept all ${n}`),
+  });
 }
 
 /** A product card: picture, name, price; select (Ads Studio) or open to edit. */

@@ -1,7 +1,8 @@
 "use client";
 
 import { AlertCircle, Download, FolderDown, Loader2, MoreHorizontal, Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,7 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { AD_ANGLES, AD_RATIOS, creativeStatusText, type AdCreative, type AdRatio, type BrandKit, type Product } from "@/lib/catalog/marketing";
 import { cn } from "@/lib/utils";
-import { toastError } from "@/lib/refusals";
+import { refusalShown, toastError } from "@/lib/refusals";
+import { sayInDeleteToast, useDeleteWithUndo } from "@/components/use-delete-with-undo";
 import { useCreativeActions } from "@/components/marketing/hooks";
 import { AdCanvas } from "./ad-canvas";
 import { AdEditor, downloadFormats, renderInput } from "./ad-editor";
@@ -25,8 +27,8 @@ export const formatsOf = (c: Pick<AdCreative, "baked" | "ratio">): AdRatio[] => 
 /** The format to export a creative in when the grid shows `ratio`. */
 const exportRatio = (c: AdCreative, ratio: AdRatio): AdRatio => (formatsOf(c).includes(ratio) ? ratio : formatsOf(c)[0]);
 
-function CreativeCard({ c, brand, ratio, product, n, onEdit }: { c: AdCreative; brand: BrandKit; ratio: AdRatio; product?: Product; n: number; onEdit: () => void }) {
-  const { retry, remove } = useCreativeActions(brand.id);
+function CreativeCard({ c, brand, ratio, product, n, onEdit, onRemove }: { c: AdCreative; brand: BrandKit; ratio: AdRatio; product?: Product; n: number; onEdit: () => void; onRemove: () => void }) {
+  const { retry } = useCreativeActions(brand.id);
   const ready = c.status === "ready" && !!c.image;
   const failed = c.status === "failed" || c.status === "canceled";
   const angle = AD_ANGLES.find((a) => a.id === c.angle)?.name;
@@ -95,7 +97,7 @@ function CreativeCard({ c, brand, ratio, product, n, onEdit }: { c: AdCreative; 
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={() => remove.mutate(c.id)}>
+            <DropdownMenuItem variant="destructive" onClick={onRemove}>
               <Trash2 /> Remove from grid
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -106,9 +108,43 @@ function CreativeCard({ c, brand, ratio, product, n, onEdit }: { c: AdCreative; 
   );
 }
 
+const CREATIVE_DELETES = "ad-creatives";
+
+/** Removing an ad: it leaves the grid at once with Undo in the toast; the delete is sent once that toast closes. */
+function useRemoveCreative(brandId: string) {
+  const qc = useQueryClient();
+  const remove = useCreativeActions(brandId).remove.mutateAsync;
+  const sendDelete = useCallback(
+    (ids: string[], { leaving }: { leaving: boolean }) => {
+      const key = ["ads", brandId];
+      // Out of the cached grid first, so it doesn't show again while the delete is answered.
+      qc.setQueryData<AdCreative[]>(key, (old) => old?.filter((x) => !ids.includes(x.id)));
+      const failed = (e?: unknown) => {
+        void qc.invalidateQueries({ queryKey: key });
+        if (!refusalShown(e)) sayInDeleteToast(CREATIVE_DELETES, "It couldn't be deleted. Try again.");
+      };
+      return Promise.all(
+        ids.map((id) =>
+          leaving
+            ? fetch(`/api/ads/creatives/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }).then((r) => void (r.ok || r.status === 404 || failed()), () => failed())
+            : remove(id).catch(failed),
+        ),
+      );
+    },
+    [qc, remove, brandId],
+  );
+  return useDeleteWithUndo(sendDelete, {
+    key: CREATIVE_DELETES,
+    pendingText: (n) => (n === 1 ? "Ad removed" : `${n} ads removed`),
+    keptText: (n) => (n === 1 ? "Ad kept" : `Kept all ${n}`),
+  });
+}
+
 /** The creative grid: format preview, product filter, split by product, Download all, editor. */
-export function CreativeGrid({ brand, products, creatives }: { brand: BrandKit; products: Product[]; creatives: AdCreative[] }) {
+export function CreativeGrid({ brand, products, creatives: all }: { brand: BrandKit; products: Product[]; creatives: AdCreative[] }) {
   const { update, save } = useCreativeActions(brand.id);
+  const del = useRemoveCreative(brand.id);
+  const creatives = all.filter((c) => !del.waiting.has(c.id));
   const [ratio, setRatio] = useState<AdRatio>("4:5");
   const [filter, setFilter] = useState("all");
   const [split, setSplit] = useState(false);
@@ -122,9 +158,9 @@ export function CreativeGrid({ brand, products, creatives }: { brand: BrandKit; 
   const number = useMemo(() => {
     const m = new Map<string, number>();
     let n = 0;
-    for (const b of [...new Set(creatives.map((c) => c.batchId))].reverse()) for (const c of creatives) if (c.batchId === b) m.set(c.id, ++n);
+    for (const b of [...new Set(all.map((c) => c.batchId))].reverse()) for (const c of all) if (c.batchId === b) m.set(c.id, ++n);
     return m;
-  }, [creatives]);
+  }, [all]);
   const groups = split ? products.filter((p) => shown.some((c) => c.productId === p.id)).map((p) => ({ key: p.id, title: p.name, items: shown.filter((c) => c.productId === p.id) })) : [{ key: "all", title: "", items: shown }];
 
   const downloadAll = async () => {
@@ -184,7 +220,7 @@ export function CreativeGrid({ brand, products, creatives }: { brand: BrandKit; 
           {g.title && <h3 className="mb-3 text-[14px] font-semibold">{g.title}</h3>}
           <div className={cn("grid gap-x-3 gap-y-5", ratio === "9:16" ? "grid-cols-2 @xl:grid-cols-3 @4xl:grid-cols-4 @6xl:grid-cols-5" : "grid-cols-2 @2xl:grid-cols-3 @5xl:grid-cols-4 @7xl:grid-cols-5")}>
             {g.items.map((c) => (
-              <CreativeCard key={c.id} c={c} brand={brand} ratio={ratio} product={byId.get(c.productId ?? "")} n={number.get(c.id) ?? 0} onEdit={() => setEditing(c)} />
+              <CreativeCard key={c.id} c={c} brand={brand} ratio={ratio} product={byId.get(c.productId ?? "")} n={number.get(c.id) ?? 0} onEdit={() => setEditing(c)} onRemove={() => del.remove([c.id])} />
             ))}
           </div>
         </div>

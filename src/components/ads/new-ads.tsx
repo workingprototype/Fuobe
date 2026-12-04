@@ -6,14 +6,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { AddFromLink, ProductCard, ProductDialog, UploadProductButton } from "@/components/brand/products";
+import { AddFromLink, ProductCard, ProductDialog, UploadProductButton, useDeleteProduct } from "@/components/brand/products";
 import { AD_VISUAL_MODELS, DRAWN_WORDS_LABEL, DRAWN_WORDS_MODELS, MAX_ADS_PER_PRODUCT, MAX_PRODUCTS_PER_RUN, type BrandKit, type Product } from "@/lib/catalog/marketing";
 import { useModelAccess } from "@/lib/api";
 import { keepOffered, offered } from "@/lib/model-access";
 import { formatCost } from "@/lib/format";
 import { RunPlaceChip, useRunPlace } from "@/components/studio/run-place-chip";
 import { toastError } from "@/lib/refusals";
-import { useCreativeActions, useEstimate, useProductActions } from "@/components/marketing/hooks";
+import { useCreativeActions, useEstimate } from "@/components/marketing/hooks";
 
 interface BatchEstimate {
   modelName: string;
@@ -64,8 +64,11 @@ export function NewAds({
   onCreated: (batchId: string) => void;
 }) {
   const { createBatch } = useCreativeActions(brand.id);
-  const { remove } = useProductActions();
-  const [selected, setSelected] = useState<string[]>(() => products.slice(0, MAX_PRODUCTS_PER_RUN).map((p) => p.id));
+  // A deleted product leaves the list (and the run) at once; Undo brings it back still selected.
+  const del = useDeleteProduct();
+  const shownProducts = products.filter((p) => !del.waiting.has(p.id));
+  const [picks, setSelected] = useState<string[]>(() => products.slice(0, MAX_PRODUCTS_PER_RUN).map((p) => p.id));
+  const selected = picks.filter((id) => !del.waiting.has(id)).slice(0, MAX_PRODUCTS_PER_RUN);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [editing, setEditing] = useState<Product | null>(null);
   // The picture's model: Fuobe Marketing Image first; partner models as choices (those switched off in Settings leave).
@@ -75,7 +78,7 @@ export function NewAds({
   const visuals = keepOffered(drawn ? DRAWN_WORDS_MODELS[engine] : AD_VISUAL_MODELS[engine], (c) => offered(access, c.id, engine));
   const [picked, setPicked] = useState<string>();
   const visual = visuals.find((c) => c.id === picked) ?? visuals[0];
-  const items = selected.filter((id) => products.some((p) => p.id === id)).map((productId) => ({ productId, count: counts[productId] ?? 4 }));
+  const items = selected.filter((id) => shownProducts.some((p) => p.id === id)).map((productId) => ({ productId, count: counts[productId] ?? 4 }));
   const total = items.reduce((n, i) => n + i.count, 0);
   // useEstimate keys on the body's JSON, so a fresh object each render is fine.
   const body = items.length ? { brandId: brand.id, engine, items, ...(visual && { modelId: visual.id }), ...(drawn && { drawnWords: true }) } : null;
@@ -83,7 +86,7 @@ export function NewAds({
   const toggle = (id: string) =>
     setSelected((s) => {
       if (s.includes(id)) return s.filter((x) => x !== id);
-      if (s.length >= MAX_PRODUCTS_PER_RUN) {
+      if (s.filter((x) => !del.waiting.has(x)).length >= MAX_PRODUCTS_PER_RUN) {
         toast(`Up to ${MAX_PRODUCTS_PER_RUN} products per run`);
         return s;
       }
@@ -110,11 +113,11 @@ export function NewAds({
           <div>
             <h3 className="text-[16px] font-semibold">Select products to create ads</h3>
             <p className="text-[13px] text-muted-foreground">
-              {products.length} product{products.length === 1 ? "" : "s"} found · up to {MAX_PRODUCTS_PER_RUN} per run. Product details may contain mistakes — check them before you continue.
+              {shownProducts.length} product{shownProducts.length === 1 ? "" : "s"} found · up to {MAX_PRODUCTS_PER_RUN} per run. Product details may contain mistakes — check them before you continue.
             </p>
           </div>
           <div className="flex gap-1.5">
-            <Button variant="ghost" size="sm" onClick={() => setSelected(selected.length ? [] : products.slice(0, MAX_PRODUCTS_PER_RUN).map((p) => p.id))}>
+            <Button variant="ghost" size="sm" onClick={() => setSelected(selected.length ? [] : shownProducts.slice(0, MAX_PRODUCTS_PER_RUN).map((p) => p.id))}>
               {selected.length ? "Deselect all" : "Select all"}
             </Button>
           </div>
@@ -123,10 +126,10 @@ export function NewAds({
           <AddFromLink brandId={brand.id} limit={5} className="flex-1" placeholder="Add product from link" onAdded={(ps) => setSelected((s) => [...new Set([...s, ...ps.map((p) => p.id)])].slice(0, MAX_PRODUCTS_PER_RUN))} />
           <UploadProductButton brandId={brand.id} onSaved={(p) => setSelected((s) => [...new Set([...s, p.id])].slice(0, MAX_PRODUCTS_PER_RUN))} />
         </div>
-        {products.length ? (
+        {shownProducts.length ? (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {products.map((p) => (
-              <ProductCard key={p.id} product={p} selected={selected.includes(p.id)} onToggle={() => toggle(p.id)} disabled={selected.length >= MAX_PRODUCTS_PER_RUN} onEdit={() => setEditing(p)} onDelete={() => remove.mutate(p.id)} />
+            {shownProducts.map((p) => (
+              <ProductCard key={p.id} product={p} selected={selected.includes(p.id)} onToggle={() => toggle(p.id)} disabled={selected.length >= MAX_PRODUCTS_PER_RUN} onEdit={() => setEditing(p)} onDelete={() => del.remove([p.id])} />
             ))}
           </div>
         ) : (
