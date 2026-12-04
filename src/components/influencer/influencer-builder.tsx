@@ -390,7 +390,7 @@ export function InfluencerBuilder() {
                         <Loader2 className="size-4 animate-spin" />
                       </span>
                     )}
-                    <button type="button" data-touch aria-label={`Remove clothing reference ${i + 1}`} onClick={() => setClothing((xs) => xs.filter((x) => x !== c))} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background">
+                    <button type="button" data-touch aria-label={`Remove clothing reference ${i + 1}`} onClick={() => setClothing((xs) => xs.filter((x) => x !== c))} className="absolute top-0.5 right-0.5 grid size-5 pointer-coarse:after:bottom-0 pointer-coarse:after:left-0 place-items-center rounded-full bg-foreground/80 text-background">
                       <X className="size-3" />
                     </button>
                   </div>

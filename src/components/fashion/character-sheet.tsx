@@ -353,7 +353,7 @@ export function CharacterSheetView({ fields, defaults }: { fields: CastFieldData
                           <Loader2 className="size-4 animate-spin" />
                         </span>
                       )}
-                      <button type="button" data-touch aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((xs) => xs.filter((x) => x !== p))} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-foreground/80 text-background">
+                      <button type="button" data-touch aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((xs) => xs.filter((x) => x !== p))} className="absolute top-0.5 right-0.5 grid size-5 pointer-coarse:after:bottom-0 pointer-coarse:after:left-0 place-items-center rounded-full bg-foreground/80 text-background">
                         <X className="size-3" />
                       </button>
                     </div>

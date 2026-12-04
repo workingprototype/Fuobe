@@ -154,7 +154,7 @@ function MentionImages({ value, onChange, onMention, max }: { value: string[]; o
             <img src={src} alt="" className="size-full object-cover" />
             <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center font-mono text-[10px] text-white">@image_{i + 1}</span>
           </button>
-          <button type="button" aria-label={`Remove image ${i + 1}`} onClick={() => onChange(value.filter((x) => x !== src))} data-touch className={cn(HOVER_REVEAL, "absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/55 text-white")}>
+          <button type="button" aria-label={`Remove image ${i + 1}`} onClick={() => onChange(value.filter((x) => x !== src))} data-touch className={cn(HOVER_REVEAL, "absolute top-1 right-1 grid size-5 pointer-coarse:after:bottom-0 pointer-coarse:after:left-0 place-items-center rounded-full bg-black/55 text-white")}>
             <X className="size-3" />
           </button>
         </div>

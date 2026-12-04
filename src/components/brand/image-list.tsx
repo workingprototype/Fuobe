@@ -64,7 +64,7 @@ export function ImageList({ value, onChange, max = 8, label = "Add image", heroL
               Make first
             </button>
           )}
-          <button type="button" data-touch aria-label="Remove image" onClick={() => onChange(value.filter((x) => x !== src))} className={cn(HOVER_REVEAL, "absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/55 text-white")}>
+          <button type="button" data-touch aria-label="Remove image" onClick={() => onChange(value.filter((x) => x !== src))} className={cn(HOVER_REVEAL, "absolute top-1 right-1 grid size-5 pointer-coarse:after:bottom-0 pointer-coarse:after:left-0 place-items-center rounded-full bg-black/55 text-white")}>
             <X className="size-3" />
           </button>
         </div>
