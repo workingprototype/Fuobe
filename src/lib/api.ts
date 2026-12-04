@@ -1184,11 +1184,14 @@ export function placeNameFor(v: { hosted?: boolean; placeName?: string } | undef
 
 /**
  * May this viewer use the text helper's buttons ("Write the lyrics", "Rewrite my prompt now"): the owner always (the
- * server says what to set up when nothing answers), a visitor when the studio's free helper writes for it.
+ * server says what to set up when nothing answers), a visitor when the studio's free helper writes for it. False until the
+ * page has hydrated, as the server rendered it.
  */
 export function useTextHelper(): boolean {
   const s = useStatus().data;
   const visitor = useLikelyVisitor();
+  const hydrated = useHydrated();
+  if (!hydrated) return false;
   return visitor ? !!s?.viewer?.helper : true;
 }
 
@@ -1544,21 +1547,25 @@ export function useViewer() {
   });
 }
 
-/** A guest browsing a public studio: signed out while sign-up is open. */
+/** A guest browsing a public studio: signed out while sign-up is open. False until the page has hydrated, as rendered. */
 export function useIsGuest(): boolean {
   const v = useViewer().data;
-  return !!v && v.publicSignup && !v.signedIn;
+  const hydrated = useHydrated();
+  return hydrated && !!v && v.publicSignup && !v.signedIn;
 }
 
-/** A signed-in account (public sign-up), not the studio's owner. */
+/** A signed-in account (public sign-up), not the studio's owner. False until the page has hydrated, as rendered. */
 export function useIsAccount(): boolean {
   const v = useViewer().data;
-  return !!v?.account && !v.owner;
+  const hydrated = useHydrated();
+  return hydrated && !!v?.account && !v.owner;
 }
 
-/** Whether a sound feature has passed a real run (src/server/sound-live.ts; the viewer's soundLive). */
+/** Whether a sound feature has passed a real run (src/server/sound-live.ts; the viewer's soundLive). False until hydrated. */
 export function useSoundLive(feature: string): boolean {
-  return !!useViewer().data?.soundLive?.includes(feature);
+  const v = useViewer().data;
+  const hydrated = useHydrated();
+  return hydrated && !!v?.soundLive?.includes(feature);
 }
 
 /** This browser's tabs hear on it that who is signed in changed (src/app/providers.tsx asks again). */
