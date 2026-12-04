@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OAuthButtons, PROVIDER_LABEL } from "@/components/oauth-buttons";
 import { welcomePath } from "@/lib/after-signup";
-import { announceAuthChange, rememberViewer, signOut, useStatus, useViewer, type OAuthProviderId } from "@/lib/api";
+import { announceAuthChange, rememberViewer, signOut, useHydrated, useStatus, useViewer, type OAuthProviderId } from "@/lib/api";
 import { suggestEmail } from "@/lib/email-typo";
 import { fetchWithin } from "@/lib/fetch-within";
 import { LOGIN_WAIT_MS, loginFailure } from "@/lib/login-failure";
@@ -53,8 +53,11 @@ export function LoginForm() {
   const router = useRouter();
   const pathname = usePathname();
   const viewer = useViewer();
+  // The server renders the wait: the first render here does too, even when the viewer has already answered.
+  const hydrated = useHydrated();
+  const me = hydrated ? viewer.data : undefined;
   const status = useStatus();
-  const open = !!viewer.data?.publicSignup;
+  const open = !!me?.publicSignup;
   const [chosen, setChosen] = useState<Mode | null>(null);
   const mode: Mode = !open ? "owner" : (chosen ?? (params.get("owner") === "1" ? "owner" : params.get("signup") === "1" ? "signup" : "login"));
   const [email, setEmail] = useState("");
@@ -84,7 +87,7 @@ export function LoginForm() {
   }, []);
   const next = safeNext(params.get("next"), typeof window === "undefined" ? "http://localhost" : window.location.origin);
   // Continue with Google or GitHub: only the providers this studio set up, and never on the owner's sign-in.
-  const providers = mode === "owner" ? [] : (viewer.data?.oauth ?? []);
+  const providers = mode === "owner" ? [] : (me?.oauth ?? []);
   // A provider sign-in that came back here, until the visitor does something else.
   const [oauthError, setOauthError] = useState(() => oauthMessage(params.get("oauth_error"), params.get("provider")));
 
@@ -161,7 +164,7 @@ export function LoginForm() {
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
-  if (viewer.isPending) {
+  if (!hydrated || viewer.isPending) {
     return (
       <div className="grid h-72 w-full max-w-sm place-items-center rounded-2xl border bg-background shadow-soft">
         <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -170,7 +173,7 @@ export function LoginForm() {
   }
 
   // Already signed in as an account: say so, rather than a form that would sign in again.
-  const account = viewer.data?.signedIn && !viewer.data.owner ? viewer.data.account : undefined;
+  const account = me?.signedIn && !me.owner ? me.account : undefined;
   if (account && params.get("owner") !== "1") {
     return (
       <div className="w-full max-w-sm animate-fade-up rounded-2xl border bg-background p-7 shadow-soft">
