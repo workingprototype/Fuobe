@@ -213,10 +213,15 @@ export function InfluencerBuilder() {
     setState(r.state);
     setMessage(r.dropped.length ? { kind: "note", text: `Not in ${HUMAN_TIERS.find((t) => t.id === tier)?.label ?? CREATURE_TYPES.find((c) => c.id === tier)?.label}: ${r.dropped.join(", ")} — removed` } : null);
   };
-  const shuffle = () => {
-    setState((s) => shuffleInfluencer(s, seededRandom(Math.floor(Math.random() * 2 ** 31)), { reference: start !== "scratch" && !!photo }));
+  // Shuffle and Reset all change every pick at once: Undo goes back one step.
+  const replaceAll = (next: InfluencerState, said: string) => {
+    const before = state;
     setMessage(null);
+    if (JSON.stringify(before) === JSON.stringify(next)) return;
+    setState(next);
+    toast(said, { id: "influencer-undo", action: { label: "Undo", onClick: () => setState(before) } });
   };
+  const shuffle = () => replaceAll(shuffleInfluencer(state, seededRandom(Math.floor(Math.random() * 2 ** 31)), { reference: start !== "scratch" && !!photo }), "Shuffled");
   const addClothing = (files: Iterable<File>) => {
     if (askFirst()) return;
     const list = [...files].filter((f) => /^image\/(png|jpe?g|webp)$/.test(f.type));
@@ -298,7 +303,7 @@ export function InfluencerBuilder() {
             <Button variant="outline" size="sm" onClick={shuffle}>
               <Dices /> Shuffle
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => (setState(resetPicks), setMessage(null))}>
+            <Button variant="ghost" size="sm" onClick={() => replaceAll(resetPicks(state), "Picks reset")}>
               <RotateCcw /> Reset all
             </Button>
           </div>
