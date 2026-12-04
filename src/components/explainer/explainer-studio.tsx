@@ -40,6 +40,8 @@ import {
 import { starterShown, type StarterCardData, type StarterFill } from "@/lib/starters/types";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
+import { clearComposerDraft } from "@/lib/chat/composer-draft";
+import { useComposerDraft } from "@/components/chat/use-composer-draft";
 import { EpisodeTile } from "../faceless/cards";
 import { EstimateLine, Segmented, ToggleRow } from "../faceless/controls";
 import { readDocument, readLink, useCreateExplainer, useEstimate, useExplainers, useLikeEpisode } from "../faceless/hooks";
@@ -52,6 +54,8 @@ const MAX_DOC = 20_000;
 const READ_TYPES = /\.(pdf|docx)$/i;
 const READ_MIME = /^application\/(pdf|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/;
 const MAX_READ_MB = 20;
+/** The topic box's kept words (src/lib/chat/composer-draft.ts). */
+const TOPIC_DRAFT = "explainer";
 
 /** " (12 pages)", or " (the first 20 of 150 pages)" when a long PDF was read only in part. */
 const pagesNote = (r: { pages?: number; readPages?: number }) =>
@@ -184,10 +188,20 @@ export function ExplainerStudio({ picker, starters: given = [], fills: givenFill
   const readyShown = starters.some((s) => starterShown(s, !owner));
   const noHistory = !history.isLoading && !history.data?.length && tab === "all" && !q;
 
+  // Set before create.mutate: a second press in the same moment (before isPending shows) is ignored too.
+  const starting = useRef(false);
+  // The topic comes back after a reload or a trip elsewhere, until the explainer starts; a ready one opened from its
+  // link wins over it.
+  const starterFilled = useRef(false);
+  useComposerDraft(TOPIC_DRAFT, { text: prompt, files: [] }, (d) => {
+    if (!starterFilled.current) setPrompt(d.text);
+  });
+
   /** A ready explainer in the form: its topic, style, length, shape and narrator. */
   const fill = (id: string) => {
     const f = fills[id];
     if (f?.kind !== "explainer") return false;
+    starterFilled.current = true;
     setPrompt(f.prompt);
     // Open source narration clones a voice: the starter's own narrator sample, while it has one; else its preset voice.
     const voice: NarratorVoice | undefined = engine === "open" && f.voiceSample ? { kind: "sample", url: f.voiceSample, name: "Narrator" } : f.voice ? { kind: "preset", id: f.voice } : undefined;
@@ -291,6 +305,8 @@ export function ExplainerStudio({ picker, starters: given = [], fills: givenFill
   };
 
   const generate = () => {
+    // One press, one explainer: a second Ctrl+Enter while the first is starting does nothing.
+    if (create.isPending || starting.current) return;
     // A guest is asked to sign up, and an account with neither its own GPU nor its own key to connect one, before any
     // hint about the settings (the run would be refused for them whatever the settings say).
     if (askFirst("run")) return;
@@ -302,11 +318,18 @@ export function ExplainerStudio({ picker, starters: given = [], fills: givenFill
     if (reading) return void toast(`Reading ${reading.name}…`, { id: "faceless-blocker" });
     if (engine === "open" && settings.voice?.kind !== "sample" && estimate.data?.error) return void toast(estimate.data.error, { id: "faceless-blocker" });
     const payload: ExplainerSource[] = sources.flatMap((s): ExplainerSource[] => (s.kind === "image" ? [{ kind: "image", url: s.url, name: s.name }] : s.kind === "reading" ? [] : [s]));
+    starting.current = true;
     create.mutate(
       { prompt: prompt.trim(), sources: payload, settings, review },
       {
-        onSuccess: (ep) => router.push(`/explainer/${ep.id}`),
+        onSuccess: (ep) => {
+          clearComposerDraft(TOPIC_DRAFT);
+          router.push(`/explainer/${ep.id}`);
+        },
         onError: (e) => toastError(e),
+        onSettled: () => {
+          starting.current = false;
+        },
       },
     );
   };
