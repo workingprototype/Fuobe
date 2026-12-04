@@ -48,6 +48,7 @@ import { toastError } from "@/lib/refusals";
 import { againPrice, againWhere, placeholdersOn } from "@/lib/demo-mode";
 import { cn } from "@/lib/utils";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 
 /**
  * Any Angle (app-any-angle): one photo, a 3D view of it built once, then the same photo from the cameras picked. Phones
@@ -266,14 +267,18 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
   const label = g.prompt || "New angle";
   // The photo it was shot from (compare-source.ts), else the one on the page.
   const before = (out && compareSource(g, out)?.url) || original;
+  const viewing = useOpenInViewer(g);
   return (
     <article className="w-[min(78vw,320px)] shrink-0 snap-start overflow-hidden rounded-2xl border bg-background shadow-soft">
+      {viewing.viewer}
       <div className="relative aspect-[4/3] bg-media">
         {out && comparing ? (
           <CompareSlider before={before} after={out.url} alt={label} fill />
         ) : out ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={out.url} alt={label} className="size-full object-contain" />
+          <button type="button" onClick={() => viewing.open(g, out)} className="block size-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" aria-label={`Open “${label}”`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={out.url} alt={label} className="size-full object-contain" />
+          </button>
         ) : g.status === "failed" || g.status === "canceled" ? (
           <p className="grid size-full place-items-center p-4 text-center text-[13px] text-muted-foreground">{g.error ?? "This angle didn't finish"}</p>
         ) : (
@@ -302,6 +307,7 @@ function ShotCard({ g, original, onAgain }: { g: Generation; original: string; o
               {againWhere(g, { placeholders, place: sitePlace }, againPrice([g]))}
             </Button>
           )}
+          {out && <OpenButton onClick={() => viewing.open(g, out)} />}
           {out && <TileActions g={g} index={g.outputs.indexOf(out)} ctx={ACTIONS_CTX} opts={opts} tone="surface" className="basis-full rounded-full bg-muted p-0.5" />}
         </div>
       </div>

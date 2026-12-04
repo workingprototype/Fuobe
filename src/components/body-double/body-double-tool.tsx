@@ -27,6 +27,7 @@ import { toastError } from "@/lib/refusals";
 import { postFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 import { LiveView } from "./live-view";
 import { usePlayInView } from "./use-play-in-view";
 
@@ -325,8 +326,12 @@ function BodyResult({ g }: { g: Generation }) {
   const canCompare = !!from;
   const ctx = useMemo(() => ({ compare: canCompare }), [canCompare]);
   const opts = useMemo(() => ({ onCompare: () => (setView("over"), setComparing((v) => !v)) }), []);
+  const viewing = useOpenInViewer(g);
+  // What Open shows: the output on screen now.
+  const onScreen = view === "3d" ? body : shown;
   return (
     <article className="space-y-2 rounded-2xl border bg-background p-2.5 shadow-soft">
+      {viewing.viewer}
       <div className="flex items-center gap-2 px-0.5">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
           {clip ? "Motion capture" : "Bodies"} · {look.label}
@@ -357,8 +362,10 @@ function BodyResult({ g }: { g: Generation }) {
           {shown.kind === "video" ? (
             <video src={shown.url} autoPlay muted loop playsInline controls className="block aspect-[4/5] w-full object-contain" />
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={shown.url} alt={view === "pose" ? "The pose" : "The bodies over the photo"} className="block aspect-[4/5] w-full object-contain" />
+            <button type="button" onClick={() => viewing.open(g, shown)} className="block w-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" aria-label={view === "pose" ? "Open the pose" : "Open the bodies over the photo"}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={shown.url} alt={view === "pose" ? "The pose" : "The bodies over the photo"} className="block aspect-[4/5] w-full object-contain" />
+            </button>
           )}
         </div>
       ) : (
@@ -378,6 +385,7 @@ function BodyResult({ g }: { g: Generation }) {
       {done && over && <TileActions g={g} index={g.outputs.indexOf(over)} ctx={ctx} opts={opts} tone="surface" className="rounded-full bg-muted p-0.5" />}
       {done && (
         <div className="flex flex-wrap gap-1.5">
+          {onScreen && <OpenButton onClick={() => viewing.open(g, onScreen)} />}
           {from && view === "over" && (
             <Button variant={comparing ? "secondary" : "outline"} size="sm" className="rounded-full pointer-coarse:h-11" aria-pressed={comparing} onClick={() => setComparing((v) => !v)}>
               <Columns2 className="size-3.5" /> Compare

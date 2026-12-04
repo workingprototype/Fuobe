@@ -63,6 +63,7 @@ import { Chips, LightPanel, LooksRow } from "./relight-panel";
 import { fit, greyOf, loadPic, picSize, pixelsOf, RelightRenderer, type Pic } from "./relight-renderer";
 import { RelightStage, type StageScene } from "./relight-stage";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 
 /**
  * Relight (the app's own tool): tap the photo to place up to three coloured lights, see them land at once in the
@@ -95,7 +96,7 @@ interface Result {
   fit?: AlignFit | null;
   genId?: string;
   /** Kept already: its file, and the Intensity and blend it was kept at (another blend is a new keep). */
-  kept?: { url: string; at: string };
+  kept?: { url: string; at: string; id?: string };
   tiles?: number;
 }
 
@@ -590,13 +591,14 @@ export function RelightTool({ app }: { app?: { name: string; description: string
       setSaving(null);
     }
   };
-  /** Keeps the blend as a result made here: in the owner's Library, or as one of an account's own runs. Returns its file. */
-  const keep = async (): Promise<string | null> => {
-    if (keptNow) return keptNow;
+  /** Keeps the blend as a result made here: in the owner's Library, or as one of an account's own runs. Returns its file and run. */
+  const keepNow = async (): Promise<{ url: string; id?: string } | null> => {
+    if (keptNow) return { url: keptNow, id: current?.kept?.id };
     const at = blendAt;
     setSaving("keep");
     try {
       const file = new File([await renderFull()], `relight-${stamp()}.png`, { type: "image/png" });
+      let id: string | undefined;
       // Rendered here (no model made it), so any account may upload it.
       const asset = await uploadFile(file, { kinetic: account });
       if (owner || account) {
@@ -617,16 +619,28 @@ export function RelightTool({ app }: { app?: { name: string; description: string
           }),
         });
         if (!res.ok) throw responseError(res, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't save");
+        id = ((await res.json().catch(() => null)) as Generation | null)?.id;
       }
-      setResults((m) => (current ? new Map(m).set(key, { ...current, kept: { url: asset.url, at } }) : m));
+      setResults((m) => (current ? new Map(m).set(key, { ...current, kept: { url: asset.url, at, id } }) : m));
       toast.success(owner ? "Saved to your Library" : "Saved to your runs");
-      return asset.url;
+      return { url: asset.url, id };
     } catch (e) {
       toastError(e);
       return null;
     } finally {
       setSaving(null);
     }
+  };
+  const keep = async () => (await keepNow())?.url ?? null;
+  // Open: the blend on screen, kept, in the shared viewer.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const opened = useGeneration(openId).data;
+  const viewing = useOpenInViewer(opened?.id === openId ? opened : undefined);
+  const openKept = async () => {
+    const k = await keepNow();
+    if (!k?.id) return;
+    setOpenId(k.id);
+    viewing.open();
   };
   const keepThen = async (to: (url: string) => string) => {
     const url = await keep();
@@ -854,6 +868,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
                     {keptNow ? "Kept" : "Keep"}
                   </Button>
                 )}
+                {keeper && <OpenButton size="default" className="h-11 sm:h-9" onClick={() => void openKept()} disabled={!!saving} />}
                 <Button variant="outline" className="h-11 rounded-full sm:h-9" onClick={() => void download()} disabled={!!saving}>
                   {saving === "download" ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Download
                 </Button>
@@ -880,6 +895,7 @@ export function RelightTool({ app }: { app?: { name: string; description: string
           )}
         </div>
       </div>
+      {viewing.viewer}
       <Results />
     </ToolShell>
   );

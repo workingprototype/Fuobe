@@ -20,6 +20,7 @@ import type { PresetCover } from "@/lib/preset-covers";
 import { toastError } from "@/lib/refusals";
 import { cn } from "@/lib/utils";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 import {
   cleanFileName,
   COPY,
@@ -374,6 +375,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
   const resultPass = g?.status === "succeeded" ? g : ended(g) && prev?.status === "succeeded" ? prev : undefined;
   const result = imageOf(resultPass);
   const quality = result?.meta?.quality as WatermarkQuality | undefined;
+  const viewing = useOpenInViewer(resultPass);
   const scanFailed = !!scanError || s?.status === "failed" || s?.status === "canceled" || unreadable;
   const empty = !!regions && regions.length === 0 && !passes.length;
 
@@ -505,6 +507,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
                 <Brush className="size-4" /> <span className="sm:hidden">Brush a spot</span>
                 <span className="hidden sm:inline">Missed a spot? Brush it</span>
               </Button>
+              {resultPass && <OpenButton size="default" compact className="min-h-11" onClick={() => viewing.open(resultPass, result)} />}
               <Button className="min-h-11 flex-1 rounded-full" asChild>
                 <a href={downloadHref(result.url, cleanFileName(source.name, result.url))} download={cleanFileName(source.name, result.url)} data-wm-download>
                   <Download className="size-4" /> Download
@@ -561,6 +564,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
         </div>
       )}
 
+      {viewing.viewer}
       {brushOpen && current && (
         <SketchEditor open onOpenChange={setBrushOpen} image={latest?.url ?? source?.preview ?? current} mode="mask" words={BRUSH_WORDS} onDone={onBrush} />
       )}

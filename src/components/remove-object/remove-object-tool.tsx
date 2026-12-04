@@ -45,6 +45,7 @@ import { VideoCompare } from "@/components/studio/video-compare";
 import { ExampleRow } from "@/components/studio/example-row";
 import type { ExampleRowData } from "@/lib/examples/types";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
+import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 
 const LIMITS = `MP4, MOV or WebM · up to ${REMOVE.maxSeconds} s at a time · ${REMOVE.maxBytes / 1024 / 1024} MB`;
 
@@ -725,17 +726,22 @@ function RunPanel({ run, onAgain, onRedo }: { run: Run; onAgain: () => void; onR
   });
   const state = chainState(rows.map((r) => ({ g: r.g, label: r.label })).sort((a, b) => (a.g?.id === run.final ? 1 : b.g?.id === run.final ? -1 : 0)));
   const out = final?.status === "succeeded" ? final.outputs.find((o) => o.kind === "video") : undefined;
+  const viewing = useOpenInViewer(final);
   return (
     <section className="mt-6" aria-labelledby="run-title">
+      {viewing.viewer}
       <Panel
         title={<span id="run-title">{final?.request.title ?? "Your removal"}</span>}
         aside={
           out && final ? (
-            <Button asChild size="sm" variant="outline" className="rounded-full">
-              <a href={downloadHref(out.url, downloadName(final, out, 0))}>
-                <Download className="size-3.5" /> Download
-              </a>
-            </Button>
+            <div className="flex flex-wrap justify-end gap-1.5">
+              <OpenButton onClick={() => viewing.open(final, out)} />
+              <Button asChild size="sm" variant="outline" className="rounded-full pointer-coarse:h-11">
+                <a href={downloadHref(out.url, downloadName(final, out, 0))}>
+                  <Download className="size-3.5" /> Download
+                </a>
+              </Button>
+            </div>
           ) : state.status === "failed" ? (
             <Button size="sm" variant="outline" className="rounded-full" onClick={onAgain}>
               <RotateCcw className="size-3.5" /> Try again
