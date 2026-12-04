@@ -115,4 +115,16 @@ describe("upload progress", () => {
     expect(store.get("blob:a")).toBeUndefined();
     expect(store.get(undefined)).toBeUndefined();
   });
+
+  it("knows while a box shows an upload, so only a shown failure waits with Try again", () => {
+    const store = createUploadStore();
+    expect(store.shown("blob:a")).toBe(false);
+    const hideOne = store.show("blob:a");
+    const hideTwo = store.show("blob:a");
+    hideOne();
+    expect(store.shown("blob:a")).toBe(true);
+    hideTwo();
+    expect(store.shown("blob:a")).toBe(false);
+    expect(store.shown("blob:b")).toBe(false);
+  });
 });

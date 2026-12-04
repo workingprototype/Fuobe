@@ -10,6 +10,8 @@ export interface UploadState {
   failed?: string;
   /** Stops it (or drops a failed one) and leaves the box empty. */
   cancel: () => void;
+  /** Stops it and says nothing back: a new file takes its place in the box. */
+  stop?: () => void;
   /** The same file again (a failed one). */
   retry?: () => void;
 }
@@ -22,6 +24,8 @@ export const worthRetrying = (status: number | undefined): boolean => !status ||
 
 export function createUploadStore() {
   const map = new Map<string, UploadState>();
+  /** How many boxes show each upload. */
+  const shown = new Map<string, number>();
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
   return {
@@ -41,6 +45,17 @@ export function createUploadStore() {
     delete(key: string) {
       if (map.delete(key)) emit();
     },
+    /** A box shows this upload (its percent, and Try again once it fails) until the returned function is called. */
+    show(key: string): () => void {
+      shown.set(key, (shown.get(key) ?? 0) + 1);
+      return () => {
+        const n = (shown.get(key) ?? 1) - 1;
+        if (n > 0) shown.set(key, n);
+        else shown.delete(key);
+      };
+    },
+    /** True when a box shows this upload, so a failed one can wait there with Try again. */
+    shown: (key: string): boolean => (shown.get(key) ?? 0) > 0,
     /** True while any upload is on its way (a failed one waits for the person, so it doesn't count). */
     busy: (): boolean => [...map.values()].some((s) => !s.failed),
     subscribe(l: () => void) {

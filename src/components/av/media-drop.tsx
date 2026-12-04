@@ -134,7 +134,7 @@ export function MediaDrop({
       return void onChange({ ref: url, preview: url, kind: dk, name: f.name });
     }
     // A new file in place of one still on its way: that upload stops.
-    up?.cancel();
+    up?.stop?.();
     void fileToSlot(f, onChange, dk, { keep: true });
   };
   /** Files from a pick, a drop or a paste: all of them to `onFiles` (multiple), else the first. */

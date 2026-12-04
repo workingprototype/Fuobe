@@ -4,7 +4,7 @@ import { AudioLines, FileVideo, ImagePlus, Library, Loader2, RotateCcw, Upload, 
 import { nanoid } from "nanoid";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -102,13 +102,17 @@ export async function fileToSlot(
     uploads.delete(preview);
     revoke();
   };
-  /** Cancel, or Remove on a failed one: the box is empty again. */
-  const cancel = () => {
+  /** A new file in its place: this one stops, and the box waits for the new one. */
+  const stopIt = () => {
     ctl.abort();
     done();
+  };
+  /** Cancel, or Remove on a failed one: the box is empty again. */
+  const cancel = () => {
+    stopIt();
     onChange(null);
   };
-  uploads.set(preview, { percent: 0, cancel });
+  uploads.set(preview, { percent: 0, cancel, stop: stopIt });
   onChange({ ref: "", preview, kind: k, name: file.name, uploading: true });
   try {
     const asset = await postFileWithProgress(file, (p) => uploads.progress(preview, p), ctl.signal);
@@ -131,8 +135,9 @@ export async function fileToSlot(
       return;
     }
     // Refused with its own card ("Create a free account", "Connect your GPU"): nothing on top of it. Refused for the
-    // file itself (its size, its type): the same file again would be too, so nothing is kept.
-    if (!opts.keep || refusalShown(e) || !worthRetrying((e as { status?: number }).status)) {
+    // file itself (its size, its type): the same file again would be too, so nothing is kept. Kept only where a box
+    // shows it with Try again: a tool that shows the file itself gets it cleared, with the toast.
+    if (!opts.keep || !uploads.shown(preview) || refusalShown(e) || !worthRetrying((e as { status?: number }).status)) {
       done();
       onChange(null);
       toastError(e, FAILED);
@@ -143,6 +148,7 @@ export async function fileToSlot(
       percent: 0,
       failed: plainErrorMessage(e, FAILED) ?? FAILED,
       cancel,
+      stop: stopIt,
       retry: () => {
         done();
         void fileToSlot(file, onChange, kind, opts);
@@ -287,6 +293,8 @@ export function SlotLightbox({
 /** The upload behind a box's value (its preview's address): its percent, Cancel and Try again; undefined for none. */
 export function useUploadState(value: Pick<SlotValue, "preview" | "uploading"> | null | undefined): UploadState | undefined {
   const key = value?.uploading ? value.preview : undefined;
+  // Shown here: a failure waits in this box with Try again (fileToSlot's `keep`).
+  useEffect(() => (key ? uploads.show(key) : undefined), [key]);
   return useSyncExternalStore(
     uploads.subscribe,
     () => uploads.get(key),
@@ -445,8 +453,10 @@ export function MediaSlot({
   const handleFile = (f: File) => {
     // A tile takes its own kind only (a clip dropped on the Image tile would land as a video there).
     if (!(takes ? takes(f) : kindOfFile(f) === kind)) return void toast(wrongKindMessage(kind));
-    if (onFile) onFile(f);
-    else void fileToSlot(f, onChange, kind, { keep: true });
+    if (onFile) return onFile(f);
+    // A new file in place of one still on its way: that upload stops.
+    up?.stop?.();
+    void fileToSlot(f, onChange, kind, { keep: true });
   };
   const askFirst = useAskBeforeUpload();
   /** True when the upload would be refused and its card opened instead. */

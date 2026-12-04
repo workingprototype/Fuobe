@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { fileToSlot, type SlotValue } from "@/components/studio/media-slot";
+import { fileToSlot, useUploadState, type SlotValue } from "@/components/studio/media-slot";
 import { FitClipNote, useClipFit } from "@/components/av/fit-clip";
 import { getModel } from "@/lib/catalog";
 import { clipWindowProblem, sourceSeconds } from "@/lib/catalog/clip-windows";
@@ -172,7 +172,9 @@ function NewDub({ onStarted }: { onStarted: (id: string) => void }) {
   const tooLong = longest && duration ? clipWindowProblem({ id: model, name: modelName }, duration) : null;
   const clipRule = longest ? { for: modelName, tool: modelName, maxSeconds: longest } : null;
   const clipFit = useClipFit({ rule: clipRule, value: video, seconds: duration, setValue: setVideo, upload: (f) => void fileToSlot(f, setVideo, "video") });
-  const blocker = !video ? "Add the video to translate" : video.uploading ? "Uploading…" : !usable.length ? "Pick a language to dub into" : tooLong;
+  // A failed upload waits in its box with Try again: Run says so too.
+  const videoUpload = useUploadState(video);
+  const blocker = !video ? "Add the video to translate" : video.uploading ? (videoUpload?.failed ? "Try the upload again" : "Uploading…") : !usable.length ? "Pick a language to dub into" : tooLong;
   const body =
     video && !video.uploading && usable.length && !needsGpu
       ? { engine, mode: oneShot ? ("oneshot" as const) : ("steps" as const), model: oneShot ? model : undefined, video: video.ref, source, targets: usable, duration, ...(engine === "open" && { voiceSplit: split }) }
