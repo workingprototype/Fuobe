@@ -95,6 +95,8 @@ try {
   const saved = await docOf();
   assert.equal(Math.round(saved.nodes.find((n) => n.name === nudged).x - x0), 40, "the nudge is saved");
   assert.equal(saved.nodes.find((n) => n.name === edited).revisions.length, 2, "the result is saved");
+  const transform = page.getByRole("button", { name: /^Opacity, position and size/ });
+  if ((await transform.getAttribute("aria-expanded")) !== "true") await transform.click();
   const shown = await page.getByRole("textbox", { name: "X in pixels" }).inputValue();
   assert.equal(Math.round(Number(shown) - x0), 40, "the nudge is on screen");
 

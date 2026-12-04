@@ -62,6 +62,7 @@ import {
   layerExportScale,
   LayerLimitError,
   layersModelFor,
+  layerTransformChanged,
   MAX_NODES,
   MAX_REVISIONS,
   minLayers,
@@ -347,6 +348,14 @@ describe("document operations", () => {
     expect(reframeDoc(d, [0, 0, 400, 300])).toBe(d);
     expect(expandPads(d, [-40, -8, 480, 316])).toEqual({ left: 40, top: 8, right: 40, bottom: 8 });
     expect(expandPads(d, [-3, 0, 410, 300])).toEqual({ left: 8, top: 0, right: 8, bottom: 0 });
+  });
+
+  it("counts a layer's opacity and rotation when they differ from a fresh layer's", () => {
+    expect(layerTransformChanged(node("a", 0))).toBe(0);
+    expect(layerTransformChanged(node("a", 0, { opacity: 1, x: 40, w: 10 }))).toBe(0);
+    expect(layerTransformChanged(node("a", 0, { opacity: 0.5 }))).toBe(1);
+    expect(layerTransformChanged(node("a", 0, { rotation: 15 }))).toBe(1);
+    expect(layerTransformChanged(node("a", 0, { opacity: 0, rotation: -90 }))).toBe(2);
   });
 });
 

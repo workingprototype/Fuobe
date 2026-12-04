@@ -855,6 +855,11 @@ export function updateNode(doc: LayerDoc, id: string, patch: Partial<LayerNode>)
   return changed ? { ...doc, nodes } : doc;
 }
 
+/** How many of a layer's opacity and rotation differ from a fresh layer's (position and size always have values). */
+export function layerTransformChanged(node: Pick<LayerNode, "opacity" | "rotation">): number {
+  return ((node.opacity ?? 1) !== 1 ? 1 : 0) + (node.rotation !== 0 ? 1 : 0);
+}
+
 /** Move a layer to stacking position `to` (0 = bottom). */
 export function moveNode(doc: LayerDoc, id: string, to: number): LayerDoc {
   const sorted = [...doc.nodes].sort((a, b) => a.z - b.z);

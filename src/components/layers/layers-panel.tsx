@@ -36,6 +36,7 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -51,6 +52,7 @@ import {
   duplicateNode,
   jobStatusText,
   LayerLimitError,
+  layerTransformChanged,
   moveNode,
   roomFor,
   setRevision,
@@ -627,10 +629,12 @@ function SelectedLayer({ node }: { node: LayerNode }) {
           </Button>
         </div>
       )}
-      <Field label="Opacity" hint={`${Math.round((node.opacity ?? 1) * 100)}%`}>
-        <Slider aria-label="Opacity" min={0} max={100} step={1} value={[Math.round((node.opacity ?? 1) * 100)]} onValueChange={([v]) => commit(updateNode(doc, node.id, { opacity: v / 100 }), `opacity:${node.id}`)} />
-      </Field>
-      <Geometry node={node} />
+      <Disclosure id="layers.transform" label="Opacity, position and size" changed={layerTransformChanged(node)} contentClassName="space-y-3">
+        <Field label="Opacity" hint={`${Math.round((node.opacity ?? 1) * 100)}%`}>
+          <Slider aria-label="Opacity" min={0} max={100} step={1} value={[Math.round((node.opacity ?? 1) * 100)]} onValueChange={([v]) => commit(updateNode(doc, node.id, { opacity: v / 100 }), `opacity:${node.id}`)} />
+        </Field>
+        <Geometry node={node} />
+      </Disclosure>
     </div>
   );
 }
