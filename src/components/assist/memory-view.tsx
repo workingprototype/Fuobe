@@ -1,7 +1,7 @@
 "use client";
 
 import { Brain, Check, ClipboardCopy, Import, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -26,6 +26,7 @@ import { useIsOwner, useIsVisitor } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { guessCategory, MEMORY_CATEGORIES, MEMORY_HINTS, MEMORY_MAX_CHARS, parseMemoryImport, type AssistMemory, type AssistProject, type MemoryCategory, type MemoryScope } from "@/lib/assist";
 import { timeAgo } from "@/lib/format";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
@@ -204,10 +205,25 @@ function MemoryRow({ m, project }: { m: AssistMemory; project?: AssistProject })
   const [category, setCategory] = useState<MemoryCategory>(m.category);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  // After Save or Cancel the focus goes back to this row's Edit button, not to the page.
+  const editButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (editing || !refocus.current) return;
+    refocus.current = false;
+    editButton.current?.focus();
+  }, [editing]);
+  const cancel = () => {
+    refocus.current = true;
+    setEditing(false);
+    setText(m.text);
+    setCategory(m.category);
+  };
   const save = async () => {
     setBusy(true);
     try {
       await actions.update(m.id, { text, category });
+      refocus.current = true;
       setEditing(false);
     } catch (e) {
       toastError(e);
@@ -216,14 +232,34 @@ function MemoryRow({ m, project }: { m: AssistMemory; project?: AssistProject })
     }
   };
   return (
-    <li className="group/mem flex gap-3 px-4 py-3">
+    <li className={cn(REVEAL_GROUP, "flex gap-3 px-4 py-3")}>
       {editing ? (
         <div className="min-w-0 flex-1 space-y-2">
-          <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={MEMORY_MAX_CHARS} rows={2} autoFocus aria-label="Memory" className="text-[14px]" />
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                cancel();
+              } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (!busy && text.trim()) void save();
+              }
+            }}
+            maxLength={MEMORY_MAX_CHARS}
+            rows={2}
+            autoFocus
+            aria-label="Memory"
+            aria-keyshortcuts="Control+Enter Meta+Enter Escape"
+            className="text-[14px]"
+          />
           <div className="flex flex-wrap items-center gap-2">
             <CategorySelect value={category} onChange={setCategory} />
             <div className="ml-auto flex gap-1.5">
-              <Button variant="ghost" size="sm" onClick={() => (setEditing(false), setText(m.text), setCategory(m.category))}>
+              <Button variant="ghost" size="sm" onClick={cancel}>
                 Cancel
               </Button>
               <Button size="sm" onClick={() => void save()} disabled={busy || !text.trim()}>
@@ -248,8 +284,8 @@ function MemoryRow({ m, project }: { m: AssistMemory; project?: AssistProject })
               </span>
             </p>
           </div>
-          <div className="flex shrink-0 items-start gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/mem:opacity-100 sm:group-focus-within/mem:opacity-100">
-            <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Edit memory">
+          <div className={cn("flex shrink-0 items-start gap-0.5", HOVER_REVEAL)}>
+            <Button ref={editButton} variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Edit memory">
               <Pencil />
             </Button>
             <Button variant="ghost" size="icon-sm" className="hover:text-destructive" onClick={() => setConfirm(true)} aria-label="Delete memory">

@@ -51,6 +51,7 @@ import { MAX_PROJECT_SOURCES, type AssistProject, type ProjectSource, type Sourc
 import { showableOutputs } from "@/lib/av/idol-camera-still";
 import { isPlaceholder, PLACEHOLDER_CHIP } from "@/lib/demo-mode";
 import { timeAgo } from "@/lib/format";
+import { HOVER_REVEAL, REVEAL_GROUP } from "@/lib/ui-classes";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useWaitingDeletes } from "@/components/use-delete-with-undo";
@@ -421,7 +422,7 @@ function SourceRow({ s, projectId }: { s: ProjectSource; projectId: string }) {
   const Icon = SOURCE_ICON[s.kind];
   const media = s.kind === "image" && s.url;
   return (
-    <li className="group/src flex items-start gap-3 px-4 py-3">
+    <li className={cn(REVEAL_GROUP, "flex items-start gap-3 px-4 py-3")}>
       {media ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={s.url} alt="" className="size-9 shrink-0 rounded-lg object-cover" />
@@ -443,7 +444,7 @@ function SourceRow({ s, projectId }: { s: ProjectSource; projectId: string }) {
           </p>
         )}
       </div>
-      <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/src:opacity-100 sm:group-focus-within/src:opacity-100">
+      <div className={cn("flex shrink-0 gap-0.5", HOVER_REVEAL)}>
         {s.kind === "link" && (
           <Button
             variant="ghost"
