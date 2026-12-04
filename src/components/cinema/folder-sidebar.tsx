@@ -147,6 +147,8 @@ function FolderRow({
   const parent = node.parentId ? folders.find((f) => f.id === node.parentId) : undefined;
   // One end per rename: Enter or Esc unmounts the box, and its blur then must not save again (or save what Esc undid).
   const ended = useRef(false);
+  // Rename from the menu starts once the menu has closed (it would take the focus back from the box).
+  const renameAfterMenu = useRef(false);
   const nameButton = useRef<HTMLButtonElement>(null);
   const startRename = () => {
     ended.current = false;
@@ -228,8 +230,17 @@ function FolderRow({
               <MoreHorizontal className="size-3.5" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52">
-            <DropdownMenuItem onClick={startRename}>
+          <DropdownMenuContent
+            align="start"
+            className="w-52"
+            onCloseAutoFocus={(e) => {
+              if (!renameAfterMenu.current) return;
+              renameAfterMenu.current = false;
+              e.preventDefault();
+              startRename();
+            }}
+          >
+            <DropdownMenuItem onClick={() => (renameAfterMenu.current = true)}>
               <Pencil /> Rename
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void actions.create({ name: "New scene", parentId: node.id }).then(() => !expanded && toggle(node.id))}>
