@@ -191,12 +191,18 @@ export function readyBatch(jobs: readonly FinishedJob[]): { batch: FinishedJob[]
   return { batch: ready, single: jobs.filter((j) => j.outcome !== "ready") };
 }
 
-/** The words for ready jobs told together: "3 results are ready" and their first names ("Sunset portrait, Neon street and 1 more"). */
+/**
+ * The words for ready jobs told together: what is ready, counted ("8 images are ready", or "5 results are ready" for
+ * several kinds), and the first names ("Sunset portrait, Neon street and 1 more").
+ */
 export function batchText(jobs: readonly FinishedJob[]): { title: string; body: string } {
   const names = jobs.map((j) => jobName(j.generation, 40));
   const shown = names.slice(0, 2);
   const more = names.length - shown.length;
-  return { title: `${jobs.length} results are ready`, body: more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ") };
+  const count = jobs.reduce((n, j) => n + (j.generation.kind === "text" ? 1 : Math.max(1, j.results)), 0);
+  const kinds = new Set(jobs.map((j) => j.generation.kind));
+  const noun = kinds.size === 1 ? (NOUN[jobs[0].generation.kind] ?? NOUN.image)[1] : "results";
+  return { title: `${count} ${noun} are ready`, body: more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ") };
 }
 
 /**

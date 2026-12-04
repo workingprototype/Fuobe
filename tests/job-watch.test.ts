@@ -308,8 +308,16 @@ describe("runs that finish together", () => {
 
   it("name the first two and count the rest, each name kept short", () => {
     const [a, b, c] = [ready("Sunset portrait"), ready("Neon street"), ready("Rain on glass")];
-    expect(batchText([a, b, c])).toEqual({ title: "3 results are ready", body: "Sunset portrait, Neon street and 1 more" });
-    expect(batchText([a, b])).toEqual({ title: "2 results are ready", body: "Sunset portrait and Neon street" });
+    expect(batchText([a, b, c])).toEqual({ title: "3 videos are ready", body: "Sunset portrait, Neon street and 1 more" });
+    expect(batchText([a, b])).toEqual({ title: "2 videos are ready", body: "Sunset portrait and Neon street" });
+    // What is ready is counted, not the runs: two runs of four pictures are eight images.
+    const four = (title: string): FinishedJob => {
+      const g = gen({ kind: "image", status: "succeeded", prompt: title, request: { feature: "image", modelId: "m", prompt: title } });
+      return { key: g.id, outcome: "ready", generation: g, results: 4 };
+    };
+    expect(batchText([four("Perfume"), four("Watch")]).title).toBe("8 images are ready");
+    // Several kinds together are results.
+    expect(batchText([four("Perfume"), a]).title).toBe("5 results are ready");
     expect(batchText([a, b, c, ready("Four"), ready("Five")]).body).toBe("Sunset portrait, Neon street and 3 more");
     const long = batchText([ready("A very long description of a picture that goes on and on and on"), b]).body;
     expect(long.split(" and Neon")[0].length).toBeLessThanOrEqual(40);

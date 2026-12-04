@@ -134,7 +134,7 @@ export function JobNotifications() {
     [open],
   );
 
-  /** Several results ready at once: one toast ("3 results are ready") that opens the Library, where they are first. */
+  /** Several results ready at once: one toast ("8 images are ready") that opens the Library, where they are first. */
   const toastBatch = useCallback(
     (jobs: FinishedJob[]) => {
       const { title, body } = batchText(jobs);
