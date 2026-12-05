@@ -1,12 +1,13 @@
 "use client";
 
 import { Download, Loader2, RotateCcw, Shapes } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSubmitGuard } from "@/components/shorts/hooks";
 import { PendingTile } from "@/components/studio/feed";
 import { MediaThumb } from "@/components/studio/result-media";
+import { useListViewer } from "@/components/studio/use-list-viewer";
 import { Viewer } from "@/components/studio/viewer";
 import { useGenerations } from "@/lib/api";
 import { MIXED_FEATURE, MIXED_STEP_FEATURE } from "@/lib/catalog/mixed-media";
@@ -36,7 +37,9 @@ function renders(list: Generation[]): { final: Generation; chain: Generation[] }
 export function MixedHistory({ onStart }: { onStart: () => void }) {
   const list = useGenerations(FILTER);
   const items = useMemo(() => renders(list.data ?? []), [list.data]);
-  const [open, setOpen] = useState<Generation | null>(null);
+  // The finished videos, which open in the viewer and browse there.
+  const viewable = useMemo(() => items.map((x) => x.final).filter((g) => g.status === "succeeded" && g.outputs.some((o) => o.kind === "video")), [items]);
+  const { open, tile, viewer } = useListViewer(viewable);
   const actions = useMixedActions();
   const guard = useSubmitGuard();
   const retry = (id: string) => {
@@ -79,7 +82,7 @@ export function MixedHistory({ onStart }: { onStart: () => void }) {
             <div key={g.id} className="min-w-0">
               <div className="relative aspect-square overflow-hidden rounded-xl bg-muted">
                 {out ? (
-                  <button type="button" onClick={() => setOpen(g)} aria-label={`Open ${userTitle(g)}`} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <button ref={tile(g.id)} type="button" onClick={() => open(g.id)} aria-label={`Open ${userTitle(g)}`} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <MediaThumb output={out} />
                   </button>
                 ) : g.status === "queued" || g.status === "running" ? (
@@ -111,7 +114,13 @@ export function MixedHistory({ onStart }: { onStart: () => void }) {
                   <p className="truncate text-[12px] text-muted-foreground">{timeAgo(g.createdAt)}</p>
                 </div>
                 {out && (
-                  <a href={downloadHref(out.url, downloadName(g, out, 0))} download={downloadName(g, out, 0)} aria-label="Download" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <a
+                    href={downloadHref(out.url, downloadName(g, out, 0))}
+                    download={downloadName(g, out, 0)}
+                    data-touch
+                    aria-label={`Download ${userTitle(g)}`}
+                    className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
                     <Download className="size-3.5" />
                   </a>
                 )}
@@ -120,7 +129,7 @@ export function MixedHistory({ onStart }: { onStart: () => void }) {
           );
         })}
       </div>
-      {open && <Viewer generation={open} index={0} onClose={() => setOpen(null)} />}
+      {viewer && <Viewer {...viewer} index={0} />}
     </>
   );
 }

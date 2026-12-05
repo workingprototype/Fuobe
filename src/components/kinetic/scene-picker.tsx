@@ -4,9 +4,9 @@ import { Film, Layers, Play } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CoverArt, useCoverPlayback } from "@/components/template-cover";
 import { MotionPlayer, useMotionInputs, usePlan, useScene } from "@/components/motion/player";
+import { useListViewer } from "@/components/studio/use-list-viewer";
 import { Viewer } from "@/components/studio/viewer";
 import { useGenerations, useIsGuest } from "@/lib/api";
-import type { Generation } from "@/lib/catalog/types";
 import { exampleRecipe, KINETIC_EXAMPLES, KINETIC_SCENES, entryBySlug, restingTime, type KineticEntry, type KineticExample } from "@/lib/motion/kinetic-catalog";
 import { templateCover } from "@/lib/template-covers";
 import { cn } from "@/lib/utils";
@@ -129,7 +129,7 @@ function MadeInKinetic() {
   const guest = useIsGuest();
   const list = useGenerations({ features: MADE_FEATURES, statuses: ["succeeded"], limit: 12 });
   const items = useMemo(() => (guest ? [] : (list.data ?? []).filter((g) => g.status === "succeeded" && g.outputs[0]).slice(0, 12)), [list.data, guest]);
-  const [open, setOpen] = useState<Generation | null>(null);
+  const { open, tile, viewer } = useListViewer(items);
   if (!items.length) return null;
   return (
     <section aria-labelledby="kinetic-made" className="min-w-0" data-kinetic-made-strip>
@@ -143,7 +143,7 @@ function MadeInKinetic() {
           // Its own shape when the size is known; otherwise the whole picture shows, never cropped.
           const sized = !!(o.width && o.height);
           return (
-            <button key={g.id} type="button" onClick={() => setOpen(g)} aria-label={`Open ${(g.request.title ?? g.request.prompt ?? "saved result").slice(0, 80)}`} data-kinetic-made={g.id} className="relative h-36 shrink-0 overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ aspectRatio: sized ? `${o.width} / ${o.height}` : "4 / 5" }}>
+            <button key={g.id} ref={tile(g.id)} type="button" onClick={() => open(g.id)} aria-label={`Open ${(g.request.title ?? g.request.prompt ?? "saved result").slice(0, 80)}`} data-kinetic-made={g.id} className="relative h-36 shrink-0 overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ aspectRatio: sized ? `${o.width} / ${o.height}` : "4 / 5" }}>
               {poster ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={poster} alt="" className={cn("size-full", sized ? "object-cover" : "object-contain")} loading="lazy" />
@@ -159,7 +159,7 @@ function MadeInKinetic() {
           );
         })}
       </div>
-      {open && <Viewer generation={open} index={0} onClose={() => setOpen(null)} />}
+      {viewer && <Viewer {...viewer} index={0} />}
     </section>
   );
 }

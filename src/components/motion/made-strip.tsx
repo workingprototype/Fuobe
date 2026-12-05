@@ -1,10 +1,10 @@
 "use client";
 
 import { Play } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useListViewer } from "@/components/studio/use-list-viewer";
 import { Viewer } from "@/components/studio/viewer";
 import { useGenerations, useIsGuest } from "@/lib/api";
-import type { Generation } from "@/lib/catalog/types";
 import { motionTemplateOf } from "@/lib/library";
 
 /**
@@ -19,7 +19,7 @@ export function MadeStrip({ templateId }: { templateId: string }) {
   // The server picks this template's clips, so a long Library never hides them.
   const list = useGenerations({ features: [KINETIC_FEATURE], template: templateId, statuses: ["succeeded"], limit: 12 });
   const mine = useMemo(() => (guest ? [] : (list.data ?? []).filter((g) => g.status === "succeeded" && g.outputs[0] && motionTemplateOf(g) === templateId).slice(0, 12)), [list.data, templateId, guest]);
-  const [open, setOpen] = useState<Generation | null>(null);
+  const { open, tile, viewer } = useListViewer(mine);
   if (!mine.length) return null;
   return (
     <section aria-label="Made with this template" className="min-w-0">
@@ -29,7 +29,7 @@ export function MadeStrip({ templateId }: { templateId: string }) {
           const o = g.outputs[0];
           const poster = typeof o.meta?.poster === "string" ? o.meta.poster : undefined;
           return (
-            <button key={g.id} type="button" onClick={() => setOpen(g)} aria-label={`Open saved clip: ${(g.request.prompt ?? "").slice(0, 80)}`} data-kinetic-made={g.id} className="relative h-28 shrink-0 overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ aspectRatio: o.width && o.height ? `${o.width} / ${o.height}` : "9 / 16" }}>
+            <button key={g.id} ref={tile(g.id)} type="button" onClick={() => open(g.id)} aria-label={`Open saved clip: ${(g.request.prompt ?? "").slice(0, 80)}`} data-kinetic-made={g.id} className="relative h-28 shrink-0 overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ aspectRatio: o.width && o.height ? `${o.width} / ${o.height}` : "9 / 16" }}>
               {poster ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={poster} alt="" className="size-full object-cover" loading="lazy" />
@@ -43,7 +43,7 @@ export function MadeStrip({ templateId }: { templateId: string }) {
           );
         })}
       </div>
-      {open && <Viewer generation={open} index={0} onClose={() => setOpen(null)} />}
+      {viewer && <Viewer {...viewer} index={0} />}
     </section>
   );
 }
