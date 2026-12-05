@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { muxWebM, type EncodedFrame } from "@/lib/webm";
+import { colorCodes, VPX_COLOR } from "@/lib/video-color";
+import { colourElement, muxWebM, type EncodedFrame } from "@/lib/webm";
 import { tempDir } from "./helpers/temp-dir";
 
 /** The WebM writer behind the browser's path render (N7-5): real VP8 frames in, a file ffmpeg reads frame for frame. */
@@ -40,6 +41,21 @@ describe("muxWebM", () => {
     let blocks = 0;
     for (let i = 0; i + 2 < out.length; i++) if (out[i] === 0xa3 && out[i + 1] === 0x87 && out[i + 2] === 0x81) blocks++;
     expect(blocks).toBe(5);
+  });
+
+  it("writes the colour space as the video's Colour element", () => {
+    const frames = [{ data: new Uint8Array([1]), key: true }];
+    const colour = colourElement(colorCodes(VPX_COLOR)!);
+    // Colour (55 B0), then MatrixCoefficients 6 (BT.601), Range 1 (limited), TransferCharacteristics 13 (sRGB), Primaries 1.
+    expect([...colour]).toEqual([0x55, 0xb0, 0x90, 0x55, 0xb1, 0x81, 6, 0x55, 0xb9, 0x81, 1, 0x55, 0xba, 0x81, 13, 0x55, 0xbb, 0x81, 1]);
+    expect([...colourElement({ primaries: 1, transfer: 1, matrix: 1, fullRange: true }).subarray(7, 11)]).toEqual([0x55, 0xb9, 0x81, 2]);
+    const plain = Buffer.from(muxWebM({ codec: "V_VP8", width: 64, height: 32, fps: 16 }, frames));
+    const out = Buffer.from(muxWebM({ codec: "V_VP8", width: 64, height: 32, fps: 16, color: colorCodes(VPX_COLOR) }, frames));
+    expect(plain.includes(Buffer.from([0x55, 0xb0]))).toBe(false);
+    // Inside the Video element (E0), after the pixel width and height.
+    const video = out.indexOf(Buffer.from([0xe0, 0x80 | (3 + 3 + colour.length), 0xb0, 0x81, 64, 0xba, 0x81, 32]));
+    expect(video).toBeGreaterThan(0);
+    expect(out.indexOf(Buffer.from(colour))).toBe(video + 8);
   });
 
   it.skipIf(!has("ffmpeg") || !has("ffprobe"))("muxes real VP8 frames into a file ffmpeg decodes frame for frame at the given rate", () => {

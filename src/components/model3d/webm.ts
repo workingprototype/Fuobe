@@ -7,6 +7,9 @@
  * so no SeekHead is needed) and one Cluster per key frame.
  */
 
+import type { ColorCodes } from "@/lib/video-color";
+import { colourElement } from "@/lib/webm";
+
 export interface WebmFrame {
   data: Uint8Array;
   /** Microseconds from the start (WebCodecs' EncodedVideoChunk.timestamp). */
@@ -92,7 +95,7 @@ export const WEBM_IDS = {
 const I = WEBM_IDS;
 
 /** Mux encoded frames (in order, the first a key frame) into a WebM file. */
-export function muxWebm(o: { codec: "V_VP8" | "V_VP9"; width: number; height: number; fps: number; frames: WebmFrame[] }): Blob {
+export function muxWebm(o: { codec: "V_VP8" | "V_VP9"; width: number; height: number; fps: number; frames: WebmFrame[]; color?: ColorCodes | null }): Blob {
   if (!o.frames.length || !o.frames[0].key) throw new Error("A WebM needs frames, starting with a key frame");
   const ms = (us: number) => Math.round(us / 1000);
   const frameMs = 1000 / o.fps;
@@ -118,7 +121,7 @@ export function muxWebm(o: { codec: "V_VP8" | "V_VP9"; width: number; height: nu
       str(I.CodecID, o.codec),
       uint(0x83, 1), // TrackType: video
       uint(0x23e383, Math.round(1e9 / o.fps)), // DefaultDuration (ns)
-      el(I.Video, uint(I.PixelWidth, o.width), uint(I.PixelHeight, o.height)),
+      el(I.Video, uint(I.PixelWidth, o.width), uint(I.PixelHeight, o.height), ...(o.color ? [colourElement(o.color)] : [])),
     ),
   );
   // One cluster per key frame; block times are relative to the cluster's (16-bit, so a cluster spans < 32 s).

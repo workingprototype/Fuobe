@@ -7,6 +7,7 @@
  * Pure: no DOM.
  */
 
+import type { ColorCodes } from "./video-color";
 import type { EncodedFrame } from "./webm";
 
 export interface Mp4Track {
@@ -15,6 +16,8 @@ export interface Mp4Track {
   fps: number;
   /** The avcC record (VideoDecoderConfig.description from the encoder's first chunk). */
   avcC: Uint8Array;
+  /** The frames' colour space, written as an nclx colr box (readers that find none assume limited range). */
+  color?: ColorCodes | null;
 }
 
 /** Ticks a second: 90 kHz divides 16, 24, 25, 30 and 60 fps exactly. */
@@ -52,6 +55,9 @@ function box(type: string, ...body: Uint8Array[]): Uint8Array {
 /** A full box: a box whose body starts with version (1 byte) and flags (3 bytes). */
 const full = (type: string, version: number, flags: number, ...body: Uint8Array[]) => box(type, new Uint8Array([version, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255]), ...body);
 
+/** An nclx colr box: colour primaries, transfer and matrix (ISO/IEC 23091-2 codes), then the full-range bit. */
+export const colrBox = (c: ColorCodes) => box("colr", enc.encode("nclx"), u16(c.primaries), u16(c.transfer), u16(c.matrix), new Uint8Array([c.fullRange ? 0x80 : 0]));
+
 /** The identity transform every track header and the movie header carry. */
 const MATRIX = concat([u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000), u32(0), u32(0), u32(0), u32(0x40000000)]);
 
@@ -80,6 +86,7 @@ function moov(track: Mp4Track, frames: readonly EncodedFrame[], dataOffset: numb
     u16(0x0018),
     u16(0xffff),
     box("avcC", track.avcC),
+    ...(track.color ? [colrBox(track.color)] : []),
   );
   const stsd = full("stsd", 0, 0, u32(1), avc1);
   const stts = full("stts", 0, 0, u32(1), u32(frames.length), u32(delta));

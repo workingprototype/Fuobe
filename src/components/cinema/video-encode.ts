@@ -1,12 +1,14 @@
 "use client";
 
 import { muxMp4 } from "@/lib/mp4";
+import { AVC_COLOR, colorCodes, i420Size, rgbaToI420, VPX_COLOR } from "@/lib/video-color";
 import { muxWebM, type EncodedFrame } from "@/lib/webm";
 
 /**
  * Frame-exact video from frames drawn in the browser (Cinema's fly path render, N7-5, and the blockout builder): WebCodecs
  * VP8 into WebM (what ComfyUI reads), WebCodecs H.264 into MP4 (what the cloud models read: Seedance 2.5 takes MP4 or
- * MOV), and MediaRecorder as the fallback where WebCodecs can't, which may drop a frame.
+ * MOV), and MediaRecorder as the fallback where WebCodecs can't, which may drop a frame. WebCodecs gets every frame as
+ * limited-range YUV made here (video-color.ts), so a saved file shows the colours that were drawn in every player.
  */
 
 /** The type MediaRecorder records a path in when WebCodecs can't: MP4 (H.264) where it writes it, else WebM. Null: none. */
@@ -17,10 +19,7 @@ export function pathVideoType(): string | null {
 
 const VP8 = (width: number, height: number, fps: number, bitrate = 8_000_000): VideoEncoderConfig => ({ codec: "vp8", width, height, bitrate, framerate: fps });
 
-/**
- * A frame to encode: RGBA pixels, or a canvas (or any image source) handed to the encoder as it is, which spares a
- * copy of every frame (about 8 MB at 1080 × 1920).
- */
+/** A frame to encode: RGBA pixels, or a canvas (or any image source), read back at the video's size. */
 export type FrameSource = ImageData | CanvasImageSource;
 
 /** Options for a render: the bit rate (8 Mbps by default) and a way to stop it. */
@@ -31,9 +30,28 @@ export interface EncodeOptions {
 
 const isPixels = (f: FrameSource): f is ImageData => typeof ImageData !== "undefined" && f instanceof ImageData;
 
-function videoFrame(src: FrameSource, width: number, height: number, timestamp: number, duration: number): VideoFrame {
-  if (isPixels(src)) return new VideoFrame(src.data, { format: "RGBA", codedWidth: width, codedHeight: height, timestamp, duration });
-  return new VideoFrame(src as CanvasImageSource, { timestamp, duration, alpha: "discard" });
+type Ctx2d = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/**
+ * Makes the encoder's frames: each source's pixels (a canvas read back through a scratch canvas) as limited-range I420
+ * in `color`, so the encoder stores these samples and never converts RGB its own way.
+ */
+export function frameMaker(width: number, height: number, color: typeof AVC_COLOR | typeof VPX_COLOR) {
+  let scratch: Ctx2d | null = null;
+  const yuv = new Uint8Array(i420Size(width, height));
+  const pixels = (src: FrameSource): ArrayLike<number> => {
+    if (isPixels(src) && src.width === width && src.height === height) return src.data;
+    if (!scratch) {
+      const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height) : Object.assign(document.createElement("canvas"), { width, height });
+      scratch = c.getContext("2d", { alpha: false, willReadFrequently: true }) as Ctx2d | null;
+      if (!scratch) throw new Error("This browser can't read the frames back");
+    }
+    if (isPixels(src)) scratch.putImageData(src, 0, 0);
+    else scratch.drawImage(src, 0, 0, width, height);
+    return scratch.getImageData(0, 0, width, height).data;
+  };
+  return (src: FrameSource, timestamp: number, duration: number) =>
+    new VideoFrame(rgbaToI420(pixels(src), width, height, color.matrix, yuv), { format: "I420", codedWidth: width, codedHeight: height, timestamp, duration, colorSpace: color });
 }
 
 /** Lets the page breathe between frames without a timer (timers slow to a crawl in a hidden tab; messages don't). */
@@ -87,6 +105,7 @@ export async function vp8Supported(width: number, height: number, fps: number): 
 export async function encodeVp8(count: number, width: number, height: number, fps: number, outputs: number, draw: (i: number) => FrameSource[] | Promise<FrameSource[]>, opts: EncodeOptions = {}): Promise<Uint8Array[]> {
   const chunks: EncodedFrame[][] = Array.from({ length: outputs }, () => []);
   let failure: unknown;
+  const makers = chunks.map(() => frameMaker(width, height, VPX_COLOR));
   const encoders = chunks.map((_, k) => {
     const e = new VideoEncoder({
       output: (chunk) => {
@@ -105,7 +124,7 @@ export async function encodeVp8(count: number, width: number, height: number, fp
       stopIfAsked(opts.signal);
       const images = await draw(i);
       images.forEach((img, k) => {
-        const f = videoFrame(img, width, height, Math.round(i * step), Math.round(step));
+        const f = makers[k](img, Math.round(i * step), Math.round(step));
         encoders[k].encode(f, { keyFrame: i % Math.max(1, Math.round(fps)) === 0 });
         f.close();
       });
@@ -120,7 +139,7 @@ export async function encodeVp8(count: number, width: number, height: number, fp
     encoders.forEach((e) => e.state !== "closed" && e.close());
   }
   if (chunks.some((c) => c.length !== count)) throw new Error(`The path render lost frames (${chunks[0].length} of ${count})`);
-  const track = { codec: "V_VP8" as const, width, height, fps };
+  const track = { codec: "V_VP8" as const, width, height, fps, color: colorCodes(VPX_COLOR) };
   return chunks.map((c) => muxWebM(track, c));
 }
 
@@ -173,15 +192,18 @@ export async function avcCodec(width: number, height: number, fps: number, bitra
 }
 
 /**
- * `count` frames (`draw(i)` gives frame i: pixels, or a canvas handed over as it is) encoded with WebCodecs H.264 and
- * written as one MP4: every frame kept.
+ * `count` frames (`draw(i)` gives frame i: pixels or a canvas) encoded with WebCodecs H.264 and written as one MP4:
+ * every frame kept, its colour space in the file.
  */
 export async function encodeMp4(codec: string, count: number, width: number, height: number, fps: number, draw: (i: number) => FrameSource | Promise<FrameSource>, opts: EncodeOptions = {}): Promise<Uint8Array> {
   const frames: EncodedFrame[] = [];
   let avcC: Uint8Array | null = null;
+  let reported: VideoColorSpaceInit | undefined;
   let failure: unknown;
+  const make = frameMaker(width, height, AVC_COLOR);
   const e = new VideoEncoder({
     output: (chunk, meta) => {
+      reported ??= meta?.decoderConfig?.colorSpace;
       const d = meta?.decoderConfig?.description;
       if (d && !avcC) avcC = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array((d as ArrayBufferView).buffer.slice((d as ArrayBufferView).byteOffset, (d as ArrayBufferView).byteOffset + (d as ArrayBufferView).byteLength));
       const data = new Uint8Array(chunk.byteLength);
@@ -196,7 +218,7 @@ export async function encodeMp4(codec: string, count: number, width: number, hei
     for (let i = 0; i < count; i++) {
       stopIfAsked(opts.signal);
       const img = await draw(i);
-      const f = videoFrame(img, width, height, Math.round(i * step), Math.round(step));
+      const f = make(img, Math.round(i * step), Math.round(step));
       e.encode(f, { keyFrame: i % Math.max(1, Math.round(fps)) === 0 });
       f.close();
       if (failure) throw failure;
@@ -210,7 +232,8 @@ export async function encodeMp4(codec: string, count: number, width: number, hei
   }
   if (frames.length !== count) throw new Error(`The render lost frames (${frames.length} of ${count})`);
   if (!avcC) throw new Error("The H.264 encoder gave no decoder description");
-  return muxMp4({ width, height, fps, avcC }, frames);
+  // The colour space the encoder says it wrote (the frames' own where it says nothing).
+  return muxMp4({ width, height, fps, avcC, color: colorCodes(reported) ?? colorCodes(AVC_COLOR) }, frames);
 }
 
 /**

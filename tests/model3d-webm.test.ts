@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { muxWebm, WEBM_IDS as I, type WebmFrame } from "@/components/model3d/webm";
+import { colorCodes, VPX_COLOR } from "@/lib/video-color";
 
 // The browser turntable recorder's WebM writer (src/components/model3d/webm.ts), read back with a small EBML reader.
 
@@ -85,6 +86,14 @@ describe("muxWebm", () => {
       expect(blk.key).toBe(i % fps === 0);
       expect(blk.payload).toEqual(frames[i].data);
     });
+  });
+
+  it("writes the frames' colour space in the video element", async () => {
+    const b = new Uint8Array(await muxWebm({ codec: "V_VP9", width: 4, height: 2, fps, frames: frames.slice(0, 2), color: colorCodes(VPX_COLOR) }).arrayBuffer());
+    const seg = parse(b)[1].children!;
+    const video = one(one(one(seg, I.Tracks).children!, I.TrackEntry).children!, I.Video).children!;
+    // MatrixCoefficients 6 (BT.601), Range 1 (limited), TransferCharacteristics 13 (sRGB), Primaries 1 (BT.709).
+    expect([...one(video, 0x55b0).data]).toEqual([0x55, 0xb1, 0x81, 6, 0x55, 0xb9, 0x81, 1, 0x55, 0xba, 0x81, 13, 0x55, 0xbb, 0x81, 1]);
   });
 
   it("needs frames that start with a key frame", () => {

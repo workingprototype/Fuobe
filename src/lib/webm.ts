@@ -5,6 +5,8 @@
  * header, then one Segment with Info, Tracks and Clusters of SimpleBlocks (millisecond timecodes). Pure: no DOM.
  */
 
+import type { ColorCodes } from "./video-color";
+
 export interface EncodedFrame {
   data: Uint8Array;
   /** A keyframe (the decoder can start here). */
@@ -17,6 +19,8 @@ export interface WebMTrack {
   width: number;
   height: number;
   fps: number;
+  /** The frames' colour space, written as the video's Colour element. */
+  color?: ColorCodes | null;
 }
 
 const enc = new TextEncoder();
@@ -74,6 +78,9 @@ function el(id: number, ...body: Uint8Array[]): Uint8Array {
 const u = (id: number, n: number) => el(id, uint(n));
 const s = (id: number, text: string) => el(id, enc.encode(text));
 
+/** A Video element's Colour: matrix, range (1 limited, 2 full), transfer and primaries (ISO/IEC 23091-2 codes). */
+export const colourElement = (c: ColorCodes) => el(0x55b0, u(0x55b1, c.matrix), u(0x55b9, c.fullRange ? 2 : 1), u(0x55ba, c.transfer), u(0x55bb, c.primaries));
+
 /** Frames that start a new cluster: every keyframe, and at least every 30 s (SimpleBlock times are 16-bit offsets). */
 const CLUSTER_MS = 30_000;
 
@@ -88,7 +95,7 @@ export function muxWebM(track: WebMTrack, frames: readonly EncodedFrame[]): Uint
   const info = el(0x1549a966, u(0x2ad7b1, 1_000_000), s(0x4d80, "Fuobe"), s(0x5741, "Fuobe"), el(0x4489, float64((frames.length * 1000) / fps)));
   const tracks = el(
     0x1654ae6b,
-    el(0xae, u(0xd7, 1), u(0x73c5, 1), u(0x83, 1), u(0x9c, 0), s(0x86, track.codec), u(0x23e383, Math.round(1e9 / fps)), el(0xe0, u(0xb0, track.width), u(0xba, track.height))),
+    el(0xae, u(0xd7, 1), u(0x73c5, 1), u(0x83, 1), u(0x9c, 0), s(0x86, track.codec), u(0x23e383, Math.round(1e9 / fps)), el(0xe0, u(0xb0, track.width), u(0xba, track.height), ...(track.color ? [colourElement(track.color)] : []))),
   );
   const clusters: Uint8Array[] = [];
   let blocks: Uint8Array[] = [];

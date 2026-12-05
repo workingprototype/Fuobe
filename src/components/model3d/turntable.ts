@@ -1,5 +1,7 @@
 "use client";
 
+import { frameMaker } from "@/components/cinema/video-encode";
+import { colorCodes, VPX_COLOR } from "@/lib/video-color";
 import { muxWebm, type WebmFrame } from "./webm";
 
 /**
@@ -157,13 +159,15 @@ async function withWebCodecs(
     error: (e) => (failure = e instanceof Error ? e : new Error(String(e))),
   });
   encoder.configure(enc.config);
+  // Limited-range BT.601 frames: what VP8 and VP9 decoders assume (Chrome's own conversion uses another matrix).
+  const make = frameMaker(canvas.width, canvas.height, VPX_COLOR);
   const us = 1e6 / shape.fps;
   try {
     for (let i = 0; i < shape.frames; i++) {
       if (failure) throw failure;
       stopped();
       const c = i === 0 ? canvas : await grab(i);
-      const frame = new VideoFrame(c, { timestamp: Math.round(i * us), duration: Math.round(us) });
+      const frame = make(c, Math.round(i * us), Math.round(us));
       encoder.encode(frame, { keyFrame: i % shape.fps === 0 });
       frame.close();
       while (encoder.encodeQueueSize > 4) await sleep(5);
@@ -176,7 +180,7 @@ async function withWebCodecs(
   }
   if (frames.length < shape.frames) throw new Error("The recording came out empty — download the .glb instead");
   frames.sort((a, b) => a.timestamp - b.timestamp);
-  return muxWebm({ codec: enc.codec, width: canvas.width, height: canvas.height, fps: shape.fps, frames });
+  return muxWebm({ codec: enc.codec, width: canvas.width, height: canvas.height, fps: shape.fps, frames, color: colorCodes(VPX_COLOR) });
 }
 
 /**
