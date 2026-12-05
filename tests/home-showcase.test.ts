@@ -33,6 +33,7 @@ import { onPeak, thumbOf } from "@/lib/preset-cards";
 import { PRESET_PEAKS } from "@/lib/preset-peaks.generated";
 import { PRESET_PREVIEWS } from "@/lib/preset-previews.generated";
 import { STUDIO_COVERS, isStudioCover } from "@/lib/studio-covers";
+import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
 import { HOME_BEFORE_AFTER_MORE, HOME_EFFECTS_MORE, HOME_MOTIONS_MORE, HOME_REVEALS_MORE } from "@/lib/home-pools";
 import { featuredBand } from "@/lib/preset-featured";
 import { isoDay } from "@/lib/home-rotation";
@@ -194,11 +195,15 @@ describe("Home's showcase", () => {
   it("gives every card a short line that fits whole: a phone's wall tile, two lines of a row's card", async () => {
     for (const t of HOME_WALL) expect(t.caption.length, t.id).toBeLessThanOrEqual(HOME_CAPTION_MAX.wall);
     for (const r of rows) expect(r.caption.length, r.id).toBeLessThanOrEqual(HOME_CAPTION_MAX.card);
-    // Each card shows its own line, whichever day it is.
+    // Each card shows its own line, whichever day it is; on a day it shows a cover added later, that cover's line.
     const captions = new Map(rows.map((r) => [r.id, r.caption]));
+    const later = new Map(HOME_COVER_VARIANTS.map((v) => [`${v.id} ${v.cover.poster}`, v.caption]));
+    for (const v of HOME_COVER_VARIANTS) expect(v.caption.length, v.id).toBeLessThanOrEqual(HOME_CAPTION_MAX.card);
     for (const day of [DAY, DAY + 1, DAY + 2]) {
       const home = homeDay(day);
-      for (const r of [...home.effects, ...home.motions, ...home.reveals]) expect(r.caption, r.card.id).toBe(captions.get(r.card.id));
+      for (const r of [...home.effects, ...home.motions, ...home.reveals]) {
+        expect(r.caption, r.card.id).toBe(later.get(`${r.card.id} ${r.card.preview.poster}`) ?? captions.get(r.card.id));
+      }
     }
   });
 
