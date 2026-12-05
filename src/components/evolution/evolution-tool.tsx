@@ -16,6 +16,7 @@ import { ClipBar, ClipDrop, costText, Field, removeClipWithUndo, Segmented } fro
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
 import { Feed } from "@/components/studio/feed";
 import { fileToList, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
+import { MoveBar, MoveButtons, TapToMove } from "@/components/studio/reference-tray";
 import { VideoTrimmer, type TrimRange, type VideoTrimmerHandle } from "@/components/studio/video-trimmer";
 import { useEngine, useGenerations } from "@/lib/api";
 import { DIRECTION_CUT_NOTE, directionPrompt, EVOLUTION, EVOLUTION_CLOUD_NOTE, EVOLUTION_DEFAULT_RESOLUTION, EVOLUTION_RESOLUTIONS, INTENSITIES, type Intensity } from "@/lib/catalog/evolution";
@@ -24,6 +25,8 @@ import { downloadHref, downloadName } from "@/lib/library";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { isUndoKey, wordsBefore, type Written } from "@/lib/written-undo";
+import { clearedBack } from "@/lib/cleared-list";
+import { moveItem } from "@/lib/studio-memory";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 import { useEvolutionActions, useEvolutionEstimate, type EvolutionBody } from "./hooks";
@@ -192,6 +195,29 @@ export function EvolutionTool() {
   };
   useRunShortcut(start, !!clip && !blocker && !!body && !actions.run.isPending);
 
+  // The order matters: the first ones go into each frame. Arrows on a tile move it (mouse and keyboard); a touch screen
+  // taps the tile, then moves it with the bar under the tiles.
+  const inFrame = engine === "open" ? EVOLUTION.openReferences : EVOLUTION.cloudReferences;
+  const [moving, setMoving] = useState<string | null>(null);
+  const movingAt = moving ? refs.findIndex((r) => (r.id ?? r.ref) === moving) : -1;
+  const moveRef = (from: number, to: number) => setRefs((xs) => moveItem(xs, from, to));
+  const clearRefs = () => {
+    const before = refs;
+    setRefs([]);
+    setMoving(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-refs-add]")?.focus());
+    toast("References cleared", {
+      id: "evolution-refs-cleared",
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setRefs((now) => clearedBack(before, now, EVOLUTION.maxReferences));
+          requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-refs-clear]")?.focus());
+        },
+      },
+    });
+  };
+
   const addMany = (files: FileList | null) => {
     const room = EVOLUTION.maxReferences - refs.length;
     const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/")).slice(0, room);
@@ -244,11 +270,25 @@ export function EvolutionTool() {
               </Panel>
               <Panel title="References" aside={<span className="text-[12px] text-muted-foreground tabular-nums">{refs.length}/{EVOLUTION.maxReferences}</span>}>
                 <div className="flex flex-wrap gap-2">
-                  {refs.map((r) => (
-                    <div key={r.id} className="relative">
-                      <MediaSlot label="Reference" kind="image" value={r} onChange={(v) => setRefs((xs) => (v ? xs.map((x) => (x.id === r.id ? { ...v, id: r.id } : x)) : xs.filter((x) => x.id !== r.id)))} size="lg" />
-                    </div>
-                  ))}
+                  {refs.map((r, i) => {
+                    const label = `Reference ${i + 1}`;
+                    const id = r.id ?? r.ref;
+                    return (
+                      // The tile's remove button stays above the touch screens' tap-to-move.
+                      <div
+                        key={id}
+                        data-move-id={id}
+                        className={cn("relative rounded-xl [&_button[aria-label^=Remove]]:z-[1]", moving === id && "ring-2 ring-primary ring-offset-2 ring-offset-background")}
+                      >
+                        <MediaSlot label={label} kind="image" value={r} onChange={(v) => setRefs((xs) => (v ? xs.map((x) => (x.id === r.id ? { ...v, id: r.id } : x)) : xs.filter((x) => x.id !== r.id)))} size="lg" />
+                        {i < inFrame && (
+                          <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-xl bg-black/55 px-1 text-center text-[10px] leading-4 font-medium text-white">In each frame</span>
+                        )}
+                        {!r.uploading && refs.length > 1 && <TapToMove label={label} selected={moving === id} onSelect={() => setMoving((m) => (m === id ? null : id))} />}
+                        <MoveButtons id={id} index={i} count={refs.length} label={label} onMove={moveRef} className="top-1/2 -translate-y-1/2" />
+                      </div>
+                    );
+                  })}
                   {refs.length < EVOLUTION.maxReferences && (
                     <MediaSlot
                       label={refs.length ? "Add another" : "Add a reference"}
@@ -260,15 +300,20 @@ export function EvolutionTool() {
                     />
                   )}
                 </div>
+                {movingAt >= 0 && (
+                  <div className="mt-2 -mx-2">
+                    <MoveBar label={`Reference ${movingAt + 1}`} index={movingAt} count={refs.length} onMove={moveRef} onDone={() => setMoving(null)} />
+                  </div>
+                )}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <input ref={many} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => (addMany(e.target.files), (e.target.value = ""))} />
                   {refs.length < EVOLUTION.maxReferences && (
-                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => many.current?.click()}>
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => many.current?.click()} data-refs-add>
                       <ImagePlus className="size-3.5" /> Add several
                     </Button>
                   )}
                   {refs.length > 0 && (
-                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setRefs([])}>
+                    <Button size="sm" variant="ghost" className="rounded-full" onClick={clearRefs} data-refs-clear>
                       <X className="size-3.5" /> Clear
                     </Button>
                   )}
