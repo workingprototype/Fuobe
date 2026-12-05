@@ -214,9 +214,17 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
     const at = frameKey;
     setPaint(null);
     if (!before) return;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-paint-open]")?.focus());
     toast("Paint cleared", {
       id: "paint-cleared",
-      action: { label: "Undo", onClick: () => frameNow.current === at && setPaint((now) => now ?? before) },
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (frameNow.current !== at) return;
+          setPaint((now) => now ?? before);
+          requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-paint-clear]")?.focus());
+        },
+      },
     });
   };
 
@@ -493,11 +501,11 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
 
               {mode === "paint" && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button className="rounded-full" variant={paint ? "outline" : "default"} disabled={!frame} onClick={() => setPainting(true)}>
+                  <Button className="rounded-full" variant={paint ? "outline" : "default"} disabled={!frame} onClick={() => setPainting(true)} data-paint-open>
                     <Brush className="size-4" /> {paint ? "Touch up the paint" : "Paint over it"}
                   </Button>
                   {paint && (
-                    <Button variant="ghost" size="sm" className="rounded-full" onClick={clearPaint}>
+                    <Button variant="ghost" size="sm" className="rounded-full" onClick={clearPaint} data-paint-clear>
                       <RotateCcw className="size-3.5" /> Clear
                     </Button>
                   )}

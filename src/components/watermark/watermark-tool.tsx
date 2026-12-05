@@ -368,6 +368,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
     if (!source) return reset();
     const was = { source, size, scanId, toggles, passes, lastMode, removeError };
     reset();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-wm-start] button")?.focus());
     toast("Started over", {
       id: "wm-started-over",
       action: {
@@ -383,6 +384,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
           setPasses(was.passes);
           setLastMode(was.lastMode);
           setRemoveError(was.removeError);
+          requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-wm-start-over]")?.focus());
         },
       },
     });
