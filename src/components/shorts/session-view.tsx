@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Cloud, Cpu, Download, FolderDown, Layers, Loader2, RotateCcw, Scissors, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Cloud, Cpu, Download, Film, FolderDown, Layers, Loader2, Palette, RotateCcw, Scissors, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -22,6 +22,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { MediaThumb } from "@/components/studio/result-media";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { Viewer } from "@/components/studio/viewer";
+import { OpenButton } from "@/components/studio/open-in-viewer";
+import { browseAt, browsePosition } from "@/lib/browse-list";
 import { chainState, ENHANCE_COPY, formatSeconds, segmentSeconds, stitchCurrent, stitchSteps, takeSteps, type ChainState, type ShortsSessionSegment } from "@/lib/catalog/shorts";
 import { finishLengthProblem } from "@/lib/catalog/regenerate";
 import { OwnSetupChip, useOwnSetupPress } from "@/components/own-setup";
@@ -121,6 +123,13 @@ function Session({ s }: { s: View }) {
   const working = segStates.filter((x) => x.status === "working").length;
   const overall = (segStates.reduce((n, x) => n + (x.status === "done" ? 1 : x.progress), 0) + (finalState?.status === "done" ? 1 : (finalState?.progress ?? 0))) / (segStates.length + 1);
   const parts = s.segments.map((g) => g.primary).filter((id) => videoOf(gens[id]));
+  // The segments browse in the viewer, each with the take in the full video (the full video opens alone).
+  const browse = open ? browseAt([parts], open.id) : null;
+  const prev = browse?.prev ? gens[browse.prev] : undefined;
+  const next = browse?.next ? gens[browse.next] : undefined;
+  // What to make next from here: the same footage in another look, or this look on other footage.
+  const sameClip = s.source.url.startsWith("/api/files/") ? `/shorts?${new URLSearchParams({ video: s.source.url })}` : null;
+  const sameLook = `/shorts?${new URLSearchParams({ preset: s.look.presetId })}`;
 
   // One stitch and one new take per click (the server also answers a repeated request id with the first result).
   const stitchGuard = useSubmitGuard();
@@ -196,6 +205,7 @@ function Session({ s }: { s: View }) {
                 <Download className="size-4" /> Download full video
               </a>
             )}
+            {finalVideo && final && <OpenButton onClick={() => setOpen(final)} className="h-9 px-4 text-[13px]" />}
             {parts.length > 0 && (
               <a
                 href={`/api/generations/zip?ids=${parts.join(",")}`}
@@ -224,6 +234,18 @@ function Session({ s }: { s: View }) {
             )}
           </div>
           {outdated && <p className="text-center text-[12px] text-brand-text lg:text-left">You picked different takes — stitch again to update the full video.</p>}
+          {finalVideo && (
+            <nav aria-label="Make another short" className="flex flex-wrap justify-center gap-2 lg:justify-start">
+              {sameClip && (
+                <Link href={sameClip} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-secondary px-4 text-[13px] font-medium hover:bg-accent">
+                  <Palette className="size-4" /> Same clip, another look
+                </Link>
+              )}
+              <Link href={sameLook} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-secondary px-4 text-[13px] font-medium hover:bg-accent">
+                <Film className="size-4" /> This look on another clip
+              </Link>
+            </nav>
+          )}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-xl bg-muted/50 p-3 text-[12px]">
             <dt className="text-muted-foreground">Preset</dt>
             <dd className="truncate">{s.look.name}</dd>
@@ -285,7 +307,7 @@ function Session({ s }: { s: View }) {
           {s.engine === "cloud" && engineMode !== "cloud" && <p className="text-[12px] text-muted-foreground">{ENHANCE_COPY.cloudSession}.</p>}
         </section>
       </div>
-      {open && <Viewer generation={open} index={0} onClose={() => setOpen(null)} />}
+      {open && <Viewer generation={open} index={0} onClose={() => setOpen(null)} onPrev={prev ? () => setOpen(prev) : undefined} onNext={next ? () => setOpen(next) : undefined} position={browsePosition(browse)} />}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
