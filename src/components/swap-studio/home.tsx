@@ -3,7 +3,7 @@
 import { ArrowRight, Drama, Film, Layers, Loader2, Scissors, Sparkles, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,28 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
   const [confirm, setConfirm] = useState<SwapProjectCard | null>(null);
   const nameId = useId();
   const nameBox = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // After a delete the focus goes to the project after it (or before it), else to the name box, once the list has changed.
+  const refocus = useRef<{ gone: string; to: string | null } | null>(null);
+  useEffect(() => {
+    const r = refocus.current;
+    if (!r || !projects.data || projects.data.some((p) => p.id === r.gone)) return;
+    refocus.current = null;
+    const el = r.to ? list.current?.querySelector<HTMLElement>(`[data-project="${CSS.escape(r.to)}"]`) : null;
+    (el ?? nameBox.current)?.focus();
+  }, [projects.data]);
+  const remove = (p: SwapProjectCard) => {
+    const all = projects.data ?? [];
+    const i = all.findIndex((x) => x.id === p.id);
+    refocus.current = { gone: p.id, to: (all[i + 1] ?? all[i - 1])?.id ?? null };
+    del.mutate(p.id, {
+      onSuccess: () => toast("Project deleted"),
+      onError: (e) => {
+        refocus.current = null;
+        toastError(e);
+      },
+    });
+  };
 
   const start = () =>
     create.mutate(
@@ -131,7 +153,7 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
             </Button>
           </div>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul ref={list} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {projects.data.map((p) => (
               <li key={p.id} className="group relative flex min-w-0 gap-3 rounded-2xl border bg-background p-3 shadow-soft transition-colors hover:border-border-strong">
                 <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted">
@@ -139,7 +161,7 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
                   {p.character ? <img src={p.character} alt="" className="size-full object-cover" /> : <Drama className="size-6 text-muted-foreground" aria-hidden />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <Link href={`/character-swap/${p.id}`} className="block truncate text-[14px] font-semibold after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none">
+                  <Link href={`/character-swap/${p.id}`} data-project={p.id} className="block truncate text-[14px] font-semibold after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none">
                     {p.name}
                   </Link>
                   <p className="mt-0.5 text-[12px] text-muted-foreground">
@@ -155,6 +177,7 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
                   type="button"
                   onClick={() => setConfirm(p)}
                   aria-label={`Delete ${p.name}`}
+                  data-touch
                   className="relative z-10 grid size-8 shrink-0 place-items-center self-start rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <Trash2 className="size-4" />
@@ -179,17 +202,7 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() =>
-                confirm &&
-                del.mutate(confirm.id, {
-                  onSuccess: () => toast("Project deleted"),
-                  onError: (e) => toastError(e),
-                })
-              }
-            >
-              Delete
-            </AlertDialogAction>
+            <AlertDialogAction onClick={() => confirm && remove(confirm)}>Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

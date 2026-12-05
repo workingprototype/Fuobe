@@ -44,7 +44,7 @@ import {
 import { cn } from "@/lib/utils";
 import { onAttr, reducedMotion, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { toastError } from "@/lib/refusals";
-import { decisionsHref, useAddClip, usePrepareClip, useSwapEdit, useSwapEstimate, useSwapProject, type EditInput } from "./hooks";
+import { decisionsHref, useAddClip, usePrepareClip, useSwapEdit, useSwapEstimate, useSwapProject, useWithPendingEdits, type EditInput } from "./hooks";
 import { GenChip, JobError, Note, SavedText, usePriceText } from "./parts";
 import { AnchorsStage } from "./stage-anchors";
 import { AssembleStage, ReviewStage } from "./stage-review";
@@ -90,7 +90,7 @@ const carriesFiles = (dt: DataTransfer | null) => !!dt && [...dt.types].includes
 
 /**
  * Where adding a clip lives on the page: the file input, the Clips panel's Add clip, and the one in the middle while
- * there are no clips (Cancel puts the focus back there).
+ * there are no clips (Cancel and a removal put the focus back there).
  */
 interface ClipUploadRefs {
   input: React.RefObject<HTMLInputElement | null>;
@@ -215,7 +215,7 @@ function useKeptCutDrafts(id: string, drafts: Record<string, CutDraft>, restore:
 export function SwapWorkbench({ id }: { id: string }) {
   const q = useSwapProject(id);
   const v = q.data;
-  const project = v?.project;
+  const project = useWithPendingEdits(id, v?.project);
   const estimate = useSwapEstimate(id, project?.revision, project?.engine).data;
   const editMutation = useSwapEdit(id);
   const [clipId, setClipId] = useState<string | null>(null);
@@ -333,7 +333,7 @@ export function SwapWorkbench({ id }: { id: string }) {
         <div className="min-w-0 space-y-4">
           <ProjectPanel project={project} estimate={estimate} edit={edit} />
           <CharacterPanel project={project} edit={edit} />
-          <ClipsPanel project={project} gens={v.gens} upload={upload} inputRef={uploadInput} addRef={addButton} selected={clip?.id ?? null} onSelect={(c) => {
+          <ClipsPanel project={project} gens={v.gens} upload={upload} inputRef={uploadInput} addRef={addButton} emptyRef={emptyButton} selected={clip?.id ?? null} onSelect={(c) => {
               setClipId(c);
               setShotId(null);
             }} edit={edit} />
@@ -566,6 +566,7 @@ function ClipsPanel({
   upload,
   inputRef,
   addRef,
+  emptyRef,
   selected,
   onSelect,
   edit,
@@ -575,11 +576,28 @@ function ClipsPanel({
   upload: ClipUpload;
   inputRef: ClipUploadRefs["input"];
   addRef: ClipUploadRefs["addButton"];
+  emptyRef: ClipUploadRefs["emptyButton"];
   selected: string | null;
   onSelect: (id: string) => void;
   edit: StageProps["edit"];
 }) {
   const [remove, setRemove] = useState<SwapClip | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // After a removal the focus goes to the clip after it (or before it), else to Add clip, once the list has changed.
+  const refocus = useRef<{ gone: string; to: string | null } | null>(null);
+  useEffect(() => {
+    const r = refocus.current;
+    if (!r || project.clips.some((c) => c.id === r.gone)) return;
+    refocus.current = null;
+    const el = r.to ? list.current?.querySelector<HTMLElement>(`[data-clip="${CSS.escape(r.to)}"]`) : null;
+    (el ?? emptyRef.current ?? addRef.current)?.focus();
+  }, [project.clips, emptyRef, addRef]);
+
+  const removeClip = async (c: SwapClip) => {
+    const i = project.clips.findIndex((x) => x.id === c.id);
+    refocus.current = { gone: c.id, to: (project.clips[i + 1] ?? project.clips[i - 1])?.id ?? null };
+    if (!(await edit({ type: "remove-clip", clipId: c.id }))) refocus.current = null;
+  };
 
   return (
     <Panel
@@ -605,7 +623,7 @@ function ClipsPanel({
       {!project.clips.length ? (
         !upload.state && <p className="text-[12px] text-muted-foreground">No clips yet.</p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul ref={list} className="space-y-1.5">
           {project.clips.map((c) => {
             const norm = project.engine === "open" && !c.normalized?.url ? jobState(c.normalized?.genId, undefined, gens) : null;
             const copy = project.engine === "cloud" && clipNeedsPreview("cloud", c) && !c.preview?.url ? jobState(c.preview?.genId, undefined, gens) : null;
@@ -613,6 +631,7 @@ function ClipsPanel({
               <li key={c.id} className="flex min-w-0 items-center gap-1">
                 <button
                   type="button"
+                  data-clip={c.id}
                   onClick={() => onSelect(c.id)}
                   aria-current={selected === c.id ? "true" : undefined}
                   className={cn(
@@ -630,9 +649,10 @@ function ClipsPanel({
                 </button>
                 <button
                   type="button"
+                  data-touch
                   onClick={() => setRemove(c)}
                   aria-label={`Remove ${c.name}`}
-                  className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="grid size-7 shrink-0 place-items-center pointer-coarse:w-11 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -649,7 +669,7 @@ function ClipsPanel({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction onClick={() => remove && void edit({ type: "remove-clip", clipId: remove.id })}>Remove</AlertDialogAction>
+            <AlertDialogAction onClick={() => remove && void removeClip(remove)}>Remove</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -1,8 +1,9 @@
 "use client";
 
 import type { OriginalSound } from "@/lib/av/original-sound";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { studioHandOff, type HandOffInput, type QueueMode, type StudioEstimate, type SwapProject, type SwapProjectCard, type SwapProjectView } from "@/lib/catalog/swap-studio";
+import { keepPreviousData, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { applySwapEdit, studioHandOff, type HandOffInput, type QueueMode, type StudioEstimate, type SwapProject, type SwapProjectCard, type SwapProjectView } from "@/lib/catalog/swap-studio";
 import type { SwapEdit } from "@/lib/catalog/swap-studio-edit";
 import type { SharpenTier } from "@/lib/catalog/sharpen";
 import type { Engine, PixelPoint } from "@/lib/catalog/types";
@@ -86,9 +87,21 @@ export function useDeleteSwapProject() {
 /** Edits: the page sends anchor imports without an id (the server names them). */
 export type EditInput = SwapEdit extends infer E ? (E extends { type: "anchor-import" } ? Omit<E, "id" | "at"> : E) : never;
 
+const editKey = (id: string) => ["swap-studio", "edit", id];
+
 export function useSwapEdit(id: string) {
   const set = useSetProject(id);
-  return useMutation({ mutationFn: (e: EditInput) => send<SwapProject>(base(id), "PATCH", e), onSuccess: set });
+  return useMutation({ mutationKey: editKey(id), mutationFn: (e: EditInput) => send<SwapProject>(base(id), "PATCH", e), onSuccess: set });
+}
+
+/**
+ * The project with the edits still on their way shown in it: a quick review edit (a take's star, decision, notes or
+ * selection, the clip's review) moves at once (applySwapEdit), stays through polls and a run of fast taps, and goes
+ * back by itself if the server refuses it.
+ */
+export function useWithPendingEdits(id: string, project: SwapProject | undefined): SwapProject | undefined {
+  const pending = useMutationState({ filters: { mutationKey: editKey(id), status: "pending" }, select: (m) => m.state.variables as EditInput | undefined });
+  return useMemo(() => (project ? pending.reduce<SwapProject>((p, e) => (e ? applySwapEdit(p, e) : p), project) : project), [project, pending]);
 }
 
 export interface ClipInput {

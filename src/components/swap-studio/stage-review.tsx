@@ -295,6 +295,7 @@ export function ReviewStage(props: StageProps) {
                                 onClick={() => void edit({ type: "take", ...ref, favourite: !t.favourite })}
                                 aria-pressed={t.favourite}
                                 aria-label={t.favourite ? "Unfavourite" : "Favourite"}
+                                data-touch
                                 className="ml-auto grid size-7 place-items-center rounded-full hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                               >
                                 <Star className={cn("size-4", t.favourite ? "fill-warning text-warning" : "text-muted-foreground")} />

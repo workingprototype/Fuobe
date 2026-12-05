@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applySwapEdit,
   cutDraftFor,
   DEFAULT_SETTINGS,
   keptCutDrafts,
+  newSegment,
   newShot,
   nextStage,
   swapPlace,
@@ -11,9 +13,11 @@ import {
   type SwapClip,
   type SwapProject,
   type SwapShot,
+  type SwapTake,
 } from "@/lib/catalog/swap-studio";
+import { applyEdit, type SwapEdit } from "@/lib/catalog/swap-studio-edit";
 
-// Character Swap Studio's workbench: where the address says it was, and unsaved shot changes.
+// Character Swap Studio's workbench: where the address says it was, unsaved shot changes, and review edits shown at once.
 
 const rand = () => 0.5;
 const shot = (id: string, start: number, end: number): SwapShot => ({ ...newShot(start, end, DEFAULT_SETTINGS, true, rand), id, mode: "generate" });
@@ -101,3 +105,59 @@ describe("unsaved shot changes", () => {
   });
 });
 
+describe("applySwapEdit", () => {
+  const take = (id: string, over: Partial<SwapTake> = {}): SwapTake => ({ id, createdAt: 1, engine: "cloud", state: "launched", genId: `g-${id}`, signature: "", dependencies: [], prompt: "", seed: 1, favourite: false, decision: "pending", notes: "", ...over });
+  const base = (): SwapProject => {
+    const c = clipOf("a");
+    const s = c.shots[0];
+    const seg = { ...newSegment(s, 0, 120, 0, rand), id: "seg-1", takes: [take("t1"), take("t2", { finish: { id: "f1", createdAt: 1, engine: "cloud", asked: "2K", tier: "2K", use: false } }), take("t3", { state: "stopped" })], selectedTake: "t1" };
+    return projectOf([{ ...c, shots: [{ ...s, segments: [seg] }, c.shots[1]] }]);
+  };
+  const ref = { clipId: "a", shotId: "a-s1", segmentId: "seg-1" } as const;
+  const takeIn = (p: SwapProject, id: string) => p.clips[0].shots[0].segments![0].takes.find((t) => t.id === id)!;
+
+  it("toggles a favourite and sets a decision and notes", () => {
+    const p = base();
+    expect(takeIn(applySwapEdit(p, { type: "take", ...ref, takeId: "t2", favourite: true }), "t2").favourite).toBe(true);
+    expect(takeIn(applySwapEdit(p, { type: "take", ...ref, takeId: "t2", decision: "keep" }), "t2").decision).toBe("keep");
+    expect(takeIn(applySwapEdit(p, { type: "take", ...ref, takeId: "t1", notes: "lips drift" }), "t1").notes).toBe("lips drift");
+    // The project it came from is left as it was.
+    expect(takeIn(p, "t2").favourite).toBe(false);
+  });
+
+  it("selects a take and picks its sharper version", () => {
+    const p = base();
+    expect(applySwapEdit(p, { type: "take", ...ref, takeId: "t2", select: true }).clips[0].shots[0].segments![0].selectedTake).toBe("t2");
+    expect(takeIn(applySwapEdit(p, { type: "take", ...ref, takeId: "t2", finishUse: true }), "t2").finish?.use).toBe(true);
+  });
+
+  it("sets the clip's review and notes", () => {
+    const p = applySwapEdit(base(), { type: "clip", clipId: "a", review: "maybe", reviewNotes: "the second shot" });
+    expect([p.clips[0].review, p.clips[0].reviewNotes]).toEqual(["maybe", "the second shot"]);
+  });
+
+  it("leaves the project as it is for other edits and for edits the server would refuse", () => {
+    const p = base();
+    const edits: SwapEdit[] = [
+      { type: "rename", name: "New" },
+      { type: "take", ...ref, takeId: "t3", select: true },
+      { type: "take", ...ref, takeId: "gone", favourite: true },
+      { type: "take", ...ref, takeId: "t1", finishUse: true },
+      { type: "take", ...ref, takeId: "t1", remove: true },
+      { type: "take", ...ref, segmentId: "seg-x", takeId: "t1", favourite: true },
+      { type: "clip", clipId: "gone", review: "keep" },
+      { type: "clip", clipId: "a", reviewNotes: "x".repeat(2001) },
+    ];
+    for (const e of edits) expect(applySwapEdit(p, e)).toBe(p);
+  });
+
+  it("matches what the server saves", () => {
+    const p = base();
+    const edits: SwapEdit[] = [
+      { type: "take", ...ref, takeId: "t2", favourite: true, decision: "skip", notes: "too dark" },
+      { type: "take", ...ref, takeId: "t2", select: true, finishUse: true },
+      { type: "clip", clipId: "a", review: "keep", reviewNotes: "done" },
+    ];
+    for (const e of edits) expect(applySwapEdit(p, e)).toEqual(applyEdit(p, e, { active: () => false, rand }));
+  });
+});

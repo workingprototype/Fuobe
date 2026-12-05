@@ -19,6 +19,7 @@ import { filmSize, type SharpenTier } from "./sharpen";
 import { wholeClipBudget } from "@/lib/av/video-finish";
 import type { Engine, PixelPoint } from "./types";
 import type { OriginalSound } from "../av/original-sound";
+import type { SwapEdit } from "./swap-studio-edit";
 
 export const SWAP_STUDIO = {
   feature: "swap-studio",
@@ -1310,6 +1311,51 @@ export function updateTake(seg: SwapSegment, takeId: string, patch: Partial<Pick
   if (!takeOf(seg, takeId)) throw new Error("That take is gone");
   if (patch.notes !== undefined && patch.notes.length > SWAP_STUDIO.maxNotesChars) throw new Error("Keep notes under 2,000 characters");
   return { ...seg, takes: seg.takes.map((t) => (t.id === takeId ? { ...t, ...patch } : t)) };
+}
+
+/**
+ * The project as a quick review edit leaves it, shown before the server answers: a take's favourite, decision, notes,
+ * selection or sharper version, and the clip's review and notes. Any other edit, or one the server would refuse
+ * (a take that's gone or didn't run), leaves the project as it is.
+ */
+export function applySwapEdit(project: SwapProject, edit: Extract<SwapEdit, { type: "take" | "clip" }> | { type: Exclude<SwapEdit["type"], "take" | "clip"> }): SwapProject {
+  const onClip = (clipId: string, fn: (c: SwapClip) => SwapClip) => {
+    if (!project.clips.some((c) => c.id === clipId)) return project;
+    return { ...project, clips: project.clips.map((c) => (c.id === clipId ? fn(c) : c)) };
+  };
+  if (edit.type === "clip") {
+    const e = edit;
+    if (e.reviewNotes !== undefined && e.reviewNotes.length > SWAP_STUDIO.maxNotesChars) return project;
+    return onClip(e.clipId, (c) => ({ ...c, ...(e.review !== undefined && { review: e.review }), ...(e.reviewNotes !== undefined && { reviewNotes: e.reviewNotes }) }));
+  }
+  if (edit.type !== "take") return project;
+  const e = edit;
+  if (e.remove) return project;
+  try {
+    const change = (seg: SwapSegment): SwapSegment => {
+      let next = e.select ? selectTake(seg, e.takeId) : seg;
+      if (e.finishUse !== undefined) {
+        const t = takeOf(next, e.takeId);
+        if (!t?.finish) throw new Error("No sharper version");
+        next = { ...next, takes: next.takes.map((k) => (k.id === e.takeId ? { ...k, finish: { ...t.finish!, use: e.finishUse! } } : k)) };
+      }
+      const patch = { ...(e.favourite !== undefined && { favourite: e.favourite }), ...(e.decision && { decision: e.decision }), ...(e.notes !== undefined && { notes: e.notes }) };
+      return Object.keys(patch).length ? updateTake(next, e.takeId, patch) : next;
+    };
+    let found = false;
+    const out = onClip(e.clipId, (c) => ({
+      ...c,
+      shots: c.shots.map((s) => {
+        const items = s.id === e.shotId ? currentSegments(s) : [];
+        if (!items.some((g) => g.id === e.segmentId)) return s;
+        found = true;
+        return { ...s, segments: items.map((g) => (g.id === e.segmentId ? change(g) : g)) };
+      }),
+    }));
+    return found ? out : project;
+  } catch {
+    return project;
+  }
 }
 
 /** Taking a take away: a selected one leaves the segment without a selection. */
