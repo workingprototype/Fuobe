@@ -16,6 +16,7 @@ import { uploadFile, useAskBeforeUpload } from "@/lib/api";
 import { limitMb, useClipLimit } from "@/lib/clip-limit";
 import { readKept, saveKept } from "@/lib/kept-draft";
 import { postFileWithProgress } from "@/lib/upload";
+import { uploads } from "@/lib/upload-progress";
 import {
   clipExtension,
   clipNeedsPreview,
@@ -85,8 +86,102 @@ function browserFacts(file: File): Promise<{ duration?: number; width?: number; 
   });
 }
 
-/** Upload a clip with progress, as the file itself (the server reads its header when it's added). */
-const uploadClip = (file: File, onProgress: (p: number) => void) => postFileWithProgress(file, onProgress);
+const carriesFiles = (dt: DataTransfer | null) => !!dt && [...dt.types].includes("Files");
+
+/**
+ * Where adding a clip lives on the page: the file input, the Clips panel's Add clip, and the one in the middle while
+ * there are no clips (Cancel puts the focus back there).
+ */
+interface ClipUploadRefs {
+  input: React.RefObject<HTMLInputElement | null>;
+  addButton: React.RefObject<HTMLButtonElement | null>;
+  emptyButton: React.RefObject<HTMLButtonElement | null>;
+}
+
+/** Adding a clip: the file picker, a dropped file, the upload's progress and its Cancel. */
+interface ClipUpload {
+  /** The upload under way (`sending` until the server has the file, then it is added to the project). */
+  state: { name: string; progress: number; sending: boolean } | null;
+  /** Opens the file picker (or first asks whoever the upload would refuse). */
+  choose: () => void;
+  /** A dropped file (asking first, as choose does). */
+  take: (file: File) => void;
+  /** The file picker's file. */
+  picked: (file: File) => void;
+  cancel: () => void;
+}
+
+/**
+ * One clip upload at a time, as the file itself (the server reads its header when it's added). While it is sent the
+ * page asks before it closes (lib/upload-progress `uploads`), and Cancel stops it.
+ */
+function useClipUpload(id: string, maxBytes: number, { input, addButton, emptyButton }: ClipUploadRefs, onAdded: (clipId: string) => void): ClipUpload {
+  const add = useAddClip(id);
+  const [state, setState] = useState<ClipUpload["state"]>(null);
+  const running = useRef<{ ctl: AbortController; key: string } | null>(null);
+  // Whoever the upload would refuse is asked first (a guest signs up, an account without a GPU or key connects one).
+  const askFirst = useAskBeforeUpload();
+
+  const pick = async (file: File) => {
+    const tooBig = file.size > maxBytes ? `Keep clips under ${limitMb(maxBytes)} MB` : null;
+    const problem = !clipExtension(file.name) ? "Add an MP4, MOV, MKV, WebM or AVI clip" : (tooBig ?? clipProblem({ bytes: file.size }));
+    if (problem) return toast.error(problem);
+    const facts = await browserFacts(file);
+    const long = clipProblem({ duration: facts.duration });
+    if (long) return toast.error(long);
+    // A clip this browser can't play (AVI, or a codec it lacks): the cloud makes a copy the page can play.
+    const playable = facts.duration !== undefined && facts.width !== undefined;
+    const ctl = new AbortController();
+    const key = `swap-clip:${file.name}:${Date.now()}`;
+    running.current = { ctl, key };
+    const mine = () => running.current?.key === key;
+    uploads.set(key, { percent: 0, cancel: () => ctl.abort() });
+    setState({ name: file.name, progress: 0, sending: true });
+    try {
+      const up = await postFileWithProgress(
+        file,
+        (p) => {
+          uploads.progress(key, p);
+          if (mine()) setState({ name: file.name, progress: p, sending: true });
+        },
+        ctl.signal,
+      );
+      uploads.delete(key);
+      if (ctl.signal.aborted) return;
+      if (mine()) setState({ name: file.name, progress: 1, sending: false });
+      const p = await add.mutateAsync({ url: up.url, name: file.name, bytes: file.size, playable, ...facts });
+      onAdded(p.clips.at(-1)!.id);
+    } catch (e) {
+      if (!ctl.signal.aborted && (e as Error).name !== "AbortError") toastError(e);
+    } finally {
+      uploads.delete(key);
+      if (mine()) {
+        running.current = null;
+        setState(null);
+      }
+    }
+  };
+
+  return {
+    state,
+    choose: () => {
+      if (!askFirst()) input.current?.click();
+    },
+    take: (file) => {
+      if (!askFirst()) void pick(file);
+    },
+    picked: (file) => void pick(file),
+    cancel: () => {
+      const r = running.current;
+      if (!r) return;
+      r.ctl.abort();
+      uploads.delete(r.key);
+      running.current = null;
+      setState(null);
+      requestAnimationFrame(() => (emptyButton.current ?? addButton.current)?.focus());
+    },
+  };
+}
 
 /**
  * Shots' unsaved changes kept in this tab, per person (lib/kept-draft.ts), and read back once the page knows who is
@@ -133,6 +228,13 @@ export function SwapWorkbench({ id }: { id: string }) {
   const tabsId = useId();
   // The clip size this viewer may upload: an account's is smaller than the studio's own (src/lib/clip-limit.ts).
   const clipMax = useClipLimit(SWAP_STUDIO.maxBytes);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const emptyButton = useRef<HTMLButtonElement>(null);
+  const upload = useClipUpload(id, clipMax, { input: uploadInput, addButton, emptyButton }, (c) => {
+    setClipId(c);
+    setShotId(null);
+  });
 
   const clip = project?.clips.find((c) => c.id === clipId) ?? project?.clips[0] ?? null;
   const shot = clip?.shots.find((s) => s.id === shotId) ?? clip?.shots.find((s) => s.mode === "generate") ?? clip?.shots[0] ?? null;
@@ -231,7 +333,7 @@ export function SwapWorkbench({ id }: { id: string }) {
         <div className="min-w-0 space-y-4">
           <ProjectPanel project={project} estimate={estimate} edit={edit} />
           <CharacterPanel project={project} edit={edit} />
-          <ClipsPanel id={id} project={project} gens={v.gens} maxBytes={clipMax} selected={clip?.id ?? null} onSelect={(c) => {
+          <ClipsPanel project={project} gens={v.gens} upload={upload} inputRef={uploadInput} addRef={addButton} selected={clip?.id ?? null} onSelect={(c) => {
               setClipId(c);
               setShotId(null);
             }} edit={edit} />
@@ -239,13 +341,7 @@ export function SwapWorkbench({ id }: { id: string }) {
 
         <div className="min-w-0">
           {!clip || !props ? (
-            <Panel>
-              <div className="flex flex-col items-center gap-2 py-12 text-center">
-                <Film className="size-8 text-muted-foreground" aria-hidden />
-                <p className="text-[14px] font-medium">Add a clip to start</p>
-                <p className="max-w-sm text-[12px] text-muted-foreground">MP4, MOV, MKV, WebM or AVI, up to 149.66 s and {clipMb} MB. {project.engine === "open" ? "Your GPU works on a 24 fps copy, made as soon as it's added." : "The cloud reads it as filmed."}</p>
-              </div>
-            </Panel>
+            <EmptyClips upload={upload} addRef={emptyButton} note={`MP4, MOV, MKV, WebM or AVI, up to 149.66 s and ${clipMb} MB. ${project.engine === "open" ? "Your GPU works on a 24 fps copy, made as soon as it's added." : "The cloud reads it as filmed."}`} />
           ) : (
             <section aria-label={`Clip ${clip.name}`} className="min-w-0 space-y-3">
               <ClipHeader {...props} />
@@ -396,74 +492,118 @@ function CharacterPanel({ project, edit }: { project: SwapProject; edit: StagePr
   );
 }
 
+/** The clip on its way: its name, how far it has gone, and Cancel while it is sent. */
+function UploadRow({ upload, className }: { upload: ClipUpload; className?: string }) {
+  const s = upload.state;
+  if (!s) return null;
+  const percent = Math.round(s.progress * 100);
+  return (
+    <div className={cn("rounded-lg bg-muted px-2.5 py-2 text-left text-[12px]", className)}>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+        {s.sending ? (
+          <Button size="sm" variant="ghost" className="-my-1 h-7 shrink-0 rounded-full px-2.5 text-[12px]" onClick={upload.cancel} aria-label={`Cancel the upload of ${s.name}`}>
+            Cancel
+          </Button>
+        ) : (
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label="Adding the clip" />
+        )}
+      </div>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-background" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${s.name}`}>
+        <div className="h-full origin-left bg-primary transition-transform duration-(--motion-slow) ease-standard" style={{ transform: `scaleX(${percent / 100})` }} />
+      </div>
+    </div>
+  );
+}
+
+/** The middle of a project with no clips: Add clip, or drop one here. */
+function EmptyClips({ upload, addRef, note }: { upload: ClipUpload; addRef: React.RefObject<HTMLButtonElement | null>; note: string }) {
+  const [over, setOver] = useState(false);
+  const busy = !!upload.state;
+  return (
+    <Panel>
+      <div
+        onDragOver={(e) => {
+          if (!carriesFiles(e.dataTransfer)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = busy ? "none" : "copy";
+          if (!busy) setOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        }}
+        onDrop={(e) => {
+          if (!carriesFiles(e.dataTransfer)) return;
+          // Taken here: the page's own drop handling leaves it alone.
+          e.preventDefault();
+          setOver(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file && !busy) upload.take(file);
+        }}
+        className={cn("flex flex-col items-center gap-2 rounded-xl px-3 py-12 text-center transition-colors", over && "bg-brand-faint ring-2 ring-primary")}
+      >
+        <Film className="size-8 text-muted-foreground" aria-hidden />
+        <p className="text-[14px] font-medium">Add a clip to start</p>
+        <p className="max-w-sm text-[12px] text-muted-foreground">{note}</p>
+        {busy ? (
+          <UploadRow upload={upload} className="mt-2 w-full max-w-sm" />
+        ) : (
+          <>
+            <Button ref={addRef} size="sm" className="mt-2 rounded-full" onClick={upload.choose}>
+              <Plus className="size-3.5" /> Add clip
+            </Button>
+            <p className="hidden text-[12px] text-muted-foreground pointer-fine:block">or drop it here</p>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 function ClipsPanel({
-  id,
   project,
   gens,
-  maxBytes,
+  upload,
+  inputRef,
+  addRef,
   selected,
   onSelect,
   edit,
 }: {
-  id: string;
   project: SwapProject;
   gens: Record<string, GenSummary>;
-  /** The clip size this viewer may upload. */
-  maxBytes: number;
+  upload: ClipUpload;
+  inputRef: ClipUploadRefs["input"];
+  addRef: ClipUploadRefs["addButton"];
   selected: string | null;
   onSelect: (id: string) => void;
   edit: StageProps["edit"];
 }) {
-  const add = useAddClip(id);
-  const input = useRef<HTMLInputElement>(null);
-  const [upload, setUpload] = useState<{ name: string; progress: number } | null>(null);
   const [remove, setRemove] = useState<SwapClip | null>(null);
-  // Whoever the upload would refuse is asked first (a guest signs up, an account without a GPU or key connects one).
-  const askFirst = useAskBeforeUpload();
-
-  const pick = async (file: File) => {
-    const tooBig = file.size > maxBytes ? `Keep clips under ${limitMb(maxBytes)} MB` : null;
-    const problem = !clipExtension(file.name) ? "Add an MP4, MOV, MKV, WebM or AVI clip" : (tooBig ?? clipProblem({ bytes: file.size }));
-    if (problem) return toast.error(problem);
-    const facts = await browserFacts(file);
-    const long = clipProblem({ duration: facts.duration });
-    if (long) return toast.error(long);
-    // A clip this browser can't play (AVI, or a codec it lacks): the cloud makes a copy the page can play.
-    const playable = facts.duration !== undefined && facts.width !== undefined;
-    setUpload({ name: file.name, progress: 0 });
-    try {
-      const up = await uploadClip(file, (p) => setUpload({ name: file.name, progress: p }));
-      const p = await add.mutateAsync({ url: up.url, name: file.name, bytes: file.size, playable, ...facts });
-      onSelect(p.clips.at(-1)!.id);
-    } catch (e) {
-      toastError(e);
-    } finally {
-      setUpload(null);
-    }
-  };
 
   return (
     <Panel
       title={`Clips · ${project.clips.length}`}
       aside={
-        <Button size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-[12px]" onClick={() => {
-            if (!askFirst()) input.current?.click();
-          }} disabled={!!upload || project.clips.length >= SWAP_STUDIO.maxClips}>
+        <Button ref={addRef} size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-[12px]" onClick={upload.choose} disabled={!!upload.state || project.clips.length >= SWAP_STUDIO.maxClips}>
           <Plus className="size-3.5" /> Add clip
         </Button>
       }
     >
-      <input ref={input} type="file" accept={SWAP_STUDIO.accept} className="hidden" onChange={(e) => e.target.files?.[0] && void pick(e.target.files[0])} />
-      {upload && (
-        <div className="mb-2 rounded-lg bg-muted px-2.5 py-2 text-[12px]">
-          <span className="block truncate font-medium">{upload.name}</span>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-background" role="progressbar" aria-valuenow={Math.round(upload.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Uploading">
-            <div className="h-full bg-primary origin-left transition-transform duration-(--motion-slow) ease-standard" style={{ transform: `scaleX(${(Math.round(upload.progress * 100)) / 100})` }} />
-          </div>
-        </div>
-      )}
-      {!project.clips.length && !upload ? (
-        <p className="text-[12px] text-muted-foreground">No clips yet.</p>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={SWAP_STUDIO.accept}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) upload.picked(file);
+        }}
+      />
+      {project.clips.length > 0 && <UploadRow upload={upload} className="mb-2" />}
+      {!project.clips.length ? (
+        !upload.state && <p className="text-[12px] text-muted-foreground">No clips yet.</p>
       ) : (
         <ul className="space-y-1.5">
           {project.clips.map((c) => {

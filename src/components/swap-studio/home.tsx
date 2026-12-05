@@ -3,7 +3,7 @@
 import { ArrowRight, Drama, Film, Layers, Loader2, Scissors, Sparkles, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { ExampleRow } from "@/components/studio/example-row";
+import { reducedMotion } from "@/components/ui/tab-row";
 import { useEngine } from "@/lib/api";
 import { SWAP_STUDIO, type SwapProjectCard } from "@/lib/catalog/swap-studio";
 import { toastError } from "@/lib/refusals";
@@ -42,6 +43,7 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState<SwapProjectCard | null>(null);
   const nameId = useId();
+  const nameBox = useRef<HTMLInputElement>(null);
 
   const start = () =>
     create.mutate(
@@ -70,6 +72,7 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
           </label>
           <input
             id={nameId}
+            ref={nameBox}
             value={name}
             maxLength={SWAP_STUDIO.maxNameChars}
             onChange={(e) => setName(e.target.value)}
@@ -111,7 +114,22 @@ export function SwapStudioHome({ examples }: { examples?: ExampleRowData | null 
             ))}
           </div>
         ) : !projects.data?.length ? (
-          <p className="rounded-2xl border border-dashed px-4 py-8 text-center text-[13px] text-muted-foreground">No projects yet — name one above to start.</p>
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-4 py-8 text-center">
+            <p className="text-[13px] text-muted-foreground">No projects yet — name one above to start.</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={() => {
+                const box = nameBox.current;
+                if (!box) return;
+                box.focus({ preventScroll: true });
+                box.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+              }}
+            >
+              <Drama className="size-3.5" /> Name your first project
+            </Button>
+          </div>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {projects.data.map((p) => (
