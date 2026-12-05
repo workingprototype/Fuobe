@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useRememberInput } from "@/components/av/remember-input";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGenerationList } from "@/components/av/use-generation";
@@ -85,6 +86,8 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A reload opens on the same clip.
+  useRememberInput(clip && { ref: clip.url, kind: "video", uploading: clip.uploading }, { video: "video" });
 
   const open = engine === "open";
   const duration = clipDuration(clip);

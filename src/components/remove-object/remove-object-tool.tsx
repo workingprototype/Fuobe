@@ -11,6 +11,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useRememberInput } from "@/components/av/remember-input";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration, useGenerationList } from "@/components/av/use-generation";
@@ -141,6 +142,8 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A reload opens on the same clip.
+  useRememberInput(clip && { ref: clip.url, kind: "video", uploading: clip.uploading }, { video: "video" });
 
   const duration = clipDuration(clip);
   const size = clipSize(clip);

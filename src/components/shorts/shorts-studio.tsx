@@ -1,6 +1,7 @@
 "use client";
 
 import { OriginalSoundPicker } from "@/components/av/original-sound-picker";
+import { setAddressParams, useRememberInput } from "@/components/av/remember-input";
 import type { OriginalSound } from "@/lib/av/original-sound";
 import { ArrowDown, ArrowRight, Cloud, Cpu, Info, Loader2, Search, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -78,6 +79,12 @@ export function ShortsStudio({ models }: { models: Record<Engine, ModelChoice[]>
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A reload opens on the same clip and look.
+  useRememberInput(clip && { ref: clip.url, kind: "video", uploading: clip.uploading }, { video: "video" });
+  const pickPreset = (id: string) => {
+    setPresetId(id);
+    setAddressParams({ preset: id });
+  };
 
   const pickTab = (t: "presets" | "history") => {
     setTab(t);
@@ -131,7 +138,7 @@ export function ShortsStudio({ models }: { models: Record<Engine, ModelChoice[]>
               engine={engine}
               models={engineModels}
               presetId={presetId}
-              setPresetId={setPresetId}
+              setPresetId={pickPreset}
               source={source}
               range={range}
               setRange={setRange}

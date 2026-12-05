@@ -2,6 +2,7 @@
 
 import { useOpenFree } from "@/components/studio/run-place-chip";
 import { OriginalSoundPicker } from "@/components/av/original-sound-picker";
+import { setAddressParams, useRememberInput } from "@/components/av/remember-input";
 import type { OriginalSound } from "@/lib/av/original-sound";
 import { ArrowDown, Cloud, Cpu, Download, ImageIcon, Info, Loader2, Search, Sparkles, Wand2, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -223,6 +224,8 @@ function Workspace({ engine, models, frameModels }: { engine: Engine; models: Re
     if (!p) return;
     setPresetId(id);
     setValues(loadSaved(p) ?? defaultValues(p));
+    // A reload opens on the same look.
+    setAddressParams({ preset: id });
   };
   // Hand-off: /mixed-media?preset=mixed-sketch.
   useEffect(() => {
@@ -331,6 +334,8 @@ function Editor({
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A reload opens on the same clip.
+  useRememberInput(clip && { ref: clip.url, kind: "video", uploading: clip.uploading }, { video: "video" });
   const trimmer = useRef<VideoTrimmerHandle>(null);
   const [range, setRange] = useState<TrimRange | null>(null);
   const [fpsChoice, setFpsChoice] = useState<FpsChoice>(MIXED.defaultFps as number);

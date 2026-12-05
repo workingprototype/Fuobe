@@ -1,11 +1,12 @@
 "use client";
 
 import { Download, ImagePlus, Loader2, RotateCcw, Sparkles, Wand2, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useRememberInput } from "@/components/av/remember-input";
 import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGenerationList } from "@/components/av/use-generation";
@@ -70,6 +71,16 @@ export function EvolutionTool() {
   const actions = useEvolutionActions();
   const runGuard = useSubmitGuard();
   const history = useGenerations({ features: [EVOLUTION.feature], limit: 24 });
+
+  // Hand-off: /video-tools/evolution?video=/api/files/… (a result, a Library clip, or this page reloaded).
+  useEffect(() => {
+    const video = new URLSearchParams(window.location.search).get("video");
+    if (video?.startsWith("/api/files/")) source.adopt(video, video.split("/").pop());
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // A reload opens on the same clip.
+  useRememberInput(clip && { ref: clip.url, kind: "video", uploading: clip.uploading }, { video: "video" });
 
   const resolutions = EVOLUTION_RESOLUTIONS[engine];
   const resolution = picked[engine] && resolutions.includes(picked[engine]) ? picked[engine] : EVOLUTION_DEFAULT_RESOLUTION[engine];
