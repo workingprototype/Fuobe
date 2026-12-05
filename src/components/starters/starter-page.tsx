@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Clapperboard, Loader2, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clapperboard, Copy, Loader2, Plus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PageShell } from "@/components/page-shell";
 import { SelfHostNote } from "@/components/self-host-note";
 import { CoverArt, CoverImg, useCoverPlayback } from "@/components/template-cover";
 import { useIsOwner, useIsVisitor } from "@/lib/api";
+import { copyWithToast } from "@/lib/clipboard";
 import { STARTER_SURFACES, VISITOR_MAKES, lookLine, starterShown, type StarterCardData, type StarterInput, type StarterLookItem } from "@/lib/starters/types";
 import { StarterIcon } from "./starter-icon";
 import { shotKey, useStarterUse } from "./starter-section";
@@ -51,10 +52,16 @@ function Input({ input, onMake, busy }: { input: StarterInput; onMake?: () => vo
           // eslint-disable-next-line @next/next/no-img-element
           <img src={input.image.thumb} alt="" loading="lazy" decoding="async" className="size-14 shrink-0 rounded-lg border object-cover" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-[14px] font-medium">{input.label}</p>
           {input.image && <p className="text-[13px] text-muted-foreground">{input.image.name}</p>}
         </div>
+        {/* The words that go in, ready to paste into a studio. */}
+        {input.text && (
+          <Button variant="ghost" size="sm" className="-my-1 -mr-1.5 shrink-0 rounded-full" onClick={() => void copyWithToast(input.text!)} aria-label={`Copy ${input.label}`}>
+            <Copy /> Copy
+          </Button>
+        )}
       </div>
       {input.audio && (
         // A voice sample: its words are what it shows.
