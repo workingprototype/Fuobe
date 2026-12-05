@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Link2, Loader2, TriangleAlert } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, Loader2, Share2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
@@ -13,6 +13,7 @@ import { useShareActions, useShares } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import { copyWithToast } from "@/lib/clipboard";
 import { EXPIRY_CHOICES, expiryLabel, type ShareCreated, type ShareInfo } from "@/lib/share";
+import { shareLink, useCanShareSheet } from "@/lib/share-sheet";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { PublishWizard } from "./publish-wizard";
@@ -153,6 +154,8 @@ export function LinkResult({ created, onDone }: { created: ShareCreated; onDone:
   const s: ShareInfo = created.share;
   const local = typeof window !== "undefined" && LOCAL.test(window.location.hostname);
   const signIn = shares.data?.signIn;
+  // Where the browser has a share sheet (phones), Share hands the link straight to a message.
+  const sheet = useCanShareSheet();
   return (
     <div className="grid min-w-0 gap-4">
       <DialogHeader>
@@ -165,10 +168,11 @@ export function LinkResult({ created, onDone }: { created: ShareCreated; onDone:
           .
         </DialogDescription>
       </DialogHeader>
-      <div className="flex min-w-0 gap-1.5">
-        <Input readOnly value={url} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 font-mono text-[12px]" />
+      <div className="flex min-w-0 flex-wrap gap-1.5">
+        <Input readOnly value={url} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} className={cn("min-w-0 flex-1 font-mono text-[12px]", sheet && "max-sm:basis-full")} />
         <Button
           type="button"
+          className={cn(sheet && "max-sm:flex-1")}
           onClick={() =>
             void copyWithToast(url, "Link copied").then((ok) => {
               if (ok) setCopied(true);
@@ -180,6 +184,11 @@ export function LinkResult({ created, onDone }: { created: ShareCreated; onDone:
             {copied ? "Copied" : "Copy"}
           </span>
         </Button>
+        {sheet && (
+          <Button type="button" variant="outline" className="max-sm:flex-1" onClick={() => void shareLink({ title: s.title, url })}>
+            <Share2 /> Share
+          </Button>
+        )}
       </div>
       {(local || signIn === false) && (
         <div className="grid gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[12px] leading-relaxed">

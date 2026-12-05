@@ -2,7 +2,7 @@ import { Box, Download, EyeOff, FileText, Link2Off, Sparkles } from "lucide-reac
 import Link from "next/link";
 import { coverSlide, orderForLayout, pieces, type PublicItem, type PublicMedia, type PublicShare } from "@/lib/share";
 import { cn } from "@/lib/utils";
-import { Carousel, RecreateButton, ShareLightbox } from "@/components/share/share-client";
+import { Carousel, PassItOn, RecreateButton, ShareLightbox } from "@/components/share/share-client";
 
 /**
  * The public page of a share link (/s/<token>): what was shared, its title, model and — when the
@@ -47,6 +47,7 @@ export function SharePage({ share }: { share: PublicShare }) {
                 </span>
               )}
             </p>
+            <PassItOn title={share.title} className="mt-4" />
           </div>
           {keyArt && (
             <figure className="min-w-0 overflow-hidden rounded-2xl border bg-muted/40" data-cover>

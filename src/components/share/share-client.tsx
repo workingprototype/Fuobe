@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Copy, Sparkles, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Link2, Share2, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listPlace } from "@/components/studio/use-list-viewer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { copyWithToast } from "@/lib/clipboard";
+import { shareLink, useCanShareSheet } from "@/lib/share-sheet";
 import { swipeAxis, swipeFollow, swipeOutcome } from "@/lib/swipe";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +35,24 @@ export function RecreateButton({ prompt, model, title, href, className }: { prom
         <Copy /> Copy prompt
       </Button>
     </>
+  );
+}
+
+/** A visitor passes the page on: Copy link, and Share where the browser has a share sheet (phones). */
+export function PassItOn({ title, className }: { title: string; className?: string }) {
+  const sheet = useCanShareSheet();
+  const pill = "rounded-full pointer-coarse:h-11 pointer-coarse:px-3.5";
+  return (
+    <div className={cn("flex flex-wrap gap-1.5", className)}>
+      <Button variant="outline" size="sm" className={pill} onClick={() => void copyWithToast(window.location.href, "Link copied")}>
+        <Link2 /> Copy link
+      </Button>
+      {sheet && (
+        <Button variant="outline" size="sm" className={pill} onClick={() => void shareLink({ title, url: window.location.href })}>
+          <Share2 /> Share
+        </Button>
+      )}
+    </div>
   );
 }
 

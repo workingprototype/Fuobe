@@ -1,6 +1,7 @@
 "use client";
 
-import { Clock, Copy, ExternalLink, Eye, EyeOff, Globe, Link2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { Clock, Copy, ExternalLink, Eye, EyeOff, Globe, Library, Link2, MoreHorizontal, RefreshCw, Share2, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { MediaThumb } from "@/components/studio/result-media";
@@ -31,6 +32,7 @@ import { useShareActions, useShares } from "@/lib/api";
 import { copyWithToast } from "@/lib/clipboard";
 import { timeAgo } from "@/lib/format";
 import { EXPIRY_CHOICES, expiryLabel, isExpired, KIND_LABELS, pieces, PUBLISH_LAYOUTS, type ShareListItem, type SharePatch } from "@/lib/share";
+import { shareLink, useCanShareSheet } from "@/lib/share-sheet";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { forgetLink, rememberLink, shareUrl, useRememberedLinks, useShare } from "./share-provider";
@@ -66,6 +68,11 @@ export function SharedLinks() {
         <p className="mx-auto mt-1 max-w-md text-[14px] text-muted-foreground">
           Share a result from its ⋯ menu, a folder from its menu, a Cinema project from its header, or select results and choose Publish to make a page of them.
         </p>
+        <Button asChild size="sm" className="mt-5 rounded-full px-3.5 pointer-coarse:h-11">
+          <Link href="/library">
+            <Library /> See all results
+          </Link>
+        </Button>
       </div>
     );
   }
@@ -113,6 +120,7 @@ function Row({ s, token, now }: { s: ShareListItem; token?: string; now: number 
   const expired = isExpired(s, now);
   const dead = s.gone || expired;
   const fail = (e: Error) => toastError(e);
+  const sheet = useCanShareSheet();
   const kind = s.kind === "publish" ? `${PUBLISH_LAYOUTS.find((l) => l.id === s.layout)?.label ?? "Published"} page` : KIND_LABELS[s.kind];
   // A new token (and, for an expired link, a new expiry with it): the dialog shows the link to copy.
   const renew = (patch: SharePatch = {}) =>
@@ -173,6 +181,11 @@ function Row({ s, token, now }: { s: ShareListItem; token?: string; now: number 
             {token && !dead && (
               <DropdownMenuItem onSelect={() => void copyWithToast(shareUrl(token), "Link copied")}>
                 <Copy /> Copy link
+              </DropdownMenuItem>
+            )}
+            {token && !dead && sheet && (
+              <DropdownMenuItem onSelect={() => void shareLink({ title: s.title, url: shareUrl(token) })}>
+                <Share2 /> Share
               </DropdownMenuItem>
             )}
             {/* An expired link comes back through "Turn back on for" (with a new expiry), not a dead new link. */}
