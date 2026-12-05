@@ -1,10 +1,20 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Globe, Loader2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Globe, Loader2, Undo2, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MediaThumb } from "@/components/studio/result-media";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,6 +24,7 @@ import { useShareActions } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import { userTitle } from "@/lib/library";
 import { shownOutputs } from "@/lib/output-actions";
+import { focusAfterLeave, focusAfterMove, publishChanged, putBack } from "@/lib/publish-wizard";
 import { MAX_PUBLISH_ITEMS, MAX_TAGS, moveItem, parseTags, pieces, PUBLISH_LAYOUTS, type ShareCreated, type ShareLayout } from "@/lib/share";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
@@ -31,7 +42,8 @@ const firstShown = (g: Generation) => shownOutputs(g)[0] ?? 0;
 /**
  * Publish a selection as a portfolio page (the parity studio's Publish wizard, made a share link):
  * Details (title, description, tags) → Assets (Feature, Series or Carousel, in your order) →
- * Cover → Access (with prompts or prompts hidden, and when the link stops working).
+ * Cover → Access (with prompts or prompts hidden, and when the link stops working). Once something is typed, moved or
+ * picked, a tap outside keeps it open and Esc asks first; a piece left out waits under the order to be put back.
  */
 export function PublishWizard({ items, onClose, onPublished }: { items: Generation[]; onClose: () => void; onPublished: (c: ShareCreated) => void }) {
   const finished = useMemo(() => items.filter(publishable), [items]);
@@ -48,8 +60,46 @@ export function PublishWizard({ items, onClose, onPublished }: { items: Generati
   const [showPrompts, setShowPrompts] = useState(false);
   const [days, setDays] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  // Pieces left out, each with the place it had, to put back.
+  const [left, setLeft] = useState<{ g: Generation; index: number }[]>([]);
+  const [said, setSaid] = useState("");
+  const [asking, setAsking] = useState(false);
   const actions = useShareActions();
   const at = STEPS.indexOf(step);
+  const changed = publishChanged({ title, description, tags, order: order.map((g) => g.id), start: ready.map((g) => g.id), cover, layout, showPrompts, days });
+
+  // A move or a leave-out takes its button away from under the focus (an arrow at the end, a row gone): the focus
+  // goes on to the button named here once the list has changed.
+  const list = useRef<HTMLOListElement>(null);
+  const focusNext = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const sel = focusNext.current;
+    focusNext.current = null;
+    if (sel) list.current?.parentElement?.querySelector<HTMLElement>(sel)?.focus();
+  }, [order, left]);
+  const control = (id: string, which: "up" | "down" | "out") => `[data-piece="${CSS.escape(id)}"] [data-control="${which}"]`;
+  const move = (i: number, dir: "up" | "down") => {
+    const to = dir === "up" ? i - 1 : i + 1;
+    if (to < 0 || to >= order.length) return;
+    const which = focusAfterMove(to, order.length, dir);
+    if (which) focusNext.current = control(order[i].id, which);
+    setOrder((o) => moveItem(o, i, to));
+  };
+  const leaveOut = (g: Generation, i: number) => {
+    if (order.length < 2) return;
+    const rest = order.filter((x) => x.id !== g.id);
+    const n = focusAfterLeave(i, rest.length);
+    if (n !== null) focusNext.current = control(rest[n].id, "out");
+    setOrder(rest);
+    setLeft((l) => [...l.filter((x) => x.g.id !== g.id), { g, index: i }]);
+    setSaid(`${userTitle(g)} left out. Put it back from the list below.`);
+  };
+  const bringBack = (g: Generation, index: number) => {
+    focusNext.current = control(g.id, "out");
+    setOrder((o) => putBack(o, g, index));
+    setLeft((l) => l.filter((x) => x.g.id !== g.id));
+    setSaid(`${userTitle(g)} is back as ${Math.min(index, order.length) + 1}.`);
+  };
   const blocker = !title.trim() ? "Give the page a title" : !order.length ? "Keep at least one result" : null;
   // Without a pick, the first piece (as the Cover step shows it), whatever it is.
   const coverOf = cover && order.some((g) => g.id === cover.generationId) ? cover : order[0] ? { generationId: order[0].id, index: firstShown(order[0]) } : null;
@@ -74,7 +124,15 @@ export function PublishWizard({ items, onClose, onPublished }: { items: Generati
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-h-[92svh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[600px]">
+      <DialogContent
+        className="max-h-[92svh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[600px]"
+        onInteractOutside={(e) => changed && e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          if (!changed) return;
+          e.preventDefault();
+          setAsking(true);
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Publish {pieces(order.length)}</DialogTitle>
           <DialogDescription>
@@ -171,24 +229,43 @@ export function PublishWizard({ items, onClose, onPublished }: { items: Generati
               </div>
               <div>
                 <p className="mb-1.5 text-[12px] text-muted-foreground">{layout === "series" ? "Episodes, in this order." : layout === "feature" ? "The cover's piece goes on top; the rest follow in this order." : "Slides, in this order."}</p>
-                <ol className="grid gap-1" aria-label="Order">
+                <ol ref={list} className="grid gap-1" aria-label="Order">
                   {order.map((g, i) => (
-                    <li key={g.id} className="flex min-w-0 items-center gap-2 rounded-lg border p-1.5">
+                    <li key={g.id} data-piece={g.id} className="flex min-w-0 items-center gap-2 rounded-lg border p-1.5">
                       <span className="w-5 shrink-0 text-center font-mono text-[11px] text-muted-foreground">{i + 1}</span>
                       <MediaThumb output={g.outputs[firstShown(g)]} g={g} className="size-10 shrink-0 overflow-hidden rounded-md" />
                       <span className="min-w-0 flex-1 truncate text-[13px]">{userTitle(g)}</span>
-                      <Button type="button" variant="ghost" size="icon-sm" disabled={i === 0} onClick={() => setOrder((o) => moveItem(o, i, i - 1))} aria-label={`Move ${i + 1} up`}>
+                      <Button type="button" variant="ghost" size="icon-sm" data-control="up" disabled={i === 0} onClick={() => move(i, "up")} aria-label={`Move ${i + 1} up`}>
                         <ArrowUp />
                       </Button>
-                      <Button type="button" variant="ghost" size="icon-sm" disabled={i === order.length - 1} onClick={() => setOrder((o) => moveItem(o, i, i + 1))} aria-label={`Move ${i + 1} down`}>
+                      <Button type="button" variant="ghost" size="icon-sm" data-control="down" disabled={i === order.length - 1} onClick={() => move(i, "down")} aria-label={`Move ${i + 1} down`}>
                         <ArrowDown />
                       </Button>
-                      <Button type="button" variant="ghost" size="icon-sm" disabled={order.length === 1} onClick={() => setOrder((o) => o.filter((x) => x.id !== g.id))} aria-label={`Leave ${i + 1} out`}>
+                      <Button type="button" variant="ghost" size="icon-sm" data-control="out" disabled={order.length === 1} onClick={() => leaveOut(g, i)} aria-label={`Leave ${i + 1} out`}>
                         <X />
                       </Button>
                     </li>
                   ))}
                 </ol>
+                {left.length > 0 && (
+                  <section aria-label="Left out" className="mt-3">
+                    <p className="mb-1.5 text-[12px] text-muted-foreground">Left out of the page</p>
+                    <ul className="grid gap-1">
+                      {left.map(({ g, index }) => (
+                        <li key={g.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-dashed p-1.5">
+                          <MediaThumb output={g.outputs[firstShown(g)]} g={g} className="size-10 shrink-0 overflow-hidden rounded-md opacity-60" />
+                          <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{userTitle(g)}</span>
+                          <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-full" onClick={() => bringBack(g, index)} aria-label={`Put back ${userTitle(g)}`}>
+                            <Undo2 /> Put back
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                <p className="sr-only" aria-live="polite">
+                  {said}
+                </p>
               </div>
             </div>
           )}
@@ -276,6 +353,18 @@ export function PublishWizard({ items, onClose, onPublished }: { items: Generati
             )}
           </Button>
         </DialogFooter>
+        <AlertDialog open={asking} onOpenChange={setAsking}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Close without publishing?</AlertDialogTitle>
+              <AlertDialogDescription>The title, the order and the choices made here go with it.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction onClick={onClose}>Close</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );
