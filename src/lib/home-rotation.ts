@@ -32,6 +32,14 @@ export interface HomeCover {
   rest?: { src: string; at: number; from: number };
 }
 
+/** A cover's files, as paths under public/ without their versions: each still with its 320 px copy in thumbs/ next to it (thumbOf), and its clip. */
+export function coverFiles(c: HomeCover): string[] {
+  const bare = (url: string) => url.split("?")[0];
+  const stills = [c.poster, ...(c.rest ? [c.rest.src] : [])].map(bare);
+  const files = [...stills.flatMap((s) => [s, s.replace(/\/([^/]+)$/, "/thumbs/$1")]), ...(c.video ? [bare(c.video)] : [])];
+  return [...new Set(files)];
+}
+
 /** A second (or third) cover for a preset in a row, from the day it was added ("YYYY-MM-DD"). */
 export interface HomeCoverVariant {
   id: string;

@@ -9,6 +9,8 @@ import { previewFor, toPresetCard } from "@/lib/preset-card-data";
 import { isCover, onPeak, presetCard } from "@/lib/preset-cards";
 import { coverPreview, presetCover, thumbOf } from "@/lib/preset-covers";
 import { HOME_BENTO_MEDIA } from "@/lib/home-bento.generated";
+import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
+import { coverFiles } from "@/lib/home-rotation";
 import { hasMini, miniOf } from "@/lib/preset-cards";
 import { PRESET_MINIS } from "@/lib/preset-minis.generated";
 import { contentVersion } from "../scripts/eval/lib/covers.mjs";
@@ -113,6 +115,8 @@ describe("the preset covers manifest", () => {
     for (const id of Object.keys(PRESET_HD)) for (const f of presetHdFiles(id, !!PRESET_PEAKS[id])) named.add(f);
     // Home's first screen makes its own clips and stills (scripts/gen-home-bento.mjs, tests/home-bento.test.ts).
     for (const f of Object.keys(HOME_BENTO_MEDIA)) named.add(f);
+    // Covers added to Home's rows later (tests/home-cover-variants.test.ts).
+    for (const v of HOME_COVER_VARIANTS) for (const f of coverFiles(v.cover)) named.add(f);
     // Chat's built-in characters' portraits (src/lib/chat/catalog.ts).
     for (const c of BUILT_IN_CHARACTERS) if (c.portrait) named.add(c.portrait.split("?")[0]);
     // Chat's Workshop covers (the same catalog).

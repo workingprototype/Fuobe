@@ -2,9 +2,8 @@
  * Home's rows beyond their lead items: the presets each row picks from day by day (home-rotation.ts), with the short line
  * each card shows (HOME_CAPTION_MAX.card). Premium covers only: each has a finished cover and ranks in the upper bands of
  * the featured order (tests/home-rotation.test.ts). A row's own list in home-showcase.ts gives its lead items, and its
- * other items join this pool.
+ * other items join this pool. Covers added later have their own list (home-cover-variants.ts).
  */
-import type { HomeCoverVariant } from "@/lib/home-rotation";
 
 /** How many of each row's own items (home-showcase.ts) show first every day. */
 export const HOME_LEAD = { effects: 4, motions: 4, reveals: 3, beforeAfter: 1 } as const;
@@ -128,10 +127,3 @@ export const HOME_BEFORE_AFTER_MORE = [
   { id: "app-virtual-try-on", tags: ["T-shirt", "Gown"], zoom: 1.02 },
   { id: "app-packshot", tags: ["In the room", "Packshot"], zoom: 1.02 },
 ];
-
-/**
- * Covers added after a preset's own, each from its day: it shows first in its row for its first days (FRESH_DAYS),
- * then takes turns with the preset's own cover. Its files follow the covers' (a still with its 320 px copy in thumbs/
- * next to it, a clip, and the frame it rests on), each URL with its version.
- */
-export const HOME_COVER_VARIANTS: HomeCoverVariant[] = [];
