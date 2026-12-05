@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -44,6 +45,21 @@ describe("Kandinsky ImageSR 2.0's packs", () => {
     for (const f of ["__init__.py", "nodes.py", "README.md", "LICENSE"]) expect(fs.existsSync(path.join(root, "comfy-nodes", LOADER, f)), f).toBe(true);
     expect((CUSTOM_NODE_REPOS as Record<string, string>)[LOADER]).toBe(`https://github.com/workingprototype/Fuobe/tree/${p.commit}/comfy-nodes/${LOADER}`);
     expect((CUSTOM_NODE_REPOS as Record<string, string>)[PACK]).toBe(`https://github.com/kandinskylab/kandinsky-image-sr/tree/${packs[PACK].commit}`);
+  });
+
+  // Workers install the loader at its pin (comfy-nodes/ComfyUI-KandinskyImageSR-Loader at that commit): the pin must be a
+  // commit of this branch with the pack exactly as it is here, and the same everywhere it is written.
+  it("pins the loader at a commit of this branch that holds the loader as it is here", () => {
+    const pin = packs[LOADER].commit;
+    expect(NODE_PACKS.find((p) => p.name === LOADER)?.repo).toContain(`/tree/${pin}/`);
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    let full = false;
+    try {
+      full = git("rev-parse", "--is-inside-work-tree").trim() === "true" && git("rev-parse", "--is-shallow-repository").trim() === "false";
+    } catch {}
+    if (!full) return;
+    expect(() => git("merge-base", "--is-ancestor", pin, "HEAD")).not.toThrow();
+    expect(() => git("diff", "--quiet", pin, "HEAD", "--", `comfy-nodes/${LOADER}`)).not.toThrow();
   });
 
   it("names each pack's classes and licence, and neither streams from RAM", () => {
