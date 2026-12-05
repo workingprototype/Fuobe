@@ -15,6 +15,8 @@ import { useGenjutsuRun } from "@/components/genjutsu/hooks";
 import { OwnSetupChip, useOwnSetupPress } from "@/components/own-setup";
 import { Feed } from "@/components/studio/feed";
 import type { SlotValue } from "@/components/studio/media-slot";
+import { useStoredChoice } from "@/components/studio/stored-list";
+import { memoryKey } from "@/lib/studio-memory";
 import { Button } from "@/components/ui/button";
 import { askToSignUp, useAskBeforeUpload, useGenerations, useIsGuest } from "@/lib/api";
 import { FIX_FACES, FIX_FACES_DEMO, FIX_FACES_STYLES, type FixFacesStyle, fixFacesBody, fixFacesInput } from "@/lib/catalog/fix-faces";
@@ -25,6 +27,8 @@ import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 
 const SUBTITLE = "Soft or smeared faces in a video, redrawn sharp and true to the person, frame by frame. Add a photo of them, or let Fix Faces find the clearest face in your clip.";
 const EXAMPLE_NAME = "fix-faces-example.mp4";
+const STYLE_KEY = memoryKey("fixFaces.style");
+const STYLE_IDS = FIX_FACES_STYLES.map((s) => s.value);
 
 /** The clip: upload, drop, paste, from the Library, a result dragged in, or the example. */
 function AddClip({ onPick }: { onPick: (v: SlotValue | null) => void }) {
@@ -68,7 +72,8 @@ export function FixFacesTool({ app }: { app: { name: string; description: string
   // The clip's clearest face, and how far the search is: each kept with the clip it belongs to.
   const [found, setFound] = useState<{ for: string; face: Auto } | null>(null);
   const [progress, setProgress] = useState<{ for: string; done: number; total: number } | null>(null);
-  const [style, setStyle] = useState<FixFacesStyle>("mouth");
+  // The last style picked comes back on the next visit.
+  const [style, setStyle] = useStoredChoice<FixFacesStyle>(STYLE_KEY, STYLE_IDS, "mouth");
   const [sending, setSending] = useState(false);
   const run = useGenjutsuRun();
   const press = useOwnSetupPress();

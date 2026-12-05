@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { storageClaimed, subscribeClaim } from "@/lib/viewer-storage";
 
 /** A small id list kept in localStorage and shared live across components and tabs (recent and starred models). */
 const listeners = new Map<string, Set<() => void>>();
@@ -50,6 +51,58 @@ export function useStoredList(key: string): [string[], (update: (prev: string[])
     () => EMPTY,
   );
   const update = useCallback((fn: (prev: string[]) => string[]) => writeStoredList(key, fn(readStoredList(key))), [key]);
+  return [value, update];
+}
+
+/** A stored choice read back: the stored value when it is one of `allowed`, else the fallback (nothing, junk, an old value). */
+export function readStoredChoice<T extends string>(raw: string | null | undefined, allowed: readonly T[], fallback: T): T {
+  return typeof raw === "string" && (allowed as readonly string[]).includes(raw) ? (raw as T) : fallback;
+}
+
+function readRaw(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A choice kept in this browser (a key under PERSON_LOCAL_PREFIXES, so it is the person's own and goes when they sign
+ * out), shared live across components and tabs. Read once the page knows who is here; the server render and the first
+ * render in the browser use the fallback, so they match.
+ */
+export function useStoredChoice<T extends string>(key: string, allowed: readonly T[], fallback: T): [T, (v: T) => void] {
+  const subscribe = useCallback(
+    (cb: () => void) => {
+      let set = listeners.get(key);
+      if (!set) listeners.set(key, (set = new Set()));
+      set.add(cb);
+      const onStorage = (e: StorageEvent) => e.key === key && cb();
+      window.addEventListener("storage", onStorage);
+      const offClaim = subscribeClaim(cb);
+      return () => {
+        set.delete(cb);
+        window.removeEventListener("storage", onStorage);
+        offClaim();
+      };
+    },
+    [key],
+  );
+  const value = useSyncExternalStore(
+    subscribe,
+    () => (storageClaimed() ? readStoredChoice(readRaw(key), allowed, fallback) : fallback),
+    () => fallback,
+  );
+  const update = useCallback(
+    (v: T) => {
+      try {
+        localStorage.setItem(key, v);
+      } catch {}
+      listeners.get(key)?.forEach((l) => l());
+    },
+    [key],
+  );
   return [value, update];
 }
 

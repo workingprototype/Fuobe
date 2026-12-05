@@ -26,12 +26,15 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { isUndoKey, wordsBefore, type Written } from "@/lib/written-undo";
 import { clearedBack } from "@/lib/cleared-list";
-import { moveItem } from "@/lib/studio-memory";
+import { memoryKey, moveItem } from "@/lib/studio-memory";
+import { useStoredChoice } from "@/components/studio/stored-list";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 import { useEvolutionActions, useEvolutionEstimate, type EvolutionBody } from "./hooks";
 
 const LIMITS = `MP4, MOV or WebM · ${EVOLUTION.minSeconds}–${EVOLUTION.maxSeconds} s · ${EVOLUTION.maxBytes / 1024 / 1024} MB`;
+const INTENSITY_KEY = memoryKey("evolution.intensity");
+const INTENSITY_IDS = INTENSITIES.map((i) => i.id);
 const BY: Record<string, string> = { claude: "Written by Claude", ollama: "Written by Ollama on your computer", offline: "Written by Fuobe's offline writer", you: "Your direction" };
 
 interface Run {
@@ -67,11 +70,13 @@ export function EvolutionTool() {
   const trimmer = useRef<VideoTrimmerHandle>(null);
   const many = useRef<HTMLInputElement>(null);
   const [range, setRange] = useState<TrimRange | null>(null);
-  const [intensity, setIntensity] = useState<Intensity>("medium");
+  // The last intensity and resolution (per engine) picked come back on the next visit.
+  const [intensity, setIntensity] = useStoredChoice<Intensity>(INTENSITY_KEY, INTENSITY_IDS, "medium");
   const [direction, setDirection] = useState("");
   const [by, setBy] = useState<string | null>(null);
   const [refs, setRefs] = useState<SlotValue[]>([]);
-  const [picked, setPicked] = useState<Record<string, string>>({});
+  const resolutions = EVOLUTION_RESOLUTIONS[engine];
+  const [resolution, setResolution] = useStoredChoice(memoryKey(`evolution.resolution.${engine}`), resolutions, EVOLUTION_DEFAULT_RESOLUTION[engine]);
   const [run, setRun] = useState<Run | null>(null);
   const actions = useEvolutionActions();
   const runGuard = useSubmitGuard();
@@ -87,8 +92,6 @@ export function EvolutionTool() {
   // A reload opens on the same clip.
   useRememberInput(clip && { ref: clip.url, kind: "video", uploading: clip.uploading }, { video: "video" });
 
-  const resolutions = EVOLUTION_RESOLUTIONS[engine];
-  const resolution = picked[engine] && resolutions.includes(picked[engine]) ? picked[engine] : EVOLUTION_DEFAULT_RESOLUTION[engine];
   const duration = clipDuration(clip);
   const size = clipSize(clip);
   const uploaded = refs.filter((r) => r.ref && !r.uploading).map((r) => r.ref!);
@@ -363,7 +366,7 @@ export function EvolutionTool() {
               </Field>
 
               <Field label="Resolution">
-                <Segmented label="Resolution" value={resolution} onChange={(v) => setPicked((p) => ({ ...p, [engine]: v }))} options={resolutions.map((r) => ({ value: r, label: r }))} />
+                <Segmented label="Resolution" value={resolution} onChange={setResolution} options={resolutions.map((r) => ({ value: r, label: r }))} />
               </Field>
 
               <div className="space-y-3 border-t pt-3">
