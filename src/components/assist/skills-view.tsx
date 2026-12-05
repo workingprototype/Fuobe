@@ -34,6 +34,9 @@ import { TEST_RUN_DONE } from "@/lib/recipe";
 import { cn } from "@/lib/utils";
 import { refusalShown, toastError } from "@/lib/refusals";
 import { radioKeys } from "@/components/studio/radio-keys";
+import { LeavePrompt, useDirtyMark, useLeaveGuard } from "@/components/leave-guard";
+import { enterSends } from "@/lib/enter-key";
+import { fieldsChanged } from "@/lib/leave-guard";
 import { useRecipe, useRecipeActions, useSkill, useSkillActions, useSkills, type RecipeFailure, type SkillForm } from "./hooks";
 import { RunSkillDialog } from "./run-skill-dialog";
 import { FailingLine, FixPanel, SkillHistorySection, useSkillFixes } from "./skill-insights";
@@ -503,27 +506,33 @@ function SkillDetail({ name, owner, onClose, onEdit, onRun }: { name: string | n
 
 const ICON_CHOICES = Object.keys(SKILL_ICONS);
 
+/** A tap outside never throws away what was typed; Esc, X or Cancel ask first once something changed. */
 function SkillEditor({ skill, onClose, onSaved }: { skill: Skill | "new" | null; onClose: () => void; onSaved: (s: Skill) => void }) {
+  const guard = useLeaveGuard(onClose);
   return (
-    <Dialog open={!!skill} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[min(94svh,900px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
-        {skill && <EditorForm key={skill === "new" ? "new" : skill.name} skill={skill === "new" ? null : skill} onClose={onClose} onSaved={onSaved} />}
+    <Dialog open={!!skill} onOpenChange={(o) => !o && guard.request()}>
+      <DialogContent className="flex max-h-[min(94svh,900px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]" onInteractOutside={guard.outside}>
+        {skill && <EditorForm key={skill === "new" ? "new" : skill.name} skill={skill === "new" ? null : skill} onClose={onClose} onCancel={guard.request} dirty={guard.dirty} onSaved={onSaved} />}
+        <LeavePrompt {...guard.prompt} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function EditorForm({ skill, onClose, onSaved }: { skill: Skill | null; onClose: () => void; onSaved: (s: Skill) => void }) {
+const formOf = (skill: Skill | null): SkillForm => ({
+  name: skill?.name ?? "",
+  title: skill?.title ?? "",
+  description: skill?.description ?? "",
+  whenToUse: skill?.whenToUse ?? "",
+  body: skill?.body ?? "",
+  icon: skill?.icon ?? "wand",
+});
+
+function EditorForm({ skill, onClose, onCancel, dirty, onSaved }: { skill: Skill | null; onClose: () => void; onCancel: () => void; dirty: React.RefObject<boolean>; onSaved: (s: Skill) => void }) {
   const actions = useSkillActions();
   const ids = { title: useId(), name: useId(), description: useId(), when: useId(), body: useId() };
-  const [form, setForm] = useState<SkillForm>({
-    name: skill?.name ?? "",
-    title: skill?.title ?? "",
-    description: skill?.description ?? "",
-    whenToUse: skill?.whenToUse ?? "",
-    body: skill?.body ?? "",
-    icon: skill?.icon ?? "wand",
-  });
+  const [form, setForm] = useState<SkillForm>(() => formOf(skill));
+  useDirtyMark(dirty, fieldsChanged(form, formOf(skill)));
   const [nameTouched, setNameTouched] = useState(!!skill);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -549,7 +558,16 @@ function EditorForm({ skill, onClose, onSaved }: { skill: Skill | null; onClose:
   };
 
   return (
-    <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+    <form
+      onSubmit={save}
+      // Ctrl or ⌘+Enter saves from any box, the instructions included.
+      onKeyDown={(e) => {
+        if (!enterSends(e, true)) return;
+        e.preventDefault();
+        e.currentTarget.requestSubmit();
+      }}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <DialogHeader className="border-b px-5 pt-5 pb-4">
         <DialogTitle className="font-heading text-[24px] font-normal">{skill ? `Edit ${skill.title}` : "Create a skill"}</DialogTitle>
         <DialogDescription>Save a reusable prompt or workflow. Assist reads the instructions whenever the skill is used.</DialogDescription>
@@ -630,7 +648,7 @@ function EditorForm({ skill, onClose, onSaved }: { skill: Skill | null; onClose:
         )}
       </div>
       <DialogFooter className="mx-0 mb-0 border-t px-5 py-3">
-        <Button type="button" variant="ghost" onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" disabled={busy}>

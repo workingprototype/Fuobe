@@ -4,7 +4,7 @@ import { ArrowLeft, Check, ImagePlus, Link2, Loader2, MoreHorizontal, Pencil, Pl
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -23,6 +23,9 @@ import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotFoundState } from "@/components/empty-state";
 import { FACELESS_STYLE_IDS, genreInfo, getStyle, type ChannelSettings, type FacelessChannel, type PickerData } from "@/lib/catalog/faceless";
+import { LeavePrompt, useDirtyMark, useLeaveGuard } from "@/components/leave-guard";
+import { fieldsChanged } from "@/lib/leave-guard";
+import { renameTo } from "@/lib/faceless-view";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { ChannelAvatar, EpisodeTile } from "./cards";
@@ -31,20 +34,25 @@ import { makeAvatar, useChannel, useDeleteChannel, useLikeEpisode, useUpdateChan
 import { NarratorList, voiceLabel } from "./narrator";
 import { StyleArt, StyleGrid } from "./style-art";
 
-/** The look and sound saved on a channel (every new episode starts from it). */
+/**
+ * The look and sound saved on a channel (every new episode starts from it). Each opening starts from the saved one; a
+ * tap outside never throws away a change, and Esc, X or Cancel ask first.
+ */
 function ChannelSettingsSheet({ channel, picker, open, onOpenChange }: { channel: FacelessChannel; picker: PickerData; open: boolean; onOpenChange: (v: boolean) => void }) {
   const update = useUpdateChannel(channel.id);
   const [s, setS] = useState<ChannelSettings>(channel.settings);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setS(channel.settings);
+  }
   const set = (p: Partial<ChannelSettings>) => setS((x) => ({ ...x, ...p }));
+  const guard = useLeaveGuard(() => onOpenChange(false));
+  useDirtyMark(guard.dirty, open && fieldsChanged(s, channel.settings));
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(v) => {
-        if (v) setS(channel.settings);
-        onOpenChange(v);
-      }}
-    >
-      <SheetContent className="w-full overflow-y-auto sm:max-w-[560px]">
+    <Sheet open={open} onOpenChange={(v) => (v ? onOpenChange(true) : guard.request())}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-[560px]" onInteractOutside={guard.outside}>
+        <LeavePrompt {...guard.prompt} />
         <SheetHeader>
           <SheetTitle>Channel look and sound</SheetTitle>
           <SheetDescription>Saved on the channel so every episode looks and sounds the same.</SheetDescription>
@@ -75,7 +83,7 @@ function ChannelSettingsSheet({ channel, picker, open, onOpenChange }: { channel
           </Section>
         </div>
         <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background p-3">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={guard.request}>
             Cancel
           </Button>
           <Button
@@ -117,6 +125,36 @@ export function ChannelView({ id, picker }: { id: string; picker: PickerData }) 
   const [confirm, setConfirm] = useState(false);
   const [asking, setAsking] = useState(false);
   const qc = useQueryClient();
+  // A rename ends once (Enter, a tap elsewhere or Esc); after Enter or Esc the focus goes back to Rename.
+  const renaming = useRef(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (editing || !refocus.current) return;
+    refocus.current = false;
+    renameButton.current?.focus();
+  }, [editing]);
+  const endRename = (save: boolean, how: "key" | "blur") => {
+    if (!renaming.current) return;
+    renaming.current = false;
+    refocus.current = how === "key";
+    setEditing(false);
+    const old = data?.channel.name ?? "";
+    const next = save ? renameTo(name, old) : null;
+    if (!next) return;
+    // Shown at once; the old name comes back if the server says no.
+    const key = ["faceless", "channel", id];
+    qc.setQueryData<typeof data>(key, (d) => (d ? { ...d, channel: { ...d.channel, name: next } } : d));
+    update.mutate(
+      { name: next },
+      {
+        onError: () => {
+          qc.setQueryData<typeof data>(key, (d) => (d && d.channel.name === next ? { ...d, channel: { ...d.channel, name: old } } : d));
+          toast.error("It couldn't be renamed. Try again.");
+        },
+      },
+    );
+  };
 
   if (error && /not found/i.test((error as Error).message)) return <NotFoundState title="This channel doesn't exist">It may have been deleted. Your episodes&apos; videos are still in your library.</NotFoundState>;
   const channel = data?.channel;
@@ -177,16 +215,21 @@ export function ChannelView({ id, picker }: { id: string; picker: PickerData }) 
                     className="flex items-center gap-2"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      update.mutate({ name }, { onError: (err) => toastError(err) });
-                      setEditing(false);
+                      endRename(true, "key");
                     }}
+                    // A tap elsewhere saves too; the Save button is part of the rename.
+                    onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && endRename(true, "blur")}
                   >
                     <input
                       autoFocus
                       value={name}
                       maxLength={60}
                       onChange={(e) => setName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Escape") return;
+                        e.preventDefault();
+                        endRename(false, "key");
+                      }}
                       aria-label="Channel name"
                       className="h-10 min-w-0 flex-1 rounded-lg border bg-background px-3 font-heading text-[26px] outline-none focus:border-primary"
                     />
@@ -198,9 +241,11 @@ export function ChannelView({ id, picker }: { id: string; picker: PickerData }) 
                   <div className="flex min-w-0 items-center gap-1.5">
                     <h1 className="truncate font-heading text-[32px] leading-tight">{channel.name}</h1>
                     <button
+                      ref={renameButton}
                       type="button"
                       onClick={() => {
                         setName(channel.name);
+                        renaming.current = true;
                         setEditing(true);
                       }}
                       className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"

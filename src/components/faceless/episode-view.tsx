@@ -27,7 +27,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -65,7 +66,9 @@ import { downloadHref, downloadName } from "@/lib/library";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { Segmented, usd } from "./controls";
-import { useApplyChange, useChangePreview, useDeleteEpisode, useEpisode, useEpisodeAction, useUpdateEpisode, type ChangeDraft } from "./hooks";
+import { browseAt, browsePosition } from "@/lib/browse-list";
+import { renameTo } from "@/lib/faceless-view";
+import { useApplyChange, useChangePreview, useDeleteEpisode, useEpisode, useEpisodeAction, useLikeEpisode, useUpdateEpisode, type ChangeDraft } from "./hooks";
 import { ScriptReview } from "./script-review";
 
 const done = (g: Generation | null | undefined) => g?.status === "succeeded";
@@ -473,11 +476,55 @@ export function EpisodeView({ id, backHref, backLabel }: { id: string; backHref:
   const action = useEpisodeAction(id);
   const engineMode = useEngineMode();
   const update = useUpdateEpisode(id);
+  const like = useLikeEpisode();
   const del = useDeleteEpisode();
+  const qc = useQueryClient();
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState("");
   const [open, setOpen] = useState<Generation | null>(null);
   const [confirm, setConfirm] = useState(false);
+  // A rename ends once (Enter, a tap elsewhere or Esc); after Enter or Esc the focus goes back to the actions button.
+  const editing = useRef(false);
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (renaming || !refocus.current) return;
+    refocus.current = false;
+    actionsButton.current?.focus();
+  }, [renaming]);
+  const endRename = (save: boolean, how: "key" | "blur") => {
+    if (!editing.current) return;
+    editing.current = false;
+    refocus.current = how === "key";
+    setRenaming(false);
+    const old = view?.episode.title ?? "";
+    const next = save ? renameTo(title, old) : null;
+    if (!next) return;
+    // Shown at once; the old title comes back if the server says no.
+    const key = ["faceless", "episode", id];
+    qc.setQueryData<View>(key, (d) => (d ? { ...d, episode: { ...d.episode, title: next } } : d));
+    update.mutate(
+      { title: next },
+      {
+        onError: () => {
+          qc.setQueryData<View>(key, (d) => (d && d.episode.title === next ? { ...d, episode: { ...d.episode, title: old } } : d));
+          toast.error("It couldn't be renamed. Try again.");
+        },
+      },
+    );
+  };
+  // The timeline's pictures and clips browse in the viewer, scene by scene (a narration or the music opens alone).
+  const sceneLists = useMemo(() => {
+    const blocks = view?.episode.script.blocks ?? [];
+    const steps = view?.steps ?? [];
+    const doneId = (s: StepView | undefined) => (s?.generation && done(s.generation) ? [s.generation.id] : []);
+    return [blocks.flatMap((b) => doneId(steps.find((s) => s.key === `still-${b.id}`))), blocks.flatMap((b) => doneId(steps.find((s) => s.part === "clip" && s.key.startsWith(`clip-${b.id}-`))))];
+  }, [view?.episode.script.blocks, view?.steps]);
+  const byId = (gid: string | null) => (gid ? (view?.steps.find((s) => s.generation?.id === gid)?.generation ?? null) : null);
+  const browse = open ? browseAt(sceneLists, open.id) : null;
+  const prevScene = byId(browse?.prev ?? null);
+  const nextScene = byId(browse?.next ?? null);
   // Regenerate to 1080p needs a 48 GB card (own-setup.ts): a visitor runs it on its own GPU, else gets the step that sets it up.
   const press = useOwnSetupPress();
 
@@ -521,19 +568,29 @@ export function EpisodeView({ id, backHref, backLabel }: { id: string; backHref:
                 </a>
               </Button>
             )}
-            <Button variant="ghost" size="icon" aria-pressed={ep.favorite} aria-label={ep.favorite ? "Unlike" : "Like"} onClick={() => update.mutate({ favorite: !ep.favorite })}>
+            <Button variant="ghost" size="icon" aria-pressed={ep.favorite} aria-label={ep.favorite ? "Unlike" : "Like"} onClick={() => like.mutate({ id, favorite: !ep.favorite })}>
               <Heart className={cn(ep.favorite && "fill-highlight text-highlight")} />
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Episode actions">
+                <Button ref={actionsButton} variant="ghost" size="icon" aria-label="Episode actions">
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuContent
+                align="end"
+                className="w-64"
+                // Rename: the focus stays in the title box instead of going back to this menu's button.
+                onCloseAutoFocus={(e) => {
+                  if (!editing.current) return;
+                  e.preventDefault();
+                  titleInput.current?.focus();
+                }}
+              >
                 <DropdownMenuItem
                   onClick={() => {
                     setTitle(ep.title);
+                    editing.current = true;
                     setRenaming(true);
                   }}
                 >
@@ -592,16 +649,21 @@ export function EpisodeView({ id, backHref, backLabel }: { id: string; backHref:
                   className="flex items-center gap-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    update.mutate({ title });
-                    setRenaming(false);
+                    endRename(true, "key");
                   }}
+                  // A tap elsewhere saves too; the Save button is part of the rename.
+                  onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && endRename(true, "blur")}
                 >
                   <input
-                    autoFocus
+                    ref={titleInput}
                     value={title}
                     maxLength={120}
                     onChange={(e) => setTitle(e.target.value)}
-                    onKeyDown={(e) => e.key === "Escape" && setRenaming(false)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Escape") return;
+                      e.preventDefault();
+                      endRename(false, "key");
+                    }}
                     aria-label="Episode title"
                     className="h-11 min-w-0 flex-1 rounded-lg border bg-background px-3 font-heading text-[26px] outline-none focus:border-primary"
                   />
@@ -659,7 +721,16 @@ export function EpisodeView({ id, backHref, backLabel }: { id: string; backHref:
           </>
         )}
       </div>
-      {open && <Viewer generation={open} index={0} onClose={() => setOpen(null)} />}
+      {open && (
+        <Viewer
+          generation={open}
+          index={0}
+          onClose={() => setOpen(null)}
+          onPrev={prevScene ? () => setOpen(prevScene) : undefined}
+          onNext={nextScene ? () => setOpen(nextScene) : undefined}
+          position={browsePosition(browse)}
+        />
+      )}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

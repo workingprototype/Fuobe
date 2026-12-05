@@ -20,7 +20,8 @@ import type {
   TopicIdea,
 } from "@/lib/catalog/faceless";
 import type { Engine, Generation } from "@/lib/catalog/types";
-import { responseError } from "@/lib/refusals";
+import { likeIn } from "@/lib/faceless-view";
+import { responseError, toastError } from "@/lib/refusals";
 
 /** React Query hooks for /api/faceless/** and /api/explainer/** (kept next to the views that use them). */
 
@@ -274,10 +275,29 @@ export async function readDocument(file: File, engine: Engine) {
   return json<{ source: Extract<ExplainerSource, { kind: "text" }>; pages?: number; readPages?: number; summarized: boolean }>(await fetch("/api/explainer/document", { method: "POST", body: form }));
 }
 
+const LIKE_KEY = ["faceless", "like"];
+/** The answers that show an episode's Like: a channel's episodes, Explainer's history and the episode itself. */
+const LIKED_IN = [["faceless", "channel"], ["faceless", "explainers"], ["faceless", "episode"]];
+
+/** A Like shows at once (every list and page that shows the episode), and goes back if the server says no. */
 export function useLikeEpisode() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: LIKE_KEY,
     mutationFn: (b: { id: string; favorite: boolean }) => send<EpisodeView>(`/api/faceless/episodes/${b.id}`, "PATCH", { favorite: b.favorite }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["faceless"] }),
+    onMutate: async (b) => {
+      await Promise.all(LIKED_IN.map((queryKey) => qc.cancelQueries({ queryKey })));
+      const before = LIKED_IN.flatMap((queryKey) => qc.getQueriesData({ queryKey }));
+      for (const queryKey of LIKED_IN) qc.setQueriesData({ queryKey }, (d: unknown) => likeIn(d, b.id, b.favorite));
+      return { before };
+    },
+    onError: (e, _b, ctx) => {
+      for (const [key, data] of ctx?.before ?? []) qc.setQueryData(key, data);
+      toastError(e);
+    },
+    // Refetched once the last of several quick taps has landed, so an earlier answer doesn't flip the heart back.
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: LIKE_KEY }) <= 1) void qc.invalidateQueries({ queryKey: ["faceless"] });
+    },
   });
 }

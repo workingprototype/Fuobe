@@ -18,6 +18,8 @@ import { formatCost } from "@/lib/format";
 import { isMediaType, recipeProblems, RECIPE_LIMITS, TEST_RUN_NOTE, type ParamType } from "@/lib/recipe";
 import { buildRecipe, paramIdFrom, skillBody, slugify, type DraftCandidate, type DraftRefusal, type DraftStep, type Naming, type SkillDraft, type Slot } from "@/lib/recipe-builder";
 import { refusalShown } from "@/lib/refusals";
+import { fieldsChanged } from "@/lib/leave-guard";
+import { LeavePrompt, useDirtyMark, useLeaveGuard } from "@/components/leave-guard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,11 +33,17 @@ export function SkillBuilder({ source, onClose }: { source: DraftSource; onClose
   // A canvas's Table rows wait in the Run form's Many tab (W5).
   const rows = useSkillDraft(source).data?.rows;
   const csv = rows?.length ? csvOf(rows) : undefined;
+  // A tap outside never throws away the review's edits; Esc, X or Cancel ask first once something changed.
+  const guard = useLeaveGuard(onClose);
   return (
     <>
-      <Dialog open={!saved} onOpenChange={(o) => !o && !saved && onClose()}>
-        <DialogContent className="flex h-[min(94svh,960px)] flex-col gap-0 overflow-hidden p-0 max-sm:h-svh max-sm:max-h-svh max-sm:max-w-full max-sm:rounded-none max-sm:ring-0 sm:max-w-[1120px]">
-          <Loader source={source} onClose={onClose} onSaved={setSaved} />
+      <Dialog open={!saved} onOpenChange={(o) => !o && !saved && guard.request()}>
+        <DialogContent
+          className="flex h-[min(94svh,960px)] flex-col gap-0 overflow-hidden p-0 max-sm:h-svh max-sm:max-h-svh max-sm:max-w-full max-sm:rounded-none max-sm:ring-0 sm:max-w-[1120px]"
+          onInteractOutside={guard.outside}
+        >
+          <Loader source={source} onClose={guard.request} dirty={guard.dirty} onSaved={setSaved} />
+          <LeavePrompt {...guard.prompt} />
         </DialogContent>
       </Dialog>
       {saved && (
@@ -58,7 +66,7 @@ function csvOf(rows: Record<string, string>[]): string {
   return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c] ?? "")).join(","))].join("\n");
 }
 
-function Loader({ source, onClose, onSaved }: { source: DraftSource; onClose: () => void; onSaved: (name: string) => void }) {
+function Loader({ source, onClose, dirty, onSaved }: { source: DraftSource; onClose: () => void; dirty: React.RefObject<boolean>; onSaved: (name: string) => void }) {
   const q = useSkillDraft(source);
   const chat = "thread" in source;
   const canvas = "canvas" in source;
@@ -75,7 +83,7 @@ function Loader({ source, onClose, onSaved }: { source: DraftSource; onClose: ()
       </DialogDescription>
     </DialogHeader>
   );
-  if (q.data?.draft) return <Review draft={q.data.draft} refusals={q.data.refusals} source={source} onClose={onClose} onSaved={onSaved} header={header} />;
+  if (q.data?.draft) return <Review draft={q.data.draft} refusals={q.data.refusals} source={source} onClose={onClose} dirty={dirty} onSaved={onSaved} header={header} />;
   return (
     <>
       {header}
@@ -120,7 +128,8 @@ interface CheckState {
 
 const ENGINE_WORD = { cloud: "Cloud", open: "your GPU" } as const;
 
-function Review({ draft, refusals, source, onClose, onSaved, header }: { draft: SkillDraft; refusals: DraftRefusal[]; source: DraftSource; onClose: () => void; onSaved: (name: string) => void; header: React.ReactNode }) {
+/** `onClose`: Cancel, which asks first once something changed (`dirty`, kept in step here). */
+function Review({ draft, refusals, source, onClose, dirty, onSaved, header }: { draft: SkillDraft; refusals: DraftRefusal[]; source: DraftSource; onClose: () => void; dirty: React.RefObject<boolean>; onSaved: (name: string) => void; header: React.ReactNode }) {
   const actions = useDraftActions();
   const [varies, setVaries] = useState<Record<string, boolean>>({});
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -148,6 +157,9 @@ function Review({ draft, refusals, source, onClose, onSaved, header }: { draft: 
     return out;
   }, [recipe, name, title, description]);
   const body = customBody ?? skillBody(recipe, draft, { title: title.trim() || draft.title, description: description.trim() || draft.description, name });
+  // Something changed from the draft as it came: an input switched, renamed or required, or the words.
+  const startKey = useMemo(() => JSON.stringify(buildRecipe(draft, { varies: {}, labels: {}, ids: {}, required: {}, slots: [] })), [draft]);
+  useDirtyMark(dirty, key !== startKey || fieldsChanged({ name, title, description, whenToUse, customBody }, { name: draft.name, title: draft.title, description: draft.description, whenToUse: draft.whenToUse, customBody: null }));
   const current = check?.key === key ? check : null;
   const planOk = !!current?.plan?.ok || (current?.plan?.ready.length ?? 0) > 0;
 
