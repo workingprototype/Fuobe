@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keptText } from "@/lib/kept-draft";
+import { keptSaves, keptText } from "@/lib/kept-draft";
 import { MAX_FRAMES } from "@/lib/catalog/storyboard";
 import { insertAt, parseStoryboardDraft, removeAt } from "@/lib/storyboard-draft";
 import { categoriesFor } from "@/lib/influencer";
@@ -13,6 +13,15 @@ describe("keptText", () => {
     expect(keptText("abcdef", 3)).toBe("abc");
     expect(keptText(42, 3)).toBe("");
     expect(keptText(null, 3)).toBe("");
+  });
+});
+
+describe("keptSaves", () => {
+  it("saves nothing at the page's start, however often the effect runs, and everything once it moved", () => {
+    expect(keptSaves("{}", "{}", false)).toBe(false);
+    expect(keptSaves("{}", "{}", false)).toBe(false);
+    expect(keptSaves('{"idea":"x"}', "{}", false)).toBe(true);
+    expect(keptSaves("{}", "{}", true)).toBe(true);
   });
 });
 
