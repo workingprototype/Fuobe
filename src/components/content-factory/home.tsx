@@ -35,6 +35,8 @@ import {
 import { GENRES, type EpisodeAspect, type FacelessGenre, type NarratorVoice, type PickerData } from "@/lib/catalog/faceless";
 import { starterShown, type StarterCardData, type StarterFill } from "@/lib/starters/types";
 import { contentFactoryChanged } from "@/lib/studio-advanced";
+import { clearKept, useKeptDraft } from "@/lib/kept-draft";
+import { CF_START, CONTENT_FACTORY_DRAFT_KEY, contentFactoryDraftEmpty, parseContentFactoryDraft, type ContentFactoryDraft } from "@/lib/content-factory-draft";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { ApiError, discardDraft, useCreateSeries, useGenerateSeries, useRereadSeries, useSeries, useSeriesEstimate, useSeriesList, useUpdateSeries, type SeriesAsk } from "./hooks";
@@ -84,8 +86,23 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
   const [prompt, setPrompt] = useState("");
   const [genre, setGenre] = useState<FacelessGenre>("storytelling");
   const [animation, setAnimation] = useState<AnimationStyleId>("fully-animated");
-  const [length, setLength] = useState(30);
-  const [episodes, setEpisodes] = useState(1);
+  const [length, setLength] = useState<number>(CF_START.length);
+  const [episodes, setEpisodes] = useState<number>(CF_START.episodes);
+  // What the series is about, its length and episodes come back after a reload, until it's generated; a ready series
+  // opened from its link wins over them.
+  const starterFilled = useRef(false);
+  useKeptDraft<ContentFactoryDraft>(
+    CONTENT_FACTORY_DRAFT_KEY,
+    { prompt, length, episodes },
+    parseContentFactoryDraft,
+    (d) => {
+      if (starterFilled.current) return;
+      setPrompt(d.prompt);
+      setLength(d.length);
+      setEpisodes(d.episodes);
+    },
+    contentFactoryDraftEmpty,
+  );
   const [aspect, setAspect] = useState<EpisodeAspect>("9:16");
   const [voice, setVoice] = useState<NarratorVoice | undefined>(undefined);
   const [review, setReview] = useState(false);
@@ -205,6 +222,7 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
   const fill = (id: string) => {
     const f = fills[id];
     if (f?.kind !== "content-factory") return false;
+    starterFilled.current = true;
     choosePreset(f.presetId);
     setPrompt(f.prompt);
     setLength(f.length);
@@ -238,6 +256,7 @@ export function ContentFactoryHome({ voices, starters: given = [], fills: givenF
       const id = seriesId ?? (await startSeries({ kind: "preset", presetId })).id;
       await generate.mutateAsync({ id, ...ask, review });
       writeDraft(null);
+      clearKept(CONTENT_FACTORY_DRAFT_KEY);
       router.push(`/content-factory/${id}`);
     } catch (e) {
       toastError(e);

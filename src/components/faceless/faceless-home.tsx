@@ -15,6 +15,8 @@ import { StarterSection, useStarters } from "@/components/starters/starter-secti
 import { useEngine, useIsOwner } from "@/lib/api";
 import { GENRE_IDEAS, GENRES, MAX_IDEA, MAX_SCRIPT, wordCount, youtubeKind, YOUTUBE_ERROR, type FacelessGenre } from "@/lib/catalog/faceless";
 import { starterShown, type StarterCardData } from "@/lib/starters/types";
+import { clearKept, useKeptDraft } from "@/lib/kept-draft";
+import { FACELESS_START_GENRE, FACELESS_START_KEY, facelessStartEmpty, parseFacelessStart, type FacelessStartDraft } from "@/lib/faceless-draft";
 import { facelessStartChanged } from "@/lib/studio-advanced";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
@@ -35,9 +37,21 @@ export function FacelessHome({ starters: given = [] }: { starters?: StarterCardD
   const { starters } = useStarters("faceless", given);
   const router = useRouter();
   const [engine, setEngine] = useEngine();
-  const [genre, setGenre] = useState<FacelessGenre>("education");
+  const [genre, setGenre] = useState<FacelessGenre>(FACELESS_START_GENRE);
   const [idea, setIdea] = useState("");
   const [reference, setReference] = useState("");
+  // The genre, the idea and the reference come back after a reload or a trip elsewhere, until the channel is made.
+  useKeptDraft<FacelessStartDraft>(
+    FACELESS_START_KEY,
+    { genre, idea, reference },
+    parseFacelessStart,
+    (d) => {
+      setGenre(d.genre);
+      setIdea(d.idea);
+      setReference(d.reference);
+    },
+    facelessStartEmpty,
+  );
   const [refError, setRefError] = useState("");
   const [script, setScript] = useState<{ name: string; text: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -66,6 +80,7 @@ export function FacelessHome({ starters: given = [] }: { starters?: StarterCardD
       { idea: idea.trim(), genre, engine, ...(reference.trim() && { reference: reference.trim() }) },
       {
         onSuccess: (c) => {
+          clearKept(FACELESS_START_KEY);
           if (script) {
             try {
               sessionStorage.setItem(pendingScriptKey(c.id), script.text);
@@ -173,7 +188,7 @@ export function FacelessHome({ starters: given = [] }: { starters?: StarterCardD
                     <span className="truncate">
                       {script.name} · {wordCount(script.text)} words
                     </span>
-                    <button type="button" onClick={() => setScript(null)} className="grid size-6 place-items-center rounded-full hover:bg-brand-faint-hover" aria-label="Remove the script">
+                    <button type="button" data-touch onClick={() => setScript(null)} className="grid size-6 place-items-center rounded-full hover:bg-brand-faint-hover" aria-label="Remove the script">
                       <X className="size-3.5" />
                     </button>
                   </span>

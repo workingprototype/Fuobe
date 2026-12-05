@@ -24,6 +24,8 @@ import {
   type PickerData,
   type TopicIdea,
 } from "@/lib/catalog/faceless";
+import { facelessEpisodeEmpty, facelessEpisodeKey, markSecondStep, onSecondStep, parseFacelessEpisode, stepFromHistory, unmarkStep, type FacelessEpisodeDraft } from "@/lib/faceless-draft";
+import { clearKept, useKeptDraft } from "@/lib/kept-draft";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { ChannelAvatar } from "./cards";
@@ -78,6 +80,19 @@ export function EpisodeWizard({ channelId, picker, initialTopic }: { channelId: 
   const [own, setOwn] = useState(initialTopic ?? "");
   const [scriptMode, setScriptMode] = useState<"ai" | "pasted">("ai");
   const [script, setScript] = useState("");
+  // Your own topic and a pasted script come back after a reload, per channel, until the episode is made.
+  const draftKey = facelessEpisodeKey(channelId);
+  useKeptDraft<FacelessEpisodeDraft>(
+    draftKey,
+    { own, scriptMode, script },
+    parseFacelessEpisode,
+    (d) => {
+      setOwn(d.own);
+      setScriptMode(d.scriptMode);
+      setScript(d.script);
+    },
+    facelessEpisodeEmpty,
+  );
   const [draft, setDraft] = useState<EpisodeSettings | null>(null);
   // The first episode sets the channel's look; later ones only when ticked.
   const [saveLook, setSaveLook] = useState<boolean | null>(null);
@@ -146,10 +161,23 @@ export function EpisodeWizard({ channelId, picker, initialTopic }: { channelId: 
   const pastedBlocks = scriptMode === "pasted" && script.trim() ? splitScript(script) : undefined;
   const estimate = useEstimate(settings && step === 2 ? { kind: "faceless", settings, genre: genre.id, ...(pastedBlocks && { blocks: pastedBlocks }) } : null);
 
-  if (error && /not found/i.test((error as Error).message)) return <NotFoundState title="This channel doesn't exist" />;
-
   // Next waits for a topic (or a pasted script); the line beside it says so and takes you to the topics.
   const ready = !!topic || (scriptMode === "pasted" && !!script.trim());
+  const readyRef = useRef(ready);
+  useEffect(() => {
+    readyRef.current = ready;
+  });
+  // The second step is an entry of its own in the browser's history: Back returns to the topic, Forward to the settings.
+  useEffect(() => {
+    // A reload on the second step opens on the first: its entry is the first step's now.
+    if (onSecondStep(history.state)) history.replaceState(unmarkStep(history.state), "");
+    const onPop = (e: PopStateEvent) => setStep(stepFromHistory(e.state, readyRef.current));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  if (error && /not found/i.test((error as Error).message)) return <NotFoundState title="This channel doesn't exist" />;
+
   const focusTopics = () => {
     const el = document.querySelector<HTMLElement>('[aria-label="Suggested topics"] [role="radio"][tabindex="0"]') ?? document.getElementById(ownId);
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -158,8 +186,11 @@ export function EpisodeWizard({ channelId, picker, initialTopic }: { channelId: 
   const next = () => {
     if (!ready) return void toast("Pick a topic, or write your own", { id: "faceless-blocker" });
     setStep(2);
+    if (!onSecondStep(history.state)) history.pushState(markSecondStep(history.state), "");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  // Back to the topic goes back in the browser's history too, so Forward reopens the settings.
+  const toTopic = () => (onSecondStep(history.state) ? history.back() : setStep(1));
 
   const write = () => {
     if (!settings) return;
@@ -168,7 +199,10 @@ export function EpisodeWizard({ channelId, picker, initialTopic }: { channelId: 
     create.mutate(
       { channelId, topic: topic || script.trim().slice(0, 120), script: scriptMode === "pasted" ? script : undefined, settings, saveLook: keepLook },
       {
-        onSuccess: (ep) => router.push(`/faceless/${channelId}/${ep.id}`),
+        onSuccess: (ep) => {
+          clearKept(draftKey);
+          router.push(`/faceless/${channelId}/${ep.id}`);
+        },
         onError: (e) => toastError(e),
       },
     );
@@ -358,7 +392,7 @@ export function EpisodeWizard({ channelId, picker, initialTopic }: { channelId: 
           <div className="mx-auto flex w-full max-w-[920px] min-w-0 flex-wrap items-center gap-3 px-4 pt-3 sm:px-6">
             {step === 2 ? (
               <>
-                <Button variant="ghost" onClick={() => setStep(1)}>
+                <Button variant="ghost" onClick={toTopic}>
                   <ArrowLeft /> Topic
                 </Button>
                 <EstimateLine data={estimate.data} loading={estimate.isFetching} engine={engine} className="min-w-0 flex-1" />
