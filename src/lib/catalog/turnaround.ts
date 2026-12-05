@@ -185,6 +185,14 @@ export const TURN_PATHS = [
 ];
 export const DEFAULT_PATH = TURN_PATHS[0].id;
 
+/**
+ * The turnaround dialog's Advanced: how many of its settings differ from their defaults (the missing sides drawn, drawn
+ * with Multiple Angles, Orbit 360°). A setting the dialog doesn't show now is left out (undefined).
+ */
+export function turnAdvancedChanged(o: { fill?: boolean; fillWith?: TurnFill; path?: string }): number {
+  return [o.fill === false, o.fillWith !== undefined && o.fillWith !== "angles", o.path !== undefined && o.path !== DEFAULT_PATH].filter(Boolean).length;
+}
+
 /** The words a turnaround films to (the open engine's and FLUX 3 Max's frames, the camera path's level rings). */
 export const ORBIT_PROMPT = "The camera orbits 360 degrees around the person at a constant height; the person stands naturally";
 

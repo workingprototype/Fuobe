@@ -2,9 +2,10 @@
 // (FUOBE_DEMO_MODE=on COMFYUI_URL=http://127.0.0.1:9). Usage: node tests/e2e/turnaround.mjs [appUrl] [--shots=dir].
 //
 // At 1440 px and 390 px, in light and in dark:
-// 1. Character Sheet: a finished sheet offers "Turnaround video"; the dialog shows the views (the person's own sides), Draw the
-//    missing sides, the length and shape, the consent line for photos someone brought, and the price or GPU line before
-//    running; keyboard focus reaches every control; nothing scrolls sideways; at 390 px a finger drag scrolls the dialog.
+// 1. Character Sheet: a finished sheet offers "Turnaround video"; the dialog shows the views (the person's own sides), the
+//    length and shape, Draw the missing sides under Advanced, the consent line for photos someone brought, and the price or
+//    GPU line before running; keyboard focus reaches every control; nothing scrolls sideways; at 390 px a finger drag
+//    scrolls the dialog.
 //    Once (1440 light, open engine) it runs: progress, then the film in the dialog and in the Library's list.
 // 2. A character's page: "Fly around" opens the same dialog; in the cloud the routes (References, Keyframes, Camera path)
 //    and the camera path's moves, priced; a real person needs the consent line before Fly around runs.
@@ -69,6 +70,13 @@ const hideDevBadge = (ctx) =>
   );
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const shoot = (page, name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) });
+
+/** Open the dialog's Advanced (the missing sides, how they're drawn, the camera's path) when it is closed. */
+async function openAdvanced(dialog) {
+  const toggle = dialog.getByRole("button", { name: /^Advanced/ });
+  await toggle.waitFor();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+}
 
 /** Tab through the dialog and name what got focus: every new control must be reached. */
 async function focusWalk(page, dialog, max = 60) {
@@ -136,6 +144,7 @@ for (const [size, scheme] of [
   check(`${tag}: Make turnaround waits for the consent line`, await make.isDisabled());
   check(`${tag}: the blocker says why`, /Confirm the consent line first/.test(text));
   check(`${tag}: no sideways scroll with the dialog open`, (await sideways(page)) <= 1);
+  await openAdvanced(dialog);
   const walked = await focusWalk(page, dialog);
   check(
     `${tag}: keyboard focus reaches the slots, the switches, the chips and the consent box`,
@@ -198,6 +207,7 @@ for (const [size, scheme] of [
   await flyDialog.getByText(engine === "open" ? /Free · on your GPU|Placeholder · free/ : /Placeholder · free|≈ \$/).waitFor({ timeout: 30_000 });
   if (engine === "cloud") {
     await flyDialog.getByRole("radio", { name: "Camera path" }).click();
+    await openAdvanced(flyDialog);
     const paths = flyDialog.getByRole("radiogroup", { name: "Path" });
     await paths.waitFor();
     check(`${tag}: the camera path offers Orbit 360° and N7-5's moves`, /Orbit 360°[\s\S]*Arc 90° left[\s\S]*Tilted ring/.test(await paths.innerText()));

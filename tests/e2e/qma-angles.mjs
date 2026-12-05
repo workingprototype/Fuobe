@@ -114,6 +114,9 @@ for (const [size, scheme] of [
   const routes = dialog.getByRole("radiogroup", { name: "Route" });
   await routes.waitFor({ timeout: 30_000 });
   check(`${tag}: the open engine offers Frames and Stills · 8 views`, /Frames[\s\S]*Stills · 8 views/.test(await routes.innerText()));
+  // How the missing sides are drawn sits under Advanced.
+  const advanced = dialog.getByRole("button", { name: /^Advanced/ });
+  if ((await advanced.getAttribute("aria-expanded")) !== "true") await advanced.click();
   const drawn = dialog.getByRole("radiogroup", { name: "Drawn with" });
   check(`${tag}: the missing sides can be drawn with QMA · 96 views`, /QMA · 96 views/.test(await drawn.innerText()));
   await drawn.getByRole("radio", { name: "QMA · 96 views" }).click();

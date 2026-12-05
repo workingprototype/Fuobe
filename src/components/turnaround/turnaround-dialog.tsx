@@ -11,12 +11,14 @@ import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { COMPUTER_KICK_EVENT, useEngine, useGenerations, useLikelyVisitor } from "@/lib/api";
 import { SOUL_ID_COPY } from "@/lib/catalog/training";
 import {
+  DEFAULT_PATH,
   FILL_NAMES,
   SIDE_NAMES,
   SIDES_HINT,
@@ -25,6 +27,7 @@ import {
   TURN_SIDES,
   elementPictures,
   startingViews,
+  turnAdvancedChanged,
   type TurnPicture,
   type TurnFill,
   type TurnRoute,
@@ -257,6 +260,11 @@ function TurnaroundForm({ pictures, name, realPerson: realDefault = false, eleme
     if (k === "sheet") setSheet(url);
     else setViews((v) => ({ ...v, [k]: url }));
   };
+  // Under Advanced: what this route shows of the missing sides and the camera's path.
+  const showFill = !camera && !stills;
+  const fillShown = p?.fill ?? fill ?? true;
+  const showFillWith = qmaHere && showFill && fillShown;
+  const advanced = [...(showFill ? ["missing sides"] : []), ...(showFillWith ? ["drawn with"] : []), ...(camera ? ["path"] : [])].map((s, i) => (i ? s : s[0].toUpperCase() + s.slice(1)));
   // On this studio's GPUs: the service's price and the place in line ("Free · your GPU" is for the person's own GPU).
   const price = toolPoolPrice(p)?.text ?? openFree(!p ? "" : p.demo ? "Placeholder · free" : engine === "open" ? `Free · on your GPU${p.gpuGb ? `, about ${p.gpuGb} GB` : ""}` : p.costUsd != null ? `≈ ${formatCost(p.costUsd)}` : "");
   const heading = headingOf({ title, flyAround, name });
@@ -336,24 +344,6 @@ function TurnaroundForm({ pictures, name, realPerson: realDefault = false, eleme
             );
           })}
         </div>
-        {!camera && !stills && (
-          <label className="flex items-center justify-between gap-3 rounded-xl border px-3 py-2">
-            <span className="min-w-0">
-              <span className="block text-[13px] font-medium">Draw the missing sides</span>
-              <span className="block text-[11.5px] text-muted-foreground">The Angles app turns the front view round first; without it, the film goes from one view you have to the next</span>
-            </span>
-            <Switch checked={p?.fill ?? fill ?? true} onCheckedChange={(v) => setFill(v)} aria-label="Draw the missing sides" />
-          </label>
-        )}
-        {qmaHere && !camera && !stills && (p?.fill ?? fill ?? true) && (
-          <Chips
-            label="Drawn with"
-            value={fillWith}
-            options={(Object.keys(FILL_NAMES) as TurnFill[]).map((k) => ({ value: k, label: FILL_NAMES[k] }))}
-            onChange={(v) => setFillWith(v as TurnFill)}
-            hint={fillWith === "qma" ? "Turns the camera round the front view on your GPU, one of 96 set angles" : undefined}
-          />
-        )}
       </section>
 
       {p && p.routes.length > 1 && (
@@ -361,7 +351,6 @@ function TurnaroundForm({ pictures, name, realPerson: realDefault = false, eleme
       )}
       {p && p.routes.length === 1 && usedRoute && <p className="text-[12px] text-muted-foreground">{TURN_ROUTES[usedRoute].detail}.</p>}
       {engine === "cloud" && !visitor && engineMode === "both" && <p className="text-[12px] text-muted-foreground">The 8-view still set, and sides drawn with QMA · 96 views, run on your GPU (open source).</p>}
-      {camera && <Chips label="Path" value={path ?? TURN_PATHS[0].id} options={TURN_PATHS.map((x) => ({ value: x.id, label: x.name }))} onChange={setPath} hint={TURN_PATHS.find((x) => x.id === (path ?? TURN_PATHS[0].id))?.description} />}
       <div className="flex flex-wrap gap-x-6 gap-y-3">
         {p && p.durations.length > 0 && <Chips label="Length" value={String(p.duration)} options={p.durations.map((d) => ({ value: String(d), label: `${d} s` }))} onChange={(v) => setDuration(Number(v))} />}
         {!camera && !stills && (
@@ -377,6 +366,38 @@ function TurnaroundForm({ pictures, name, realPerson: realDefault = false, eleme
           />
         )}
       </div>
+
+      {/* How the missing sides are drawn, and the camera's path: one tap away, opened by itself once one is changed. */}
+      {advanced.length > 0 && (
+        <Disclosure
+          id="turnaround.advanced"
+          label="Advanced"
+          contents={advanced}
+          changed={turnAdvancedChanged({ fill: showFill ? fill : undefined, fillWith: showFillWith ? fillWith : undefined, path: camera ? path : undefined })}
+          triggerClassName="text-[13px]"
+          contentClassName="space-y-3 pt-2"
+        >
+          {showFill && (
+            <label className="flex items-center justify-between gap-3 rounded-xl border px-3 py-2">
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">Draw the missing sides</span>
+                <span className="block text-[11.5px] text-muted-foreground">The Angles app turns the front view round first; without it, the film goes from one view you have to the next</span>
+              </span>
+              <Switch checked={fillShown} onCheckedChange={(v) => setFill(v)} aria-label="Draw the missing sides" />
+            </label>
+          )}
+          {showFillWith && (
+            <Chips
+              label="Drawn with"
+              value={fillWith}
+              options={(Object.keys(FILL_NAMES) as TurnFill[]).map((k) => ({ value: k, label: FILL_NAMES[k] }))}
+              onChange={(v) => setFillWith(v as TurnFill)}
+              hint={fillWith === "qma" ? "Turns the camera round the front view on your GPU, one of 96 set angles" : undefined}
+            />
+          )}
+          {camera && <Chips label="Path" value={path ?? DEFAULT_PATH} options={TURN_PATHS.map((x) => ({ value: x.id, label: x.name }))} onChange={setPath} hint={TURN_PATHS.find((x) => x.id === (path ?? DEFAULT_PATH))?.description} />}
+        </Disclosure>
+      )}
 
       {!fictional && (
         <section aria-label="Consent" className="space-y-2 rounded-xl border p-3">
