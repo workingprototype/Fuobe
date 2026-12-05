@@ -1,21 +1,47 @@
 "use client";
 
-import { ArrowLeft, Download, Film, ImagePlus, Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Film, ImagePlus, Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel, ToolShell } from "@/components/av/tool-shell";
+import { setAddressParams } from "@/components/av/remember-input";
+import { useStorageClaimed } from "@/components/storage-claim";
 import { tabKeys } from "@/components/shorts/ui";
 import { EngineSwitch } from "@/components/studio/engine-switch";
 import { uploadFile, useAskBeforeUpload } from "@/lib/api";
 import { limitMb, useClipLimit } from "@/lib/clip-limit";
+import { readKept, saveKept } from "@/lib/kept-draft";
 import { postFileWithProgress } from "@/lib/upload";
-import { clipExtension, clipNeedsPreview, clipProblem, jobState, MODE_LABELS, pageClip, secondsLabel, SWAP_STUDIO, type GenSummary, type StudioEstimate, type SwapClip, type SwapProject, type SwapShot } from "@/lib/catalog/swap-studio";
+import {
+  clipExtension,
+  clipNeedsPreview,
+  clipProblem,
+  cutDraftFor,
+  jobState,
+  keptCutDrafts,
+  MODE_LABELS,
+  nextStage,
+  pageClip,
+  secondsLabel,
+  SWAP_STAGES,
+  SWAP_STUDIO,
+  swapPlace,
+  swapPlaceParams,
+  withCutDraft,
+  type CutDraft,
+  type GenSummary,
+  type StudioEstimate,
+  type SwapClip,
+  type SwapProject,
+  type SwapShot,
+  type SwapStage,
+} from "@/lib/catalog/swap-studio";
 import { cn } from "@/lib/utils";
-import { onAttr, TAB_PILL, TabRow } from "@/components/ui/tab-row";
+import { onAttr, reducedMotion, TAB_PILL, TabRow } from "@/components/ui/tab-row";
 import { toastError } from "@/lib/refusals";
 import { decisionsHref, useAddClip, usePrepareClip, useSwapEdit, useSwapEstimate, useSwapProject, type EditInput } from "./hooks";
 import { GenChip, JobError, Note, SavedText, usePriceText } from "./parts";
@@ -38,21 +64,9 @@ export interface StageProps {
   edit: (e: EditInput) => Promise<SwapProject | undefined>;
   /** The clip as the page plays it (your GPU's 24 fps copy, or the cloud's browser copy, once it's made). */
   src: string;
+  /** Opens another stage, with the focus on its tab. */
+  goStage: (stage: SwapStage) => void;
 }
-
-const STAGES = [
-  { id: "shots", label: "Shots" },
-  { id: "words", label: "Words" },
-  { id: "who", label: "Who to swap" },
-  { id: "anchors", label: "Scene anchors" },
-  { id: "segments", label: "Segments" },
-  { id: "review", label: "Takes & review" },
-  { id: "assemble", label: "Assemble" },
-] as const;
-type Stage = (typeof STAGES)[number]["id"];
-
-/** Upload a clip with progress, as the file itself (the server reads its header when it's added). */
-const uploadClip = (file: File, onProgress: (p: number) => void) => postFileWithProgress(file, onProgress);
 
 /** What the browser reads of a clip before the server does (a format it can't play just has none of it). */
 function browserFacts(file: File): Promise<{ duration?: number; width?: number; height?: number }> {
@@ -71,6 +85,38 @@ function browserFacts(file: File): Promise<{ duration?: number; width?: number; 
   });
 }
 
+/** Upload a clip with progress, as the file itself (the server reads its header when it's added). */
+const uploadClip = (file: File, onProgress: (p: number) => void) => postFileWithProgress(file, onProgress);
+
+/**
+ * Shots' unsaved changes kept in this tab, per person (lib/kept-draft.ts), and read back once the page knows who is
+ * here. Only a real change is written, so effects that run twice never write the empty start over a kept one.
+ */
+function useKeptCutDrafts(id: string, drafts: Record<string, CutDraft>, restore: (d: Record<string, CutDraft>) => void) {
+  const key = `fuobe:kept:swap-cuts:${id}`;
+  const claimed = useStorageClaimed();
+  const json = JSON.stringify(drafts);
+  const written = useRef(json);
+  const read = useRef(false);
+  const latest = useRef(restore);
+  useEffect(() => {
+    latest.current = restore;
+  });
+  useEffect(() => {
+    if (read.current || !claimed) return;
+    read.current = true;
+    const kept = readKept(key, keptCutDrafts);
+    if (!kept) return;
+    written.current = JSON.stringify(kept);
+    latest.current(kept);
+  }, [key, claimed]);
+  useEffect(() => {
+    if (!read.current || json === written.current) return;
+    written.current = json;
+    saveKept(key, json === "{}" ? null : JSON.parse(json));
+  }, [key, json]);
+}
+
 export function SwapWorkbench({ id }: { id: string }) {
   const q = useSwapProject(id);
   const v = q.data;
@@ -78,14 +124,50 @@ export function SwapWorkbench({ id }: { id: string }) {
   const estimate = useSwapEstimate(id, project?.revision, project?.engine).data;
   const editMutation = useSwapEdit(id);
   const [clipId, setClipId] = useState<string | null>(null);
-  const [stage, setStage] = useState<Stage>("shots");
+  const [stage, setStage] = useState<SwapStage>("shots");
   const [shotId, setShotId] = useState<string | null>(null);
+  const [placed, setPlaced] = useState(false);
+  // Shots' changes not saved yet, by clip: they stay through other stages and clips, and a reload of this tab.
+  const [cutDrafts, setCutDrafts] = useState<Record<string, CutDraft>>({});
+  useKeptCutDrafts(id, cutDrafts, setCutDrafts);
   const tabsId = useId();
   // The clip size this viewer may upload: an account's is smaller than the studio's own (src/lib/clip-limit.ts).
   const clipMax = useClipLimit(SWAP_STUDIO.maxBytes);
 
   const clip = project?.clips.find((c) => c.id === clipId) ?? project?.clips[0] ?? null;
   const shot = clip?.shots.find((s) => s.id === shotId) ?? clip?.shots.find((s) => s.mode === "generate") ?? clip?.shots[0] ?? null;
+  const loaded = !!project;
+
+  // The stage, clip and shot of the page address (a reload, Back, a link), once the project is in.
+  useEffect(() => {
+    if (!project || placed) return;
+    const search = window.location.search;
+    const at = swapPlace(search, project);
+    /* eslint-disable react-hooks/set-state-in-effect -- read once after hydration (no Suspense boundary needed) */
+    if (at.clipId && new URLSearchParams(search).get("clip") === at.clipId) setClipId(at.clipId);
+    setStage(at.stage);
+    setShotId(at.shotId);
+    setPlaced(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [project, placed]);
+
+  // ...and kept there as it changes (in place: Back still leaves the project).
+  const placeClip = clipId && clip?.id === clipId ? clipId : null;
+  const placeShot = shotId && shot?.id === shotId ? shotId : null;
+  useEffect(() => {
+    if (placed && loaded) setAddressParams(swapPlaceParams({ clipId: placeClip, stage, shotId: placeShot }));
+  }, [placed, loaded, placeClip, stage, placeShot]);
+
+  const goStage = useCallback(
+    (to: SwapStage) => {
+      setStage(to);
+      const tab = document.getElementById(`${tabsId}-${to}`);
+      if (!tab) return;
+      tab.focus({ preventScroll: true });
+      tab.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+    },
+    [tabsId],
+  );
 
   const edit = async (e: EditInput) => {
     try {
@@ -121,8 +203,10 @@ export function SwapWorkbench({ id }: { id: string }) {
   }
 
   const src = clip ? pageClip(project.engine, clip) : "";
-  const props: StageProps | null = clip ? { id, project, clip, gens: v.gens, estimate, shot, setShot: setShotId, edit, src } : null;
+  const props: StageProps | null = clip ? { id, project, clip, gens: v.gens, estimate, shot, setShot: setShotId, edit, src, goStage } : null;
   const clipMb = limitMb(clipMax);
+  const cutDraft = clip ? cutDraftFor(cutDrafts, clip) : null;
+  const next = nextStage(stage);
 
   return (
     <ToolShell
@@ -166,7 +250,7 @@ export function SwapWorkbench({ id }: { id: string }) {
             <section aria-label={`Clip ${clip.name}`} className="min-w-0 space-y-3">
               <ClipHeader {...props} />
               <TabRow role="tablist" aria-label="Stages" onKeyDown={tabKeys} follow>
-                {STAGES.map((s) => (
+                {SWAP_STAGES.map((s) => (
                   <button
                     key={s.id}
                     type="button"
@@ -180,12 +264,25 @@ export function SwapWorkbench({ id }: { id: string }) {
                     {...onAttr(stage === s.id)}
                   >
                     {s.label}
+                    {s.id === "shots" && cutDraft && (
+                      <>
+                        <span aria-hidden className="ml-1.5 inline-block size-1.5 shrink-0 rounded-full bg-warning align-middle" />
+                        <span className="sr-only">, unsaved</span>
+                      </>
+                    )}
                   </button>
                 ))}
               </TabRow>
               {stage !== "shots" && stage !== "words" && stage !== "assemble" && <ShotStrip clip={clip} shot={shot} onPick={setShotId} gens={v.gens} />}
               <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${stage}`} className="min-w-0">
-                {stage === "shots" && <ShotsStage key={clip.id} {...props} />}
+                {stage === "shots" && (
+                  <ShotsStage
+                    key={clip.id}
+                    {...props}
+                    draft={cutDraft}
+                    setDraft={(change) => setCutDrafts((d) => withCutDraft(d, clip, typeof change === "function" ? change(cutDraftFor(d, clip)) : change))}
+                  />
+                )}
                 {stage === "words" && <WordsStage {...props} />}
                 {stage === "who" && <WhoStage key={`${clip.id}-${shot?.id}`} {...props} />}
                 {stage === "anchors" && <AnchorsStage {...props} />}
@@ -193,6 +290,13 @@ export function SwapWorkbench({ id }: { id: string }) {
                 {stage === "review" && <ReviewStage {...props} />}
                 {stage === "assemble" && <AssembleStage {...props} />}
               </div>
+              {next && (stage !== "shots" || (clip.cutsReviewed && !cutDraft)) && (
+                <div className="flex justify-end pt-1">
+                  <Button variant="outline" size="sm" className="rounded-full" onClick={() => goStage(next.id)}>
+                    Next: {next.label} <ArrowRight className="size-3.5" />
+                  </Button>
+                </div>
+              )}
             </section>
           )}
         </div>

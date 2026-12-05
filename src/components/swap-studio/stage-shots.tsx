@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/av/tool-shell";
 import { Segmented } from "@/components/faceless/controls";
 import { SCENE_THRESHOLD } from "@/lib/av/scene-cuts";
-import { addCut, at, MODE_LABELS, moveCut, removeCut, secondsLabel, shotsFromCuts, tidyCuts, type ShotMode } from "@/lib/catalog/swap-studio";
+import { addCut, at, MODE_LABELS, moveCut, removeCut, secondsLabel, shotsFromCuts, tidyCuts, type CutDraft, type ShotMode } from "@/lib/catalog/swap-studio";
 import { cn } from "@/lib/utils";
 import { Note } from "./parts";
 import { useSceneCuts } from "./use-scene-cuts";
@@ -16,12 +16,19 @@ import type { StageProps } from "./workbench";
 const key = (a: number, b: number) => `${a}-${b}`;
 const pct = (f: number, total: number) => `${(f / total) * 100}%`;
 
-/** Shots: find the edits (FFmpeg's scene score at 0.32), move, add or remove cuts, Replace character or Keep original per shot. */
-export function ShotsStage({ project, clip, edit, src }: StageProps) {
+type CutChange = Pick<CutDraft, "cuts" | "modes"> | null;
+
+/**
+ * Shots: find the edits (FFmpeg's scene score at 0.32), move, add or remove cuts, Replace character or Keep original per
+ * shot. The changes not saved yet are the workbench's (`draft`), so they stay while another stage is open.
+ */
+export function ShotsStage({ project, clip, edit, src, draft: kept, setDraft: change }: StageProps & { draft: CutDraft | null; setDraft: (c: CutChange | ((now: CutDraft | null) => CutChange)) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const scene = useSceneCuts();
-  const [draft, setDraft] = useState<number[] | null>(null);
-  const [modes, setModes] = useState<Record<string, ShotMode>>({});
+  const draft = kept?.cuts ?? null;
+  const modes = useMemo(() => kept?.modes ?? {}, [kept]);
+  const setDraft = (cuts: number[] | null) => change((now) => ({ cuts, modes: now?.modes ?? {} }));
+  const setMode = (k: string, m: ShotMode) => change((now) => ({ cuts: now?.cuts ?? null, modes: { ...now?.modes, [k]: m } }));
   const [frame, setFrame] = useState(0);
   const [saving, setSaving] = useState(false);
   const [unplayable, setUnplayable] = useState<string | null>(null);
@@ -46,10 +53,7 @@ export function ShotsStage({ project, clip, edit, src }: StageProps) {
     setSaving(true);
     const p = await edit({ type: "cuts", clipId: clip.id, cuts, modes: shots.map((s) => modeOf(s.start, s.end, s.mode)) });
     setSaving(false);
-    if (p) {
-      setDraft(null);
-      setModes({});
-    }
+    if (p) change(null);
   };
 
   return (
@@ -169,7 +173,7 @@ export function ShotsStage({ project, clip, edit, src }: StageProps) {
                   label={`Shot ${i + 1}`}
                   value={m}
                   options={(["generate", "preserve"] as const).map((v) => ({ value: v, label: MODE_LABELS[v].label, hint: MODE_LABELS[v].hint }))}
-                  onChange={(v) => setModes((x) => ({ ...x, [key(s.start, s.end)]: v }))}
+                  onChange={(v) => setMode(key(s.start, s.end), v)}
                   className="ml-auto"
                 />
                 {cutAt !== null && (

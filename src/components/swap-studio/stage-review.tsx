@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { decisionsHref, useAssemble, useSharpen, useStopJob } from "./hooks";
 import { GenChip, JobError, Note, SavedText, usePriceText } from "./parts";
+import { StageLink } from "./stage-link";
 import { useOpenFree } from "@/components/studio/run-place-chip";
 import type { StageProps } from "./workbench";
 
@@ -149,7 +150,7 @@ function FinishVersion({ take, gens, onUse }: { take: SwapTake; gens: Record<str
 }
 
 /** Assemble → Finish: "Sharpen to 1080p / 2K / 4K" (runnable: the size, its price or GPU time, Run). */
-function FinishPanel({ id, project, clip, gens, estimate }: Pick<StageProps, "id" | "project" | "clip" | "gens" | "estimate">) {
+function FinishPanel({ id, project, clip, gens, estimate, goStage }: Pick<StageProps, "id" | "project" | "clip" | "gens" | "estimate" | "goStage">) {
   const priceText = usePriceText();
   const openFree = useOpenFree();
   const sharpen = useSharpen(id);
@@ -226,7 +227,13 @@ function FinishPanel({ id, project, clip, gens, estimate }: Pick<StageProps, "id
           </Button>
           {finishes.length > 0 && (
             <span className="text-[12px] text-muted-foreground">
-              {ready} of {chosen.length} ready{ready ? " · compare and pick them in Takes & review" : ""}
+              {ready} of {chosen.length} ready
+              {ready ? (
+                <>
+                  {" "}
+                  · compare and pick them in <StageLink to="review" goStage={goStage} />
+                </>
+              ) : null}
             </span>
           )}
           {busy && (
@@ -262,7 +269,9 @@ export function ReviewStage(props: StageProps) {
       {shot && shot.mode === "generate" && (
         <Panel title="This shot's takes">
           {!currentSegments(shot).some((g) => g.takes.length) ? (
-            <p className="text-[12px] text-muted-foreground">No takes yet — queue segments in Segments.</p>
+            <p className="text-[12px] text-muted-foreground">
+              No takes yet — queue segments in <StageLink to="segments" goStage={props.goStage} />.
+            </p>
           ) : (
             <ol className="space-y-4">
               {currentSegments(shot).map((g, gi) =>
@@ -323,7 +332,7 @@ export function ReviewStage(props: StageProps) {
 }
 
 /** Assemble: the chosen takes over the original timeline with the clip's own sound, and Finish (Sharpen). */
-export function AssembleStage({ id, project, clip, gens, estimate }: StageProps) {
+export function AssembleStage({ id, project, clip, gens, estimate, goStage }: StageProps) {
   const priceText = usePriceText();
   const assemble = useAssemble(id);
   const stop = useStopJob(id);
@@ -346,7 +355,7 @@ export function AssembleStage({ id, project, clip, gens, estimate }: StageProps)
             <>
             {found.stale.length > 0 && (
               <Note tone="warn">
-                {found.stale.join("; ")} {found.stale.length === 1 ? "uses a take" : "use takes"} made before later changes (settings, words, the character or the take before). The assembly uses {found.stale.length === 1 ? "it" : "them"} as {found.stale.length === 1 ? "it is" : "they are"} — queue {found.stale.length === 1 ? "it" : "them"} again in Segments for current ones.
+                {found.stale.join("; ")} {found.stale.length === 1 ? "uses a take" : "use takes"} made before later changes (settings, words, the character or the take before). The assembly uses {found.stale.length === 1 ? "it" : "them"} as {found.stale.length === 1 ? "it is" : "they are"} — queue {found.stale.length === 1 ? "it" : "them"} again in <StageLink to="segments" goStage={goStage} /> for current ones.
               </Note>
             )}
             <ol className="flex min-w-0 flex-wrap gap-1.5" aria-label="Pieces">
@@ -401,7 +410,7 @@ export function AssembleStage({ id, project, clip, gens, estimate }: StageProps)
         </div>
       </Panel>
 
-      <FinishPanel id={id} project={project} clip={clip} gens={gens} estimate={estimate} />
+      <FinishPanel id={id} project={project} clip={clip} gens={gens} estimate={estimate} goStage={goStage} />
 
       <Panel title="Where it runs">
         <ul className="space-y-1.5 text-[12px] leading-snug text-pretty text-muted-foreground">

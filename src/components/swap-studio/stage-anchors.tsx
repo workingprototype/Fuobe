@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { useMakeAnchor, useStopJob, useSwapEdit } from "./hooks";
 import { GenChip, JobError, Note, SavedText, usePriceText } from "./parts";
+import { StageLink } from "./stage-link";
 import type { StageProps } from "./workbench";
 
 /** Make (with the engine's image edit) or import an anchor: the shot's scene anchor, or a segment's own reference. */
@@ -171,7 +172,11 @@ export function AnchorsStage(props: StageProps) {
                 onRemove={(a) => void edit({ type: "remove-anchor", clipId: clip.id, shotId: shot.id, anchorId: a.id })}
                 onStop={(a) => stop.mutate({ kind: "anchor", clipId: clip.id, shotId: shot.id, jobId: a.id })}
               />
-              {!shot.approvedAnchor && shot.anchors.some((a) => a.url) && <Note tone="warn">Approve one: the first segment waits for an approved anchor (or set it to “No anchor” in Segments).</Note>}
+              {!shot.approvedAnchor && shot.anchors.some((a) => a.url) && (
+                <Note tone="warn">
+                  Approve one: the first segment waits for an approved anchor (or set it to “No anchor” in <StageLink to="segments" goStage={props.goStage} />).
+                </Note>
+              )}
             </>
           )}
         </div>

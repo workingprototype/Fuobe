@@ -29,6 +29,7 @@ import { toastError } from "@/lib/refusals";
 import { useQueue, useStopJob, useStopTake } from "./hooks";
 import { AnchorGrid, AnchorMaker } from "./stage-anchors";
 import { JobChip, Note, NumberField, SavedText, usePriceText } from "./parts";
+import { StageLink } from "./stage-link";
 import type { StageProps } from "./workbench";
 
 const STATE_TEXT: Record<SegmentState["status"], string> = { ready: "Current", stale: "Out of date", empty: "No take yet" };
@@ -358,7 +359,12 @@ export function SegmentsStage(props: StageProps) {
   const queue = useQueue(id);
   const [splitAt, setSplitAt] = useState<number | null>(null);
   if (!shot) return <Note>Pick a shot.</Note>;
-  if (shot.mode !== "generate") return <Note>This shot keeps its original — switch it to Replace character in Shots to swap it.</Note>;
+  if (shot.mode !== "generate")
+    return (
+      <Note>
+        This shot keeps its original — switch it to Replace character in <StageLink to="shots" goStage={props.goStage} /> to swap it.
+      </Note>
+    );
   const items = currentSegments(shot);
   const states = segmentStates(project, clip, shot, items);
   const len = shot.end - shot.start;

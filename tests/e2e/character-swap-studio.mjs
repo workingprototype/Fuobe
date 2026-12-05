@@ -117,6 +117,8 @@ try {
     await page.getByRole("button", { name: "Show this frame" }).click();
     const stage = page.getByRole("application");
     await stage.waitFor();
+    // The frame can open below the fold: a click on its middle needs it in view.
+    await stage.scrollIntoViewIfNeeded();
     const box = await stage.boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     check("include point placed", (await page.getByRole("button", { name: /Take away point 1 \(include\)/ }).count()) === 1);

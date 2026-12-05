@@ -79,6 +79,43 @@ export const MODE_LABELS: Record<ShotMode, { label: string; hint: string }> = {
   preserve: { label: "Keep original", hint: "This shot stays as filmed" },
 };
 
+/** The workbench's stages, in order. */
+export const SWAP_STAGES = [
+  { id: "shots", label: "Shots" },
+  { id: "words", label: "Words" },
+  { id: "who", label: "Who to swap" },
+  { id: "anchors", label: "Scene anchors" },
+  { id: "segments", label: "Segments" },
+  { id: "review", label: "Takes & review" },
+  { id: "assemble", label: "Assemble" },
+] as const;
+export type SwapStage = (typeof SWAP_STAGES)[number]["id"];
+
+/** The stage after this one (none after Assemble). */
+export function nextStage(stage: SwapStage): (typeof SWAP_STAGES)[number] | null {
+  const i = SWAP_STAGES.findIndex((s) => s.id === stage);
+  return SWAP_STAGES[i + 1] ?? null;
+}
+
+/**
+ * Where the page address says the workbench was (?clip=&stage=&shot=): a stage it doesn't know is Shots, a clip that's
+ * gone is the first clip, and a shot that isn't the clip's is none (the stage picks its own).
+ */
+export function swapPlace(search: string | URLSearchParams, project: Pick<SwapProject, "clips">): { clipId: string | null; stage: SwapStage; shotId: string | null } {
+  const p = typeof search === "string" ? new URLSearchParams(search) : search;
+  const askedStage = p.get("stage");
+  const stage = SWAP_STAGES.find((s) => s.id === askedStage)?.id ?? "shots";
+  const clip = project.clips.find((c) => c.id === p.get("clip")) ?? project.clips[0] ?? null;
+  const askedShot = p.get("shot");
+  const shotId = clip && askedShot && clip.shots.some((s) => s.id === askedShot) ? askedShot : null;
+  return { clipId: clip?.id ?? null, stage, shotId };
+}
+
+/** The address params for a place (Shots, the first clip and the stage's own shot are left out). */
+export function swapPlaceParams(place: { clipId: string | null; stage: SwapStage; shotId: string | null }): Record<"clip" | "stage" | "shot", string | null> {
+  return { clip: place.clipId, stage: place.stage === "shots" ? null : place.stage, shot: place.shotId };
+}
+
 /** H3's quality for a render size. */
 export const qualityFor = (mp: RenderMp): "480p" | "768p" => (mp === 0.5 ? "480p" : "768p");
 
@@ -505,6 +542,53 @@ export function moveCut(cuts: number[], from: number, to: number, frames: number
   if (lo > hi) return list;
   list[i] = clampInt(to, lo, hi);
   return tidyCuts(list);
+}
+
+/**
+ * A clip's shot changes not saved yet: its cuts (null: the saved ones) and Replace / Keep picks by the shot's frames
+ * ("start-end"), made over the saved cuts in `base`.
+ */
+export interface CutDraft {
+  base: number[];
+  cuts: number[] | null;
+  modes: Record<string, ShotMode>;
+}
+
+const sameCuts = (a: number[], b: number[]) => a.length === b.length && a.every((n, i) => n === b[i]);
+
+/** The clip's unsaved shot changes, while its saved cuts are still the ones they were made over. */
+export function cutDraftFor(drafts: Record<string, CutDraft>, clip: Pick<SwapClip, "id" | "cuts">): CutDraft | null {
+  const d = drafts[clip.id];
+  return d && sameCuts(d.base, clip.cuts) ? d : null;
+}
+
+/** The drafts with this clip's changed (null, or nothing changed: it has none). */
+export function withCutDraft(drafts: Record<string, CutDraft>, clip: Pick<SwapClip, "id" | "cuts">, change: { cuts: number[] | null; modes: Record<string, ShotMode> } | null): Record<string, CutDraft> {
+  const rest = Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== clip.id));
+  if (!change || (change.cuts === null && !Object.keys(change.modes).length)) return rest;
+  return { ...rest, [clip.id]: { base: [...clip.cuts], cuts: change.cuts, modes: change.modes } };
+}
+
+const frameList = (v: unknown): number[] | null => (Array.isArray(v) && v.length <= 2000 && v.every((n) => Number.isInteger(n) && n > 0) ? (v as number[]) : null);
+
+/** Unsaved shot changes kept in this tab, as far as they can be trusted (anything else is dropped). */
+export function keptCutDrafts(v: unknown): Record<string, CutDraft> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const out: Record<string, CutDraft> = {};
+  for (const [clipId, d] of Object.entries(v as Record<string, unknown>).slice(0, SWAP_STUDIO.maxClips)) {
+    if (!d || typeof d !== "object") continue;
+    const { base, cuts, modes } = d as Record<string, unknown>;
+    const b = frameList(base);
+    const c = cuts === null ? null : frameList(cuts);
+    if (!b || (cuts !== null && !c)) continue;
+    const m: Record<string, ShotMode> = {};
+    if (modes && typeof modes === "object" && !Array.isArray(modes)) {
+      for (const [k, x] of Object.entries(modes as Record<string, unknown>)) if (/^\d+-\d+$/.test(k) && (x === "generate" || x === "preserve")) m[k] = x;
+    }
+    if (c === null && !Object.keys(m).length) continue;
+    out[clipId] = { base: b, cuts: c, modes: m };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // ---------------------------------------------------------------------------
