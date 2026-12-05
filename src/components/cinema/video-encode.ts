@@ -179,16 +179,29 @@ export async function recordWithMediaRecorder(type: string, count: number, width
 /** The H.264 profiles tried in order (baseline 3.1 holds 1280 × 720 at 30 fps; main and high 4.0 more). */
 const AVC_CODECS = ["avc1.42001f", "avc1.4d0028", "avc1.640028"];
 const AVC = (codec: string, width: number, height: number, fps: number, bitrate = 8_000_000): VideoEncoderConfig => ({ codec, width, height, bitrate, framerate: fps, avc: { format: "avc" } });
+/**
+ * The software encoder first where the browser has one: it spends the bit rate it is given, where Chrome's hardware
+ * encoder on Windows spent a fraction of it and left flat areas of early frames showing the frame before.
+ */
+const ACCELERATION: HardwareAcceleration[] = ["prefer-software", "no-preference"];
+
+/** The first H.264 setup WebCodecs takes here (`codecs` in order, each with the software encoder first), or null. */
+async function avcConfig(codecs: string[], width: number, height: number, fps: number, bitrate?: number): Promise<VideoEncoderConfig | null> {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
+  for (const c of codecs) {
+    for (const hardwareAcceleration of ACCELERATION) {
+      const config = { ...AVC(c, width, height, fps, bitrate), hardwareAcceleration };
+      try {
+        if ((await VideoEncoder.isConfigSupported(config)).supported) return config;
+      } catch {}
+    }
+  }
+  return null;
+}
 
 /** The H.264 profile WebCodecs encodes at this size here, or null (Chromium without proprietary codecs, Firefox). */
 export async function avcCodec(width: number, height: number, fps: number, bitrate?: number): Promise<string | null> {
-  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
-  for (const c of AVC_CODECS) {
-    try {
-      if ((await VideoEncoder.isConfigSupported(AVC(c, width, height, fps, bitrate))).supported) return c;
-    } catch {}
-  }
-  return null;
+  return (await avcConfig(AVC_CODECS, width, height, fps, bitrate))?.codec ?? null;
 }
 
 /**
@@ -200,6 +213,7 @@ export async function encodeMp4(codec: string, count: number, width: number, hei
   let avcC: Uint8Array | null = null;
   let reported: VideoColorSpaceInit | undefined;
   let failure: unknown;
+  const config = (await avcConfig([codec], width, height, fps, opts.bitrate)) ?? AVC(codec, width, height, fps, opts.bitrate);
   const make = frameMaker(width, height, AVC_COLOR);
   const e = new VideoEncoder({
     output: (chunk, meta) => {
@@ -212,7 +226,7 @@ export async function encodeMp4(codec: string, count: number, width: number, hei
     },
     error: (err) => (failure = err),
   });
-  e.configure(AVC(codec, width, height, fps, opts.bitrate));
+  e.configure(config);
   try {
     const step = 1e6 / fps;
     for (let i = 0; i < count; i++) {
