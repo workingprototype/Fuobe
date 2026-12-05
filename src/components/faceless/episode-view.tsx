@@ -503,6 +503,8 @@ export function EpisodeView({ id, backHref, backLabel }: { id: string; backHref:
     if (!next) return;
     // Shown at once; the old title comes back if the server says no.
     const key = ["faceless", "episode", id];
+    // A refresh on its way would bring the old one back.
+    void qc.cancelQueries({ queryKey: key });
     qc.setQueryData<View>(key, (d) => (d ? { ...d, episode: { ...d.episode, title: next } } : d));
     update.mutate(
       { title: next },

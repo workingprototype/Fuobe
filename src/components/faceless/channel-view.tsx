@@ -144,6 +144,8 @@ export function ChannelView({ id, picker }: { id: string; picker: PickerData }) 
     if (!next) return;
     // Shown at once; the old name comes back if the server says no.
     const key = ["faceless", "channel", id];
+    // A refresh on its way would bring the old one back.
+    void qc.cancelQueries({ queryKey: key });
     qc.setQueryData<typeof data>(key, (d) => (d ? { ...d, channel: { ...d.channel, name: next } } : d));
     update.mutate(
       { name: next },
