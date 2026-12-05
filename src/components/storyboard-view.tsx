@@ -882,6 +882,7 @@ export function StoryboardView({
           onClose={() => setOpen(null)}
           onPrev={pos > 0 ? () => setOpen(flat[pos - 1]) : undefined}
           onNext={pos < flat.length - 1 ? () => setOpen(flat[pos + 1]) : undefined}
+          position={{ at: pos + 1, of: flat.length }}
         />
       )}
     </div>

@@ -92,6 +92,7 @@ function RecentStrip({ items }: { items: Generation[] }) {
             onClose={() => setOpen(null)}
             onPrev={pos > 0 ? () => setOpen(viewable[pos - 1].id) : undefined}
             onNext={pos < viewable.length - 1 ? () => setOpen(viewable[pos + 1].id) : undefined}
+            position={{ at: pos + 1, of: viewable.length }}
           />
         </Suspense>
       )}

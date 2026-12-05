@@ -920,6 +920,7 @@ export function CinemaFeed({
           }}
           onPrev={pos > 0 ? () => setOpen(viewable[pos - 1].key) : undefined}
           onNext={pos < viewable.length - 1 ? () => setOpen(viewable[pos + 1].key) : undefined}
+          position={{ at: pos + 1, of: viewable.length }}
           onReuse={(g) => handlers.onLoad(g as CinemaGeneration)}
         />
       )}

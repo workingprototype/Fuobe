@@ -275,6 +275,7 @@ function Assets({ p, active }: { p: AssistProject; active: boolean }) {
           onClose={() => setOpen(null)}
           onPrev={open.at > 0 ? () => setOpen({ at: open.at - 1, i: first(open.at - 1) }) : undefined}
           onNext={open.at < list.length - 1 ? () => setOpen({ at: open.at + 1, i: first(open.at + 1) }) : undefined}
+          position={{ at: open.at + 1, of: list.length }}
         />
       )}
     </>

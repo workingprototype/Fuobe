@@ -1665,6 +1665,7 @@ function Editor({ id, initial, view, host }: { id: string; initial: Canvas; view
             onClose={() => setViewer(null)}
             onPrev={viewer!.index > 0 ? () => setViewer({ ...viewer!, index: viewer!.index - 1 }) : undefined}
             onNext={viewer!.index < viewerEntries.length - 1 ? () => setViewer({ ...viewer!, index: viewer!.index + 1 }) : undefined}
+            position={{ at: viewer!.index + 1, of: viewerEntries.length }}
           />
         )}
       </EditorActionsContext.Provider>

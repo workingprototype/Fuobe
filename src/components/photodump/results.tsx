@@ -179,6 +179,7 @@ export function ResultsGrid({
           onClose={() => setOpen(null)}
           onPrev={open! > 0 ? () => setOpen(open! - 1) : undefined}
           onNext={open! < done.length - 1 ? () => setOpen(open! + 1) : undefined}
+          position={{ at: open! + 1, of: done.length }}
         />
       )}
     </>
