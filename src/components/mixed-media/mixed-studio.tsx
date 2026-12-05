@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneNavButton } from "@/components/nav/phone-nav-button";
 import { EngineSwitch } from "@/components/studio/engine-switch";
+import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
 import { MediaThumb } from "@/components/studio/result-media";
 import { VideoTrimmer, type VideoTrimmerHandle } from "@/components/studio/video-trimmer";
 import { LookCard } from "@/components/shorts/preset-card";
@@ -816,8 +817,10 @@ function LatestRender({ chain, frames }: { chain: (Generation | undefined)[]; fr
   // When the cut or the extraction failed, no frame did: that step's own error stands.
   if (state.status === "failed" && progress?.failed) state = { ...state, label: `${progress.failed.label} failed`, error: progress.failed.error };
   const out = g?.status === "succeeded" ? g.outputs.find((o) => o.kind === "video") : undefined;
+  const viewing = useOpenInViewer(g);
   return (
     <div className="space-y-2 rounded-xl bg-muted/50 p-3" aria-live="polite">
+      {viewing.viewer}
       <p className="text-[13px] font-medium">Your video</p>
       <div className="relative mx-auto aspect-video w-full overflow-hidden rounded-lg bg-muted">
         {out ? (
@@ -836,9 +839,16 @@ function LatestRender({ chain, frames }: { chain: (Generation | undefined)[]; fr
         )}
       </div>
       {out && g && (
-        <a href={downloadHref(out.url, downloadName(g, out, 0))} download={downloadName(g, out, 0)} className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-[12px] font-medium hover:bg-accent">
-          <Download className="size-3.5" /> Download
-        </a>
+        <div className="flex flex-wrap gap-1.5">
+          <OpenButton onClick={() => viewing.open(g, out)} />
+          <a
+            href={downloadHref(out.url, downloadName(g, out, 0))}
+            download={downloadName(g, out, 0)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-[12px] font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+          >
+            <Download className="size-3.5" /> Download
+          </a>
+        </div>
       )}
     </div>
   );
