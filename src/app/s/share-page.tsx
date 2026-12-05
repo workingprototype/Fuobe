@@ -2,7 +2,7 @@ import { Box, Download, EyeOff, FileText, Link2Off, Sparkles } from "lucide-reac
 import Link from "next/link";
 import { coverSlide, orderForLayout, pieces, type PublicItem, type PublicMedia, type PublicShare } from "@/lib/share";
 import { cn } from "@/lib/utils";
-import { Carousel, RecreateButton } from "@/components/share/share-client";
+import { Carousel, RecreateButton, ShareLightbox } from "@/components/share/share-client";
 
 /**
  * The public page of a share link (/s/<token>): what was shared, its title, model and — when the
@@ -56,7 +56,8 @@ export function SharePage({ share }: { share: PublicShare }) {
           )}
         </div>
 
-        <div className="mt-8 sm:mt-10">
+        {/* A picture opens full screen (ShareLightbox). */}
+        <ShareLightbox className="mt-8 sm:mt-10">
           {!items.length ? (
             <Nothing />
           ) : single ? (
@@ -87,7 +88,7 @@ export function SharePage({ share }: { share: PublicShare }) {
             <Grid items={items} showPrompts={share.showPrompts} />
           )}
           {share.truncated && <p className="mt-6 text-center text-[13px] text-muted-foreground">Showing the newest {items.length}.</p>}
-        </div>
+        </ShareLightbox>
       </main>
       <footer className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 pb-8 text-[12px] text-muted-foreground sm:px-8">
         <p>Made with Fuobe, an open-source studio for images and video. This page is read-only.</p>
@@ -196,7 +197,7 @@ function MediaSet({ item, fit }: { item: PublicItem; fit?: boolean }) {
     return (
       <div className="grid grid-cols-2 gap-px">
         {shown.slice(0, 8).map((m, i) => (
-          <Media key={m.url} media={m} alt={`${item.title}, ${i + 1} of ${shown.length}`} />
+          <Media key={m.url} media={m} alt={`${item.title}, ${i + 1} of ${shown.length}`} zoom />
         ))}
       </div>
     );
@@ -204,20 +205,33 @@ function MediaSet({ item, fit }: { item: PublicItem; fit?: boolean }) {
   return (
     <div className="divide-y">
       {shown.slice(0, 4).map((m, i) => (
-        <Media key={m.url} media={m} alt={shown.length > 1 ? `${item.title}, ${i + 1} of ${shown.length}` : item.title} fit={fit} />
+        <Media key={m.url} media={m} alt={shown.length > 1 ? `${item.title}, ${i + 1} of ${shown.length}` : item.title} fit={fit} zoom />
       ))}
     </div>
   );
 }
 
-function Media({ media: m, alt, fit, short }: { media: PublicMedia; alt: string; fit?: boolean; short?: boolean }) {
+/** One file. A picture with `zoom` is a button that opens it full screen (ShareLightbox, around the page's pieces). */
+function Media({ media: m, alt, fit, short, zoom }: { media: PublicMedia; alt: string; fit?: boolean; short?: boolean; zoom?: boolean }) {
   const box = fit ? cn("mx-auto w-auto max-w-full", short ? "max-h-[56svh]" : "max-h-[78svh]") : "w-full";
   switch (m.kind) {
-    case "image":
-      return (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={m.url} alt={alt} width={m.width} height={m.height} loading="lazy" decoding="async" className={cn("block h-auto object-contain", box)} />
+    case "image": {
+      // eslint-disable-next-line @next/next/no-img-element
+      const img = <img src={m.url} alt={alt} width={m.width} height={m.height} loading="lazy" decoding="async" className={cn("block h-auto object-contain", box)} />;
+      return zoom ? (
+        <button
+          type="button"
+          data-picture
+          aria-label={alt}
+          aria-haspopup="dialog"
+          className="block w-full cursor-zoom-in outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          {img}
+        </button>
+      ) : (
+        img
       );
+    }
     case "video":
       return <video src={m.url} poster={m.poster} controls playsInline preload="metadata" aria-label={alt} className={cn("block h-auto bg-black", box)} />;
     case "audio":
