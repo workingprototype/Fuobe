@@ -57,10 +57,12 @@
   "noStream": {
     "packs": [
       "ComfyUI-HunyuanVideo-Foley",
+      "ComfyUI-KandinskyImageSR-Loader",
       "ComfyUI-LatentSyncWrapper",
       "ComfyUI-MMAudio",
       "ComfyUI-ThinkSound_Wrapper",
       "ComfyUI-WanVideoWrapper",
+      "kandinsky-imagesr",
       "kandinsky6-sr"
     ],
     "workflows": []

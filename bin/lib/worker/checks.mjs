@@ -28,6 +28,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * senders and receivers, the control bridge, the logger, the SEGS picker), that read or write paths outside ComfyUI's
  * folders (the preview bridges, the receivers, the preview hook), that only wait (ImpactSleep), and the SAM 2 video
  * detector, whose library the worker doesn't have.
+ *
+ * LoadKandinskyImageSR: the kandinsky-imagesr pack's own loader, whose inputs take a Hugging Face id or any path, download
+ * on first use and can pick an attention backend that downloads compiled code. Kandinsky ImageSR 2.0 loads through
+ * KandinskyImageSRModelLoader (ComfyUI-KandinskyImageSR-Loader) instead, which reads verified files from diffusion_models.
  */
 export const DENIED_NODES = new Set([
   "InstantHMRLiveCapture",
@@ -37,6 +41,7 @@ export const DENIED_NODES = new Set([
   "ImpactControlBridge", "ImpactConditionalStopIteration", "ImpactValueSender", "ImpactValueReceiver", "ImpactLogger", "ImpactSEGSPicker",
   "ImageSender", "ImageReceiver", "LatentSender", "LatentReceiver", "PreviewBridge", "PreviewBridgeLatent", "PreviewDetailerHookProvider",
   "ImpactSleep", "ImpactSAM2VideoDetectorSEGS",
+  "LoadKandinskyImageSR",
 ]);
 
 export function allowedNodes(extraFile, builtFile = path.join(here, "dist", "allowed-nodes.json")) {

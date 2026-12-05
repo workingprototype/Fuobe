@@ -521,6 +521,19 @@ export const NODE_PACKS: NodePack[] = [
     url: SPDX("Apache-2.0"),
     note: "Kandinsky VSR video upscaling (2x, 2.25x, 4x); Apache-2.0 code. The Kandinsky VSR weights are MIT",
   }),
+  // Kandinsky ImageSR 2.0: Kandinsky Lab's picture upscaler pack, and Fuobe's loader that reads its files from the model folder.
+  pack("kandinsky-imagesr", "https://github.com/kandinskylab/kandinsky-image-sr/tree/908daa1a26cf942b1ecb06a0b02cab5776e39bb6", {
+    name: "MIT",
+    class: "commercial",
+    url: SPDX("MIT"),
+    note: "Kandinsky ImageSR 2.0 picture upscaling (x1, x2, x4); MIT code. The Kandinsky ImageSR 2.0 weights are MIT; its VAE (from FLUX.1 schnell) is Apache-2.0",
+  }),
+  pack("ComfyUI-KandinskyImageSR-Loader", "https://github.com/workingprototype/Fuobe/tree/cbf247332a7a35457551811d1697dd47da4f01c4/comfy-nodes/ComfyUI-KandinskyImageSR-Loader", {
+    name: "MIT",
+    class: "commercial",
+    url: SPDX("MIT"),
+    note: "Fuobe's own pack: loads Kandinsky ImageSR 2.0 from the model folder for the kandinsky-imagesr upscale node",
+  }),
   // Watermark Remover (image-watermark-*): overflowofedge's Qwen watermark nodes, pinned in install-comfyui.sh.
   pack("ComfyUI-Qwen-Watermark", "https://github.com/overflowofedge/ComfyUI-Qwen-Watermark/tree/eef829d34d6e9d0d2ae0c1386fab7371a864cf34", {
     name: "MIT",

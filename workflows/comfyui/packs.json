@@ -647,5 +647,30 @@
     "isolated": false,
     "subdir": null,
     "folders": []
+  },
+  "kandinsky-imagesr": {
+    "repo": "https://github.com/kandinskylab/kandinsky-image-sr",
+    "commit": "908daa1a26cf942b1ecb06a0b02cab5776e39bb6",
+    "registry": {
+      "id": "kandinsky-imagesr",
+      "version": ""
+    },
+    "requirementsTxt": false,
+    "pip": [
+      "diffusers==0.41.0",
+      "huggingface-hub==1.32.0"
+    ],
+    "isolated": false,
+    "subdir": null,
+    "folders": []
+  },
+  "ComfyUI-KandinskyImageSR-Loader": {
+    "repo": "https://github.com/workingprototype/Fuobe",
+    "commit": "cbf247332a7a35457551811d1697dd47da4f01c4",
+    "registry": null,
+    "requirementsTxt": false,
+    "isolated": false,
+    "subdir": "comfy-nodes/ComfyUI-KandinskyImageSR-Loader",
+    "folders": []
   }
 }

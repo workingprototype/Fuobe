@@ -221,6 +221,8 @@ export const REQUIRED_RULES = [
   ["MiniMaxH3SourceTimeline", "audio_path"],
   ["WanVideoImageToVideoMultiTalk", "output_path"],
   ["StringFormat", "f_string"],
+  ["LoadKandinskyImageSR", "model"],
+  ["LoadKandinskyImageSR", "transformer_weights"],
 ];
 
 /** The required inputs of allowed nodes that have no rule ("Class.input"); the build stops on any. */
