@@ -395,8 +395,9 @@ export function EpisodeWizard({ channelId, picker, initialTopic }: { channelId: 
                 <Button variant="ghost" onClick={toTopic}>
                   <ArrowLeft /> Topic
                 </Button>
-                <EstimateLine data={estimate.data} loading={estimate.isFetching} engine={engine} className="min-w-0 flex-1" />
-                <Button onClick={write} disabled={create.isPending} className="rounded-full">
+                {/* On a phone the price gets a row of its own above Topic and Write. */}
+                <EstimateLine data={estimate.data} loading={estimate.isFetching} engine={engine} className="min-w-0 flex-1 max-sm:order-first max-sm:basis-full" />
+                <Button onClick={write} disabled={create.isPending} className="ml-auto rounded-full">
                   {create.isPending ? <Loader2 className="animate-spin" /> : scriptMode === "pasted" ? <FileText /> : <Sparkles />}
                   {scriptMode === "pasted" ? "Split into scenes" : "Write the script"}
                 </Button>
