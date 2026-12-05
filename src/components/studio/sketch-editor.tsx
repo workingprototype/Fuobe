@@ -7,7 +7,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Slider } from "@/components/ui/slider";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { uploadFile } from "@/lib/api";
+import { canRedo, canUndo, redo as redoStep, undo as undoStep } from "@/lib/history";
 import type { MotionPaths } from "@/lib/motion-paths";
+import { addStroke, clearStrokes, sketchHistory } from "@/lib/sketch-history";
 import { keyCombo, useModKey } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
@@ -187,8 +189,9 @@ function SketchCanvas({
   const layer = useRef<HTMLCanvasElement | null>(null);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
-  const [strokes, setStrokes] = useState<Stroke[]>(() => initialStrokes ?? []);
-  const [redo, setRedo] = useState<Stroke[]>([]);
+  // Every stroke is a step, and so is Clear: Undo brings what was cleared back.
+  const [steps, setSteps] = useState(() => sketchHistory<Stroke>(initialStrokes));
+  const strokes = steps.present;
   const [tool, setTool] = useState<"brush" | "eraser" | "text">("brush");
   const [size, setSize] = useState(mode === "mask" ? 48 : 10);
   const [color, setColor] = useState(COLORS[0]);
@@ -291,10 +294,7 @@ function SketchCanvas({
     return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
   };
 
-  const commit = (s: Stroke) => {
-    setStrokes((x) => [...x, s]);
-    setRedo([]);
-  };
+  const commit = (s: Stroke) => setSteps((h) => addStroke(h, s));
 
   const commitNote = () => {
     if (note?.text.trim()) commit({ type: "text", at: note.at, text: note.text.trim().slice(0, 80), size: Math.max(18, size * 2.4) / scale, color });
@@ -355,20 +355,8 @@ function SketchCanvas({
     commit(d);
   };
 
-  const undo = () => {
-    setStrokes((x) => {
-      if (!x.length) return x;
-      setRedo((r) => [...r, x[x.length - 1]]);
-      return x.slice(0, -1);
-    });
-  };
-  const redoOne = () => {
-    setRedo((r) => {
-      if (!r.length) return r;
-      setStrokes((x) => [...x, r[r.length - 1]]);
-      return r.slice(0, -1);
-    });
-  };
+  const undo = () => setSteps(undoStep);
+  const redoOne = () => setSteps(redoStep);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -478,13 +466,13 @@ function SketchCanvas({
           </div>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="icon" onClick={undo} disabled={!strokes.length} aria-label="Undo">
+          <Button variant="ghost" size="icon" onClick={undo} disabled={!canUndo(steps)} aria-label="Undo">
             <Undo2 />
           </Button>
-          <Button variant="ghost" size="icon" onClick={redoOne} disabled={!redo.length} aria-label="Redo">
+          <Button variant="ghost" size="icon" onClick={redoOne} disabled={!canRedo(steps)} aria-label="Redo">
             <Redo2 />
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setStrokes([])} disabled={!strokes.length}>
+          <Button variant="ghost" size="sm" onClick={() => setSteps(clearStrokes)} disabled={!strokes.length}>
             <RotateCcw /> Clear
           </Button>
         </div>

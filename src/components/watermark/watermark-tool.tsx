@@ -363,6 +363,30 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
     run({ mask: r.mask });
   };
   const undo = () => setPasses((p) => p.slice(0, -1));
+  /** Start over at once, with Undo that brings back the photo, its marks as they were and every pass (each stays in the Library). */
+  const startOver = () => {
+    if (!source) return reset();
+    const was = { source, size, scanId, toggles, passes, lastMode, removeError };
+    reset();
+    toast("Started over", {
+      id: "wm-started-over",
+      action: {
+        label: "Undo",
+        onClick: () => {
+          // Another photo added meanwhile stays.
+          if (sourceId.current !== null || pendingUpload.current !== null) return;
+          sourceId.current = was.source.id;
+          setSource(was.source);
+          setSize(was.size);
+          setScanId(was.scanId);
+          setToggles(was.toggles);
+          setPasses(was.passes);
+          setLastMode(was.lastMode);
+          setRemoveError(was.removeError);
+        },
+      },
+    });
+  };
   const cancelScan = () => {
     if (s && busy(s)) void actions.cancel(s);
     reset();
@@ -557,7 +581,7 @@ export function WatermarkTool({ app, cover }: { app: { name: string; description
               <Undo2 className="size-4" /> Undo
             </Button>
           )}
-          <Button variant="ghost" size="sm" className="min-h-11 rounded-full" onClick={reset} data-wm-start-over>
+          <Button variant="ghost" size="sm" className="min-h-11 rounded-full" onClick={startOver} data-wm-start-over>
             <RotateCcw className="size-4" /> Start over
           </Button>
           {phase === "regions" && <RunShortcutHint className="ml-auto" />}

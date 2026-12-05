@@ -203,6 +203,22 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
     }
     setPreviewOf(null);
   }
+  const frameNow = useRef(frameKey);
+  useEffect(() => {
+    frameNow.current = frameKey;
+  }, [frameKey]);
+
+  /** Clear the paint with a moment to undo: it comes back while the first frame is still the one it was made on. */
+  const clearPaint = () => {
+    const before = paint;
+    const at = frameKey;
+    setPaint(null);
+    if (!before) return;
+    toast("Paint cleared", {
+      id: "paint-cleared",
+      action: { label: "Undo", onClick: () => frameNow.current === at && setPaint((now) => now ?? before) },
+    });
+  };
 
   const pickMode = (m: RemoveMode) => {
     setMode(m);
@@ -481,7 +497,7 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
                     <Brush className="size-4" /> {paint ? "Touch up the paint" : "Paint over it"}
                   </Button>
                   {paint && (
-                    <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setPaint(null)}>
+                    <Button variant="ghost" size="sm" className="rounded-full" onClick={clearPaint}>
                       <RotateCcw className="size-3.5" /> Clear
                     </Button>
                   )}
