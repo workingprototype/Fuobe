@@ -35,13 +35,14 @@
  *      --dry-run makes and checks, and writes nothing. --report <file> writes what was made and what wasn't, as JSON.
  * Needs ffmpeg on PATH (or FUOBE_FFMPEG).
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { CLIP_FPS, contentVersion, coverLoop } from "./eval/lib/covers.mjs";
+import { CLIP_WIDTHS, PUBLISHED_PX, SMALL_PX, STILL_WIDTHS, avifOf, encodeClip, frameOf, gap, jpegOf, widthOf } from "./eval/lib/hd-copies.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.join(path.dirname(SELF), "..");
@@ -51,27 +52,10 @@ const OUT_DIR = path.join(PRESETS, "hd");
 const OUT_TS = path.join(ROOT, "src", "lib", "preset-hd.generated.ts");
 const PEAKS_TS = path.join(ROOT, "src", "lib", "preset-peaks.generated.ts");
 const PLAN = path.join(ROOT, "src", "lib", "examples", "plan.json");
-/** The clip copies' widths (4:3): a 440 px card on a 2x screen takes 1024, a phone's half-width tile 640. */
-const CLIP_WIDTHS = [640, 1024];
-/** A still cover's copies (published at 768): a preset's own page shows it 996 px wide on a phone at 3x. */
-const STILL_WIDTHS = [1024];
-/** The small AVIF stills' width, as the JPEG thumbs' (thumbOf). */
-const SMALL_PX = 320;
-/** The published clips' width: a render no wider has nothing to add. */
-const PUBLISHED_PX = 512;
-/** CRF per width: the larger copy is seen larger, so it keeps more. */
-const CRF = { 640: 26, 1024: 25 };
-/**
- * The most bits a second a clip copy may take (kbit/s, x264's VBV): a calm clip stays at its CRF, far under it, and a
- * grainy or fast one is held to it, so a 5 s copy weighs at most about 0.75 MB at 640 and 1.3 MB at 1024.
- */
-const MAX_KBPS = { 640: 1200, 1024: 2000 };
-const AVIF_QUALITY = 62;
-const JPEG_QUALITY = 82;
+// The widths, the clip encode and the stills' qualities are in eval/lib/hd-copies.mjs (a cover added to Home later gets the same copies).
+
 /** How far (of 255) a copy may differ from the published still, on average (from its mean): another frame is 10 and more. */
 const MATCH_DEFAULT = 7;
-/** The colours every clip is tagged with (libx264 takes them as its own options): its stills are decoded the same way. */
-const BT709 = ["-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709", "-color_range", "tv"];
 
 const argv = process.argv.slice(2);
 const DRY = argv.includes("--dry-run");
@@ -85,13 +69,6 @@ const REPORT = valuesOf("--report")[0];
 const MATCH = Number(valuesOf("--match")[0] ?? MATCH_DEFAULT);
 const valued = new Set(["--masters", "--jobs", "--part", "--report", "--match"]);
 const named = argv.filter((a, i) => !a.startsWith("--") && !valued.has(argv[i - 1]));
-
-const tool = (name, args, input) => {
-  const r = spawnSync(process.env[name === "ffmpeg" ? "FUOBE_FFMPEG" : "FUOBE_FFPROBE"] ?? name, args, { input, maxBuffer: 1 << 30 });
-  if (r.error?.code === "ENOENT") throw new Error(`gen-preset-hd needs ${name} on PATH`);
-  if (r.status !== 0) throw new Error(`${name} failed: ${String(r.stderr).trim().split("\n").at(-1)}`);
-  return r.stdout;
-};
 
 const readTs = (file) => {
   if (!fs.existsSync(file)) return {};
@@ -109,28 +86,6 @@ function filesOf(id, entry, hasPeak) {
   for (const w of entry.w) out.push(...(entry.still ? [] : [rel(w, id, "mp4")]), ...kinds.flatMap((k) => [rel(w, id, "avif", k), rel(w, id, "jpg", k)]));
   out.push(...kinds.map((k) => rel(SMALL_PX, id, "avif", k)));
   return out;
-}
-
-/** A picture's or clip's width. */
-const widthOf = (file) => Number(String(tool("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width", "-of", "csv=p=0", file])).trim().split("\n")[0]);
-
-/** Frame `n` of an encoded clip as a PNG, decoded as a browser shows it (BT.709, limited range). */
-const frameOf = (file, n) =>
-  tool("ffmpeg", ["-v", "error", "-i", file, "-vf", `select=eq(n\\,${n}),scale=in_color_matrix=bt709:in_range=tv:flags=accurate_rnd+full_chroma_int+lanczos,format=rgb24`, "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"]);
-
-/**
- * Mean difference (of 255) between two pictures' 128x96 grey copies, each taken from its own mean brightness: an older
- * still cut with another colour decode (a few levels lighter or darker all over) still counts as the same frame, and
- * another frame (the subject moved) differs 10 and more.
- */
-async function gap(a, b) {
-  const grey = (x) => sharp(x).resize(128, 96, { fit: "fill" }).greyscale().raw().toBuffer();
-  const [p, q] = await Promise.all([grey(a), grey(b)]);
-  const mean = (x) => x.reduce((s, v) => s + v, 0) / x.length;
-  const [mp, mq] = [mean(p), mean(q)];
-  let sum = 0;
-  for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - mp - (q[i] - mq));
-  return sum / p.length;
 }
 
 function readMeta(folder) {
@@ -167,14 +122,6 @@ const failed = [];
 /** The frame number (at CLIP_FPS) a time inside it names, as gen-preset-peaks.mjs and cut-example-peaks.mjs give it. */
 const frameAt = (at) => Math.round(at * CLIP_FPS - 0.5);
 
-/** Encode a looped clip at its width's CRF, held to MAX_KBPS. */
-function encodeClip(looped, stream, w, tmp) {
-  const crf = CRF[w] ?? 25;
-  const kbps = MAX_KBPS[w] ?? 2000;
-  tool("ffmpeg", ["-v", "error", "-y", "-f", "yuv4mpegpipe", "-i", "-", "-an", "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-tune", "film", "-crf", String(crf), "-maxrate", `${kbps}k`, "-bufsize", `${2 * kbps}k`, "-g", String(2 * CLIP_FPS), "-pix_fmt", "yuv420p", ...BT709, "-map_metadata", "-1", "-movflags", "+faststart", tmp], stream(looped));
-  return crf;
-}
-
 /** A clip cover's copies from one render, or a Mismatch. */
 async function fromClip(id, folder, src, own) {
   const widths = [...new Set(CLIP_WIDTHS.map((w) => Math.min(w, own)))].filter((w) => w > PUBLISHED_PX);
@@ -205,15 +152,15 @@ async function fromClip(id, folder, src, own) {
         const d = await gap(png, published[s.kind]);
         console.log(`${id} ${w} crf ${crf} ${s.kind} (frame ${s.n}): differs ${d.toFixed(2)} from the published one`);
         if (d > MATCH) throw new Mismatch(`its ${w} px ${s.kind} from ${src} differs ${d.toFixed(2)} (> ${MATCH}) from the published one`);
-        made.set(rel(w, id, "avif", s.kind), await sharp(png).avif({ quality: AVIF_QUALITY, effort: 6 }).toBuffer());
-        made.set(rel(w, id, "jpg", s.kind), await sharp(png).jpeg({ quality: JPEG_QUALITY, mozjpeg: true }).toBuffer());
+        made.set(rel(w, id, "avif", s.kind), await avifOf(png));
+        made.set(rel(w, id, "jpg", s.kind), await jpegOf(png));
         if (w === widths.at(-1)) largest[s.kind] = png;
       }
     } finally {
       fs.rmSync(tmp, { force: true });
     }
   }
-  for (const [kind, png] of Object.entries(largest)) made.set(rel(SMALL_PX, id, "avif", kind), await sharp(png).resize(SMALL_PX).avif({ quality: AVIF_QUALITY, effort: 6 }).toBuffer());
+  for (const [kind, png] of Object.entries(largest)) made.set(rel(SMALL_PX, id, "avif", kind), await avifOf(png, SMALL_PX));
   return { made, entry: { w: widths, ...(largest.rest && { rest: rests[id].url.split("?")[0] }) } };
 }
 
@@ -227,9 +174,9 @@ async function fromStill(id, src, own, publishedW) {
     const d = await gap(png, published);
     console.log(`${id} ${w} still: differs ${d.toFixed(2)} from the published one`);
     if (d > MATCH) throw new Mismatch(`its ${w} px still from ${src} differs ${d.toFixed(2)} (> ${MATCH}) from the published one`);
-    made.set(rel(w, id, "avif"), await sharp(png).avif({ quality: AVIF_QUALITY, effort: 6 }).toBuffer());
-    made.set(rel(w, id, "jpg"), await sharp(png).jpeg({ quality: JPEG_QUALITY, mozjpeg: true }).toBuffer());
-    if (w === widths.at(-1)) made.set(rel(SMALL_PX, id, "avif"), await sharp(png).resize(SMALL_PX).avif({ quality: AVIF_QUALITY, effort: 6 }).toBuffer());
+    made.set(rel(w, id, "avif"), await avifOf(png));
+    made.set(rel(w, id, "jpg"), await jpegOf(png));
+    if (w === widths.at(-1)) made.set(rel(SMALL_PX, id, "avif"), await avifOf(png, SMALL_PX));
   }
   return { made, entry: { w: widths, still: publishedW } };
 }

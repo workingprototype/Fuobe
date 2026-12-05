@@ -8,7 +8,8 @@ import { PresetPreview } from "@/components/preset-preview";
 import { PLAN, exampleById } from "@/lib/examples/catalog";
 import { coverWidth, pickWidth } from "@/lib/media-pick";
 import { PRESET_HD } from "@/lib/preset-hd.generated";
-import { hasHdStill, presetClipCopies, presetHdFiles, presetStillSources } from "@/lib/preset-hd";
+import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
+import { VARIANT_WIDTHS, hasHdStill, presetClipCopies, presetHdFiles, presetStillSources, variantHdFiles } from "@/lib/preset-hd";
 import { PRESET_PEAKS } from "@/lib/preset-peaks.generated";
 import { PRESET_PREVIEWS } from "@/lib/preset-previews.generated";
 import { STARTERS, starterCover } from "@/lib/starters/catalog";
@@ -129,5 +130,58 @@ describe("preset covers' larger copies", () => {
     }
     expect(STARTERS.some((s) => s.id === "mk.perfume-moss" && s.coverFrom && PRESET_HD[s.coverFrom])).toBe(true);
     expect(STARTERS.some((s) => s.id === "mk.bag-packshot" && s.coverFrom && PRESET_HD[s.coverFrom])).toBe(true);
+  });
+});
+
+describe("covers added to Home later: their larger copies", () => {
+  const still = "/previews/presets/variants/effect-x-20261205.jpg?v=0123abcd";
+  const video = "/previews/presets/variants/effect-x-20261205.mp4?v=4567cdef";
+  const thumb = "/previews/presets/variants/thumbs/effect-x-20261205.jpg?v=0123abcd";
+
+  it("offers a cover added later at the same widths as a preset's own, each copy with its file's version", () => {
+    expect(hasHdStill(still)).toBe(true);
+    const src = presetStillSources(still, thumb)!;
+    expect(urls(src.avif)).toEqual([320, 640, 1024].map((w) => ({ url: `/previews/presets/variants/hd/${w}/effect-x-20261205.avif?v=0123abcd`, w })));
+    expect(urls(src.jpeg)).toEqual([
+      { url: thumb, w: 320 },
+      { url: still, w: 512 },
+      ...[640, 1024].map((w) => ({ url: `/previews/presets/variants/hd/${w}/effect-x-20261205.jpg?v=0123abcd`, w })),
+    ]);
+    expect(presetClipCopies(video)).toEqual([{ src: video, w: 512 }, ...[640, 1024].map((w) => ({ src: `/previews/presets/variants/hd/${w}/effect-x-20261205.mp4?v=4567cdef`, w }))]);
+    expect(variantHdFiles(still)).toEqual([
+      "/previews/presets/variants/hd/640/effect-x-20261205.avif",
+      "/previews/presets/variants/hd/640/effect-x-20261205.jpg",
+      "/previews/presets/variants/hd/1024/effect-x-20261205.avif",
+      "/previews/presets/variants/hd/1024/effect-x-20261205.jpg",
+      "/previews/presets/variants/hd/320/effect-x-20261205.avif",
+    ]);
+    expect(variantHdFiles(video)).toEqual(["/previews/presets/variants/hd/640/effect-x-20261205.mp4", "/previews/presets/variants/hd/1024/effect-x-20261205.mp4"]);
+    // Only a variant's own still and clip: not its thumb, nor a copy, nor another folder's file.
+    expect(hasHdStill(thumb)).toBe(false);
+    expect(variantHdFiles("/previews/presets/variants/hd/640/effect-x-20261205.jpg")).toEqual([]);
+    expect(presetStillSources("/previews/presets/other/effect-x.jpg?v=0123abcd")).toBeUndefined();
+  });
+
+  it("a card showing one offers its 1024 px copies, AVIF first", () => {
+    const html = renderToStaticMarkup(createElement(PresetPreview, { preview: { poster: still, video, scene: "portrait" }, hue: 0, playing: false, sizes: "440px" }));
+    expect(html).toMatch(/<picture><source type="image\/avif" srcSet="[^"]*\/previews\/presets\/variants\/hd\/1024\/effect-x-20261205\.avif\?v=0123abcd 1024w"/);
+    expect(html).toMatch(/<img[^>]*srcSet="[^"]*\/previews\/presets\/variants\/hd\/1024\/effect-x-20261205\.jpg\?v=0123abcd 1024w"/);
+  });
+
+  it.each(HOME_COVER_VARIANTS.map((v) => [`${v.id} ${v.added}`, v] as const))("%s: every copy is there, at its width and weight, showing the published frame", async (_, v) => {
+    const stills = [...new Set([v.cover.poster, ...(v.cover.rest ? [v.cover.rest.src] : [])])];
+    for (const s of stills) {
+      const src = presetStillSources(s)!;
+      const published = await grey(local(s));
+      for (const { url, w } of [...urls(src.avif), ...urls(src.jpeg).filter((c) => c.w > 512)]) {
+        const file = local(url);
+        expect((await sharp(file).metadata()).width, url).toBe(w);
+        expect(fs.statSync(file).size, url).toBeLessThan(MAX_STILL[w]);
+        expect(gap(await grey(file), published), url).toBeLessThan(MATCH);
+      }
+    }
+    const clips = presetClipCopies(v.cover.video!);
+    expect(clips.map((c) => c.w)).toEqual([512, ...VARIANT_WIDTHS]);
+    for (const c of clips.slice(1)) expect(fs.statSync(local(c.src)).size, c.src).toBeLessThan(MAX_CLIP[c.w]);
   });
 });

@@ -3,6 +3,11 @@
  * clip URL as the cards hold it (/previews/presets/<id>.jpg, /previews/presets/peak/<id>.jpg, /previews/presets/<id>.mp4,
  * or the frame its examples rest on, /examples/<id>/<n>/out-peak.jpg) and the copies a box can choose from by its size
  * and the screen's pixel ratio. A cover without copies has none, and its card keeps its published files.
+ *
+ * A cover added to Home's rows later (src/lib/home-cover-variants.ts, its files in /previews/presets/variants/) has its
+ * copies by a fixed rule rather than in the generated list: hd/<w>/<name>.avif and .jpg for its still, hd/<w>/<name>.mp4
+ * for its clip, at each of VARIANT_WIDTHS, and hd/320/<name>.avif, each with the version of the file it copies (which is
+ * made over all of them). They are made as a preset's own are (scripts/eval/lib/hd-copies.mjs).
  */
 import type { Sized } from "@/lib/media-pick";
 import { PRESET_HD } from "@/lib/preset-hd.generated";
@@ -13,6 +18,27 @@ export const SMALL_PX = 320;
 
 const STILL = /^\/previews\/presets\/(peak\/)?([a-z0-9-]+)\.jpg(?:\?|$)/;
 const CLIP = /^\/previews\/presets\/([a-z0-9-]+)\.mp4(?:\?|$)/;
+
+/** The widths every cover added to Home later has its still and clip at (scripts/eval/lib/hd-copies.mjs CLIP_WIDTHS). */
+export const VARIANT_WIDTHS = [640, 1024];
+const VARIANT = /^\/previews\/presets\/variants\/([a-z0-9-]+)\.(jpg|mp4)(\?v=[0-9a-f]{8})?$/;
+/** A cover added later's copy of the file at `url` (its still or its clip), at width `w`, as `ext`. */
+const variantCopy = (url: string, w: number, ext: string) => {
+  const m = VARIANT.exec(url)!;
+  return `/previews/presets/variants/hd/${w}/${m[1]}.${ext}${m[3] ?? ""}`;
+};
+
+/**
+ * The copies of a cover added later's still (AVIF and JPEG at each width, then its 320 px AVIF) or clip (at each
+ * width), bare and in this order: the order its version is made over, after the file itself (and a still's thumb).
+ */
+export function variantHdFiles(url: string): string[] {
+  const m = VARIANT.exec(url);
+  if (!m) return [];
+  const bare = (u: string) => u.split("?")[0];
+  if (m[2] === "mp4") return VARIANT_WIDTHS.map((w) => bare(variantCopy(url, w, "mp4")));
+  return [...VARIANT_WIDTHS.flatMap((w) => [variantCopy(url, w, "avif"), variantCopy(url, w, "jpg")]), variantCopy(url, SMALL_PX, "avif")].map(bare);
+}
 
 /** The preset whose examples rest on a frame (its published URL, bare), for the covers that have a copy of it. */
 const REST_OF = new Map(Object.entries(PRESET_HD).flatMap(([id, e]) => (e.rest ? [[e.rest, id] as const] : [])));
@@ -31,11 +57,20 @@ function stillOf(still: string): { id: string; kind: "poster" | "peak" | "rest" 
   return id ? { id, kind: "rest" } : undefined;
 }
 
+const isVariantStill = (still: string) => VARIANT.exec(still)?.[2] === "jpg";
+
 /** Whether a still has larger copies (presetStillSources gives them). */
-export const hasHdStill = (still: string) => !!stillOf(still);
+export const hasHdStill = (still: string) => !!stillOf(still) || isVariantStill(still);
 
 /** The srcsets of a cover's still with larger copies, or undefined. `thumb` is its 320 px JPEG (thumbOf), when it has one. */
 export function presetStillSources(still: string, thumb?: string): StillSources | undefined {
+  if (isVariantStill(still)) {
+    const small = thumb ? [`${thumb} ${SMALL_PX}w`] : [];
+    return {
+      avif: [SMALL_PX, ...VARIANT_WIDTHS].map((w) => `${variantCopy(still, w, "avif")} ${w}w`).join(", "),
+      jpeg: [...small, `${still} ${PUBLISHED_PX}w`, ...VARIANT_WIDTHS.map((w) => `${variantCopy(still, w, "jpg")} ${w}w`)].join(", "),
+    };
+  }
   const of = stillOf(still);
   if (!of) return undefined;
   const hd = PRESET_HD[of.id];
@@ -51,6 +86,7 @@ export function presetStillSources(still: string, thumb?: string): StillSources 
 
 /** A cover clip's copies by width (its own 512 px file first), or just itself when it has none. */
 export function presetClipCopies(video: string): Sized[] {
+  if (VARIANT.exec(video)?.[2] === "mp4") return [{ src: video, w: PUBLISHED_PX }, ...VARIANT_WIDTHS.map((w) => ({ src: variantCopy(video, w, "mp4"), w }))];
   const m = CLIP.exec(video);
   const hd = m && PRESET_HD[m[1]];
   if (!m || !hd || hd.still) return [{ src: video, w: PUBLISHED_PX }];

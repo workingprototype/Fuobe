@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
 import { coverFiles, dayIso, isoDay } from "@/lib/home-rotation";
+import { variantHdFiles } from "@/lib/preset-hd";
 
 // homeShowcase() is kept with "use cache" and cacheLife, which only a Next render reads.
 vi.mock("next/cache", () => ({ cacheLife: () => {} }));
@@ -24,6 +25,12 @@ const versionOf = (...files: string[]) => {
 };
 const VERSIONED = /^(\/previews\/presets\/variants\/[a-z0-9-]+\.(?:jpg|mp4))\?v=([0-9a-f]{8})$/;
 const thumb = (still: string) => still.replace(/\/([^/]+)$/, "/thumbs/$1");
+
+/** Every file a cover added later has: its published files (coverFiles) and their larger copies (src/lib/preset-hd.ts). */
+const allFiles = (c: (typeof HOME_COVER_VARIANTS)[number]["cover"]) => {
+  const copied = [c.poster, ...(c.rest ? [c.rest.src] : []), ...(c.video ? [c.video] : [])].flatMap(variantHdFiles);
+  return [...new Set([...coverFiles(c), ...copied])];
+};
 
 /** The ids each captioned row may show a variant for: its lead items and its pool. */
 const rowIds = () => {
@@ -59,30 +66,33 @@ describe("Home's added covers", () => {
     }
   });
 
-  it("each have their files, versioned by their contents and kept light", () => {
+  it("each have their files and their larger copies, versioned by all their contents and kept light", () => {
     for (const v of HOME_COVER_VARIANTS) {
       const { poster, video, rest } = v.cover;
       for (const still of [poster, ...(rest ? [rest.src] : [])]) {
         const m = VERSIONED.exec(still);
         expect(m, still).not.toBeNull();
-        expect(m![2], still).toBe(versionOf(file(m![1]), file(thumb(m![1]))));
+        // Made over the still, its small copy and its larger copies (tests/preset-hd.test.ts checks those), in that order.
+        expect(variantHdFiles(still), still).toHaveLength(5);
+        expect(m![2], still).toBe(versionOf(file(m![1]), file(thumb(m![1])), ...variantHdFiles(still).map(file)));
         expect(fs.statSync(file(m![1])).size, still).toBeLessThanOrEqual(120_000);
         expect(fs.statSync(file(thumb(m![1]))).size, still).toBeLessThanOrEqual(40_000);
       }
       expect(video, v.id).toBeDefined();
       const m = VERSIONED.exec(video!);
       expect(m, video).not.toBeNull();
-      expect(m![2], video).toBe(versionOf(file(m![1])));
+      expect(variantHdFiles(video!), video).toHaveLength(2);
+      expect(m![2], video).toBe(versionOf(file(m![1]), ...variantHdFiles(video!).map(file)));
       expect(fs.statSync(file(m![1])).size, video).toBeLessThanOrEqual(400_000);
       if (rest) expect(rest.from, v.id).toBeLessThanOrEqual(rest.at);
-      for (const f of coverFiles(v.cover)) expect(fs.existsSync(file(f)), f).toBe(true);
+      for (const f of allFiles(v.cover)) expect(fs.existsSync(file(f)), f).toBe(true);
     }
   });
 
   it("leave no file in public/previews/presets/variants that none of them names", () => {
-    const named = new Set(HOME_COVER_VARIANTS.flatMap((v) => coverFiles(v.cover)));
+    const named = new Set(HOME_COVER_VARIANTS.flatMap((v) => allFiles(v.cover)));
     const dir = path.join(root, "public", "previews", "presets", "variants");
-    const files = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /\.(jpg|mp4)$/.test(f)) : [];
+    const files = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /\.(jpg|avif|mp4)$/.test(f)) : [];
     expect(files.map((f) => `/previews/presets/variants/${f.replaceAll("\\", "/")}`).filter((u) => !named.has(u))).toEqual([]);
   });
 });

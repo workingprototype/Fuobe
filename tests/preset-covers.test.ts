@@ -17,7 +17,7 @@ import { contentVersion } from "../scripts/eval/lib/covers.mjs";
 import { PRESET_BEFORE_AFTER } from "@/lib/preset-before-after.generated";
 import { PRESET_COVERS } from "@/lib/preset-covers.generated";
 import { PRESET_HD } from "@/lib/preset-hd.generated";
-import { presetHdFiles } from "@/lib/preset-hd";
+import { presetHdFiles, variantHdFiles } from "@/lib/preset-hd";
 import { PRESET_PEAKS } from "@/lib/preset-peaks.generated";
 import { PRESET_PREVIEWS } from "@/lib/preset-previews.generated";
 import { STUDIO_COVERS } from "@/lib/studio-covers";
@@ -116,7 +116,11 @@ describe("the preset covers manifest", () => {
     // Home's first screen makes its own clips and stills (scripts/gen-home-bento.mjs, tests/home-bento.test.ts).
     for (const f of Object.keys(HOME_BENTO_MEDIA)) named.add(f);
     // Covers added to Home's rows later (tests/home-cover-variants.test.ts).
-    for (const v of HOME_COVER_VARIANTS) for (const f of coverFiles(v.cover)) named.add(f);
+    for (const v of HOME_COVER_VARIANTS) {
+      const { poster, rest, video } = v.cover;
+      for (const f of coverFiles(v.cover)) named.add(f);
+      for (const url of [poster, ...(rest ? [rest.src] : []), ...(video ? [video] : [])]) for (const f of variantHdFiles(url)) named.add(f);
+    }
     // Chat's built-in characters' portraits (src/lib/chat/catalog.ts).
     for (const c of BUILT_IN_CHARACTERS) if (c.portrait) named.add(c.portrait.split("?")[0]);
     // Chat's Workshop covers (the same catalog).
