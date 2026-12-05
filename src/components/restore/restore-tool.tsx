@@ -2,7 +2,7 @@
 
 import { Cpu, Download, ExternalLink, KeyRound, Loader2, RotateCcw, Sparkles, Wand2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -27,6 +27,7 @@ import { THEN_UPSCALE } from "@/lib/catalog/upscale-first";
 import { chainState } from "@/lib/catalog/shorts";
 import { downloadHref, downloadName } from "@/lib/library";
 import { cn } from "@/lib/utils";
+import { isUndoKey, wordsBefore, type Written } from "@/lib/written-undo";
 import { grabFrames, useRestoreActions, useRestoreEstimate, type RestoreBody } from "./hooks";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { OpenButton, useOpenInViewer } from "@/components/studio/open-in-viewer";
@@ -125,24 +126,50 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
               ? (estimate.error as Error).message
               : null;
 
+  // What the writer replaced, for its Undo (the toast's, or Ctrl+Z in the box while it holds the written words).
+  const [written, setWritten] = useState<Written<{ prompt: string; negative: string }> | null>(null);
+  const wordsNow = useRef({ prompt, negative, by });
+  useEffect(() => {
+    wordsNow.current = { prompt, negative, by };
+  }, [prompt, negative, by]);
+  const unwrite = (w: Written<{ prompt: string; negative: string }> | null): boolean => {
+    const back = wordsBefore(w, { prompt: wordsNow.current.prompt, negative: wordsNow.current.negative }, "prompt");
+    if (!w || !back) return false;
+    if (back.prompt !== undefined) setPrompt(back.prompt);
+    if (back.negative !== undefined) setNegative(back.negative);
+    setBy(w.by);
+    setWritten(null);
+    return true;
+  };
+  /** The writer's words in the boxes, with Undo; `why` says why Fuobe's template wrote them. */
+  const takeWritten = (r: { prompt: string; negative: string; by: string }, why?: string) => {
+    const now = wordsNow.current;
+    const w: Written<{ prompt: string; negative: string }> = { before: { prompt: now.prompt, negative: now.negative }, wrote: { prompt: r.prompt, negative: r.negative }, by: now.by };
+    setPrompt(r.prompt);
+    setNegative(r.negative);
+    setBy(r.by);
+    setWritten(w);
+    const undo = w.before.prompt !== r.prompt;
+    if (why || undo)
+      toast(why ? "Written offline" : "Written for you", {
+        id: "restore-written",
+        description: why,
+        action: undo ? { label: "Undo", onClick: () => void unwrite(w) } : undefined,
+      });
+  };
+
   const write = async () => {
     if (!clip) return;
     if (visitor) {
       // Fuobe's template, filled with the words given: edit it to fit the footage.
-      const t = offlineRestorePrompt(prompt.trim() || undefined);
-      setPrompt(t.prompt);
-      setNegative(t.negative);
-      setBy("offline");
+      takeWritten({ ...offlineRestorePrompt(prompt.trim() || undefined), by: "offline" });
       return;
     }
     setWriting(true);
     try {
       const frames = await grabFrames(clip.preview, duration).catch(() => []);
       const r = await actions.prompt.mutateAsync({ engine, hint: prompt.trim() || undefined, frames, seconds: duration });
-      setPrompt(r.prompt);
-      setNegative(r.negative);
-      setBy(r.by);
-      if (r.by === "offline" && r.why) toast("Written offline", { description: `Fuobe's template filled it in: ${r.why}. Add the period, the place and the light.` });
+      takeWritten(r, r.by === "offline" && r.why ? `Fuobe's template filled it in: ${r.why}. Add the period, the place and the light.` : undefined);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -263,6 +290,9 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
                   onChange={(e) => {
                     setPrompt(e.target.value);
                     setBy(e.target.value.trim() ? "you" : null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (isUndoKey(e) && unwrite(written)) e.preventDefault();
                   }}
                   maxLength={4000}
                   rows={4}

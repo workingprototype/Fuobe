@@ -23,6 +23,7 @@ import { chainState } from "@/lib/catalog/shorts";
 import { downloadHref, downloadName } from "@/lib/library";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
+import { isUndoKey, wordsBefore, type Written } from "@/lib/written-undo";
 import { RunShortcutHint, useRunShortcut } from "@/components/run-shortcut";
 import { useEvolutionActions, useEvolutionEstimate, type EvolutionBody } from "./hooks";
 
@@ -133,15 +134,39 @@ export function EvolutionTool() {
     setRange(null);
   };
 
+  // What the writer replaced, for its Undo (the toast's, or Ctrl+Z in the box while it holds the written words).
+  const [written, setWritten] = useState<Written<{ direction: string }> | null>(null);
+  const wordsNow = useRef({ direction, by });
+  useEffect(() => {
+    wordsNow.current = { direction, by };
+  }, [direction, by]);
+  const unwrite = (w: Written<{ direction: string }> | null): boolean => {
+    const back = wordsBefore(w, { direction: wordsNow.current.direction }, "direction");
+    if (!w || back?.direction === undefined) return false;
+    setDirection(back.direction);
+    setBy(w.by);
+    setWritten(null);
+    return true;
+  };
+
   const write = async () => {
     const frame = await frameDataUrl(await trimmer.current?.grabFrame(range?.startTime, 768).catch(() => null));
     actions.direction.mutate(
       { engine, intensity, idea: direction.trim() || undefined, references: uploaded, frame, seconds: range ? range.endTime - range.startTime : duration },
       {
         onSuccess: (d) => {
+          const w: Written<{ direction: string }> = { before: { direction: wordsNow.current.direction }, wrote: { direction: d.direction }, by: wordsNow.current.by };
           setDirection(d.direction);
           setBy(d.by);
-          if (d.by === "offline" && d.why) toast("Written offline", { description: `Fuobe's own writer wrote it: ${d.why}. Edit it as you like.` });
+          setWritten(w);
+          const why = d.by === "offline" && d.why ? `Fuobe's own writer wrote it: ${d.why}. Edit it as you like.` : undefined;
+          const undo = w.before.direction !== d.direction;
+          if (why || undo)
+            toast(why ? "Written offline" : "Written for you", {
+              id: "evolution-written",
+              description: why,
+              action: undo ? { label: "Undo", onClick: () => void unwrite(w) } : undefined,
+            });
         },
         onError: (e) => toastError(e),
       },
@@ -272,6 +297,9 @@ export function EvolutionTool() {
                   onChange={(e) => {
                     setDirection(e.target.value);
                     setBy(e.target.value.trim() ? "you" : null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (isUndoKey(e) && unwrite(written)) e.preventDefault();
                   }}
                   maxLength={EVOLUTION.maxDirectionChars}
                   rows={5}
