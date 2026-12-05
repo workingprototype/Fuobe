@@ -12,7 +12,7 @@ import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGenerationList } from "@/components/av/use-generation";
 import { VideoCompare } from "@/components/studio/video-compare";
 import { useSubmitGuard } from "@/components/shorts/hooks";
-import { ClipBar, ClipDrop, costText, Field, Segmented } from "@/components/shorts/ui";
+import { ClipBar, ClipDrop, costText, Field, removeClipWithUndo, Segmented } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
 import { Feed } from "@/components/studio/feed";
 import { fileToList, MediaSlot, type SlotValue } from "@/components/studio/media-slot";
@@ -123,7 +123,13 @@ export function EvolutionTool() {
   const blocker = setupBlocker;
 
   const reset = () => {
-    source.clear();
+    const before = range;
+    const shown = clip?.preview;
+    removeClipWithUndo(source, (c) => {
+      setRange(before);
+      // The result compares with the clip's uploaded copy (this browser's copy is let go).
+      setRun((r) => (r && r.before === shown ? { ...r, before: c.preview } : r));
+    });
     setRange(null);
   };
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { refusalShown } from "@/lib/refusals";
 import { postFileWithProgress } from "@/lib/upload";
+import { uploads } from "@/lib/upload-progress";
 
 /**
  * The clip a studio works on: shown at once from the file (object URL), uploaded in the background
@@ -47,6 +48,15 @@ export function checkClipFile(file: File, maxBytes: number): string | null {
   return null;
 }
 
+/**
+ * The clip as Undo brings it back after it was removed: one already stored and read (a clip still uploading, a failed
+ * one, or one kept in this browser only is not offered). It comes back playing its uploaded copy.
+ */
+export function undoableClip(c: SourceClip | null): SourceClip | null {
+  if (!c || c.uploading || c.error || c.held || !c.url) return null;
+  return { ...c, preview: c.url, progress: 1, uploading: false };
+}
+
 /** The file as the body (streamed to disk): an account's clip up to its limit, not only a small form. */
 const upload = (file: File, onProgress: (p: number) => void, signal: AbortSignal) => postFileWithProgress(file, onProgress, signal);
 
@@ -60,11 +70,18 @@ export function useSourceClip(maxBytes: number) {
   const [clip, setClip] = useState<SourceClip | null>(null);
   const abort = useRef<AbortController | null>(null);
   const objectUrl = useRef<string | null>(null);
+  const current = useRef<SourceClip | null>(null);
+  useEffect(() => {
+    current.current = clip;
+  }, [clip]);
 
   const release = () => {
     abort.current?.abort();
     abort.current = null;
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+    if (objectUrl.current) {
+      uploads.delete(objectUrl.current);
+      URL.revokeObjectURL(objectUrl.current);
+    }
     objectUrl.current = null;
   };
   useEffect(() => release, []);
@@ -84,9 +101,24 @@ export function useSourceClip(maxBytes: number) {
       const ctrl = new AbortController();
       abort.current = ctrl;
       setClip({ name: file.name, size: file.size, preview: local, progress: 0, uploading: true });
+      // While it goes up, closing or reloading the tab asks first (page-files-guard.tsx).
+      uploads.set(local, {
+        percent: 0,
+        cancel: () => {
+          if (objectUrl.current === local) release();
+          setClip((c) => (c && c.preview === local ? null : c));
+        },
+      });
       void (async () => {
         try {
-          const up = await upload(file, (p) => setClip((c) => (c && c.preview === local ? { ...c, progress: p } : c)), ctrl.signal);
+          const up = await upload(
+            file,
+            (p) => {
+              uploads.progress(local, p);
+              setClip((c) => (c && c.preview === local ? { ...c, progress: p } : c));
+            },
+            ctrl.signal,
+          ).finally(() => uploads.delete(local));
           const info = await probe(up.url).catch(() => ({}) as SourceInfo);
           if (ctrl.signal.aborted) return;
           // Keep playing the local copy (no reload mid-trim); the uploaded one is what jobs use.
@@ -117,6 +149,17 @@ export function useSourceClip(maxBytes: number) {
     setClip(null);
   }, []);
 
+  /** The clip as Undo would bring it back after a remove (undoableClip), or null. */
+  const snapshot = () => undoableClip(clip);
+
+  /** Puts a removed clip back (from snapshot): false when another clip has come in meanwhile, which stays. */
+  const restore = useCallback((s: SourceClip): boolean => {
+    if (current.current) return false;
+    release();
+    setClip(s);
+    return true;
+  }, []);
+
   /** What the browser's player read (the trimmer's onMeta). */
   const setBrowserMeta = useCallback(
     (m: { duration: number; width?: number; height?: number }) =>
@@ -124,7 +167,7 @@ export function useSourceClip(maxBytes: number) {
     [],
   );
 
-  return { clip, pick, adopt, clear, setBrowserMeta };
+  return { clip, pick, adopt, clear, snapshot, restore, setBrowserMeta };
 }
 
 /** The clip's length: its header's, else what the browser read. */

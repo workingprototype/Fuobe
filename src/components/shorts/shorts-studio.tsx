@@ -41,7 +41,7 @@ import { usePoolRun } from "@/components/studio/pool-price";
 import { useShortsActions, useShortsEstimate, useShortsPresets, useSubmitGuard, type ShortsBody } from "./hooks";
 import { CreateCard, CustomCard, LookCard } from "./preset-card";
 import { ShortsHistory } from "./history";
-import { ClipBar, ClipDrop, costText, Field, Segmented, Steps, tabKeys } from "./ui";
+import { ClipBar, ClipDrop, costText, Field, removeClipWithUndo, Segmented, Steps, tabKeys } from "./ui";
 import { clipDuration, clipSize, useSourceClip } from "./use-source-clip";
 import { plainTagline } from "@/lib/plain-tagline";
 import { firstWithSelected, shortsChanged } from "@/lib/studio-advanced";
@@ -466,7 +466,8 @@ function SetupPanel({
           <ClipBar
             clip={clip}
             onRemove={() => {
-              source.clear();
+              const before = range;
+              removeClipWithUndo(source, () => setRange(before));
               setRange(null);
             }}
           />

@@ -2,6 +2,7 @@
 
 import { Check, CircleAlert, Film, Library, Loader2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { UNAVAILABLE_OPTION, UnavailableNote, useUnavailableNote } from "@/components/ui/unavailable";
 import { LibraryGrid } from "@/components/studio/media-slot";
@@ -156,6 +157,7 @@ export function ClipDrop({
       <div className="flex flex-wrap justify-center gap-2">
         <button
           type="button"
+          data-clip-choose
           onClick={() => askFirst() || input.current?.click()}
           disabled={disabled}
           className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
@@ -202,7 +204,32 @@ export function ClipDrop({
 
 const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** The clip's name, upload progress and a remove button. */
+/**
+ * Removes a tool's clip with a moment to undo: "Clip removed" with Undo puts the same clip back, and `back` gives the tool
+ * back its own state that went with it (the part of the clip picked). A clip still uploading goes at once.
+ */
+export function removeClipWithUndo(
+  source: { snapshot: () => SourceClip | null; clear: () => void; restore: (s: SourceClip) => boolean },
+  back?: (clip: SourceClip) => void,
+): void {
+  const was = source.snapshot();
+  source.clear();
+  if (!was) return;
+  toast("Clip removed", {
+    id: "clip-removed",
+    action: {
+      label: "Undo",
+      onClick: () => {
+        if (!source.restore(was)) return;
+        back?.(was);
+        // The focus goes back to the clip's own bar.
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-clip-remove]")?.focus());
+      },
+    },
+  });
+}
+
+/** The clip's name, upload progress and a remove button (after it, the focus goes to the drop's Choose a video). */
 export function ClipBar({ clip, onRemove }: { clip: SourceClip; onRemove: () => void }) {
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-2">
@@ -227,7 +254,17 @@ export function ClipBar({ clip, onRemove }: { clip: SourceClip; onRemove: () => 
           </div>
         )}
       </div>
-      <button type="button" onClick={onRemove} aria-label="Remove the clip" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
+      <button
+        type="button"
+        data-touch
+        data-clip-remove
+        onClick={() => {
+          onRemove();
+          requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-clip-choose]")?.focus());
+        }}
+        aria-label="Remove the clip"
+        className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <X className="size-3.5" />
       </button>
     </div>

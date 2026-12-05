@@ -16,7 +16,7 @@ import { StepList, type StepRow } from "@/components/av/step-list";
 import { Panel, ToolHero, ToolShell } from "@/components/av/tool-shell";
 import { useGeneration, useGenerationList } from "@/components/av/use-generation";
 import { useSubmitGuard } from "@/components/shorts/hooks";
-import { ClipBar, ClipDrop, costText, Field, Segmented } from "@/components/shorts/ui";
+import { ClipBar, ClipDrop, costText, Field, removeClipWithUndo, Segmented } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
 import { Feed } from "@/components/studio/feed";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
@@ -217,7 +217,17 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
   };
 
   const reset = () => {
-    source.clear();
+    const before = { range, points, paint, previewOf, shown: clip?.preview };
+    removeClipWithUndo(source, (c) => {
+      setRange(before.range);
+      // The same clip from the same frame: the points, paint and mask preview made on it still line up.
+      setFrameAt(`${c.preview}|${before.range ? Math.round(before.range.startTime * 100) / 100 : null}`);
+      setPoints(before.points);
+      setPaint(before.paint);
+      setPreviewOf(before.previewOf);
+      // The result compares with the clip's uploaded copy (this browser's copy is let go).
+      setRun((r) => (r && r.before === before.shown ? { ...r, before: c.preview } : r));
+    });
     setRange(null);
     setFrame(null);
     setFrameError(false);

@@ -14,7 +14,7 @@ import { MediaThumb } from "@/components/studio/result-media";
 import { VideoTrimmer, type VideoTrimmerHandle } from "@/components/studio/video-trimmer";
 import { LookCard } from "@/components/shorts/preset-card";
 import { useSubmitGuard } from "@/components/shorts/hooks";
-import { ClipBar, ClipDrop, costText, Field, Segmented, tabKeys } from "@/components/shorts/ui";
+import { ClipBar, ClipDrop, costText, Field, removeClipWithUndo, Segmented, tabKeys } from "@/components/shorts/ui";
 import { clipDuration, clipSize, useSourceClip } from "@/components/shorts/use-source-clip";
 import { uploadFile, useEngine, useHydrated, useModelAccess, useStatus } from "@/lib/api";
 import { paidSuffix, placeholdersOn } from "@/lib/demo-mode";
@@ -555,7 +555,14 @@ function Editor({
             <ClipBar
               clip={clip}
               onRemove={() => {
-                source.clear();
+                const before = { range, previewId, anchorOff, key };
+                removeClipWithUndo(source, (c) => {
+                  setRange(before.range);
+                  // The preview frame made of this clip comes back with it, unless the look, engine or model changed since.
+                  setLastKey(before.key.replace(`|${clip.preview}|`, `|${c.preview}|`));
+                  setPreviewId(before.previewId);
+                  setAnchorOff(before.anchorOff);
+                });
                 setRange(null);
               }}
             />
