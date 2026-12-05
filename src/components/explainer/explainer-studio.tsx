@@ -2,7 +2,7 @@
 
 import { Download, FileText, Image as ImageIcon, Link2, Loader2, Paperclip, Search, Settings2, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Suspense, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -38,6 +38,7 @@ import {
   type PickerData,
 } from "@/lib/catalog/faceless";
 import { starterShown, type StarterCardData, type StarterFill } from "@/lib/starters/types";
+import { putBackAt } from "@/lib/faceless-view";
 import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/refusals";
 import { clearComposerDraft } from "@/lib/chat/composer-draft";
@@ -85,7 +86,8 @@ function SourceChip({ s, onRemove }: { s: Draft; onRemove: () => void }) {
       )}
       <span className="min-w-0 truncate">{label}</span>
       {((s.kind === "image" && s.uploading) || s.kind === "reading") && <Loader2 className="size-3.5 shrink-0 animate-spin" aria-label="Reading" />}
-      <button type="button" onClick={onRemove} className="grid size-6 shrink-0 place-items-center rounded-full hover:bg-accent" aria-label={`Remove ${label}`}>
+      {/* A finger-sized target that stops halfway to the next chip or button. */}
+      <button type="button" data-touch data-source-remove onClick={onRemove} className="grid size-6 shrink-0 place-items-center rounded-full [--touch-x:7px] [--touch-y:9px] hover:bg-accent" aria-label={`Remove ${label}`}>
         <X className="size-3.5" />
       </button>
     </span>
@@ -170,6 +172,34 @@ export function ExplainerStudio({ picker, starters: given = [], fills: givenFill
   const [draft, setDraft] = useState<EpisodeSettings>(() => ({ ...defaultSettings("cloud", genre, { explainer: true }), auto: true }));
   const [prompt, setPrompt] = useState("");
   const [sources, setSources] = useState<Draft[]>([]);
+  const latestSources = useRef(sources);
+  useEffect(() => {
+    latestSources.current = sources;
+  });
+  const sourceRow = useRef<HTMLDivElement>(null);
+  const attachButton = useRef<HTMLButtonElement>(null);
+  // A removed source can be put back where it was (one still being read or uploaded is just removed). The focus moves
+  // to the next chip, or to Attach when it was the last.
+  const removeSource = (i: number) => {
+    const gone = sources[i];
+    if (!gone) return;
+    setSources((xs) => xs.filter((_, j) => j !== i));
+    requestAnimationFrame(() => (sourceRow.current?.querySelectorAll<HTMLElement>("[data-source-remove]")[i] ?? attachButton.current)?.focus());
+    if (gone.kind === "reading" || (gone.kind === "image" && gone.uploading)) return;
+    toast("Source removed", {
+      id: "explainer-source-removed",
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const xs = latestSources.current;
+          if (xs.includes(gone)) return;
+          const back = putBackAt(xs, i, gone, MAX_SOURCES);
+          if (!back) return void toast("Up to 3 sources per video — remove one to add another");
+          setSources(back);
+        },
+      },
+    });
+  };
   const [duration, setDuration] = useState<string>("auto");
   const [manual, setManual] = useState("45");
   const [review, setReview] = useState(false);
@@ -385,11 +415,12 @@ export function ExplainerStudio({ picker, starters: given = [], fills: givenFill
               {prompt.length.toLocaleString()} / {MAX_TOPIC.toLocaleString()}
             </p>
 
-            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <div ref={sourceRow} className="mt-1 flex flex-wrap items-center gap-1.5">
               {sources.map((s, i) => (
-                <SourceChip key={i} s={s} onRemove={() => setSources((xs) => xs.filter((_, j) => j !== i))} />
+                <SourceChip key={i} s={s} onRemove={() => removeSource(i)} />
               ))}
               <button
+                ref={attachButton}
                 type="button"
                 onClick={() => (sources.length >= MAX_SOURCES ? toast("Up to 3 sources per video — remove one to add another") : askFirst() || file.current?.click())}
                 className="inline-flex h-8 items-center gap-1.5 rounded-full bg-secondary px-3 text-[13px] font-medium hover:bg-accent"
