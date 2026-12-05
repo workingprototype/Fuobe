@@ -174,8 +174,12 @@ try {
     gp.on("request", (r) => r.url().includes("/api/uploads") && uploads++);
     await gp.goto("/kinetic", { waitUntil: "load", timeout: 240_000 });
     await gp.locator("[data-kinetic-picker]:visible").first().waitFor({ timeout: 120_000 });
-    check((await gp.locator("[data-kinetic-examples] [data-kinetic-tile]").count()) === 4, `guest ${name}: four examples`);
-    check((await gp.locator("[data-kinetic-scenes] [data-kinetic-tile]").count()) === 18, `guest ${name}: all eighteen scenes`);
+    // On a first load the picker streams in behind the static one; count once it has replaced it.
+    await gp.waitForFunction(() => document.querySelectorAll("[data-kinetic-picker]").length === 1, null, { timeout: 120_000 }).catch(() => {});
+    const examples = await gp.locator("[data-kinetic-examples] [data-kinetic-tile]").count();
+    const scenes = await gp.locator("[data-kinetic-scenes] [data-kinetic-tile]").count();
+    check(examples === 4, `guest ${name}: four examples (${examples})`);
+    check(scenes === 18, `guest ${name}: all eighteen scenes (${scenes})`);
     check((await gp.locator("[data-kinetic-made-strip]").count()) === 0, `guest ${name}: no Made in Kinetic strip`);
     await layout(gp, `guest ${name}`, "picker", false);
     await gp.screenshot({ path: path.join(out, `guest-picker-${name}.png`), fullPage: true });
