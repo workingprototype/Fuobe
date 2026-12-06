@@ -272,6 +272,11 @@ export const CUSTOM_NODE_REPOS = {
   // comfyui/ folder of each repository). Neither is on the validation server; core ComfyUI has no Kandinsky 6 nodes yet (PR #16825).
   kandinsky6: 'https://github.com/kandinskylab/kandinsky-6/tree/7ceeefad7fb625011f7db602c43893a989f19c15/comfyui',
   'kandinsky6-sr': 'https://github.com/kandinskylab/kandinsky-6-sr/tree/b15e2aac526519c51f59dfec2b848355bb8902de/comfyui',
+  // Kandinsky ImageSR 2.0: Kandinsky Lab's pack (the whole repository, so its root __init__.py loads the runtime in src/),
+  // with its requirements file off and only Diffusers 0.41.0 and huggingface-hub 1.32.0 installed (packs.json `pip`). Its own
+  // loader is never used (DENIED_NODES): Fuobe's loader pack reads the pinned files from diffusion_models instead.
+  'kandinsky-imagesr': 'https://github.com/kandinskylab/kandinsky-image-sr/tree/908daa1a26cf942b1ecb06a0b02cab5776e39bb6',
+  'ComfyUI-KandinskyImageSR-Loader': 'https://github.com/workingprototype/Fuobe/tree/cbf247332a7a35457551811d1697dd47da4f01c4/comfy-nodes/ComfyUI-KandinskyImageSR-Loader',
   // World mode (nm10-hy-nomas-world): Nynxz's native Hy-Nomas port (Apache-2.0, no Python dependencies; it registers the
   // DiT and the PixelUMM decoder with the core loaders). Read at this commit (2026-10-24); not on the validation server.
   'ComfyUI-HyNomas': 'https://github.com/Nynxz/ComfyUI-HyNomas/tree/a89e0515619924da71093aa3fe52dbb7104cb06e',
@@ -338,6 +343,8 @@ export const PACK_CLASSES = {
   'ComfyUI-Idol': /^Idol(PreprocessImage|Camera|PruneSplat)$/,
   kandinsky6: /^Kandinsky6(BeautifyPrompt|Sampler|EmptyLatent|ImageToVideoAudio|RemoveReferenceLatent|AudioVAELoader|AudioVAEDecode|TextEncode|MagCache)$/,
   'kandinsky6-sr': /^Kandinsky6(SRVAELoader|LatentUpscalerLoader|VSRUpscale)$/,
+  'kandinsky-imagesr': /^(LoadKandinskyImageSR|KandinskyImageSRUpscale)$/,
+  'ComfyUI-KandinskyImageSR-Loader': /^KandinskyImageSRModelLoader$/,
   'ComfyUI-HyNomas': /^Nomas(WorldPrompt|PromptJSON|CameraPath|WorldGenerate|WorldContinue|Explore)$/,
   viggle_turbo: /^ViggleTurbo(Lora|Sigmas)$/,
   // Genjutsu's Openjutsu modes.
