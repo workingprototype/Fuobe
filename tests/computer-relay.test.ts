@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAKE_PNG, startLocalComfy, type LocalComfy } from "./helpers/fake-local-comfy";
@@ -334,7 +335,17 @@ describe("a run on the ComfyUI on the person's own computer", () => {
     const { ComputerRunner } = await import("@/lib/computer-runner");
     const { apiAs, browserLocal, sha256 } = await import("./helpers/computer-tab");
     const moved: number[] = [];
-    // It starts where nothing answers (the port the studio last heard of, or 8188), as a second browser would.
+    // It starts where nothing answers (the port the studio last heard of, or 8188), as a second browser would: a port the
+    // system gave and took back, never one of the test ports the stand-in may hold.
+    const dead = await new Promise<number>((resolve, reject) => {
+      const s = net.createServer();
+      s.once("error", reject);
+      s.listen(0, "127.0.0.1", () => {
+        const a = s.address();
+        s.close(() => resolve(typeof a === "object" && a ? a.port : 0));
+      });
+    });
+    expect(dead).not.toBe(fake.port);
     const runner = new ComputerRunner(
       {
         api: apiAs(routes, cookie),
@@ -346,7 +357,7 @@ describe("a run on the ComfyUI on the person's own computer", () => {
         find: async () => ({ port: fake.port }),
         moved: (port) => moved.push(port),
       },
-      { device: "device-second-browser", port: 3399, clientId: "client-second-browser" },
+      { device: "device-second-browser", port: dead, clientId: "client-second-browser" },
     );
     await runner.beat();
     expect(runner.view).toMatchObject({ port: fake.port, comfy: "ok" });
