@@ -170,7 +170,8 @@ import { sweepBilling } from "./billing-outbox";
 import { inDemoScope, outsideDemo } from "./demo-scope";
 import { moderationConfigured } from "./moderation";
 import { holdForCheck, sweepOutputChecks } from "./output-checks";
-import { absolutePath, adoptFile, contentTypeFor, deleteAsset, localHead, readRef, saveFile, scratchDir, scratchOutputFile } from "./storage";
+import { readStored } from "./file-store";
+import { adoptFile, contentTypeFor, deleteAsset, localHead, readRef, saveFile, scratchDir, scratchOutputFile } from "./storage";
 import { isSvgData, isSvgFile } from "./svg-file";
 
 interface Row {
@@ -1008,6 +1009,7 @@ export const ASSET_FREE: Record<string, string> = {
   "generations.external_meta_json": "the provider's job handles, and the run's own held files (Ideogram 4's declined cards), which go with the run",
   "billing_outbox.payload_json": "reports for the billing service: hold and run ids, counts and words, never a file",
   "run_requests.ids_json": "the ids of the runs one press of Run made, never a file",
+  "storage_state.move_json": "a move of the stored files between places: its two places, its step and when it started, never a file's name",
   "run_requests.answer_json": "a copy of the answer one press of a tool's Run got, for a resend of it: its runs' own rows keep their files",
   "reports_inbox.target_json": "what a report is about: a run, asset or share id, never a file",
   "admin_tokens.scopes_json": "an admin token's scope names",
@@ -5433,7 +5435,7 @@ async function persistAccountOutput(o: RichOutput, generationId: string, account
   const given = o.contentType ?? (header && header !== "application/octet-stream" ? header : contentTypeFor(new URL(o.url).searchParams.get("filename") ?? o.url));
   const asset = adoptFile({ from: dest, contentType: accountType(given, () => isSvgFile(dest)), source: "generation", generationId, accountId: account });
   const meta = relinkMain(linked, o.url, asset.url);
-  const text = o.text ?? (asset.kind === "text" && asset.size <= MAX_INLINE_TEXT * 4 ? fs.readFileSync(absolutePath(asset.relPath), "utf8") : undefined);
+  const text = o.text ?? (asset.kind === "text" && asset.size <= MAX_INLINE_TEXT * 4 ? (await readStored(asset.relPath)).toString("utf8") : undefined);
   return {
     url: asset.url,
     kind: asset.contentType === "application/octet-stream" ? (o.kind ?? asset.kind) : asset.kind,
@@ -5464,7 +5466,7 @@ async function persistRelayOutput(o: RichOutput, generationId: string, account: 
   if (account) roomFor(account, size, o.url.startsWith("scratch:") ? from : undefined);
   const asset = adoptFile({ from, contentType: account ? accountType(contentType, () => isSvgFile(from)) : contentType, source: "generation", generationId, ...(account && { accountId: account }) });
   const meta = relinkMain(linked, o.url, asset.url);
-  const text = o.text ?? (asset.kind === "text" && asset.size <= MAX_INLINE_TEXT * 4 ? fs.readFileSync(absolutePath(asset.relPath), "utf8") : undefined);
+  const text = o.text ?? (asset.kind === "text" && asset.size <= MAX_INLINE_TEXT * 4 ? (await readStored(asset.relPath)).toString("utf8") : undefined);
   return {
     url: asset.url,
     kind: asset.contentType === "application/octet-stream" ? (o.kind ?? asset.kind) : asset.kind,

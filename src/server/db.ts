@@ -1379,9 +1379,53 @@ function open(): Database.Database {
   } catch (e) {
     console.warn(`[fuobe] Couldn't index runs by update time: ${(e as Error).message}`);
   }
+  // Where stored files live and a move between places (file-store.ts): not a numbered migration either. Empty while
+  // files stay on this disk.
+  db.exec(STORAGE_TABLES);
   keepPrivate(file);
   return db;
 }
+
+/**
+ * Stored files (src/server/file-store.ts). storage_state: the place files are read from and written to ("disk" or
+ * "s3"), and a move between the two while one is under way. storage_objects: what the S3-compatible storage holds, as
+ * this install wrote it. storage_ops: writes and deletes on their way there. storage_move_files: a move's list.
+ */
+const STORAGE_TABLES = `CREATE TABLE IF NOT EXISTS storage_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    active TEXT NOT NULL DEFAULT 'disk',
+    move_json TEXT,
+    runner TEXT,
+    runner_until INTEGER,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS storage_objects (
+    rel TEXT PRIMARY KEY,
+    size INTEGER NOT NULL,
+    mtime_ms INTEGER NOT NULL,
+    sha256 TEXT
+  );
+  CREATE TABLE IF NOT EXISTS storage_ops (
+    rel TEXT PRIMARY KEY,
+    op TEXT NOT NULL,
+    file TEXT,
+    seq INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL DEFAULT 0,
+    claim TEXT,
+    claim_until INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS storage_move_files (
+    rel TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    size INTEGER,
+    sha256 TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    note TEXT
+  );
+  CREATE INDEX IF NOT EXISTS storage_move_files_state ON storage_move_files(state);`;
 
 /**
  * Sign-in with Google or GitHub (public sign-up, src/server/oauth.ts): which account a provider's user signs in to, by the

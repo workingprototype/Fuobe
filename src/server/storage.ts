@@ -2,7 +2,8 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
-import { DATA_DIR, db } from "./db";
+import { db } from "./db";
+import { absolutePath, adoptStored, FILES_DIR, openStored, putStored, readStored, removeStored, replaceStored, scratchDir, storedStat } from "./file-store";
 import type { MediaKind } from "@/lib/catalog/types";
 import { probeMediaRangesSync, type MediaInfo } from "@/lib/media-probe";
 import { fetchRemote } from "./remote-fetch";
@@ -12,7 +13,8 @@ import { assetAccount, fileAccount, generationAccount } from "./account-library"
 import { otherHeaderInfo } from "./media-facts";
 import { exampleHead, exampleStat, isExampleRef, readExampleFile } from "./example-files";
 
-export const FILES_DIR = path.join(DATA_DIR, "files");
+// The files folder, a path inside it and the scratch folder: file-store.ts, which every read and write goes through.
+export { absolutePath, FILES_DIR, scratchDir };
 
 const EXT_BY_TYPE: Record<string, string> = {
   "image/png": "png",
@@ -160,7 +162,7 @@ function ownerOf(opts: NewAsset): string | null {
  * .fbx, an Assist source's .pdf or .md), never a page or script one (.html, .svg, .js), and an account's file name never
  * picks it: those are stored as .bin.
  */
-function addAsset(opts: NewAsset, put: (abs: string) => void): Asset {
+function addAsset(opts: NewAsset, put: (relPath: string) => number): Asset {
   const id = nanoid(12);
   const account = ownerOf(opts);
   const named = opts.name?.includes(".") ? opts.name.split(".").pop()?.toLowerCase() : undefined;
@@ -168,16 +170,14 @@ function addAsset(opts: NewAsset, put: (abs: string) => void): Asset {
   const ext = EXT_BY_TYPE[opts.contentType.split(";")[0].trim()] ?? fromName ?? "bin";
   const day = new Date().toISOString().slice(0, 10);
   const relPath = path.join(/*turbopackIgnore: true*/ opts.source === "generation" ? "outputs" : "uploads", day, `${id}.${ext}`);
-  const abs = path.join(FILES_DIR, relPath);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  put(abs);
+  const size = put(relPath);
   const row: AssetRow = {
     id,
     kind: kindFor(opts.contentType),
     name: opts.name ?? null,
     rel_path: relPath,
     content_type: opts.contentType,
-    size: fs.statSync(abs).size,
+    size,
     source: opts.source,
     generation_id: opts.generationId ?? null,
     created_at: Date.now(),
@@ -193,7 +193,10 @@ function addAsset(opts: NewAsset, put: (abs: string) => void): Asset {
 }
 
 export function saveFile(opts: NewAsset & { data: Buffer }): Asset {
-  return addAsset(opts, (abs) => fs.writeFileSync(abs, opts.data));
+  return addAsset(opts, (rel) => {
+    putStored(rel, opts.data);
+    return opts.data.length;
+  });
 }
 
 /**
@@ -201,14 +204,11 @@ export function saveFile(opts: NewAsset & { data: Buffer }): Asset {
  * moved into the files folder, not copied. `from` must be on the same file system (scratchDir()).
  */
 export function adoptFile(opts: NewAsset & { from: string }): Asset {
-  return addAsset(opts, (abs) => fs.renameSync(opts.from, abs));
-}
-
-/** A scratch folder next to the files folder (same file system, so adoptFile can move from it; never served). */
-export function scratchDir(): string {
-  const dir = path.join(DATA_DIR, "tmp");
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return addAsset(opts, (rel) => {
+    const size = fs.statSync(opts.from).size;
+    adoptStored(rel, opts.from);
+    return size;
+  });
 }
 
 /**
@@ -260,7 +260,7 @@ export function listAssets(opts: { source?: Asset["source"]; kind?: MediaKind; l
 export function deleteAsset(id: string): void {
   const a = getAsset(id);
   if (!a) return;
-  fs.rmSync(absolutePath(a.relPath), { force: true });
+  removeStored(a.relPath);
   db().prepare("DELETE FROM assets WHERE id = ?").run(id);
 }
 
@@ -271,23 +271,9 @@ export function deleteAsset(id: string): void {
 export function rewriteAsset(id: string, data: Buffer): Asset | null {
   const a = getAsset(id);
   if (!a) return null;
-  const abs = absolutePath(a.relPath);
-  const next = `${abs}.${nanoid(6)}.part`;
-  try {
-    fs.writeFileSync(next, data);
-    fs.renameSync(next, abs);
-  } finally {
-    fs.rmSync(next, { force: true });
-  }
+  replaceStored(a.relPath, data);
   db().prepare("UPDATE assets SET size = ? WHERE id = ?").run(data.length, id);
   return { ...a, size: data.length };
-}
-
-/** Resolve a relative path inside FILES_DIR, refusing traversal. */
-export function absolutePath(relPath: string): string {
-  const abs = path.resolve(FILES_DIR, relPath);
-  if (!abs.startsWith(FILES_DIR + path.sep)) throw new Error("Invalid path");
-  return abs;
 }
 
 /**
@@ -302,13 +288,12 @@ export function localHead(ref: string, maxBytes = 512 * 1024): Buffer | null {
     if (!rel) return null;
     // A visitor's price check or an account's run: only its own files, and no word on whether another one exists.
     if (tenant() && !ownsRef(ref, rel)) return null;
-    const fd = fs.openSync(absolutePath(rel), "r");
+    const file = openStored(rel);
+    if (!file) return null;
     try {
-      const buf = Buffer.alloc(Math.min(maxBytes, fs.fstatSync(fd).size));
-      fs.readSync(fd, buf, 0, buf.length, 0);
-      return buf;
+      return file.read(0, Math.min(maxBytes, file.size));
     } finally {
-      fs.closeSync(fd);
+      file.close();
     }
   } catch {
     return null;
@@ -322,13 +307,15 @@ export function localHead(ref: string, maxBytes = 512 * 1024): Buffer | null {
 export async function readRef(ref: string): Promise<{ data: Buffer; contentType: string; name: string }> {
   // An account's run (or a visitor's price check): only its own files (guardRef), and none bigger than an upload may be.
   if (tenant()) guardRef(ref);
-  const read = async (abs: string, contentType: string) => {
+  const read = async (rel: string, contentType: string) => {
     if (tenant()) {
       const limit = accountInputLimit(contentType);
-      if ((await fs.promises.stat(abs)).size > limit.bytes) throw new RefError(limit.message, 413);
+      const st = storedStat(rel);
+      // A file that is gone fails the read below, as it always did.
+      if (st && st.size > limit.bytes) throw new RefError(limit.message, 413);
     }
     // Read without holding up the server.
-    return fs.promises.readFile(abs);
+    return readStored(rel);
   };
   if (ref.startsWith("data:")) {
     const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(ref);
@@ -352,7 +339,7 @@ export async function readRef(ref: string): Promise<{ data: Buffer; contentType:
     if (rel === null) throw new Error("Invalid path");
     const abs = absolutePath(rel);
     const contentType = contentTypeFor(abs);
-    return { data: await read(abs, contentType), contentType, name: path.basename(abs) };
+    return { data: await read(rel, contentType), contentType, name: path.basename(abs) };
   }
   if (/^https?:\/\//.test(ref)) {
     // Public links only: never this machine or its private network (see remote-fetch.ts).
@@ -364,7 +351,7 @@ export async function readRef(ref: string): Promise<{ data: Buffer; contentType:
   const asset = getAsset(ref);
   if (!asset) throw new Error(`Unknown asset ${ref}`);
   return {
-    data: await read(absolutePath(asset.relPath), asset.contentType),
+    data: await read(asset.relPath, asset.contentType),
     contentType: asset.contentType,
     name: asset.name ?? path.basename(asset.relPath),
   };
@@ -457,27 +444,23 @@ export function storedMedia(ref: string, opts: { allContainers?: boolean } = {})
   const rel = example ? `example:${ref}` : filesRel(ref);
   if (rel === null) return null;
   if (!example && tenant() && !ownsRef(ref, rel)) return null;
-  let abs: string;
-  let st: Pick<fs.Stats, "size" | "mtimeMs" | "isFile">;
+  let st: { size: number; mtimeMs: number } | null;
   try {
-    abs = example ? example.abs : absolutePath(rel);
-    st = example ? { size: example.bytes, mtimeMs: example.mtimeMs, isFile: () => true } : fs.statSync(/*turbopackIgnore: true*/ abs);
+    st = example ? { size: example.bytes, mtimeMs: example.mtimeMs } : storedStat(rel);
   } catch {
     return null;
   }
-  if (!st.isFile()) return null;
+  if (!st) return null;
   if (tenant() && st.size > accountInputLimit(contentTypeFor(rel)).bytes) return { info: null };
   const cache = (globalThis.__fuobeStoredFacts ??= new Map());
   const key = `${rel}:${st.size}:${st.mtimeMs}${opts.allContainers ? ":all" : ""}`;
   if (cache.has(key)) return { info: cache.get(key) ?? null };
   let info: MediaInfo | null = null;
   try {
-    const fd = fs.openSync(/*turbopackIgnore: true*/ abs, "r");
+    const file = example ? exampleOpen(example.abs) : openStored(rel);
+    if (!file) return null;
     try {
-      const read = (start: number, end: number) => {
-        const buf = Buffer.alloc(Math.max(0, end - start));
-        return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, start));
-      };
+      const read = file.read;
       info = probeMediaRangesSync(read, st.size, { headBytes: STORED_HEAD_BYTES, maxMoov: tenant() ? TENANT_MOOV_BYTES : OWNER_MOOV_BYTES });
       if (!info && opts.allContainers) {
         try {
@@ -487,7 +470,7 @@ export function storedMedia(ref: string, opts: { allContainers?: boolean } = {})
         }
       }
     } finally {
-      fs.closeSync(fd);
+      file.close();
     }
   } catch {
     return null;
@@ -495,6 +478,18 @@ export function storedMedia(ref: string, opts: { allContainers?: boolean } = {})
   if (cache.size >= STORED_FACTS_KEPT) cache.delete(cache.keys().next().value!);
   cache.set(key, info);
   return { info };
+}
+
+/** One of the published example inputs (a file of the app itself, not a stored one), open for reads at once. */
+function exampleOpen(abs: string): { read: (start: number, end: number) => Buffer; close: () => void } {
+  const fd = fs.openSync(/*turbopackIgnore: true*/ abs, "r");
+  return {
+    read: (start, end) => {
+      const buf = Buffer.alloc(Math.max(0, end - start));
+      return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, start));
+    },
+    close: () => fs.closeSync(fd),
+  };
 }
 
 export function toDataUri(data: Buffer, contentType: string): string {

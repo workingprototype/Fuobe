@@ -1,0 +1,437 @@
+import "server-only";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { nanoid } from "nanoid";
+import { DATA_DIR, db } from "./db";
+import { deleteObject, getObject, headObject, listObjects, prepare, putObject, s3Config, type S3Config } from "./s3";
+import { requestSync } from "./sync-http";
+
+/**
+ * Stored files in S3-compatible storage (one of the two places of file-store.ts). A file is named by its key: its path
+ * under the files folder with forward slashes.
+ *
+ * - A write lands in the outbox folder (data/outbox) at once, with a row in storage_ops; it is then sent, checked by
+ *   size and sha-256, recorded in storage_objects and taken out of the outbox. Until then it is read from the outbox.
+ * - A delete is a row in storage_ops too: the file reads as gone from that moment, and its object is deleted right after.
+ * - storage_objects says what the storage holds (size and time), so a size check never waits for the network.
+ */
+
+export class StorageSetupError extends Error {}
+
+export const NOT_CONNECTED = "S3-compatible storage isn't connected yet. Set FUOBE_S3_ENDPOINT, FUOBE_S3_BUCKET, FUOBE_S3_KEY_ID and FUOBE_S3_SECRET, then start Fuobe again.";
+
+function config(): S3Config {
+  const cfg = s3Config();
+  if (!cfg) throw new StorageSetupError(NOT_CONNECTED);
+  return cfg;
+}
+
+export interface Facts {
+  size: number;
+  mtimeMs: number;
+}
+
+export const missing = (key: string): NodeJS.ErrnoException => Object.assign(new Error(`ENOENT: no such file or directory, open '${key}'`), { code: "ENOENT" });
+const isMissing = (e: unknown) => (e as NodeJS.ErrnoException)?.code === "ENOENT";
+
+export function outboxDir(): string {
+  const dir = path.join(DATA_DIR, "outbox");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+interface OpRow {
+  rel: string;
+  op: "put" | "delete";
+  file: string | null;
+  seq: number;
+  tries: number;
+  next_at: number;
+}
+interface ObjectRow {
+  size: number;
+  mtime_ms: number;
+  sha256: string | null;
+}
+
+const opRow = (key: string) => db().prepare("SELECT rel, op, file, seq, tries, next_at FROM storage_ops WHERE rel = ?").get(key) as OpRow | undefined;
+const objectRow = (key: string) => db().prepare("SELECT size, mtime_ms, sha256 FROM storage_objects WHERE rel = ?").get(key) as ObjectRow | undefined;
+
+/** Where a key's bytes are now: a file waiting in the outbox, an object in the storage, or nowhere. */
+type Found = { where: "outbox"; file: string } | { where: "remote"; size: number; mtimeMs: number; sha256: string | null } | null;
+
+function find(key: string): Found {
+  const op = opRow(key);
+  if (op) return op.op === "put" && op.file ? { where: "outbox", file: path.join(outboxDir(), op.file) } : null;
+  const o = objectRow(key);
+  return o ? { where: "remote", size: Number(o.size), mtimeMs: Number(o.mtime_ms), sha256: o.sha256 } : null;
+}
+
+/** Read through `find`, once more when an outbox file left for the storage in between. */
+function located<T>(key: string, read: (f: NonNullable<Found>) => T): T | null {
+  for (let i = 0; ; i++) {
+    const f = find(key);
+    if (!f) return null;
+    try {
+      return read(f);
+    } catch (e) {
+      if (f.where !== "outbox" || !isMissing(e) || i >= 2) throw e;
+    }
+  }
+}
+
+export function s3StatSync(key: string): Facts | null {
+  return located(key, (f) => {
+    if (f.where === "remote") return { size: f.size, mtimeMs: f.mtimeMs };
+    const st = fs.statSync(f.file);
+    return { size: st.size, mtimeMs: st.mtimeMs };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Writes and deletes
+
+function enqueue(key: string, op: "put" | "delete", file: string | null): void {
+  const prev = db()
+    .transaction(() => {
+      const before = opRow(key);
+      const now = Date.now();
+      db()
+        .prepare(
+          `INSERT INTO storage_ops (rel, op, file, seq, at, tries, next_at, claim, claim_until) VALUES (?, ?, ?, ?, ?, 0, 0, NULL, NULL)
+           ON CONFLICT(rel) DO UPDATE SET op = excluded.op, file = excluded.file, seq = excluded.seq, at = excluded.at, tries = 0, next_at = 0, claim = NULL, claim_until = NULL`,
+        )
+        .run(key, op, file, (before?.seq ?? 0) + 1, now);
+      if (op === "delete") db().prepare("DELETE FROM storage_objects WHERE rel = ?").run(key);
+      return before;
+    })
+    .immediate();
+  if (prev?.file) fs.rmSync(path.join(outboxDir(), prev.file), { force: true });
+  kickOps();
+}
+
+export function s3PutSync(key: string, data: Buffer): void {
+  const name = nanoid(20);
+  fs.writeFileSync(path.join(outboxDir(), name), data);
+  enqueue(key, "put", name);
+}
+
+/** A file already on this disk (the scratch folder) becomes the key's bytes: moved into the outbox, not copied. */
+export function s3AdoptSync(key: string, from: string): void {
+  const name = nanoid(20);
+  fs.renameSync(from, path.join(outboxDir(), name));
+  enqueue(key, "put", name);
+}
+
+export function s3RemoveSync(key: string): void {
+  if (!opRow(key) && !objectRow(key)) return;
+  enqueue(key, "delete", null);
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+
+const HEAD_BYTES = 1024 * 1024;
+const heads = new Map<string, Buffer>();
+
+function rangeSync(key: string, start: number, end: number): Buffer {
+  if (end <= start) return Buffer.alloc(0);
+  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024 });
+  if (a.status === 404) throw missing(key);
+  if (a.status === 416) return Buffer.alloc(0);
+  if (a.status !== 206 && a.status !== 200) throw new Error(`Reading a file: the storage answered ${a.status}`);
+  return a.status === 200 ? a.body.subarray(start, end) : a.body;
+}
+
+/** A stored file open for reads at once: `read(start, end)` gives those bytes. Null when there is none. */
+export function s3OpenSync(key: string): (Facts & { read: (start: number, end: number) => Buffer; close: () => void }) | null {
+  return located(key, (f) => {
+    if (f.where === "outbox") {
+      const fd = fs.openSync(f.file, "r");
+      const st = fs.fstatSync(fd);
+      return {
+        size: st.size,
+        mtimeMs: st.mtimeMs,
+        read: (start, end) => {
+          const buf = Buffer.alloc(Math.max(0, end - start));
+          return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, start));
+        },
+        close: () => fs.closeSync(fd),
+      };
+    }
+    const id = `${key}:${f.size}:${f.mtimeMs}`;
+    return {
+      size: f.size,
+      mtimeMs: f.mtimeMs,
+      read: (start, end) => {
+        end = Math.min(end, f.size);
+        if (end <= start) return Buffer.alloc(0);
+        let head = heads.get(id);
+        if (!head && start < HEAD_BYTES) {
+          const got = rangeSync(key, 0, Math.max(end, Math.min(f.size, HEAD_BYTES)));
+          head = Buffer.from(got.subarray(0, HEAD_BYTES));
+          if (heads.size >= 32) heads.delete(heads.keys().next().value!);
+          heads.set(id, head);
+          if (end <= got.length) return Buffer.from(got.subarray(start, end));
+        }
+        if (head && end <= head.length) return Buffer.from(head.subarray(start, end));
+        return rangeSync(key, start, end);
+      },
+      close: () => {},
+    };
+  });
+}
+
+export function s3ReadSync(key: string): Buffer {
+  const data = located(key, (f) => (f.where === "outbox" ? fs.readFileSync(f.file) : rangeSync(key, 0, f.size)));
+  if (!data) throw missing(key);
+  return data;
+}
+
+async function collect(stream: Readable): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const c of stream) parts.push(c as Buffer);
+  return Buffer.concat(parts);
+}
+
+/** The key's bytes as a stream (or a range of them, `end` included). Fails with ENOENT when there is none. */
+export function s3Stream(key: string, range?: { start: number; end: number }): Readable {
+  return Readable.from(
+    (async function* () {
+      for (let i = 0; ; i++) {
+        const f = find(key);
+        if (!f) throw missing(key);
+        let src: Readable;
+        if (f.where === "outbox") {
+          const fd = await fs.promises.open(f.file, "r").catch((e) => {
+            if (isMissing(e) && i < 2) return null;
+            throw e;
+          });
+          if (!fd) continue;
+          src = fd.createReadStream(range);
+        } else {
+          const got = await getObject(config(), key, range);
+          if (!got) throw missing(key);
+          src = got.stream;
+        }
+        try {
+          for await (const c of src) yield c as Buffer;
+        } finally {
+          src.destroy();
+        }
+        return;
+      }
+    })(),
+    { objectMode: false },
+  );
+}
+
+export const s3Read = (key: string): Promise<Buffer> => collect(s3Stream(key));
+
+/** The key's bytes written to `dest` on this disk; false when there is none. */
+export async function s3Download(key: string, dest: string): Promise<boolean> {
+  try {
+    await fs.promises.writeFile(dest, s3Stream(key));
+    return true;
+  } catch (e) {
+    await fs.promises.rm(dest, { force: true });
+    if (isMissing(e)) return false;
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sending the outbox
+
+export function hashStream(stream: Readable): Promise<{ sha256: string; size: number }> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    let size = 0;
+    stream.on("data", (c: Buffer) => {
+      hash.update(c);
+      size += c.length;
+    });
+    stream.on("error", reject);
+    stream.on("end", () => resolve({ sha256: hash.digest("hex"), size }));
+  });
+}
+
+export const hashFile = (file: string) => hashStream(fs.createReadStream(file));
+
+/** Send a file of this disk as the key's object, then check what the storage holds by size and sha-256. */
+export async function s3Upload(key: string, file: string): Promise<{ size: number; sha256: string }> {
+  const cfg = config();
+  const { sha256, size } = await hashFile(file);
+  await putObject(cfg, key, { file, size }, sha256);
+  const head = await headObject(cfg, key);
+  if (!head || head.size !== size || head.sha256 !== sha256) throw new Error("The stored copy doesn't match the file");
+  return { size, sha256 };
+}
+
+export function recordObject(key: string, size: number, sha256: string | null, mtimeMs = Date.now()): void {
+  db()
+    .prepare("INSERT INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, ?) ON CONFLICT(rel) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256")
+    .run(key, size, Math.round(mtimeMs), sha256);
+}
+
+declare global {
+  var __fuobeStorageOps: { running: Promise<void> | null; again: boolean; timer: ReturnType<typeof setTimeout> | null; warned: number; id: string } | undefined;
+}
+const carrier = () => (globalThis.__fuobeStorageOps ??= { running: null, again: false, timer: null, warned: 0, id: nanoid(8) });
+
+const CLAIM_MS = 10 * 60_000;
+
+function warn(message: string): void {
+  const c = carrier();
+  if (Date.now() - c.warned < 60_000) return;
+  c.warned = Date.now();
+  console.warn(`[fuobe] Stored files are waiting to reach the storage (they stay readable here, and it is tried again): ${message}`);
+}
+
+async function sendOne(row: OpRow): Promise<void> {
+  const cfg = config();
+  if (row.op === "delete") {
+    await deleteObject(cfg, row.rel);
+    db().prepare("DELETE FROM storage_ops WHERE rel = ? AND seq = ?").run(row.rel, row.seq);
+    return;
+  }
+  const file = path.join(outboxDir(), row.file!);
+  if (!fs.existsSync(file)) {
+    // Its bytes were replaced or deleted since: the newer row, if any, has its own turn.
+    db().prepare("DELETE FROM storage_ops WHERE rel = ? AND seq = ?").run(row.rel, row.seq);
+    return;
+  }
+  const sent = await s3Upload(row.rel, file);
+  const mine = db()
+    .transaction(() => {
+      if (opRow(row.rel)?.seq !== row.seq) return false;
+      recordObject(row.rel, sent.size, sent.sha256);
+      db().prepare("DELETE FROM storage_ops WHERE rel = ?").run(row.rel);
+      return true;
+    })
+    .immediate();
+  if (mine) await fs.promises.rm(file, { force: true }).catch(() => {});
+}
+
+async function drainOnce(): Promise<void> {
+  const c = carrier();
+  if (!s3Config()) {
+    if (db().prepare("SELECT 1 FROM storage_ops LIMIT 1").get()) warn(NOT_CONNECTED);
+    return;
+  }
+  for (;;) {
+    const now = Date.now();
+    const row = db().prepare("SELECT rel, op, file, seq, tries, next_at FROM storage_ops WHERE next_at <= ? AND (claim IS NULL OR claim_until < ?) ORDER BY at LIMIT 1").get(now, now) as OpRow | undefined;
+    if (!row) return;
+    const claimed = db().prepare("UPDATE storage_ops SET claim = ?, claim_until = ? WHERE rel = ? AND seq = ? AND (claim IS NULL OR claim_until < ?)").run(c.id, now + CLAIM_MS, row.rel, row.seq, now).changes;
+    if (!claimed) continue;
+    try {
+      await sendOne(row);
+    } catch (e) {
+      const wait = Math.min(5 * 60_000, 1000 * 2 ** Math.min(row.tries, 9));
+      db().prepare("UPDATE storage_ops SET tries = tries + 1, next_at = ?, claim = NULL, claim_until = NULL WHERE rel = ? AND seq = ?").run(Date.now() + wait, row.rel, row.seq);
+      warn((e as Error).message);
+    }
+  }
+}
+
+/** Send what waits in storage_ops, now and again until nothing waits. Safe to call at any time, from any process. */
+export function kickOps(): void {
+  const c = carrier();
+  if (c.running) {
+    c.again = true;
+    return;
+  }
+  c.running = (async () => {
+    await new Promise((r) => setImmediate(r));
+    do {
+      c.again = false;
+      await drainOnce();
+    } while (c.again);
+  })()
+    .catch((e) => warn((e as Error).message))
+    .finally(() => {
+      c.running = null;
+      const next = db().prepare("SELECT MIN(next_at) AS at FROM storage_ops").get() as { at: number | null };
+      if (next.at === null || !s3Config()) return;
+      if (c.timer) clearTimeout(c.timer);
+      c.timer = setTimeout(kickOps, Math.max(250, Math.min(60_000, next.at - Date.now())));
+      c.timer.unref?.();
+    });
+}
+
+/** When nothing more is on its way for now (tests, and the move before it copies a key). */
+export async function opsSettled(key?: string): Promise<boolean> {
+  for (let i = 0; i < 200; i++) {
+    const c = carrier();
+    if (c.running) await c.running;
+    const left = key ? opRow(key) : (db().prepare("SELECT rel, next_at FROM storage_ops ORDER BY next_at LIMIT 1").get() as { rel: string; next_at: number } | undefined);
+    if (!left) return true;
+    if (left.next_at > Date.now() + 50 || !s3Config()) return false;
+    kickOps();
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  return false;
+}
+
+/** How many writes and deletes are on their way. */
+export const opsWaiting = (): number => Number((db().prepare("SELECT COUNT(*) AS n FROM storage_ops").get() as { n: number }).n);
+
+/** Outbox files no row names (a write cut short by a restart), once they are ten minutes old. */
+export function sweepOutbox(now = Date.now()): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(path.join(DATA_DIR, "outbox"));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const file = path.join(DATA_DIR, "outbox", name);
+    try {
+      if (now - fs.statSync(file).mtimeMs < 10 * 60_000) continue;
+      if (!db().prepare("SELECT 1 FROM storage_ops WHERE file = ?").get(name)) fs.rmSync(file, { force: true });
+    } catch {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// For a move
+
+/** The key's object as the storage has it now (asked, not from the list kept here); null when there is none. */
+export async function s3Facts(key: string): Promise<(Facts & { sha256: string | null }) | null> {
+  const f = find(key);
+  if (f?.where === "outbox") {
+    const st = await fs.promises.stat(f.file).catch(() => null);
+    if (st) return { size: st.size, mtimeMs: st.mtimeMs, sha256: null };
+  }
+  if (opRow(key)?.op === "delete") return null;
+  return headObject(config(), key);
+}
+
+/** Every stored key: what waits in the outbox, and every object of the bucket. Objects found are added to the list kept here. */
+export async function* s3List(): AsyncGenerator<{ key: string; size: number }> {
+  const waiting = new Map((db().prepare("SELECT rel, op, file FROM storage_ops").all() as Pick<OpRow, "rel" | "op" | "file">[]).map((r) => [r.rel, r]));
+  for (const r of waiting.values()) {
+    if (r.op !== "put" || !r.file) continue;
+    const st = await fs.promises.stat(path.join(outboxDir(), r.file)).catch(() => null);
+    if (st) yield { key: r.rel, size: st.size };
+  }
+  for await (const o of listObjects(config())) {
+    if (waiting.has(o.key) || opRow(o.key)) continue;
+    db().prepare("INSERT OR IGNORE INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, NULL)").run(o.key, o.size, Math.round(o.mtimeMs || Date.now()));
+    yield { key: o.key, size: o.size };
+  }
+}
+
+/** Delete the key's object now (and anything of it still on its way). */
+export async function s3RemoveNow(key: string): Promise<void> {
+  const op = opRow(key);
+  db().transaction(() => {
+    db().prepare("DELETE FROM storage_ops WHERE rel = ?").run(key);
+    db().prepare("DELETE FROM storage_objects WHERE rel = ?").run(key);
+  })();
+  if (op?.file) await fs.promises.rm(path.join(outboxDir(), op.file), { force: true }).catch(() => {});
+  await deleteObject(config(), key);
+}
