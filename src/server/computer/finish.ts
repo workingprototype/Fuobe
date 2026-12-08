@@ -10,7 +10,8 @@ import { pictureWithoutMetadata } from "../media-clean";
 import { glbSelfContained } from "../model-input";
 import { ACCOUNT_TURNTABLE, accountFinishProblem, FINISHED_3D_OPS, MODEL_FINISH_VERSION, modelToFinish, OWN_ORBIT, withTurntable } from "../model3d-finish";
 import { getSetting } from "../settings";
-import { absolutePath, deleteAsset, getAsset, readRef, saveFile, type Asset } from "../storage";
+import { readStoredSync } from "../file-store";
+import { deleteAsset, getAsset, readRef, saveFile, type Asset } from "../storage";
 import { tenantAccount } from "../tenant";
 import { cpuSlotOf, poolWaitMs, RETRY_WINDOW_MS, runPlaceOf, ticketReady } from "./pool";
 import { createTask, endTask, json, receivedFile, resultOf, stageInput, stagedInput, type FinishedPlan, type Principal, type TaskRow } from "./tasks";
@@ -243,7 +244,7 @@ export function startWorkerModelFinish(generationId: string, outputs: OutputFile
         kind: "model3d",
         generationId,
         account: o.account,
-        inputs: [{ slot: "model", data: fs.readFileSync(absolutePath(asset.relPath)), contentType: "model/gltf-binary", name: "model.glb" }],
+        inputs: [{ slot: "model", data: readStoredSync(asset.relPath), contentType: "model/gltf-binary", name: "model.glb" }],
         // A job that came with an orbit clip of its splat keeps it as the turntable.
         settings: { material: "auto", turntable: !outputs.some((x) => x.kind === "video" && x.meta?.role === "orbit") },
       });

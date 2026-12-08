@@ -57,7 +57,8 @@ import { engineMode } from "./settings";
 import { createSkill, deleteSkill, getSkill, setSkillFile, skillFile, SkillError } from "./skills";
 import { beginSkillRun, stagedDryRun } from "./skill-runs";
 import { runAsDemo } from "./demo-scope";
-import { absolutePath, readRef, saveFile } from "./storage";
+import { storedExists } from "./file-store";
+import { readRef, saveFile } from "./storage";
 
 /**
  * Running a skill's recipe (src/lib/recipe.ts, package W1): price it, run it with new inputs (one createPipeline per
@@ -391,7 +392,7 @@ declare global {
 export function standIn(kind: "image" | "video" | "audio"): string {
   const cache = (globalThis.__fuobeStandIns ??= new Map());
   const known = cache.get(kind);
-  if (known && fs.existsSync(absolutePath(decodeURIComponent(known.slice("/api/files/".length))))) return known;
+  if (known && storedExists(decodeURIComponent(known.slice("/api/files/".length)))) return known;
   const samples = path.join(process.cwd(), "public", "samples");
   const file =
     kind === "image"
@@ -427,7 +428,7 @@ function silentWav(seconds: number): Buffer {
 const fileThere = (ref: string) => {
   if (!ref.startsWith("/api/files/")) return true;
   try {
-    return fs.existsSync(absolutePath(decodeURIComponent(ref.slice("/api/files/".length).split("?")[0])));
+    return storedExists(decodeURIComponent(ref.slice("/api/files/".length).split("?")[0]));
   } catch {
     return false;
   }

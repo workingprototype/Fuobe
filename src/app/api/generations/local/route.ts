@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { z } from "zod";
 import { imageSize } from "@/lib/image-size";
 import { RECIPE_MAX_BYTES, RecipeSchema, type Recipe } from "@/lib/motion/recipe";
@@ -12,7 +11,8 @@ import { moderateRun } from "@/server/hosted-run";
 import { holdForCheck } from "@/server/output-checks";
 import { hit, unhit } from "@/server/rate";
 import { db } from "@/server/db";
-import { absolutePath, contentTypeFor, filesRel } from "@/server/storage";
+import { openStored } from "@/server/file-store";
+import { contentTypeFor, filesRel } from "@/server/storage";
 import { runAsTenant } from "@/server/tenant";
 import { limitWords } from "@/lib/limit-words";
 
@@ -36,16 +36,14 @@ function kineticOutputSize(recipe: Recipe, feature: string): { width: number; he
 
 /** A stored picture's pixel size, from its first bytes (null when it can't be read). */
 function storedImageSize(rel: string): { width: number; height: number } | null {
-  let fd: number | null = null;
+  let file: ReturnType<typeof openStored> = null;
   try {
-    fd = fs.openSync(absolutePath(rel), "r");
-    const head = new Uint8Array(64);
-    const n = fs.readSync(fd, head, 0, head.length, 0);
-    return imageSize(head.subarray(0, n));
+    file = openStored(rel);
+    return file ? imageSize(file.read(0, 64)) : null;
   } catch {
     return null;
   } finally {
-    if (fd !== null) fs.closeSync(fd);
+    file?.close();
   }
 }
 

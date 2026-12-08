@@ -1,10 +1,10 @@
 import "server-only";
-import fs from "node:fs";
 import sharp from "sharp";
 import type { OutputFile } from "@/lib/catalog/types";
 import { cropToRatio } from "@/lib/comfy";
 import { decodePng, encodePng } from "./png";
-import { absolutePath, getAsset, rewriteAsset } from "./storage";
+import { readStored } from "./file-store";
+import { getAsset, rewriteAsset } from "./storage";
 
 /** Fractional crop window: [x, y, width, height], each 0–1 of the image's dimensions. */
 export type CropWindow = [x: number, y: number, w: number, h: number];
@@ -52,7 +52,7 @@ export async function cropSavedToRatio(o: OutputFile, crop: { width: number; hei
   const asset = getAsset(o.assetId);
   if (!asset || !/^image\/(png|jpeg|webp)$/.test(asset.contentType)) return o;
   // Read whole first: the file is written over below.
-  const input = await fs.promises.readFile(absolutePath(asset.relPath)).catch(() => null);
+  const input = await readStored(asset.relPath).catch(() => null);
   if (!input) return o;
   const meta = await sharp(input, { failOn: "error", limitInputPixels: 64 * 2 ** 20 }).metadata().catch(() => null);
   if (!meta?.width || !meta.height) return o;

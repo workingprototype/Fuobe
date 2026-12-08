@@ -1,10 +1,10 @@
 import "server-only";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import type { OutputFile } from "@/lib/catalog/types";
 import { db } from "./db";
 import { checkOutput, moderationMaxWaitMs } from "./moderation";
-import { absolutePath, deleteAsset, getAsset } from "./storage";
+import { readStored } from "./file-store";
+import { deleteAsset, getAsset } from "./storage";
 
 /**
  * Output checks (moderation.ts): a run whose check-run answer asked to see its outputs (`checkOutputs`) doesn't
@@ -128,7 +128,7 @@ export async function sweepOutputChecks(now = Date.now(), limit = 20): Promise<v
       }
       let bytes: Buffer;
       try {
-        bytes = fs.readFileSync(absolutePath(asset.relPath));
+        bytes = await readStored(asset.relPath);
       } catch {
         d.prepare("UPDATE output_checks SET state = 'unchecked', decided_at = ? WHERE asset_id = ?").run(now, c.asset_id);
         continue;

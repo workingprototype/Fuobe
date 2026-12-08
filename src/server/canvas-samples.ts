@@ -5,7 +5,8 @@ import path from "node:path";
 import type { CanvasGraph, CanvasTemplate } from "@/lib/catalog/canvas";
 import { db } from "./db";
 import { exampleStat } from "./example-files";
-import { absolutePath, contentTypeFor, getAsset, saveFile } from "./storage";
+import { storedExists } from "./file-store";
+import { contentTypeFor, getAsset, saveFile } from "./storage";
 
 /**
  * A ready board's starting files (a template's `samples`): Fuobe's own public files, copied into the owner's storage
@@ -35,7 +36,7 @@ function storedSample(abs: string): string {
   const key = `starter-${crypto.createHash("sha256").update(data).digest("hex").slice(0, 16)}${ext}`;
   const row = db().prepare("SELECT id FROM assets WHERE source = 'derived' AND name = ? AND account_id IS NULL ORDER BY created_at DESC LIMIT 1").get(key) as { id: string } | undefined;
   const known = row && getAsset(row.id);
-  if (known && fs.existsSync(absolutePath(known.relPath))) return known.url;
+  if (known && storedExists(known.relPath)) return known.url;
   return saveFile({ data, contentType: contentTypeFor(abs), name: key, source: "derived" }).url;
 }
 

@@ -2,7 +2,6 @@ import "server-only";
 import { MAX_KEYS } from "@/lib/camera-path";
 import { RECIPE_MAX_BYTES, RecipeSchema } from "@/lib/motion/recipe";
 import { CameraKeySchema, ExactOrbitSchema } from "./fly-around";
-import fs from "node:fs";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
@@ -58,7 +57,8 @@ import { isOffered } from "./model-access";
 import { createGenerations, getGeneration } from "./generations";
 import { silentWav } from "./marketing";
 import { engineMode } from "./settings";
-import { absolutePath, saveFile } from "./storage";
+import { storedStat } from "./file-store";
+import { saveFile } from "./storage";
 import { fillSamples, isPublishedSample } from "./canvas-samples";
 
 /**
@@ -597,7 +597,7 @@ function oversizedClip(graph: CanvasGraph, nodeId: string): string | null {
     const url = nodes.get(c.nodeId)?.data.url;
     if (!url?.startsWith("/api/files/")) continue;
     try {
-      if (fs.statSync(absolutePath(decodeURIComponent(url.slice("/api/files/".length)))).size > CONCAT_LIMITS.maxBytes) return `Clip ${i + 1} is over 512 MB — trim or compress it first`;
+      if ((storedStat(decodeURIComponent(url.slice("/api/files/".length)))?.size ?? 0) > CONCAT_LIMITS.maxBytes) return `Clip ${i + 1} is over 512 MB — trim or compress it first`;
     } catch {
       // Gone: the job says so.
     }

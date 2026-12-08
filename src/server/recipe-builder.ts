@@ -1,5 +1,4 @@
 import "server-only";
-import fs from "node:fs";
 import { getModel } from "@/lib/catalog";
 import { inferOperation } from "@/lib/catalog/plan";
 import { OPERATION_LABELS, type ChainSlot, type Generation, type GenerationRequest, type OutputFile } from "@/lib/catalog/types";
@@ -33,7 +32,8 @@ import { currentRequest, getGeneration, unfilledRequest } from "./generations";
 import { declinedByUser, type AssistItem } from "@/lib/assist";
 import { cardTitle, getTool, planFor } from "./assist/tools";
 import { getSkill, SkillError } from "./skills";
-import { absolutePath, readRef } from "./storage";
+import { readStoredSync, storedStat } from "./file-store";
+import { readRef } from "./storage";
 import { getCanvas } from "./canvas";
 import { canvasToRecipe } from "@/lib/catalog/canvas-recipe";
 
@@ -671,11 +671,11 @@ function aspectOf(w: number, h: number, asked?: unknown): string | undefined {
 function probeStored(url: string): ReturnType<typeof probeMedia> {
   if (!url.startsWith("/api/files/")) return null;
   try {
-    const abs = absolutePath(decodeURIComponent(url.slice("/api/files/".length).split("?")[0]));
-    const st = fs.statSync(abs);
+    const rel = decodeURIComponent(url.slice("/api/files/".length).split("?")[0]);
+    const st = storedStat(rel);
     // A header is near the start (or the end for some MP4s); a very large file is skipped rather than read whole.
-    if (st.size > 256 * 1024 * 1024) return null;
-    return probeMedia(new Uint8Array(fs.readFileSync(abs)));
+    if (!st || st.size > 256 * 1024 * 1024) return null;
+    return probeMedia(new Uint8Array(readStoredSync(rel)));
   } catch {
     return null;
   }

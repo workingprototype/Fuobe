@@ -1,5 +1,4 @@
 import "server-only";
-import fs from "node:fs";
 import { z } from "zod";
 import { planJoin, planLoop, CROSSFADE_MAX, JOIN_MAX_CLIPS, LOOP_MAX_SECONDS, type AudioToolPreview, type ToolPlan } from "@/lib/av/audio-tools";
 import { CLOUD_ONLY_PROBLEM, DBS_MODELS, dbsChannelsFor, hostPick, missingDbs, planRemux, planSplit, splitTime } from "@/lib/av/split";
@@ -15,7 +14,8 @@ import { ConnectComfyError, previewChained } from "./generations";
 import { comfyDbsModels, comfyDevice, comfyReuseModels, ownGpu } from "./providers/comfyui";
 import { engineMode } from "./settings";
 import { isExampleRef } from "./example-files";
-import { absolutePath, filesRel, storedMedia } from "./storage";
+import { storedStat } from "./file-store";
+import { filesRel, storedMedia } from "./storage";
 import { tenant, tenantAccount } from "./tenant";
 
 /**
@@ -214,7 +214,7 @@ function bytesOf(url: string): number | undefined {
   const rel = isExampleRef(url) ? null : filesRel(url);
   if (rel === null) return undefined;
   try {
-    return fs.statSync(/*turbopackIgnore: true*/ absolutePath(rel)).size;
+    return storedStat(rel)?.size;
   } catch {
     return undefined;
   }

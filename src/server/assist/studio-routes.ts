@@ -1,5 +1,4 @@
 import "server-only";
-import fs from "node:fs";
 import type { PlannedJob } from "@/lib/assist";
 import { dubLanguageFor, facelessStyleFor, shortsPresetFor } from "@/lib/assist-studios";
 import { BURN_MODELS, burnPricePerMinute, burnRequest, CAPTIONS_FEATURE, lookFor, OPEN_FONT_SIZE, styleById, transcribeRequest, type BurnRoute, type CaptionLook } from "@/lib/av/captions";
@@ -26,7 +25,8 @@ import { engineMode } from "../settings";
 import { createRestore, estimateRestore, RestoreBodySchema, RestoreEstimateSchema } from "../restore";
 import { createRemoval, estimateRemovalNow, RemovalBodySchema, RemovalEstimateSchema } from "../remove-object";
 import { createSession, estimateWith, sourceInfo, type ShortsBody, type SourceInfo } from "../shorts";
-import { absolutePath, getAsset } from "../storage";
+import { openStored, readStoredSync } from "../file-store";
+import { getAsset } from "../storage";
 import type { ToolContext } from "./define";
 import { planSteps, STUDIO_ROUTES, type RemovePersonToolInput, type AdsToolInput, type CaptionsToolInput, type DubToolInput, type FacelessToolInput, type LayersToolInput, type RestoreToolInput, type RestyleToolInput, type StudioRoute } from "./studio-tools";
 
@@ -47,15 +47,14 @@ const engineOf = (ctx: ToolContext): Engine => (engineMode() === "both" ? ctx.en
 function localFile(ref: string, maxBytes?: number): Buffer | null {
   if (!ref.startsWith("/api/files/")) return null;
   try {
-    const abs = absolutePath(decodeURIComponent(ref.slice("/api/files/".length)));
-    if (!maxBytes) return fs.readFileSync(abs);
-    const fd = fs.openSync(abs, "r");
+    const rel = decodeURIComponent(ref.slice("/api/files/".length));
+    if (!maxBytes) return readStoredSync(rel);
+    const file = openStored(rel);
+    if (!file) return null;
     try {
-      const buf = Buffer.alloc(Math.min(maxBytes, fs.fstatSync(fd).size));
-      fs.readSync(fd, buf, 0, buf.length, 0);
-      return buf;
+      return file.read(0, Math.min(maxBytes, file.size));
     } finally {
-      fs.closeSync(fd);
+      file.close();
     }
   } catch {
     return null;

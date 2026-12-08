@@ -1,9 +1,9 @@
 import "server-only";
-import fs from "node:fs";
 import type { GenerationRequest } from "@/lib/catalog/types";
 import { fileAccount } from "./account-library";
 import { accountInputLimit } from "./account-files";
-import { absolutePath, contentTypeFor, filesRel, GONE_MESSAGE, NOT_YOURS_MESSAGE } from "./storage";
+import { storedStat } from "./file-store";
+import { contentTypeFor, filesRel, GONE_MESSAGE, NOT_YOURS_MESSAGE } from "./storage";
 import { isExampleRef } from "./example-files";
 import { EXAMPLE_MEDIA } from "@/lib/examples/media.generated";
 
@@ -43,8 +43,8 @@ function checkFile(ref: string, accountId: string): InputProblem | null {
   if (owner !== accountId) return { status: 403, code: "input-not-yours", error: NOT_YOURS_MESSAGE };
   let size: number;
   try {
-    const st = fs.statSync(absolutePath(rel));
-    if (!st.isFile()) return { status: 404, code: "input-gone", error: GONE_MESSAGE };
+    const st = storedStat(rel);
+    if (!st) return { status: 404, code: "input-gone", error: GONE_MESSAGE };
     size = st.size;
   } catch {
     return { status: 404, code: "input-gone", error: GONE_MESSAGE };

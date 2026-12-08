@@ -1,5 +1,4 @@
 import "server-only";
-import fs from "node:fs";
 import { getModel, getPreset } from "@/lib/catalog";
 import { presetRoutes } from "@/lib/catalog/preset-recipe-routes";
 import { AUTO_IMAGE, AUTO_LEAD_MODEL } from "@/lib/auto-image";
@@ -18,7 +17,8 @@ import { db } from "./db";
 import { exampleRel } from "./example-files";
 import { getGeneration, listGenerations } from "./generations";
 import type { OwnRunNote } from "./run-events";
-import { absolutePath, contentTypeFor, filesRel } from "./storage";
+import { storedExists } from "./file-store";
+import { contentTypeFor, filesRel } from "./storage";
 
 /**
  * The owner's Run details (GET /api/admin/generations/<id>, Settings → Accounts' runs → a run): everything about one
@@ -368,7 +368,7 @@ export function inputOf(slot: string, ref: string): RunInput {
   const kind = kindOfType(contentTypeFor(rel));
   let there = false;
   try {
-    there = fileAccount(rel) !== undefined && fs.statSync(absolutePath(rel)).isFile();
+    there = fileAccount(rel) !== undefined && storedExists(rel);
   } catch {
     there = false;
   }

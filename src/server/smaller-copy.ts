@@ -7,7 +7,8 @@ import sharp from "sharp";
 import type { GenerationRequest } from "@/lib/catalog/types";
 import { accountTotalBytes, accountUsage } from "./account-files";
 import { exampleStat, isExampleRef } from "./example-files";
-import { absolutePath, adoptFile, contentTypeFor, filesRel, getAsset, guardRef, readRef, scratchDir } from "./storage";
+import { storedStat } from "./file-store";
+import { adoptFile, contentTypeFor, filesRel, getAsset, guardRef, readRef, scratchDir } from "./storage";
 import { runAsTenant } from "./tenant";
 
 /**
@@ -53,15 +54,16 @@ function storedSize(ref: string): { bytes: number; contentType: string } | null 
     if (ref.startsWith("/api/files/")) {
       const rel = filesRel(ref);
       if (rel === null) return null;
-      const abs = absolutePath(rel);
-      return { bytes: fs.statSync(abs).size, contentType: contentTypeFor(abs) };
+      const st = storedStat(rel);
+      return st ? { bytes: st.size, contentType: contentTypeFor(rel) } : null;
     }
     if (isExampleRef(ref)) {
       const st = exampleStat(ref);
       return st ? { bytes: st.bytes, contentType: st.type } : null;
     }
     const asset = getAsset(ref);
-    return asset ? { bytes: fs.statSync(absolutePath(asset.relPath)).size, contentType: asset.contentType } : null;
+    const st = asset ? storedStat(asset.relPath) : null;
+    return asset && st ? { bytes: st.size, contentType: asset.contentType } : null;
   } catch {
     return null;
   }
