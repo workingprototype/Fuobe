@@ -59,7 +59,7 @@ export type DayItem<T extends RowItem> = T & { cover?: HomeCover };
 export interface RowSpec<T extends RowItem> {
   /** The row's name: it seeds its picks, so two rows never move together. */
   row: string;
-  /** Shown first, every day, in this order. */
+  /** Shown every day, in this order, after any new cover in its first days. */
   lead: readonly T[];
   /** The rest of the row comes from here. */
   pool: readonly T[];
@@ -170,8 +170,9 @@ export function apart<T>(items: readonly T[], alike: (item: T) => string, prev?:
 }
 
 /**
- * A row as it shows on `day`: its lead items, then any variant cover in its first FRESH_DAYS (newest first), then the
- * day's pick from the pool: `top` of them from its best-ranked ids (`rank` 0), the rest from the others. Premium first
+ * A row as it shows on `day`: any variant cover in its first FRESH_DAYS (newest first, a lead's with it), then its other
+ * lead items, then the day's pick from the pool: `top` of them from its best-ranked ids (`rank` 0), the rest from the
+ * others. Premium first
  * (`rank`: the lower the better), and within a rank no two alike side by side. An id shows once; an older variant
  * takes its turn with the preset's own cover, by the day.
  */
@@ -215,7 +216,10 @@ export function dayRow<T extends RowItem>(
     const turn = hash(`${spec.row}:${id}:${day}`) % (older.length + 1);
     return shown(item, turn ? older[turn - 1] : undefined);
   };
-  const out: DayItem<T>[] = [...lead, ...first];
+  // The row opens on its new covers (newest first), then its other lead items in their order.
+  const freshRank = (it: DayItem<T>) => fresh.indexOf(freshOf(it.id)!);
+  const newest = [...lead.filter((it) => freshOf(it.id)), ...first].sort((a, b) => freshRank(a) - freshRank(b));
+  const out: DayItem<T>[] = [...newest, ...lead.filter((it) => !freshOf(it.id))];
   // A tier's ids in its order, but no kind more than half of what it takes (and the kind of the item before it, at most
   // half of the rest), so they can be kept apart; then best-ranked first, each apart from the one before it.
   const take = (ids: string[], n: number) => {

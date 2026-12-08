@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { getPreset } from "@/lib/catalog";
+import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
 import { featuredBand } from "@/lib/preset-featured";
 import {
   DAY_MS,
@@ -22,7 +23,7 @@ const { HOME_TOP_BAND, homeDay, homeRowSpecs } = await import("@/lib/home-showca
 
 /*
  * Home's rows change by the UTC day (src/lib/home-rotation.ts): the same rows all day for everyone, other rows the next
- * day, the lead items always first, no id twice, and the page made again at midnight.
+ * day, a new cover first for its first days and the lead items right after, no id twice, and the page made again at midnight.
  */
 
 const DAY = isoDay("2026-12-04");
@@ -157,9 +158,10 @@ describe("a row by the day", () => {
     for (let d = DAY + 10; d < DAY + 10 + FRESH_DAYS; d++) {
       const row = dayRow(withV, d, kind, rank);
       expect(row).toHaveLength(10);
-      expect(row[2]).toEqual({ id: "p20", caption: "A second look", cover });
-      // A lead's new cover shows in the lead's own place.
-      expect(row[1]).toEqual({ id: "l2", caption: "A new lead look", cover });
+      // The row opens on its new covers (a lead's too), then its other lead items.
+      expect(row[0]).toEqual({ id: "l2", caption: "A new lead look", cover });
+      expect(row[1]).toEqual({ id: "p20", caption: "A second look", cover });
+      expect(row[2].id).toBe("l1");
       expect(ids(row).filter((id) => id === "p20")).toHaveLength(1);
     }
     // After its first days: back in the pool, on some days with the new cover and on others with its own.
@@ -179,8 +181,9 @@ describe("Home's rows", () => {
   // Read by id only here.
   const rows = homeRowSpecs() as unknown as Record<keyof ReturnType<typeof homeRowSpecs>, RowSpec<{ id: string }>>;
 
-  it("keep each row's lead items first and fill it whole every day, each id once on the page", () => {
+  it("open each row on its new covers, then its lead items, and fill it whole every day, each id once on the page", () => {
     for (const day of DAYS.slice(0, 120)) {
+      const fresh = new Set(HOME_COVER_VARIANTS.filter((v) => isoDay(v.added) <= day && day < isoDay(v.added) + FRESH_DAYS).map((v) => v.id));
       const home = homeDay(day);
       for (const [name, items] of [
         ["effects", home.effects.map((r) => r.card)],
@@ -190,7 +193,10 @@ describe("Home's rows", () => {
       ] as const) {
         const spec = rows[name];
         expect(items, name).toHaveLength(spec.show);
-        expect(ids(items).slice(0, spec.lead.length), name).toEqual(ids(spec.lead));
+        const opening = ids(items).filter((id) => fresh.has(id));
+        expect(ids(items).slice(0, opening.length), name).toEqual(opening);
+        const leads = ids(spec.lead).filter((id) => !fresh.has(id));
+        expect(ids(items).slice(opening.length, opening.length + leads.length), name).toEqual(leads);
       }
       const all = [...home.effects, ...home.motions, ...home.reveals].map((r) => r.card.id).concat(ids(home.beforeAfter));
       expect(new Set(all).size).toBe(all.length);

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { getPreset, MODELS } from "@/lib/catalog";
 import { PRESET_ADDED } from "@/lib/catalog-added.generated";
+import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
 import { HOME_RELEASE } from "@/lib/home-release";
 import { modelHref } from "@/lib/palette-index";
 import { NEWS_DAYS, NEWS_MAX, NEWS_MIN, newsColumns, newThisWeek, shortDate, type NewsItem } from "@/lib/home-news";
 import { dayIso, isoDay } from "@/lib/home-rotation";
 import { addedOn, NAV_ENTRIES } from "@/lib/nav-model";
+import { thumbOf } from "@/lib/preset-cards";
 import { featuredBand } from "@/lib/preset-featured";
 
 vi.mock("next/cache", () => ({ cacheLife: () => {} }));
@@ -76,6 +78,13 @@ describe("New this week", () => {
     // Studios and tools on their New badge's first day.
     for (const e of NAV_ENTRIES.filter((x) => x.newUntil && x.kind === "studio" && !x.visibility)) {
       expect(all.find((n) => n.href === e.href)?.added, e.id).toBe(addedOn(e));
+    }
+    // A preset's new cover on Home on its day, with its own still, linking to its preset.
+    for (const v of HOME_COVER_VARIANTS) {
+      const n = all.find((x) => x.kind === "New cover" && x.added === v.added && x.name === getPreset(v.id)?.name);
+      expect(n, v.id).toBeDefined();
+      expect(n!.href, v.id).toContain(v.id);
+      expect(n!.thumb, v.id).toBe(thumbOf(v.cover.rest?.src ?? v.cover.poster));
     }
     // Open models on the day they went live (ModelDef.added), the newest release on its release day.
     const models = all.filter((x) => x.kind.endsWith(" model"));

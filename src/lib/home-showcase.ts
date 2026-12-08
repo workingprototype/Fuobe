@@ -493,7 +493,12 @@ function readNews(): NewsItem[] {
     if (!card.preview.video) return [];
     return [{ href: presetHref(p.id), name: p.name, kind: PRESET_KIND[p.id.split("-")[0]] ?? "Preset", added, thumb: thumbOf(card.preview.rest?.src ?? card.preview.poster) }];
   });
-  return [...features, ...models, ...presets];
+  // A preset's new cover on Home (HOME_COVER_VARIANTS), from the day it came in, with its own still.
+  const covers = HOME_COVER_VARIANTS.flatMap((v): NewsItem[] => {
+    const p = getPreset(v.id);
+    return p ? [{ href: presetHref(v.id), name: p.name, kind: "New cover", added: v.added, thumb: thumbOf(v.cover.rest?.src ?? v.cover.poster) }] : [];
+  });
+  return [...features, ...models, ...presets, ...covers];
 }
 
 /** The lowest band of the featured order (preset-featured.ts) a cover on Home may come from: the last one is never on Home. */

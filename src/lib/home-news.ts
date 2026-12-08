@@ -1,6 +1,6 @@
 /**
- * Home's "New this week": what came into the catalog in the last days (open models, presets, studios and tools), newest
- * first. Pure: the day comes in (home-rotation.ts utcDay), so the server's render and the tests agree.
+ * Home's "New this week": what came into the catalog in the last days (open models, presets, studios and tools, and
+ * presets' new covers on Home), newest first. Pure: the day comes in (home-rotation.ts utcDay), so the server's render and the tests agree.
  */
 import { isoDay } from "@/lib/home-rotation";
 
