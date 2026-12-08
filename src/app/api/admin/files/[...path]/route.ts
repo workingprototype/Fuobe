@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { fileRecord } from "@/server/account-library";
 import { adminAccess, auditFileView } from "@/server/admin-tokens";
-import { fileResponse } from "@/server/file-response";
+import { storedFileResponse } from "@/server/file-response";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -21,5 +21,5 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/files/
   const file = fileRecord(rel);
   if (!file) return Response.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
   auditFileView(access.actor, rel, file.account ?? "owner", file.held);
-  return fileResponse(request, rel, { cache: "no-store" });
+  return storedFileResponse(request, rel, { cache: "no-store" });
 }

@@ -1,8 +1,8 @@
 import "server-only";
-import fs from "node:fs";
 import { pipeline, type Readable } from "node:stream";
-import { cachedPatches, patchStream } from "./media-clean";
-import { absolutePath, contentTypeFor } from "./storage";
+import { absolutePath, storedOnDisk, storedStat, streamStored, withLocalFile } from "./file-store";
+import { cachedPatches, patchStream, type Patch } from "./media-clean";
+import { contentTypeFor } from "./storage";
 
 /** The policy every stored SVG is served with, whoever asks (an <img> of an SVG never runs scripts anyway). */
 export const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
@@ -13,22 +13,26 @@ export const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src d
  * refused. Used by /api/files (signed in) and the share routes (/s/<token>/f/…). `clean` serves the
  * file without the generation data embedded in it (src/server/media-clean.ts): same size and byte
  * ranges, metadata blanked as it streams; a file whose metadata can't be read isn't served.
+ *
+ * The file is read through the storage layer (file-store.ts), so the answer is the same wherever it is kept. `patches`:
+ * a clean file's patches worked out already (storedFileResponse does, for a file that isn't on this disk).
  */
-export function fileResponse(request: Request, relPath: string, opts: { cache?: string; headers?: Record<string, string>; clean?: boolean } = {}): Response {
+export function fileResponse(request: Request, relPath: string, opts: { cache?: string; headers?: Record<string, string>; clean?: boolean; patches?: Patch[] | null } = {}): Response {
   let abs: string;
   try {
     abs = absolutePath(relPath);
   } catch {
     return new Response("Bad path", { status: 400 });
   }
-  const stat = fs.existsSync(abs) ? fs.statSync(abs) : null;
-  if (!stat?.isFile()) return new Response("Not found", { status: 404, headers: opts.headers });
+  const stat = storedStat(relPath);
+  if (!stat) return new Response("Not found", { status: 404, headers: opts.headers });
   const size = stat.size;
   const type = contentTypeFor(abs);
-  const patches = opts.clean ? cachedPatches(abs, stat, type) : [];
+  const here = opts.clean && opts.patches === undefined ? storedOnDisk(relPath) : null;
+  const patches = !opts.clean ? [] : opts.patches !== undefined ? opts.patches : here ? cachedPatches(here, stat, type) : null;
   if (!patches) return new Response("Not found", { status: 404, headers: opts.headers });
   const read = (range?: { start: number; end: number }): Readable => {
-    const stream = fs.createReadStream(abs, range);
+    const stream = streamStored(relPath, range);
     if (!patches.length) return stream;
     const patched = patchStream(patches, range?.start ?? 0);
     pipeline(stream, patched, () => {}); // a read error ends the response (pipeline destroys both)
@@ -82,4 +86,23 @@ export function fileResponse(request: Request, relPath: string, opts: { cache?: 
   return new Response(body(), {
     headers: { ...headers, "Content-Length": String(size) },
   });
+}
+
+/**
+ * fileResponse for a file in any place: what the routes answer with. A clean file that isn't on this disk has its
+ * patches worked out from a short-lived copy the first time (remembered by its path, size and time), then streams
+ * from where it is kept like any other.
+ */
+export async function storedFileResponse(request: Request, relPath: string, opts: { cache?: string; headers?: Record<string, string>; clean?: boolean } = {}): Promise<Response> {
+  if (!opts.clean) return fileResponse(request, relPath, opts);
+  let stat: ReturnType<typeof storedStat>;
+  try {
+    stat = storedStat(relPath);
+    if (!stat || storedOnDisk(relPath)) return fileResponse(request, relPath, opts);
+  } catch {
+    return fileResponse(request, relPath, opts);
+  }
+  const type = contentTypeFor(relPath);
+  const patches = await withLocalFile(relPath, (file) => cachedPatches(file, stat, type, `stored:${relPath}`)).catch(() => null);
+  return fileResponse(request, relPath, { ...opts, patches });
 }

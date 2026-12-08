@@ -507,9 +507,12 @@ export function metadataPatches(abs: string, contentType = ""): Patch[] | null {
 
 const cache = new Map<string, Patch[] | null>();
 
-/** metadataPatches, remembered per file version (path, size, modified time). Stored files don't change. */
-export function cachedPatches(abs: string, stat: { size: number; mtimeMs: number }, contentType: string): Patch[] | null {
-  const key = `${abs}\0${stat.size}\0${stat.mtimeMs}`;
+/**
+ * metadataPatches, remembered per file version (path, size, modified time). Stored files don't change. `name`: what
+ * the file is remembered by when `abs` is a short-lived copy of it.
+ */
+export function cachedPatches(abs: string, stat: { size: number; mtimeMs: number }, contentType: string, name = abs): Patch[] | null {
+  const key = `${name}\0${stat.size}\0${stat.mtimeMs}`;
   if (cache.has(key)) return cache.get(key)!;
   const patches = metadataPatches(abs, contentType);
   if (cache.size >= 500) cache.delete(cache.keys().next().value!);

@@ -1,0 +1,380 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startS3StandIn, type StandIn } from "./helpers/s3-stand-in";
+import { tempDir } from "./helpers/temp-dir";
+
+/**
+ * The storage layer's own tests, run on each place stored files can be in: the disk, S3-compatible storage once a write
+ * has reached it, and S3-compatible storage while a write is still on its way there (read from the outbox).
+ */
+
+const dir = tempDir("fuobe-file-store-");
+process.env.FUOBE_DATA_DIR = dir;
+const { db } = await import("@/server/db");
+const store = await import("@/server/file-store");
+const s3place = await import("@/server/file-store-s3");
+const storage = await import("@/server/storage");
+const { fileResponse, storedFileResponse, SVG_CSP } = await import("@/server/file-response");
+const { zipStream } = await import("@/server/zip");
+const { encodePng } = await import("@/server/png");
+const { probeMedia } = await import("@/lib/media-probe");
+
+let s3: StandIn;
+beforeAll(async () => {
+  s3 = await startS3StandIn();
+  s3.connect();
+});
+afterAll(() => s3.close());
+
+const read = async (stream: AsyncIterable<unknown>) => {
+  const parts: Buffer[] = [];
+  for await (const c of stream) parts.push(c as Buffer);
+  return Buffer.concat(parts);
+};
+const bytes = async (res: Response) => Buffer.from(await res.arrayBuffer());
+const rel = (name: string) => `outputs/2026-01-02/${name}`;
+const outbox = () => (fs.existsSync(path.join(dir, "outbox")) ? fs.readdirSync(path.join(dir, "outbox")) : []);
+
+/** A PNG with ComfyUI-style words saved inside it. */
+function pngWithPrompt(words: string): Buffer {
+  const png = encodePng({ width: 2, height: 2, data: Buffer.alloc(16, 200) });
+  const body = Buffer.concat([Buffer.from("tEXt"), Buffer.from(`prompt\0${words}`, "latin1")]);
+  const chunk = Buffer.concat([Buffer.alloc(4), body, Buffer.alloc(4)]);
+  chunk.writeUInt32BE(body.length - 4, 0);
+  chunk.writeUInt32BE(zlib.crc32(body) >>> 0, chunk.length - 4);
+  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
+}
+
+function wav(seconds: number): Buffer {
+  const rate = 8000;
+  const n = rate * seconds;
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + n * 2, 4);
+  buf.write("WAVEfmt ", 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(n * 2, 40);
+  return buf;
+}
+
+type Where = "disk" | "s3" | "s3, on its way";
+
+describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (where) => {
+  const onS3 = where !== "disk";
+  const sent = where === "s3";
+  /** Each place's files have names of their own. */
+  const tag = where.replace(/W+/g, "-");
+  const rel = (name: string) => `outputs/2026-01-02/${tag}-${name}`;
+  /** After a write: on "s3" it has reached the storage; on "s3, on its way" it waits in the outbox. */
+  const settle = async () => {
+    if (sent) expect(await s3place.opsSettled()).toBe(true);
+  };
+
+  beforeAll(async () => {
+    await s3place.opsSettled();
+    await s3.clearFails();
+    store.saveStorageState({ active: onS3 ? "s3" : "disk", move: null });
+    // "On its way": the storage takes nothing for now, so every write stays in the outbox.
+    if (where === "s3, on its way") await s3.fail({ status: 503, times: 1_000_000 });
+  });
+  afterAll(async () => {
+    await s3.clearFails();
+    db().prepare("UPDATE storage_ops SET next_at = 0").run();
+    await s3place.opsSettled();
+    store.saveStorageState({ active: "disk", move: null });
+  });
+
+  it("stores a file and reads it back whole, by range, as a stream and at once", async () => {
+    const data = crypto.randomBytes(70_000);
+    store.putStored(rel("a.bin"), data);
+    // Readable at once, before anything else happened.
+    expect(store.storedStat(rel("a.bin"))?.size).toBe(70_000);
+    await settle();
+    expect(store.storedExists(rel("a.bin"))).toBe(true);
+    expect(store.storedStat(rel("a.bin"))).toMatchObject({ size: 70_000 });
+    expect(store.readStoredSync(rel("a.bin")).equals(data)).toBe(true);
+    expect((await store.readStored(rel("a.bin"))).equals(data)).toBe(true);
+    expect((await read(store.streamStored(rel("a.bin")))).equals(data)).toBe(true);
+    expect((await read(store.streamStored(rel("a.bin"), { start: 100, end: 199 }))).equals(data.subarray(100, 200))).toBe(true);
+    const open = store.openStored(rel("a.bin"))!;
+    try {
+      expect(open.size).toBe(70_000);
+      expect(open.read(0, 64).equals(data.subarray(0, 64))).toBe(true);
+      expect(open.read(69_990, 70_100).equals(data.subarray(69_990))).toBe(true);
+      expect(open.read(5000, 5010).equals(data.subarray(5000, 5010))).toBe(true);
+    } finally {
+      open.close();
+    }
+    if (sent) {
+      expect((await s3.get(rel("a.bin")))?.equals(data)).toBe(true);
+      expect(outbox()).toEqual([]);
+    }
+    if (onS3) expect(fs.existsSync(path.join(dir, "files", "outputs", "2026-01-02", `${tag}-a.bin`))).toBe(false);
+    else expect(fs.readFileSync(store.absolutePath(rel("a.bin"))).equals(data)).toBe(true);
+  });
+
+  it("names a file the same with either slash, and refuses a path out of the folder", () => {
+    store.putStored(path.join("outputs", "2026-01-02", "slash.txt"), Buffer.from("x"));
+    expect(store.storedExists("outputs/2026-01-02/slash.txt")).toBe(true);
+    expect(() => store.storedStat("../fuobe.db")).toThrow("Invalid path");
+    expect(() => store.putStored("../x.txt", Buffer.from("x"))).toThrow("Invalid path");
+    expect(() => store.removeStored("outputs/../../x.txt")).toThrow("Invalid path");
+  });
+
+  it("answers for a file that isn't there as the disk does", async () => {
+    expect(store.storedStat(rel("none.bin"))).toBeNull();
+    expect(store.storedExists(rel("none.bin"))).toBe(false);
+    expect(store.openStored(rel("none.bin"))).toBeNull();
+    expect(() => store.readStoredSync(rel("none.bin"))).toThrow(/ENOENT/);
+    await expect(store.readStored(rel("none.bin"))).rejects.toThrow(/ENOENT/);
+    await expect(read(store.streamStored(rel("none.bin")))).rejects.toThrow(/ENOENT/);
+    await expect(store.localFile(rel("none.bin"))).rejects.toThrow(/ENOENT/);
+  });
+
+  it("moves a file in from the scratch folder, replaces a file's bytes, and deletes", async () => {
+    const from = path.join(store.scratchDir(), `in-${where.length}.txt`);
+    fs.writeFileSync(from, "first");
+    store.adoptStored(rel("b.txt"), from);
+    expect(fs.existsSync(from)).toBe(false);
+    await settle();
+    expect(store.readStoredSync(rel("b.txt")).toString()).toBe("first");
+    store.replaceStored(rel("b.txt"), Buffer.from("second, longer"));
+    expect(store.readStoredSync(rel("b.txt")).toString()).toBe("second, longer");
+    await settle();
+    expect(store.storedStat(rel("b.txt"))?.size).toBe(14);
+    expect((await store.readStored(rel("b.txt"))).toString()).toBe("second, longer");
+    store.removeStored(rel("b.txt"));
+    // Gone at once, wherever its bytes were.
+    expect(store.storedStat(rel("b.txt"))).toBeNull();
+    await expect(store.readStored(rel("b.txt"))).rejects.toThrow(/ENOENT/);
+    expect((await storedFileResponse(new Request("http://localhost:3000/api/files/x"), rel("b.txt"))).status).toBe(404);
+    await settle();
+    if (sent) expect(await s3.get(rel("b.txt"))).toBeNull();
+    // Deleting it again is fine.
+    store.removeStored(rel("b.txt"));
+  });
+
+  it("gives a tool a path on this disk, and takes the copy back", async () => {
+    store.putStored(rel("c.txt"), Buffer.from("for a tool"));
+    await settle();
+    const local = await store.localFile(rel("c.txt"));
+    expect(fs.readFileSync(local.path, "utf8")).toBe("for a tool");
+    local.release();
+    if (sent) expect(fs.existsSync(local.path)).toBe(false);
+    else if (!onS3) expect(local.path).toBe(store.absolutePath(rel("c.txt")));
+    expect(await store.withLocalFile(rel("c.txt"), (file) => fs.readFileSync(file, "utf8"))).toBe("for a tool");
+    expect(fs.readdirSync(store.scratchDir()).filter((n) => n.startsWith("stored-"))).toEqual([]);
+    expect(store.readStoredSync(rel("c.txt")).toString()).toBe("for a tool");
+  });
+
+  it("keeps storage.ts as it was: save, adopt, read by id and by address, the first bytes, a header's facts, rewrite, delete", async () => {
+    const sound = wav(2);
+    const a = storage.saveFile({ data: sound, contentType: "audio/wav", name: "two.wav", source: "upload" });
+    expect(a).toMatchObject({ size: sound.length, kind: "audio", contentType: "audio/wav" });
+    expect(a.url).toMatch(/^\/api\/files\/uploads\/\d{4}-\d\d-\d\d\/[\w-]{12}\.wav$/);
+    await settle();
+    expect((await storage.readRef(a.id)).data.equals(sound)).toBe(true);
+    expect(await storage.readRef(a.url)).toMatchObject({ contentType: "audio/wav", name: path.basename(a.url) });
+    expect(storage.localHead(a.url, 12)?.toString("latin1")).toBe("RIFF" + sound.toString("latin1", 4, 8) + "WAVE");
+    expect(storage.localHead(a.id)?.equals(sound)).toBe(true);
+    expect(storage.storedMedia(a.url)).toEqual({ info: probeMedia(new Uint8Array(sound)) });
+    expect(storage.storedMedia(a.url)?.info?.duration).toBeCloseTo(2, 1);
+    expect(storage.storedMedia("/api/files/uploads/2026-01-02/none.wav")).toBeNull();
+    expect(storage.localHead("/api/files/uploads/2026-01-02/none.wav")).toBeNull();
+
+    const from = path.join(storage.scratchDir(), `adopt-${where.length}.png`);
+    const picture = encodePng({ width: 3, height: 2, data: Buffer.alloc(24, 9) });
+    fs.writeFileSync(from, picture);
+    const b = storage.adoptFile({ from, contentType: "image/png", source: "generation" });
+    expect(b.size).toBe(picture.length);
+    expect(b.relPath.split(path.sep)[0]).toBe("outputs");
+    await settle();
+    expect((await storage.readRef(b.url)).data.equals(picture)).toBe(true);
+
+    const next = encodePng({ width: 1, height: 1, data: Buffer.alloc(4, 1) });
+    expect(storage.rewriteAsset(b.id, next)?.size).toBe(next.length);
+    await settle();
+    expect(storage.getAsset(b.id)?.size).toBe(next.length);
+    expect((await storage.readRef(b.id)).data.equals(next)).toBe(true);
+
+    storage.deleteAsset(a.id);
+    expect(storage.getAsset(a.id)).toBeNull();
+    expect(store.storedStat(a.relPath)).toBeNull();
+    await expect(storage.readRef(a.url)).rejects.toThrow(/ENOENT/);
+    await settle();
+    if (sent) expect((await s3.keys()).some((k) => k.endsWith(path.basename(a.url)))).toBe(false);
+  });
+
+  it("serves a file with the same rules: ranges, nosniff, a sandbox, a private cache, 404 when gone", async () => {
+    const data = Buffer.from("0123456789abcdefghij");
+    store.putStored(rel("d.txt"), data);
+    store.putStored(rel("e.svg"), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+    await settle();
+    const ask = (name: string, init?: RequestInit, q = "") => storedFileResponse(new Request(`http://localhost:3000/api/files/${rel(name)}${q}`, init), rel(name));
+    const whole = await ask("d.txt");
+    expect(whole.status).toBe(200);
+    expect(Object.fromEntries(whole.headers)).toMatchObject({
+      "content-type": "text/plain; charset=utf-8",
+      "content-length": "20",
+      "accept-ranges": "bytes",
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox",
+    });
+    expect((await bytes(whole)).equals(data)).toBe(true);
+    const part = await ask("d.txt", { headers: { range: "bytes=2-5" } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe("bytes 2-5/20");
+    expect(await part.text()).toBe("2345");
+    const tail = await ask("d.txt", { headers: { range: "bytes=-4" } });
+    expect(tail.headers.get("content-range")).toBe("bytes 16-19/20");
+    expect(await tail.text()).toBe("ghij");
+    const past = await ask("d.txt", { headers: { range: "bytes=50-" } });
+    expect(past.status).toBe(416);
+    expect(past.headers.get("content-range")).toBe("bytes */20");
+    expect((await ask("d.txt", undefined, "?download=my%20file.txt")).headers.get("content-disposition")).toBe('attachment; filename="my_file.txt"');
+    const svg = await ask("e.svg");
+    expect(svg.headers.get("content-security-policy")).toBe(SVG_CSP);
+    expect(svg.headers.get("x-content-type-options")).toBe("nosniff");
+    expect((await ask("none.txt")).status).toBe(404);
+    expect((await storedFileResponse(new Request("http://localhost:3000/x"), "../fuobe.db")).status).toBe(400);
+    // The same from the plain function the routes used before.
+    expect(await fileResponse(new Request("http://localhost:3000/x"), rel("d.txt")).text()).toBe(data.toString());
+    // Never a cache others share, whatever a route asks for.
+    for (const cache of [undefined, "no-store", "private, max-age=300"]) {
+      const value = (await storedFileResponse(new Request("http://localhost:3000/x"), rel("d.txt"), { cache })).headers.get("cache-control")!;
+      expect(value).not.toMatch(/public|s-maxage/);
+    }
+  });
+
+  it("serves a shared file without the words saved inside it, the same size, by range too", async () => {
+    const png = pngWithPrompt("a secret prompt for the model");
+    store.putStored(rel("f.png"), png);
+    await settle();
+    const ask = (init?: RequestInit) => storedFileResponse(new Request("http://localhost:3000/s/t/f/x", init), rel("f.png"), { clean: true, cache: "private, max-age=300" });
+    const clean = await bytes(await ask());
+    expect(clean.length).toBe(png.length);
+    expect(clean.toString("latin1")).not.toContain("secret prompt");
+    expect(png.toString("latin1")).toContain("secret prompt");
+    const part = await ask({ headers: { range: "bytes=30-80" } });
+    expect(part.status).toBe(206);
+    expect((await bytes(part)).equals(clean.subarray(30, 81))).toBe(true);
+    // As it is for its owner.
+    expect((await bytes(await storedFileResponse(new Request("http://localhost:3000/x"), rel("f.png")))).equals(png)).toBe(true);
+    expect(fs.readdirSync(store.scratchDir()).filter((n) => n.startsWith("stored-"))).toEqual([]);
+  });
+
+  it("zips stored files", async () => {
+    store.putStored(rel("g.txt"), Buffer.from("zipped words"));
+    await settle();
+    const zip = await read(zipStream([{ name: "g.txt", rel: rel("g.txt"), size: 12 }]) as unknown as AsyncIterable<Uint8Array>);
+    expect(zip.subarray(0, 4).toString("latin1")).toBe("PK\u0003\u0004");
+    expect(zip.toString("latin1")).toContain("zipped words");
+  });
+});
+
+describe("files in S3-compatible storage", () => {
+  beforeAll(() => store.saveStorageState({ active: "s3", move: null }));
+  afterAll(async () => {
+    await s3.clearFails();
+    db().prepare("UPDATE storage_ops SET next_at = 0").run();
+    await s3place.opsSettled();
+    store.saveStorageState({ active: "disk", move: null });
+  });
+
+  it("checks a size without asking the storage, and reads a file's start once", async () => {
+    const data = crypto.randomBytes(200_000);
+    store.putStored(rel("h.bin"), data);
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.clearRequests();
+    for (let i = 0; i < 20; i++) expect(store.storedStat(rel("h.bin"))?.size).toBe(200_000);
+    expect(await s3.requests()).toEqual([]);
+    for (let i = 0; i < 3; i++) {
+      const open = store.openStored(rel("h.bin"))!;
+      expect(open.read(0, 64).equals(data.subarray(0, 64))).toBe(true);
+      expect(open.read(1000, 2000).equals(data.subarray(1000, 2000))).toBe(true);
+      open.close();
+    }
+    expect((await s3.requests()).filter((r) => r.method === "GET")).toHaveLength(1);
+  });
+
+  it("stores a file with its sha-256, checks it there, and keeps nothing on this disk after", async () => {
+    const data = Buffer.from("checked on arrival");
+    store.putStored(rel("i.txt"), data);
+    expect(outbox()).toHaveLength(1);
+    expect(await s3place.opsSettled()).toBe(true);
+    expect(outbox()).toEqual([]);
+    expect(db().prepare("SELECT size, sha256 FROM storage_objects WHERE rel = ?").get(rel("i.txt"))).toEqual({ size: data.length, sha256: crypto.createHash("sha256").update(data).digest("hex") });
+    expect(fs.existsSync(path.join(dir, "files", "outputs", "2026-01-02", "i.txt"))).toBe(false);
+  });
+
+  it("keeps a write readable while the storage is away, and sends it when the storage is back", async () => {
+    await s3.fail({ status: 503, times: 1_000_000 });
+    store.putStored(rel("j.txt"), Buffer.from("waits here"));
+    expect(await s3place.opsSettled()).toBe(false);
+    expect(await s3.get(rel("j.txt"))).toBeNull();
+    expect((await store.readStored(rel("j.txt"))).toString()).toBe("waits here");
+    expect(s3place.opsWaiting()).toBe(1);
+    await s3.clearFails();
+    db().prepare("UPDATE storage_ops SET next_at = 0").run();
+    expect(await s3place.opsSettled()).toBe(true);
+    expect((await s3.get(rel("j.txt")))?.toString()).toBe("waits here");
+    expect((await store.readStored(rel("j.txt"))).toString()).toBe("waits here");
+  });
+
+  it("a copy the storage holds differently is not counted as stored", async () => {
+    await s3.damage(rel("k.txt"));
+    store.putStored(rel("k.txt"), Buffer.from("must arrive whole"));
+    expect(await s3place.opsSettled()).toBe(false);
+    // Still read from this disk, where it is whole.
+    expect((await store.readStored(rel("k.txt"))).toString()).toBe("must arrive whole");
+    expect(db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(rel("k.txt"))).toBeUndefined();
+    await s3.damage(rel("k.txt"), false);
+    db().prepare("UPDATE storage_ops SET next_at = 0").run();
+    expect(await s3place.opsSettled()).toBe(true);
+    expect((await s3.get(rel("k.txt")))?.toString()).toBe("must arrive whole");
+  });
+
+  it("a delete right after a write leaves nothing in the storage, and a write over a write keeps the last", async () => {
+    store.putStored(rel("l.txt"), Buffer.from("short-lived"));
+    store.removeStored(rel("l.txt"));
+    store.putStored(rel("m.txt"), Buffer.from("one"));
+    store.replaceStored(rel("m.txt"), Buffer.from("two"));
+    store.replaceStored(rel("m.txt"), Buffer.from("three"));
+    expect(await s3place.opsSettled()).toBe(true);
+    expect(await s3.get(rel("l.txt"))).toBeNull();
+    expect((await s3.get(rel("m.txt")))?.toString()).toBe("three");
+    expect(outbox()).toEqual([]);
+    expect(s3place.opsWaiting()).toBe(0);
+  });
+
+  it("clears outbox files a cut-short write left, once they are old", () => {
+    const stray = path.join(s3place.outboxDir(), "stray-file");
+    fs.writeFileSync(stray, "x");
+    s3place.sweepOutbox();
+    expect(fs.existsSync(stray)).toBe(true);
+    s3place.sweepOutbox(Date.now() + 11 * 60_000);
+    expect(fs.existsSync(stray)).toBe(false);
+  });
+
+  it("says plainly when the connection isn't set, and never names the secret", async () => {
+    const keep = process.env.FUOBE_S3_SECRET;
+    delete process.env.FUOBE_S3_SECRET;
+    try {
+      await expect(read(s3place.s3Stream(rel("h.bin")))).rejects.toThrow(s3place.NOT_CONNECTED);
+    } finally {
+      process.env.FUOBE_S3_SECRET = keep;
+    }
+    expect(s3place.NOT_CONNECTED).not.toContain(s3.secret);
+  });
+});
