@@ -1,0 +1,553 @@
+import crypto from "node:crypto";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { tempDir } from "./helpers/temp-dir";
+import { authDb, dbBytes } from "./helpers/auth-db";
+
+const dir = tempDir("fuobe-apps-");
+process.env.FUOBE_DATA_DIR = dir;
+delete process.env.FUOBE_PASSWORD;
+delete process.env.FUOBE_PUBLIC_SIGNUP;
+delete process.env.FUOBE_ACCOUNT_APPS;
+delete process.env.FUOBE_ALLOWED_ORIGINS;
+const auth = await import("@/server/auth");
+const apps = await import("@/server/account-apps");
+const lib = await import("@/lib/account-apps");
+const requests = await import("@/server/account-app-requests");
+const { originOf, stamped, stampOf, withRunStamp, withoutStamp } = await import("@/server/run-stamp");
+
+const verifier = () => crypto.randomBytes(32).toString("base64url");
+const challengeOf = (v: string) => crypto.createHash("sha256").update(v).digest("base64url");
+const CALLBACK = "http://localhost:3412/api/link/callback";
+
+function linkRequest(v: string, over: Record<string, string> = {}) {
+  const q: Record<string, string> = { redirect_uri: CALLBACK, code_challenge: challengeOf(v), code_challenge_method: "S256", state: "st-1", app_name: "Fuobe", app_version: "0.1.0+abc", install_id: "inst-1", ...over };
+  const r = lib.readLinkRequest((k) => q[k] ?? null);
+  if (!r.ok) throw new Error(`bad request: ${r.why}`);
+  return r.request;
+}
+
+const live = () => true;
+let account = "";
+let other = "";
+
+beforeAll(() => {
+  auth.setPassword("install password");
+  account = auth.createAccount("apps@example.com", "long enough").id;
+  other = auth.createAccount("other@example.com", "long enough").id;
+});
+afterEach(() => {
+  delete process.env.FUOBE_PUBLIC_SIGNUP;
+  delete process.env.FUOBE_ACCOUNT_APPS;
+});
+
+describe("which address may ask", () => {
+  it("takes https anywhere, and http on this computer, a private network or a local name, any port", () => {
+    for (const ok of [
+      "https://studio.example.com/api/link/callback",
+      "https://studio.example.com:8443/api/link/callback",
+      "http://localhost/api/link/callback",
+      "http://localhost:3000/api/link/callback",
+      "http://127.0.0.1:3000/api/link/callback",
+      "http://[::1]:3000/api/link/callback",
+      "http://192.168.1.20:3000/api/link/callback",
+      "http://10.0.0.5/api/link/callback",
+      "http://172.16.4.4:8080/api/link/callback",
+      "http://nas.local:3000/api/link/callback",
+      "http://studio.lan/api/link/callback",
+    ]) {
+      const r = lib.checkRedirect(ok);
+      expect(r.ok, ok).toBe(true);
+      if (r.ok) expect(r.redirectUri).toBe(`${new URL(ok).origin}/api/link/callback`);
+    }
+  });
+
+  it("refuses plain http on a public address: that app uses a typed code", () => {
+    for (const no of ["http://studio.example.com/api/link/callback", "http://8.8.8.8:3000/api/link/callback", "http://172.32.0.1/api/link/callback", "http://localhost.evil.example/api/link/callback"]) {
+      expect(lib.checkRedirect(no), no).toEqual({ ok: false, why: "plain-http" });
+    }
+  });
+
+  it("refuses any other path, a query, a fragment, a sign-in part and other schemes", () => {
+    for (const no of [
+      "https://studio.example.com/",
+      "https://studio.example.com/api/link/callback/",
+      "https://studio.example.com/api/link/callback/..%2f",
+      "https://studio.example.com/other",
+      "https://studio.example.com/api/link/callback?x=1",
+      "https://studio.example.com/api/link/callback?",
+      "https://studio.example.com/api/link/callback#x",
+    ]) {
+      expect(lib.checkRedirect(no), no).toEqual({ ok: false, why: "path" });
+    }
+    for (const no of [
+      "",
+      null,
+      "not an address",
+      "/api/link/callback",
+      "//evil.example/api/link/callback",
+      "javascript:alert(1)",
+      "ftp://studio.example.com/api/link/callback",
+      "fuobe://app/api/link/callback",
+      "https://user:pw@studio.example.com/api/link/callback",
+      "https://good.example@evil.example/api/link/callback",
+      "https://studio.example.com\\@evil.example/api/link/callback",
+      "https://studio.example.com/api/link/callback" + "a".repeat(300),
+    ]) {
+      expect(lib.checkRedirect(no), String(no)).toEqual({ ok: false, why: "not-an-address" });
+    }
+  });
+
+  it("shows the address exactly as the browser will go to it", () => {
+    const r = lib.checkRedirect("HTTPS://Studio.Example.COM:443/api/link/callback");
+    expect(r).toEqual({ ok: true, redirectUri: "https://studio.example.com/api/link/callback", address: "https://studio.example.com" });
+    const idn = lib.checkRedirect("https://fuobé.example/api/link/callback");
+    expect(idn.ok && idn.address).toBe("https://xn--fuob-epa.example");
+  });
+});
+
+describe("a link request", () => {
+  it("needs an S256 challenge and a state", () => {
+    const v = verifier();
+    const base: Record<string, string> = { redirect_uri: CALLBACK, code_challenge: challengeOf(v), code_challenge_method: "S256", state: "abc" };
+    const read = (q: Record<string, string>) => lib.readLinkRequest((k) => q[k] ?? null);
+    expect(read(base).ok).toBe(true);
+    expect(read({ ...base, code_challenge_method: "plain" })).toEqual({ ok: false, why: "request" });
+    expect(read({ ...base, code_challenge: "short" })).toEqual({ ok: false, why: "request" });
+    expect(read({ ...base, state: "" })).toEqual({ ok: false, why: "request" });
+    expect(read({ ...base, state: "has space" })).toEqual({ ok: false, why: "request" });
+    expect(read({ ...base, state: "x".repeat(300) })).toEqual({ ok: false, why: "request" });
+    expect(read({ ...base, redirect_uri: "http://example.com/api/link/callback" })).toEqual({ ok: false, why: "plain-http" });
+  });
+
+  it("keeps a plain app name and falls back to Fuobe for anything else", () => {
+    expect(lib.cleanAppName("My Studio (home)")).toBe("My Studio (home)");
+    expect(lib.cleanAppName("  Fuobe   Desk ")).toBe("Fuobe Desk");
+    for (const odd of ["", null, "<b>x</b>", "https://bank.example", "a".repeat(60), "Fuobe‮cod", "x@y", "✓ Official"]) expect(lib.cleanAppName(odd), String(odd)).toBe("Fuobe");
+    expect(lib.cleanToken("0.1.0+abc123", 40)).toBe("0.1.0+abc123");
+    expect(lib.cleanToken("has space", 40)).toBeNull();
+    expect(lib.cleanToken("x".repeat(41), 40)).toBeNull();
+  });
+
+  it("goes back to the app with the code or the refusal, and the app's state", () => {
+    const r = linkRequest(verifier(), { state: "s/1+2" });
+    const ok = new URL(lib.answerUrl(r, { code: "CODE" }));
+    expect(ok.origin + ok.pathname).toBe(CALLBACK);
+    expect(ok.searchParams.get("code")).toBe("CODE");
+    expect(ok.searchParams.get("state")).toBe("s/1+2");
+    const no = new URL(lib.answerUrl(r, { error: "access_denied" }));
+    expect(no.searchParams.get("error")).toBe("access_denied");
+    expect(no.searchParams.has("code")).toBe(false);
+  });
+
+  it("is a page a sign-in may come back to, with every value kept, and nothing else is", () => {
+    const r = linkRequest(verifier());
+    const path = `/link/allow?${lib.linkRequestQuery(r)}`;
+    expect(lib.linkReturnPath(path)).toBe(path);
+    const back = lib.readLinkRequest((k) => new URL(path, "http://x").searchParams.get(k));
+    expect(back).toEqual({ ok: true, request: r });
+    expect(lib.linkReturnPath("/link/code")).toBe("/link/code");
+    expect(lib.linkReturnPath("/link/code?code=BCDF-GHJK")).toBe("/link/code");
+    for (const no of ["/", "/settings", "/link/allow", "/link/allow?redirect_uri=http://evil.example/api/link/callback", "https://evil.example/link/code", "//evil.example/link/code", "/link/other", null, ""]) {
+      expect(lib.linkReturnPath(no), String(no)).toBeNull();
+    }
+  });
+});
+
+describe("PKCE", () => {
+  it("takes only the verifier whose SHA-256 is the challenge", () => {
+    const v = verifier();
+    expect(apps.pkceMatches(v, challengeOf(v))).toBe(true);
+    expect(apps.pkceMatches(verifier(), challengeOf(v))).toBe(false);
+    expect(apps.pkceMatches("", challengeOf(v))).toBe(false);
+    expect(apps.pkceMatches(null, challengeOf(v))).toBe(false);
+    expect(apps.pkceMatches("short", challengeOf(v))).toBe(false);
+    // The challenge is never taken as its own verifier (no "plain" method).
+    expect(apps.pkceMatches(challengeOf(v), challengeOf(v))).toBe(false);
+    expect(apps.pkceMatches(v, "not a challenge")).toBe(false);
+  });
+});
+
+describe("the code an Allow answers with", () => {
+  it("is traded once for tokens, with the verifier and the same address", () => {
+    const v = verifier();
+    const r = linkRequest(v);
+    const code = apps.issueCode(account, r)!;
+    expect(code).toMatch(/^[\w-]{43}$/);
+    const done = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live);
+    expect(done.ok).toBe(true);
+    if (!done.ok) return;
+    expect(done.tokens.accessToken).toMatch(/^fuobe_app_[\w-]{43}$/);
+    expect(done.tokens.refreshToken).toMatch(/^fuobe_apr_[\w-]{43}$/);
+    expect(done.tokens.expiresIn).toBe(3600);
+    expect(done.tokens.grant).toMatchObject({ accountId: account, appName: "Fuobe", appAddress: "http://localhost:3412", appVersion: "0.1.0+abc", installId: "inst-1", scopes: ["runs", "library", "feedback"], revokedAt: null });
+    expect(apps.grantOfAccessToken(done.tokens.accessToken)?.id).toBe(done.tokens.grant.id);
+  });
+
+  it("never stores a code or a token as it is", () => {
+    const v = verifier();
+    const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-bytes" }))!;
+    const done = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live);
+    if (!done.ok) throw new Error("no tokens");
+    const bytes = dbBytes(dir);
+    for (const secret of [code, done.tokens.accessToken, done.tokens.refreshToken, done.tokens.accessToken.slice(10), done.tokens.refreshToken.slice(10)]) expect(bytes).not.toContain(secret);
+    const rows = authDb().prepare("SELECT hash FROM account_app_tokens WHERE grant_id = ?").all(done.tokens.grant.id) as { hash: string }[];
+    expect(rows.map((x) => x.hash).sort()).toEqual([done.tokens.accessToken, done.tokens.refreshToken].map((t) => crypto.createHash("sha256").update(t).digest("hex")).sort());
+  });
+
+  it("is refused with another verifier, another address or after its minute, and still works for its app", () => {
+    const v = verifier();
+    const t0 = Date.now();
+    const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-2" }), t0)!;
+    expect(apps.tradeCode({ code, verifier: verifier(), redirectUri: CALLBACK }, live, t0)).toEqual({ ok: false, why: "verifier" });
+    expect(apps.tradeCode({ code, verifier: undefined, redirectUri: CALLBACK }, live, t0)).toEqual({ ok: false, why: "verifier" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: "http://localhost:9999/api/link/callback" }, live, t0)).toEqual({ ok: false, why: "redirect" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: undefined }, live, t0)).toEqual({ ok: false, why: "redirect" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, () => false, t0)).toEqual({ ok: false, why: "account" });
+    expect(apps.tradeCode({ code: "nope", verifier: v, redirectUri: CALLBACK }, live, t0)).toEqual({ ok: false, why: "invalid" });
+    expect(apps.tradeCode({ code: crypto.randomBytes(32).toString("base64url"), verifier: v, redirectUri: CALLBACK }, live, t0)).toEqual({ ok: false, why: "invalid" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, t0 + 60_001)).toEqual({ ok: false, why: "expired" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, t0 + 59_000).ok).toBe(true);
+  });
+
+  it("sent a second time gives nothing and ends the grant its first trade made", () => {
+    const v = verifier();
+    const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-3" }))!;
+    const first = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live);
+    if (!first.ok) throw new Error("no tokens");
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live)).toEqual({ ok: false, why: "used" });
+    expect(apps.grantOfAccessToken(first.tokens.accessToken)).toBeNull();
+    expect(apps.refreshTokens(first.tokens.refreshToken, live)).toMatchObject({ ok: false });
+    expect(apps.listGrants(account).some((g) => g.id === first.tokens.grant.id)).toBe(false);
+  });
+
+  it("is held to a few waiting at once for one account", () => {
+    const t0 = Date.now() + 3_600_000;
+    const made = Array.from({ length: 25 }, (_, i) => apps.issueCode(other, linkRequest(verifier(), { install_id: `many-${i}` }), t0));
+    expect(made.filter(Boolean)).toHaveLength(20);
+    // A minute on, they have run out and new ones fit.
+    expect(apps.issueCode(other, linkRequest(verifier()), t0 + 61_000)).toBeTruthy();
+  });
+});
+
+function linked(install: string, who = account, now = Date.now()) {
+  const v = verifier();
+  const code = apps.issueCode(who, linkRequest(v, { install_id: install }), now)!;
+  const done = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, now);
+  if (!done.ok) throw new Error(`no tokens: ${done.why}`);
+  return done.tokens;
+}
+
+describe("refresh", () => {
+  it("gives a new pair and ends the old refresh token; the old access token lasts its hour", () => {
+    const t = linked("refresh-1");
+    const next = apps.refreshTokens(t.refreshToken, live);
+    if (!next.ok) throw new Error("no refresh");
+    expect(next.tokens.accessToken).not.toBe(t.accessToken);
+    expect(next.tokens.refreshToken).not.toBe(t.refreshToken);
+    expect(next.tokens.grant.id).toBe(t.grant.id);
+    expect(apps.grantOfAccessToken(next.tokens.accessToken)?.id).toBe(t.grant.id);
+    expect(apps.grantOfAccessToken(t.accessToken)?.id).toBe(t.grant.id);
+    expect(apps.grantOfAccessToken(t.accessToken, Date.now() + 3_600_001)).toBeNull();
+  });
+
+  it("a refresh token used twice ends the whole grant, the newer tokens too", () => {
+    const t = linked("refresh-2");
+    const next = apps.refreshTokens(t.refreshToken, live);
+    if (!next.ok) throw new Error("no refresh");
+    expect(apps.refreshTokens(t.refreshToken, live)).toEqual({ ok: false, why: "reused", grantId: t.grant.id });
+    expect(apps.grantOfAccessToken(next.tokens.accessToken)).toBeNull();
+    expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
+    expect(apps.refreshTokens(next.tokens.refreshToken, live)).toEqual({ ok: false, why: "invalid" });
+    expect(apps.listGrants(account, { all: true }).find((g) => g.id === t.grant.id)?.revokedAt).toBeGreaterThan(0);
+  });
+
+  it("refuses an access token, an unknown token and one past its time", () => {
+    const t0 = Date.now();
+    const t = linked("refresh-3", account, t0);
+    expect(apps.refreshTokens(t.accessToken, live)).toEqual({ ok: false, why: "invalid" });
+    expect(apps.refreshTokens(`fuobe_apr_${crypto.randomBytes(32).toString("base64url")}`, live)).toEqual({ ok: false, why: "invalid" });
+    expect(apps.refreshTokens("", live)).toEqual({ ok: false, why: "invalid" });
+    // Past its time it is refused while its row is still there, and once the row has been cleared away.
+    const late = t0 + 90 * 86_400_000 + 1;
+    const swept = globalThis as { __fuobeAppsSwept?: number };
+    const before = swept.__fuobeAppsSwept;
+    swept.__fuobeAppsSwept = late;
+    expect(apps.refreshTokens(t.refreshToken, live, late)).toEqual({ ok: false, why: "expired" });
+    swept.__fuobeAppsSwept = 0;
+    expect(apps.refreshTokens(t.refreshToken, live, late)).toEqual({ ok: false, why: "invalid" });
+    swept.__fuobeAppsSwept = before;
+  });
+
+  it("gives a switched-off account nothing, and its refresh token works again once it is back on", () => {
+    const t = linked("refresh-4");
+    expect(apps.refreshTokens(t.refreshToken, () => false)).toEqual({ ok: false, why: "account" });
+    expect(apps.refreshTokens(t.refreshToken, live).ok).toBe(true);
+  });
+});
+
+describe("grants", () => {
+  it("removing one ends its tokens at once, and only its own account can", () => {
+    const t = linked("grant-1");
+    expect(apps.revokeGrant(other, t.grant.id)).toBeNull();
+    expect(apps.grantOfAccessToken(t.accessToken)?.id).toBe(t.grant.id);
+    expect(apps.revokeGrant(account, t.grant.id)?.revokedAt).toBeGreaterThan(0);
+    expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
+    expect(apps.refreshTokens(t.refreshToken, live)).toEqual({ ok: false, why: "invalid" });
+    expect(apps.revokeGrant(account, t.grant.id)).toBeNull();
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
+  });
+
+  it("the same install linked again takes the earlier one's place; another install stays", () => {
+    const a = linked("same-install");
+    const b = linked("other-install");
+    const again = linked("same-install");
+    expect(apps.grantOfAccessToken(a.accessToken)).toBeNull();
+    expect(apps.grantOfAccessToken(b.accessToken)?.id).toBe(b.grant.id);
+    expect(apps.grantOfAccessToken(again.accessToken)?.id).toBe(again.grant.id);
+    // Another account's link of the same install is its own.
+    const theirs = linked("same-install", other);
+    expect(apps.grantOfAccessToken(again.accessToken)?.id).toBe(again.grant.id);
+    expect(apps.grantOfAccessToken(theirs.accessToken)?.accountId).toBe(other);
+  });
+
+  it("keeps at most 50 live for an account: the ones used longest ago end", () => {
+    const who = auth.createAccount("many@example.com", "long enough").id;
+    const t0 = Date.now();
+    const first = linked("cap-0", who, t0);
+    for (let i = 1; i <= 50; i++) linked(`cap-${i}`, who, t0 + i);
+    expect(apps.listGrants(who)).toHaveLength(50);
+    expect(apps.grantOfAccessToken(first.accessToken)).toBeNull();
+  });
+
+  it("notes a grant's use, and the version and install id its app sent", () => {
+    const t = linked("seen-1");
+    const now = Date.now() + 60_000;
+    const seen = apps.noteGrantSeen(t.grant, { appVersion: "0.2.0", installId: "seen-1b" }, now);
+    expect(seen).toMatchObject({ appVersion: "0.2.0", installId: "seen-1b", lastUsedAt: now });
+    expect(apps.listGrants(account).find((g) => g.id === t.grant.id)).toMatchObject({ appVersion: "0.2.0", installId: "seen-1b", lastUsedAt: now });
+    // Nothing new a moment later: nothing is written.
+    expect(apps.noteGrantSeen(seen, { appVersion: "0.2.0" }, now + 1000).lastUsedAt).toBe(now);
+  });
+
+  it("go with their account", () => {
+    const who = auth.createAccount("leaving@example.com", "long enough").id;
+    const t = linked("leaving", who);
+    apps.issueCode(who, linkRequest(verifier(), { install_id: "leaving-2" }));
+    auth.deleteAccount(who);
+    expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
+    for (const table of ["account_app_grants", "account_app_codes"]) expect(authDb().prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ?`).get(who), table).toEqual({ n: 0 });
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
+  });
+});
+
+describe("a typed code", () => {
+  it("is 8 easy letters, found whatever the spacing and case, and only while it waits", () => {
+    const t0 = Date.now();
+    const d = apps.startDevice({ appName: "Render box", appVersion: "0.1.0", installId: "dev-1" }, t0)!;
+    expect(d.userCode).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{8}$/);
+    expect(d.deviceCode).toMatch(/^[\w-]{43}$/);
+    expect(d).toMatchObject({ expiresIn: 600, interval: 5 });
+    expect(lib.showUserCode(d.userCode)).toMatch(/^[A-Z]{4}-[A-Z]{4}$/);
+    const typed = ` ${d.userCode.slice(0, 4).toLowerCase()} - ${d.userCode.slice(4)} `;
+    expect(apps.deviceForUserCode(typed, t0)).toMatchObject({ appName: "Render box" });
+    expect(apps.deviceForUserCode("AEIOUAEI", t0)).toBeNull();
+    expect(apps.deviceForUserCode("BCDF", t0)).toBeNull();
+    expect(apps.deviceForUserCode(d.userCode, t0 + 600_001)).toBeNull();
+    const bytes = dbBytes(dir);
+    expect(bytes).not.toContain(d.deviceCode);
+    expect(bytes).not.toContain(d.userCode);
+  });
+
+  it("waits, slows an app that asks too often, then gives the tokens once", () => {
+    const t0 = Date.now();
+    const d = apps.startDevice({ appName: "Fuobe", appVersion: null, installId: "dev-2" }, t0)!;
+    expect(apps.pollDevice(d.deviceCode, live, t0 + 1000)).toEqual({ state: "pending" });
+    expect(apps.pollDevice(d.deviceCode, live, t0 + 2000)).toEqual({ state: "slow_down", interval: 10 });
+    expect(apps.pollDevice(d.deviceCode, live, t0 + 13_000)).toEqual({ state: "pending" });
+    const id = apps.deviceForUserCode(d.userCode, t0)!.id;
+    expect(apps.decideDevice(id, account, true, t0 + 14_000)).toBe(true);
+    // Answered: the code leads nowhere any more, and a second answer changes nothing.
+    expect(apps.deviceForUserCode(d.userCode, t0 + 14_000)).toBeNull();
+    expect(apps.decideDevice(id, other, true, t0 + 14_500)).toBe(false);
+    const got = apps.pollDevice(d.deviceCode, live, t0 + 24_000);
+    expect(got.state).toBe("tokens");
+    if (got.state !== "tokens") return;
+    expect(got.tokens.grant).toMatchObject({ accountId: account, appAddress: null, appName: "Fuobe", installId: "dev-2" });
+    expect(apps.grantOfAccessToken(got.tokens.accessToken, t0 + 24_000)?.id).toBe(got.tokens.grant.id);
+    // Asked again after its tokens were given: nothing, and that grant ends.
+    expect(apps.pollDevice(d.deviceCode, live, t0 + 30_000)).toEqual({ state: "invalid" });
+    expect(apps.grantOfAccessToken(got.tokens.accessToken, t0 + 30_000)).toBeNull();
+  });
+
+  it("answers denied after Not now, expired past its ten minutes, and invalid for a code nobody gave", () => {
+    const t0 = Date.now();
+    const no = apps.startDevice({ appName: "Fuobe", appVersion: null, installId: null }, t0)!;
+    expect(apps.decideDevice(apps.deviceForUserCode(no.userCode, t0)!.id, account, false, t0)).toBe(true);
+    expect(apps.pollDevice(no.deviceCode, live, t0 + 6000)).toEqual({ state: "denied" });
+    const late = apps.startDevice({ appName: "Fuobe", appVersion: null, installId: null }, t0)!;
+    expect(apps.pollDevice(late.deviceCode, live, t0 + 600_001)).toEqual({ state: "expired" });
+    expect(apps.decideDevice(apps.pendingDevice("0".repeat(18), t0)?.id ?? "0".repeat(18), account, true, t0)).toBe(false);
+    expect(apps.pollDevice(crypto.randomBytes(32).toString("base64url"), live, t0)).toEqual({ state: "invalid" });
+    expect(apps.pollDevice("", live, t0)).toEqual({ state: "invalid" });
+    // Allowed by an account that was then switched off: nothing.
+    const off = apps.startDevice({ appName: "Fuobe", appVersion: null, installId: null }, t0)!;
+    apps.decideDevice(apps.deviceForUserCode(off.userCode, t0)!.id, account, true, t0);
+    expect(apps.pollDevice(off.deviceCode, () => false, t0 + 6000)).toEqual({ state: "denied" });
+  });
+});
+
+describe("a token acts as its account, on the linked apps' API only", () => {
+  const req = (path: string, token?: string, extra: Record<string, string> = {}) => new Request(`http://localhost:3000${path}`, { headers: { host: "localhost:3000", ...(token && { authorization: `Bearer ${token}` }), ...extra } });
+  const on = () => {
+    process.env.FUOBE_PUBLIC_SIGNUP = "1";
+    process.env.FUOBE_ACCOUNT_APPS = "1";
+  };
+
+  it("is on only with FUOBE_ACCOUNT_APPS=1 and public sign-up", () => {
+    expect(auth.accountAppsOn("localhost:3000")).toBe(false);
+    process.env.FUOBE_ACCOUNT_APPS = "1";
+    expect(auth.accountAppsOn("localhost:3000")).toBe(false);
+    process.env.FUOBE_PUBLIC_SIGNUP = "1";
+    expect(auth.accountAppsOn("localhost:3000")).toBe(true);
+    process.env.FUOBE_ACCOUNT_APPS = "0";
+    expect(auth.accountAppsOn("localhost:3000")).toBe(false);
+    delete process.env.FUOBE_ACCOUNT_APPS;
+    expect(auth.accountAppsOn("localhost:3000")).toBe(false);
+  });
+
+  it("makes a request under /api/v1/ the account's, and no other request", () => {
+    on();
+    const t = linked("viewer-1");
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toMatchObject({ kind: "account", account: { id: account } });
+    expect(auth.requestAccount(req("/api/v1/runs", t.accessToken))?.id).toBe(account);
+    for (const p of ["/api/generations", "/api/account/apps", "/api/auth/me", "/api/settings", "/api/v1", "/api/v10/runs", "/", "/settings"]) {
+      expect(auth.requestViewer(req(p, t.accessToken)), p).toEqual({ kind: "guest" });
+      expect(auth.requestAccount(req(p, t.accessToken)), p).toBeNull();
+      expect(auth.linkedApp(req(p, t.accessToken)), p).toBeNull();
+    }
+  });
+
+  it("is never the owner, and the owner's cookie beside it is ignored", () => {
+    on();
+    const t = linked("viewer-2");
+    const owner = auth.createSession().value;
+    const cookie = { cookie: `${auth.SESSION_COOKIE}=${owner}` };
+    expect(auth.requestViewer(req("/api/settings", undefined, cookie))).toEqual({ kind: "owner" });
+    expect(auth.requestViewer(req("/api/settings", t.accessToken, cookie))).toEqual({ kind: "guest" });
+    expect(auth.isOwnerRequest(req("/api/settings", t.accessToken, cookie), owner)).toBe(false);
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken, cookie))).toMatchObject({ kind: "account", account: { id: account } });
+    expect(auth.validToken(`Bearer ${t.accessToken}`)).toBe(false);
+    expect(auth.validToken(`Bearer ${t.refreshToken}`)).toBe(false);
+    // The owner's own tokens never start like an app's.
+    for (let i = 0; i < 200; i++) expect(auth.createToken(`t${i}`).token).not.toMatch(/^fuobe_(app|apr|adm|wkr)_/i);
+  });
+
+  it("a refresh token, a wrong token, a removed grant and a switched-off account are nobody", () => {
+    on();
+    const t = linked("viewer-3");
+    expect(auth.requestViewer(req("/api/v1/runs", t.refreshToken))).toEqual({ kind: "guest" });
+    expect(auth.requestViewer(req("/api/v1/runs", `fuobe_app_${crypto.randomBytes(32).toString("base64url")}`))).toEqual({ kind: "guest" });
+    expect(auth.requestViewer(req("/api/v1/runs", `${t.accessToken}x`))).toEqual({ kind: "guest" });
+    auth.setAccountDisabled(account, true);
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toEqual({ kind: "guest" });
+    auth.setAccountDisabled(account, false);
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toMatchObject({ kind: "account" });
+    apps.revokeGrant(account, t.grant.id);
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toEqual({ kind: "guest" });
+  });
+
+  it("stops while linked apps or public sign-up are off", () => {
+    on();
+    const t = linked("viewer-4");
+    delete process.env.FUOBE_ACCOUNT_APPS;
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toEqual({ kind: "guest" });
+    process.env.FUOBE_ACCOUNT_APPS = "1";
+    process.env.FUOBE_PUBLIC_SIGNUP = "0";
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toEqual({ kind: "guest" });
+    process.env.FUOBE_PUBLIC_SIGNUP = "1";
+    expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toMatchObject({ kind: "account" });
+  });
+
+  it("appViewer gives a route the account, the grant and the origin, and keeps what the app sent", async () => {
+    on();
+    const t = linked("viewer-5");
+    const r = req("/api/v1/runs", t.accessToken, { "x-fuobe-app-version": "0.3.0+def", "x-fuobe-install": "viewer-5" });
+    const v = requests.appViewer(r);
+    if (v instanceof Response) throw new Error("refused");
+    expect(v.account.id).toBe(account);
+    expect(v.origin).toEqual({ kind: "app", grant: t.grant.id, name: "Fuobe", address: "http://localhost:3412", version: "0.3.0+def" });
+    expect(requests.runOriginOf(r)).toEqual(v.origin);
+    const inner = requests.linkedRequest(v, "http://localhost/api/generations", { method: "POST", body: "{}" });
+    expect(auth.requestViewer(inner)).toMatchObject({ kind: "account", account: { id: account } });
+    expect(requests.runOriginOf(inner)).toEqual(v.origin);
+    const none = requests.appViewer(req("/api/v1/runs"));
+    expect(none instanceof Response && none.status).toBe(401);
+    expect(none instanceof Response && (await none.json())).toEqual({ error: "Sign in again to keep going.", code: "sign-in-again" });
+    delete process.env.FUOBE_ACCOUNT_APPS;
+    const off = requests.appViewer(req("/api/v1/runs", t.accessToken));
+    expect(off instanceof Response && off.status).toBe(404);
+  });
+});
+
+describe("the page a sign-in comes back to", () => {
+  it("is kept in a cookie only this server can make, for a while", () => {
+    const path = `/link/allow?${lib.linkRequestQuery(linkRequest(verifier()))}`;
+    const now = Date.now();
+    const value = requests.returnCookieValue(path, now)!;
+    expect(value).toMatch(/^[\w-]+\.[\w-]+$/);
+    expect(requests.readReturnCookie(value, now)).toBe(path);
+    expect(requests.readReturnCookie(value, now + requests.RETURN_MS + 1)).toBeNull();
+    expect(requests.readReturnCookie(`${value}x`, now)).toBeNull();
+    const [body] = value.split(".");
+    const forged = Buffer.from(JSON.stringify({ next: "/link/allow?redirect_uri=https://evil.example/api/link/callback", exp: now + 1000 })).toString("base64url");
+    expect(requests.readReturnCookie(`${forged}.${value.split(".")[1]}`, now)).toBeNull();
+    expect(requests.readReturnCookie(body, now)).toBeNull();
+    expect(requests.returnCookieValue("/settings", now)).toBeNull();
+    expect(requests.returnCookieValue("https://evil.example/link/code", now)).toBeNull();
+    expect(requests.returnSetCookie(value, true)).toContain("HttpOnly; SameSite=Lax; Secure");
+    expect(requests.returnSetCookie(null, false)).toBe("fuobe_link=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax");
+  });
+});
+
+describe("the Allow press", () => {
+  it("carries a token made for one session and one request, for ten minutes", () => {
+    const session = auth.createSession(account).value;
+    const now = Date.now();
+    const subject = lib.linkRequestQuery(linkRequest(verifier()));
+    const token = requests.allowToken(session, subject, now);
+    expect(requests.allowTokenOk(token, session, subject, now)).toBe(true);
+    expect(requests.allowTokenOk(token, auth.createSession(other).value, subject, now)).toBe(false);
+    expect(requests.allowTokenOk(token, session, lib.linkRequestQuery(linkRequest(verifier())), now)).toBe(false);
+    expect(requests.allowTokenOk(token, session, "device:0123456789abcdef01", now)).toBe(false);
+    expect(requests.allowTokenOk(token, session, subject, now + requests.ALLOW_MS + 1)).toBe(false);
+    expect(requests.allowTokenOk(token, undefined, subject, now)).toBe(false);
+    expect(requests.allowTokenOk(`${now + 10 ** 9}.${token.split(".")[1]}`, session, subject, now)).toBe(false);
+    for (const odd of [null, 1, "", "x", ".", `${now}.`]) expect(requests.allowTokenOk(odd, session, subject, now)).toBe(false);
+  });
+});
+
+describe("where a run came from", () => {
+  const origin = { kind: "app" as const, grant: "0123456789abcdef01", name: "Fuobe", address: "http://localhost:3412", version: "0.1.0" };
+  const base = { feature: "image", modelId: "m" };
+
+  it("is stamped on the run by the server, and kept for its later steps", () => {
+    const row = withRunStamp({ origin }, () => stamped(base));
+    expect(row.origin).toEqual(origin);
+    expect(stampOf(row).origin).toEqual(origin);
+    expect(withRunStamp(stampOf(row), () => stamped(base)).origin).toEqual(origin);
+  });
+
+  it("is never what a stored or a sent request says it is", () => {
+    const sent = { ...base, origin };
+    expect(stamped(sent).origin).toBeUndefined();
+    expect(withRunStamp({}, () => stamped(sent)).origin).toBeUndefined();
+    expect(withoutStamp(sent)).toEqual(base);
+  });
+
+  it("holds a linked app only", () => {
+    expect(originOf(origin)).toEqual(origin);
+    expect(originOf({ kind: "app", grant: "g" })).toEqual({ kind: "app", grant: "g" });
+    for (const odd of [null, "app", {}, { kind: "site", grant: "g" }, { kind: "app" }, { kind: "app", grant: 5 }]) expect(originOf(odd)).toBeUndefined();
+    expect(originOf({ ...origin, address: "x".repeat(400), extra: 1 })).toEqual({ kind: "app", grant: origin.grant, name: "Fuobe", version: "0.1.0" });
+  });
+});
