@@ -58,7 +58,6 @@ type Run = import("@/lib/link-v1").V1Run;
 type Tokens = Awaited<ReturnType<typeof linkApp>>;
 
 let ann = { id: "", cookie: "" };
-let bea = { id: "", cookie: "" };
 let annApp: Tokens;
 let beaApp: Tokens;
 
@@ -67,7 +66,6 @@ beforeAll(async () => {
   const a = auth.createAccount("ann@example.com", "long enough");
   const b = auth.createAccount("bea@example.com", "long enough");
   ann = { id: a.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(a.id).value}` };
-  bea = { id: b.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(b.id).value}` };
   annApp = await linkApp(a.id);
   beaApp = await linkApp(b.id);
 });
@@ -528,10 +526,10 @@ describe("runs", () => {
     const o = { bearer: app.accessToken };
     const made: string[] = [];
     for (let i = 0; i < 3; i++) made.push((await started({}, o)).id);
-    const first = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list("?limit=2", o));
+    const first = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list("?count=2", o));
     expect(first.runs.map((r) => r.id)).toEqual(made.slice(0, 2));
     expect(first.more).toBe(true);
-    const next = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list(`?limit=2&after=${first.cursor}`, o));
+    const next = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list(`?count=2&after=${first.cursor}`, o));
     expect(next.runs.map((r) => r.id)).toEqual(made.slice(2));
     expect(next.more).toBe(false);
     const end = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list(`?after=${next.cursor}`, o));
@@ -539,7 +537,7 @@ describe("runs", () => {
     // Another app of the same account lists its own runs only, and still reads a run by its id.
     expect((await json<{ runs: Run[] }>(await call.list("", { bearer: second.accessToken }))).runs).toEqual([]);
     expect((await call.run(made[0], { bearer: second.accessToken })).status).toBe(200);
-    for (const q of ["?after=NOPE!", "?limit=0", "?limit=101", "?limit=x"]) {
+    for (const q of ["?after=NOPE!", "?count=0", "?count=101", "?count=x"]) {
       const r = await call.list(q, o);
       expect(r.status, q).toBe(400);
       expect((await json<Refusal>(r)).code, q).toBe("invalid");
@@ -587,7 +585,7 @@ describe("a run's events", () => {
     expect(last.outputs).toHaveLength(1);
     expect(last).toEqual(await read(run.id));
     // Opened once more after the end, with or without the last id: the last state, and the stream ends.
-    for (const headers of [{}, { "last-event-id": rest.events.at(-1)!.id! }]) {
+    for (const headers of [{}, { "last-event-id": rest.events.at(-1)!.id! }] as Record<string, string>[]) {
       const after = await readEvents(await call.events(run.id, { ...asAnn(), headers }), { maxMs: 5000 });
       expect(after.ended).toBe(true);
       expect(after.events).toHaveLength(1);

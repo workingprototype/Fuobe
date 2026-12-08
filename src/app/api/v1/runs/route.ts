@@ -19,7 +19,7 @@ import { siteOrigin } from "@/server/oauth";
  * the address to open as the run's `continueUrl`.
  *
  * `GET`: the runs this app asked for, oldest first: `?after=<cursor>` goes on from an earlier answer's `cursor`,
- * `?limit=` is 1 to 100 (50). The answer is `{ runs, cursor, more }`.
+ * `?count=` is how many at most, 1 to 100 (50). The answer is `{ runs, cursor, more }`.
  */
 
 const PAGE = 50;
@@ -77,17 +77,17 @@ export async function GET(request: Request): Promise<Response> {
     if (viewer instanceof Response) return viewer;
     const q = new URL(request.url).searchParams;
     const after = readCursor(q.get("after"));
-    const asked = q.get("limit");
-    const limit = asked === null ? PAGE : /^\d{1,3}$/.test(asked) ? Number(asked) : 0;
-    if (after === null || limit < 1 || limit > MAX_PAGE) return v1Error("invalid");
+    const asked = q.get("count");
+    const count = asked === null ? PAGE : /^\d{1,3}$/.test(asked) ? Number(asked) : 0;
+    if (after === null || count < 1 || count > MAX_PAGE) return v1Error("invalid");
     const origin = siteOrigin(request);
-    const links = linkRunsOfGrant(viewer.account.id, viewer.grant.id, after, limit + 1);
-    const page = links.slice(0, limit);
+    const links = linkRunsOfGrant(viewer.account.id, viewer.grant.id, after, count + 1);
+    const page = links.slice(0, count);
     // A run whose rows the account deleted is left out; the cursor still goes past it.
     const runs = page.flatMap((link): V1Run[] => {
       const run = readRun(link, origin);
       return run ? [run] : [];
     });
-    return v1Json({ runs, cursor: cursorOf(page.at(-1)?.seq ?? after), more: links.length > limit });
+    return v1Json({ runs, cursor: cursorOf(page.at(-1)?.seq ?? after), more: links.length > count });
   });
 }

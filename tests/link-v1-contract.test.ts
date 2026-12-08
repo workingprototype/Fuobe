@@ -285,7 +285,7 @@ describe("every answer is as recorded", () => {
     end = (await done(run.id))!;
     holds({ run: end }, "run-answer");
     expect(end.outputs.length).toBe(1);
-    const list = await routes.runs.GET(appRequest("/api/v1/runs?limit=10", app()));
+    const list = await routes.runs.GET(appRequest("/api/v1/runs?count=10", app()));
     expect(list.status).toBe(200);
     holds(await list.json(), "runs-list");
     const stream = await routes.events.GET(appRequest(`/api/v1/runs/${run.id}/events`, app()), params({ id: run.id }));
