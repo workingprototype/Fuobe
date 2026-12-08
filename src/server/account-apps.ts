@@ -111,12 +111,27 @@ declare global {
   var __fuobeAppsTouched: Map<string, number> | undefined;
 }
 
-/** Inside a transaction: rows whose time has passed go. At most once a minute. */
+/** A grant with a token that still works: an app whose refresh token ran out has none. */
+const LIVE = "EXISTS (SELECT 1 FROM account_app_tokens t WHERE t.grant_id = account_app_grants.id AND t.expires_at > ?)";
+
+/** Inside a transaction: grants with no token that still works are deleted (one account's, or everyone's). */
+function dropSpent(now: number, accountId?: string): void {
+  const d = db();
+  const ids = (
+    accountId === undefined
+      ? d.prepare(`SELECT id FROM account_app_grants WHERE NOT ${LIVE}`).pluck().all(now)
+      : d.prepare(`SELECT id FROM account_app_grants WHERE account_id = ? AND NOT ${LIVE}`).pluck().all(accountId, now)
+  ) as string[];
+  for (const id of ids) endGrant(id);
+}
+
+/** Inside a transaction: rows whose time has passed go, and grants with no token left. At most once a minute. */
 function sweep(now: number): void {
   if (now - (globalThis.__fuobeAppsSwept ?? 0) < SWEEP_MS) return;
   globalThis.__fuobeAppsSwept = now;
   const d = db();
   d.prepare("DELETE FROM account_app_tokens WHERE expires_at <= ?").run(now);
+  dropSpent(now);
   d.prepare("DELETE FROM account_app_codes WHERE expires_at <= ?").run(now - 10 * 60_000);
   d.prepare("DELETE FROM account_app_devices WHERE expires_at <= ?").run(now - 10 * 60_000);
 }
@@ -168,6 +183,7 @@ interface AppFacts {
  */
 function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
   const d = db();
+  dropSpent(now, accountId);
   if (app.installId) {
     const earlier = d
       .prepare("SELECT id FROM account_app_grants WHERE account_id = ? AND install_id = ? AND COALESCE(app_address, '') = ?")
@@ -197,9 +213,9 @@ function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
   return issueTokens(grantFrom(row), now);
 }
 
-/** An account's linked apps, newest first. */
-export function listGrants(accountId: string): AppGrant[] {
-  const rows = db().prepare("SELECT * FROM account_app_grants WHERE account_id = ? ORDER BY created_at DESC, rowid DESC").all(accountId) as GrantRow[];
+/** An account's linked apps, newest first: the ones with a token that still works. */
+export function listGrants(accountId: string, now = Date.now()): AppGrant[] {
+  const rows = db().prepare(`SELECT * FROM account_app_grants WHERE account_id = ? AND ${LIVE} ORDER BY created_at DESC, rowid DESC`).all(accountId, now) as GrantRow[];
   return rows.map(grantFrom);
 }
 

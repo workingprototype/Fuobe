@@ -393,6 +393,37 @@ describe("grants", () => {
     expect(apps.noteGrantSeen(seen, { appVersion: "0.2.0" }, now + 1000).lastUsedAt).toBe(now);
   });
 
+  it("a grant with no token left that works is gone: from the list at once, and its row at the next clean-up", () => {
+    const who = auth.createAccount("quiet@example.com", "long enough").id;
+    const t0 = Date.now();
+    const old = [linked("quiet-1", who, t0), linked("quiet-2", who, t0), linked("quiet-3", who, t0)];
+    expect(apps.listGrants(who, t0)).toHaveLength(3);
+    // Its apps never came back before their refresh tokens ran out (90 days).
+    const late = t0 + 90 * 86_400_000 + 1;
+    expect(apps.listGrants(who, late)).toEqual([]);
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE account_id = ?").get(who)).toEqual({ n: 3 });
+    const swept = globalThis as { __fuobeAppsSwept?: number };
+    const before = swept.__fuobeAppsSwept;
+    try {
+      // The clean-up is held back here: a new link clears the account's own spent ones all the same, so they never count toward its 50.
+      swept.__fuobeAppsSwept = late;
+      const fresh = linked("quiet-4", who, late);
+      expect(apps.listGrants(who, late).map((g) => g.id)).toEqual([fresh.grant.id]);
+      expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE account_id = ?").get(who)).toEqual({ n: 1 });
+      for (const t of old) expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
+      // The clean-up itself (any link flow runs it): every account's spent grants go.
+      const idle = auth.createAccount("idle@example.com", "long enough").id;
+      const gone = linked("idle-1", idle, late);
+      const later = late + 90 * 86_400_000 + 1;
+      swept.__fuobeAppsSwept = 0;
+      apps.startDevice({ appName: "Fuobe", appVersion: null, installId: null }, later);
+      expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id IN (?, ?)").get(gone.grant.id, fresh.grant.id)).toEqual({ n: 0 });
+      authDb().prepare("DELETE FROM account_app_devices").run();
+    } finally {
+      swept.__fuobeAppsSwept = before;
+    }
+  });
+
   it("go with their account", () => {
     const who = auth.createAccount("leaving@example.com", "long enough").id;
     const t = linked("leaving", who);
