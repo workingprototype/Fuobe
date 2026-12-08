@@ -101,7 +101,7 @@ beforeEach(async () => {
     await s3.remove(k);
   }
   await s3place.opsSettled();
-  for (const t of ["storage_ops", "storage_objects", "storage_move_files", "storage_state", "assets"]) db().prepare(`DELETE FROM ${t}`).run();
+  for (const t of ["storage_ops", "storage_objects", "storage_move_files", "storage_state", "assets", "admin_audit"]) db().prepare(`DELETE FROM ${t}`).run();
   fs.rmSync(path.join(dir, "files"), { recursive: true, force: true });
   fs.rmSync(path.join(dir, "outbox"), { recursive: true, force: true });
   want.clear();
@@ -728,5 +728,52 @@ describe("moving the stored files", () => {
     expect([...store.diskList()]).toEqual([]);
     expect((await store.readStored(late)).toString()).toBe("landed late");
     await everyFileReads();
+  });
+
+  it("the admin log has a row when a move starts, switches, is cancelled and when the old copies are removed, with no file's name", async () => {
+    const files = seed(3);
+    const rows = () =>
+      (db().prepare("SELECT actor, action, target, detail_json, status FROM admin_audit WHERE action LIKE 'storage.%' ORDER BY id").all() as { actor: string; action: string; target: string | null; detail_json: string; status: number }[]).map((r) => ({
+        actor: r.actor,
+        action: r.action,
+        target: r.target,
+        detail: JSON.parse(r.detail_json) as unknown,
+        status: r.status,
+      }));
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(rows()).toEqual([
+      { actor: "owner", action: "storage.move_start", target: null, detail: { from: "disk", to: "s3" }, status: 200 },
+      { actor: "system", action: "storage.move_switch", target: null, detail: { from: "disk", to: "s3", files: 3 }, status: 200 },
+    ]);
+    // Pause and Resume are no rows of their own.
+    move.pauseMove();
+    move.resumeMove();
+    await move.moveSettled();
+    // An old copy that differs is kept, and the row says how many were.
+    fs.writeFileSync(path.join(dir, "files", key(files[0])), "an old copy that differs");
+    move.removeOldCopies();
+    await move.moveSettled();
+    fs.rmSync(path.join(dir, "files", key(files[0])));
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(rows().slice(2)).toEqual([
+      { actor: "system", action: "storage.old_copies_removed", target: null, detail: { place: "disk", kept: 1 }, status: 200 },
+      { actor: "system", action: "storage.old_copies_removed", target: null, detail: { place: "disk", kept: 0 }, status: 200 },
+    ]);
+    onStep({ 2: () => void move.pauseMove() });
+    await move.startMove("disk");
+    await move.moveSettled();
+    await move.startMove("s3");
+    expect(rows().slice(4)).toEqual([
+      { actor: "owner", action: "storage.move_start", target: null, detail: { from: "s3", to: "disk" }, status: 200 },
+      { actor: "owner", action: "storage.move_cancel", target: null, detail: { from: "s3", to: "disk" }, status: 200 },
+    ]);
+    const all = JSON.stringify(rows());
+    for (const a of files) {
+      expect(all).not.toContain(a.id);
+      expect(all).not.toContain(path.basename(a.relPath));
+    }
+    expect(all).not.toContain(s3.secret);
   });
 });

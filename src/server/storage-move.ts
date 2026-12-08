@@ -317,6 +317,8 @@ async function copying(move: MoveState): Promise<void> {
         if (!s.move || s.move.phase !== "copying" || s.move.paused || s.move.startedAt !== move.startedAt || !takeLease()) return true;
         if (db().prepare("SELECT 1 FROM storage_move_files WHERE state != 'done' LIMIT 1").get()) return false;
         saveStorageState({ active: move.to, move: { ...s.move, phase: "switched", switchedAt: Date.now() } });
+        const files = Number((db().prepare("SELECT COUNT(*) AS n FROM storage_move_files").get() as { n: number }).n);
+        log("system", "storage.move_switch", { from: move.from, to: move.to, files });
         return true;
       })
       .immediate();
@@ -394,6 +396,7 @@ async function removing(move: MoveState): Promise<void> {
     .transaction(() => {
       const s = storageState();
       if (!s.move || s.move.phase !== "removing" || s.move.startedAt !== move.startedAt || !takeLease()) return;
+      log("system", "storage.old_copies_removed", { place: move.from, kept });
       if (kept) {
         saveStorageState({ active: s.active, move: { ...s.move, phase: "switched", paused: false, stopped: keptWords(kept, alone) } });
         return;
@@ -432,6 +435,17 @@ function sure(move: MoveState): void {
     })
     .immediate();
   if (!mine) throw new Lost("The move of stored files went on elsewhere");
+}
+
+/** A row in the admin log (admin_audit) for a step of a move: the places and counts, never a file's name. Never fails the move. */
+function log(actor: "owner" | "system", action: string, detail: Record<string, unknown>): void {
+  try {
+    db()
+      .prepare(`INSERT INTO admin_audit (at, actor, token_id, token_name, action, target, detail_json, status) VALUES (?, ?, NULL, NULL, ?, NULL, ?, 200)`)
+      .run(Date.now(), actor, action, JSON.stringify(detail));
+  } catch (e) {
+    console.warn(`[fuobe] Couldn't write the admin log: ${(e as Error).message}`);
+  }
 }
 
 function hasWork(): boolean {
@@ -574,6 +588,7 @@ export async function startMove(to: Place): Promise<StorageStatus> {
         // copy that isn't the file in use: it is marked, and goes first when the old copies are removed.
         db().prepare("DELETE FROM storage_move_files WHERE state = 'done'").run();
         db().prepare("UPDATE storage_move_files SET state = 'stale', tries = 0, note = NULL").run();
+        log("owner", "storage.move_cancel", { from: now.move.from, to: now.move.to });
         saveStorageState({ active: now.active, move: { from: now.move.to, to: now.move.from, phase: "switched", paused: false, startedAt: now.move.startedAt, switchedAt: Date.now() } });
       })
       .immediate();
@@ -587,6 +602,7 @@ export async function startMove(to: Place): Promise<StorageStatus> {
       if (now.active !== s.active || (now.move && now.move.phase !== "switched")) throw new MoveError("A move started just now. Look again in a moment.");
       db().prepare("DELETE FROM storage_move_files").run();
       saveStorageState({ active: now.active, move: { from: now.active, to, phase: "copying", paused: false, startedAt: Date.now() } });
+      log("owner", "storage.move_start", { from: now.active, to });
     })
     .immediate();
   kickMove();
