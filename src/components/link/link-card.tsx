@@ -1,0 +1,420 @@
+"use client";
+
+import { Check, Link2, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CODE_PATH, DEFAULT_APP_NAME, LIBRARY_LINE, LINK_REFUSALS, USER_CODE_ALPHABET, USER_CODE_LENGTH, showUserCode } from "@/lib/account-apps";
+import { announceAuthChange, rememberViewer } from "@/lib/api";
+
+/**
+ * The pages where an account lets another app act as it:
+ *
+ * - /link/allow: the app sent the browser here with its request. Signed out, the visitor signs in or signs up first and
+ *   comes back; then the page names the app's address and waits for **Allow** or **Not now**. It never answers by
+ *   itself, whatever was allowed before.
+ * - /link/code: the app shows a code instead (it has no browser of its own). The signed-in account types it here and
+ *   gets the same choice.
+ */
+
+const CARD = "w-full max-w-sm animate-fade-up rounded-2xl border bg-background p-6 shadow-soft sm:p-7";
+const UNREACHED = "Couldn't reach Fuobe just now. Check your connection, then press again.";
+
+type Problem = keyof typeof LINK_REFUSALS;
+
+/** What /link/allow/check answers for the page. */
+type Checked =
+  | { ok: false; problem: Problem }
+  | { ok: true; kind: "app"; email: string; address: string; appName: string; token: string; library: boolean }
+  | { ok: true; kind: "code"; email: string };
+
+type Loaded = { state: "loading" } | { state: "unreached" } | { state: "ready"; checked: Checked };
+
+/** The sign-in page, which comes back to this one. */
+const signInPath = (next: string) => `/login?next=${encodeURIComponent(next)}`;
+
+/** Ask the server what this page shows. A guest goes to sign in, and comes back to `next`. */
+function useChecked(query: () => string): [Loaded, () => void] {
+  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+  const [round, setRound] = useState(0);
+  const ask = useRef(query);
+  useEffect(() => {
+    let gone = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/link/allow/check${ask.current()}`, { cache: "no-store", headers: { Accept: "application/json" } });
+        const body = (await res.json().catch(() => null)) as (Checked & { signIn?: boolean; next?: string; error?: string }) | null;
+        if (gone) return;
+        if (res.status === 401 && body?.signIn && typeof body.next === "string") return window.location.replace(signInPath(body.next));
+        if (!body || typeof body.ok !== "boolean") return setLoaded({ state: "unreached" });
+        setLoaded({ state: "ready", checked: body });
+      } catch {
+        if (!gone) setLoaded({ state: "unreached" });
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [round]);
+  return [
+    loaded,
+    () => {
+      setLoaded({ state: "loading" });
+      setRound((n) => n + 1);
+    },
+  ];
+}
+
+function Waiting() {
+  return (
+    <div className="grid h-72 w-full max-w-sm place-items-center rounded-2xl border bg-background shadow-soft" role="status" aria-label="Loading">
+      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+function Mark() {
+  return (
+    <div className="mb-5 grid size-11 place-items-center rounded-xl bg-primary text-primary-foreground">
+      <Link2 className="size-5" />
+    </div>
+  );
+}
+
+/** A page that can't go on, with its way forward. */
+function Notice({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
+  return (
+    <div className={CARD}>
+      <Mark />
+      <h1 className="font-heading text-[26px] leading-tight text-balance">{title}</h1>
+      <p className="mt-2 text-[14px] leading-relaxed text-pretty text-muted-foreground">{text}</p>
+      {children}
+    </div>
+  );
+}
+
+function Unreached({ again }: { again: () => void }) {
+  return (
+    <Notice title="One more try" text={UNREACHED}>
+      <Button className="mt-5 h-11 w-full" onClick={again}>
+        Try again
+      </Button>
+    </Notice>
+  );
+}
+
+/** Sign out here and sign in as someone else, then come back to this page. */
+async function signInAsAnother(): Promise<void> {
+  const next = `${window.location.pathname}${window.location.search}`;
+  await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+  rememberViewer("guest");
+  announceAuthChange();
+  window.location.assign(signInPath(next));
+}
+
+/** What the press sends: the app's own request (as this page's address carries it), or the id of a typed code. */
+type Subject = { request: Record<string, string> } | { device: string };
+
+interface ChoiceProps {
+  /** The line before the large one, and the large one itself: the app's address, or the code that was typed. */
+  lead: string;
+  exact: string;
+  /** A line under the question (how the app names itself, or where the code came from). */
+  note?: string;
+  email: string;
+  token: string;
+  subject: () => Subject;
+  library: boolean;
+  /** The press was taken: where the browser goes next, or (a typed code) what was chosen. */
+  onAnswer: (answer: { to: string } | { allowed: boolean }) => void;
+  /** The code has run out: back to typing one. */
+  onEnded?: () => void;
+}
+
+/** The question, and its two buttons. Neither is pressed for the visitor. */
+function Choice({ lead, exact, note, email, token, subject, library, onAnswer, onEnded }: ChoiceProps) {
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [error, setError] = useState<{ text: string; reload?: boolean } | null>(null);
+
+  // Back to this page from the app's (the browser's page cache keeps it as it was): the buttons work again.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(null);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
+  const press = async (decision: "allow" | "deny") => {
+    if (busy) return;
+    setBusy(decision);
+    setError(null);
+    try {
+      const res = await fetch("/link/allow/decide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ decision, token, ...subject() }),
+      });
+      const body = (await res.json().catch(() => null)) as { to?: unknown; done?: unknown; allowed?: unknown; error?: unknown; code?: unknown } | null;
+      if (res.ok && typeof body?.to === "string") return onAnswer({ to: body.to });
+      if (res.ok && body?.done === true) return onAnswer({ allowed: body.allowed === true });
+      setBusy(null);
+      if (body?.code === "sign-in") return window.location.reload();
+      if (body?.code === "ended" && onEnded) return onEnded();
+      setError({ text: typeof body?.error === "string" ? body.error : UNREACHED, reload: body?.code === "reload" });
+    } catch {
+      setBusy(null);
+      setError({ text: UNREACHED });
+    }
+  };
+
+  return (
+    <div className={CARD}>
+      <Mark />
+      <h1 className="font-heading text-[22px] leading-snug">
+        <span className="block">{lead}</span>
+        <span data-link-exact className="my-1.5 block font-mono text-[19px] leading-snug font-semibold break-all sm:text-[21px]">
+          {exact}
+        </span>
+        <span className="block">to run on your account?</span>
+      </h1>
+      {note && <p className="mt-2 text-[13px] break-words text-muted-foreground">{note}</p>}
+      <ul className="mt-5 space-y-2 text-[14px]">
+        {["Make runs as you", "Open your library"].map((line) => (
+          <li key={line} className="flex items-start gap-2.5">
+            <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            {line}
+          </li>
+        ))}
+      </ul>
+      <div aria-live="polite">
+        {error && (
+          <p role="alert" className="mt-4 text-[13px] text-destructive">
+            {error.text}{" "}
+            {error.reload && (
+              <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => window.location.reload()}>
+                Reload
+              </button>
+            )}
+          </p>
+        )}
+      </div>
+      <div className="mt-5 grid gap-2">
+        <Button className="h-11 w-full" disabled={!!busy} onClick={() => void press("allow")}>
+          {busy === "allow" && <Loader2 className="animate-spin" />} Allow
+        </Button>
+        <Button variant="outline" className="h-11 w-full" disabled={!!busy} onClick={() => void press("deny")}>
+          {busy === "deny" && <Loader2 className="animate-spin" />} Not now
+        </Button>
+      </div>
+      {library && <p className="mt-4 text-center text-[13px] text-muted-foreground">{LIBRARY_LINE}</p>}
+      <p className="mt-4 text-center text-[12px] break-words text-muted-foreground">
+        Signed in as {email}.{" "}
+        <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={!!busy} onClick={() => void signInAsAnother()}>
+          Use another account
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function Refused({ problem }: { problem: Problem }) {
+  const words = LINK_REFUSALS[problem] ?? LINK_REFUSALS.request;
+  return (
+    <Notice title={words.title} text={words.text}>
+      {problem === "owner" && (
+        <Button className="mt-5 h-11 w-full" onClick={() => window.location.assign(signInPath(`${window.location.pathname}${window.location.search}`))}>
+          Sign in with an account
+        </Button>
+      )}
+      {problem === "plain-http" && (
+        <Button asChild className="mt-5 h-11 w-full">
+          <a href={CODE_PATH}>Type a code</a>
+        </Button>
+      )}
+    </Notice>
+  );
+}
+
+/** /link/allow: an app asked with a browser. */
+export function AllowCard() {
+  const [loaded, again] = useChecked(() => window.location.search);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  if (loaded.state === "loading") return <Waiting />;
+  if (loaded.state === "unreached") return <Unreached again={again} />;
+  const { checked } = loaded;
+  if (!checked.ok) return <Refused problem={checked.problem} />;
+  if (checked.kind !== "app") return <Refused problem="request" />;
+  if (leaving) {
+    return (
+      <div className={CARD} role="status">
+        <Mark />
+        <h1 className="font-heading text-[24px] leading-tight">Taking you back</h1>
+        <p className="mt-2 text-[14px] break-all text-muted-foreground">{checked.address}</p>
+        <Button asChild variant="outline" className="mt-5 h-11 w-full">
+          <a href={leaving}>Continue</a>
+        </Button>
+      </div>
+    );
+  }
+  const named = checked.appName !== DEFAULT_APP_NAME;
+  return (
+    <Choice
+      lead="Allow the Fuobe on"
+      exact={checked.address}
+      note={named ? `It gives its name as ${checked.appName}.` : undefined}
+      email={checked.email}
+      token={checked.token}
+      subject={() => ({ request: Object.fromEntries(new URLSearchParams(window.location.search)) })}
+      library={checked.library}
+      onAnswer={(answer) => {
+        if (!("to" in answer)) return;
+        setLeaving(answer.to);
+        window.location.assign(answer.to);
+      }}
+    />
+  );
+}
+
+/** A code as it is typed: its letters in upper case, with the dash after the fourth. */
+function typedCode(raw: string): string {
+  const letters = [...raw.toUpperCase()].filter((c) => /[A-Z]/.test(c)).slice(0, USER_CODE_LENGTH).join("");
+  return letters.length > 4 ? showUserCode(letters) : letters;
+}
+
+interface Found {
+  device: string;
+  appName: string;
+  token: string;
+  code: string;
+}
+
+/** /link/code: the app shows a code, and the signed-in account types it here. */
+export function CodeCard() {
+  const [loaded, again] = useChecked(() => "?page=code");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
+  const [done, setDone] = useState<boolean | null>(null);
+  const [fresh, setFresh] = useState(false);
+
+  if (loaded.state === "loading") return <Waiting />;
+  if (loaded.state === "unreached") return <Unreached again={again} />;
+  const { checked } = loaded;
+  if (!checked.ok) return <Refused problem={checked.problem} />;
+
+  if (done !== null) {
+    return (
+      <Notice
+        title={done ? "Linked" : "Nothing was linked"}
+        text={done ? "Go back to the app: it carries on by itself in a few seconds. You can close this page." : "The app wasn't linked to your account. You can close this page, or type another code."}
+      >
+        {!done && (
+          <Button
+            variant="outline"
+            className="mt-5 h-11 w-full"
+            onClick={() => {
+              setDone(null);
+              setFound(null);
+              setCode("");
+            }}
+          >
+            Type another code
+          </Button>
+        )}
+      </Notice>
+    );
+  }
+
+  if (found) {
+    const named = found.appName !== DEFAULT_APP_NAME;
+    return (
+      <Choice
+        lead={`Allow ${named ? found.appName : "the Fuobe"} with the code`}
+        exact={found.code}
+        note="You typed this code here. It belongs to the app that shows it."
+        email={checked.email}
+        token={found.token}
+        subject={() => ({ device: found.device })}
+        library={false}
+        onAnswer={(answer) => "allowed" in answer && setDone(answer.allowed)}
+        onEnded={() => {
+          setFound(null);
+          setCode("");
+          setFresh(true);
+        }}
+      />
+    );
+  }
+
+  // Sent once all 8 letters are there; whether it is a code that waits is the server's answer.
+  const letters = code.replace(/-/g, "");
+  const whole = letters.length === USER_CODE_LENGTH ? letters : null;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !whole) return;
+    setBusy(true);
+    setError(null);
+    setFresh(false);
+    try {
+      const res = await fetch("/link/code/check", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ code: whole }) });
+      const body = (await res.json().catch(() => null)) as { ok?: unknown; device?: unknown; appName?: unknown; token?: unknown; error?: unknown; code?: unknown } | null;
+      setBusy(false);
+      if (res.ok && typeof body?.device === "string" && typeof body.token === "string") {
+        return setFound({ device: body.device, token: body.token, appName: typeof body.appName === "string" ? body.appName : DEFAULT_APP_NAME, code: showUserCode(whole) });
+      }
+      if (body?.code === "sign-in") return window.location.reload();
+      setError(typeof body?.error === "string" ? body.error : UNREACHED);
+    } catch {
+      setBusy(false);
+      setError(UNREACHED);
+    }
+  };
+
+  const words = fresh ? LINK_REFUSALS.code : null;
+  return (
+    <form onSubmit={submit} className={CARD}>
+      <Mark />
+      <h1 className="font-heading text-[26px] leading-tight text-balance">{words?.title ?? "Link an app with a code"}</h1>
+      <p className="mt-2 text-[14px] leading-relaxed text-pretty text-muted-foreground">{words?.text ?? "Type the code the app shows. It has 8 letters."}</p>
+      <Input
+        id="link-code"
+        name="code"
+        aria-label="Code"
+        autoFocus
+        autoComplete="off"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+        inputMode="text"
+        placeholder={showUserCode(USER_CODE_ALPHABET.slice(0, USER_CODE_LENGTH))}
+        value={code}
+        onChange={(e) => {
+          setCode(typedCode(e.target.value));
+          setError(null);
+        }}
+        maxLength={USER_CODE_LENGTH + 4}
+        className="mt-5 h-12 text-center font-mono text-[20px] tracking-[0.18em] placeholder:text-muted-foreground/40"
+        aria-invalid={!!error}
+        aria-describedby={error ? "link-code-error" : undefined}
+      />
+      <div aria-live="polite">
+        {error && (
+          <p id="link-code-error" role="alert" className="mt-2 text-[13px] text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+      <Button type="submit" className="mt-4 h-11 w-full" disabled={!whole || busy}>
+        {busy && <Loader2 className="animate-spin" />} Continue
+      </Button>
+      <p className="mt-4 text-center text-[12px] break-words text-muted-foreground">
+        Signed in as {checked.email}.{" "}
+        <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void signInAsAnother()}>
+          Use another account
+        </button>
+      </p>
+    </form>
+  );
+}

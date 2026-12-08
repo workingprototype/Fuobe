@@ -140,7 +140,11 @@ describe("L-16: pages carry a Content-Security-Policy, and no X-Powered-By", () 
     expect(nextConfig.poweredByHeader).toBe(false);
     const rules = (await nextConfig.headers!()) as { source: string; headers: { key: string; value: string }[] }[];
     const csp = rules.filter((r) => r.headers.some((h) => h.key === "Content-Security-Policy"));
-    expect(csp).toHaveLength(1);
+    // The pages' policy, then the stricter one of the pages that link an app (no frame at all), which takes its place there.
+    expect(csp.map((r) => r.source.startsWith("/link/"))).toEqual([false, true]);
+    const link = csp[1].headers.find((h) => h.key === "Content-Security-Policy")!.value;
+    for (const d of ["object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'"]) expect(link).toContain(d);
+    expect(csp[1].headers).toContainEqual({ key: "X-Frame-Options", value: "DENY" });
     const value = csp[0].headers.find((h) => h.key === "Content-Security-Policy")!.value;
     for (const d of ["object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"]) expect(value).toContain(d);
     // The source is a path-to-regexp pattern: "/:path(<regex>)".

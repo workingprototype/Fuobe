@@ -36,6 +36,16 @@ const nextConfig: NextConfig = {
         source: "/:path((?!api/|s/[^/]+/f/).*)",
         headers: [{ key: "Content-Security-Policy", value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'" }],
       },
+      // The pages where an account lets another app act as it (/link/allow, /link/code) are never shown in a frame, not
+      // even this site's own: a press on Allow is always made on the page itself. This rule comes after the pages' and
+      // takes its place there.
+      {
+        source: "/link/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
       // Vendored scripts (public/vendor: the 3D viewer's meshopt decoder) keep their name across upgrades:
       // a day, then revalidated in the background.
       { source: "/vendor/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
