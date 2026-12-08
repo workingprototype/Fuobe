@@ -6,7 +6,7 @@ import { siteOrigin } from "@/server/oauth";
 
 /**
  * An app with no browser on its machine asks for a code to show (device code, RFC 8628). The answer holds the
- * `device_code` the app keeps to itself, the `user_code` a person types at `verification_uri` on this Fuobe, how long
+ * `device_code` the app shows to nobody, the `user_code` a person types at `verification_uri` on this Fuobe, how long
  * both last and how often to ask the token route (`grant_type=device_code`). The body may name the app: `app_name`,
  * `app_version`, `install_id` (JSON). 404 while linked apps are off.
  */

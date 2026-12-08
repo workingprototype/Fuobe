@@ -83,8 +83,8 @@ export const runOriginOf = (request: Request): RunOrigin | undefined => ORIGINS.
 
 /**
  * For a route of the linked apps' API (/api/v1/): the account and grant behind the request's access token, or the
- * answer to send instead (404 while linked apps are off, 401 `sign-in-again` for a token that isn't live). Keeps the
- * version and install id the app sent (X-Fuobe-App-Version, X-Fuobe-Install) on its grant.
+ * answer to send instead (404 while linked apps are off, 401 `sign-in-again` for a token that isn't live). Writes the
+ * version and install id the app sent (X-Fuobe-App-Version, X-Fuobe-Install) to its grant.
  */
 export function appViewer(request: Request): LinkedViewer | Response {
   const linked = linkedApp(request);
@@ -122,7 +122,7 @@ export function withStoredOrigin(request: Request, stored: { origin?: unknown })
 // The page a sign-in comes back to
 
 /**
- * Where a visitor who came to link an app goes once signed in: kept in a short-lived HttpOnly cookie signed with the
+ * Where a visitor who came to link an app goes once signed in: set in a short-lived HttpOnly cookie signed with the
  * install's secret, so it holds through sign-up, a provider's sign-in and any step between.
  */
 export const RETURN_COOKIE = "fuobe_link";
@@ -171,7 +171,7 @@ export function returnCookieFrom(header: string | null | undefined): string | un
   return found && /^[\w.-]+$/.test(found) ? found : undefined;
 }
 
-/** A Set-Cookie header that keeps the return page (a value) or forgets it (null). */
+/** A Set-Cookie header that sets the return page (a value) or clears it (null). */
 export function returnSetCookie(value: string | null, secure: boolean): string {
   const tail = `Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
   return value ? `${RETURN_COOKIE}=${value}; Max-Age=${RETURN_MS / 1000}; ${tail}` : `${RETURN_COOKIE}=; Max-Age=0; ${tail}`;

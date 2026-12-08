@@ -9,7 +9,7 @@ import { hit } from "@/server/rate";
  * anything else is read as a request to link an app (/link/allow's own query).
  *
  * - A request that can't be taken: `{ ok: false, problem }`, for anyone (nobody signs in to read that).
- * - A guest: 401 `{ signIn: true, next }`, and the page to come back to is kept in a cookie, so it holds through
+ * - A guest: 401 `{ signIn: true, next }`, and the page to come back to is set in a cookie, so it holds through
  *   sign-up, a provider's sign-in and any step between.
  * - The studio's owner: `{ ok: false, problem: "owner" }` (an app is linked to an account).
  * - An account: `{ ok: true, … }` with the token its Allow press sends back. The Allow page never answers by itself,

@@ -11,7 +11,7 @@ import { hostKind } from "./page-place";
 /** The path an app takes its answer at: only its origin varies. */
 export const CALLBACK_PATH = "/api/link/callback";
 
-/** What a linked app may do, kept on each grant. */
+/** What a linked app may do: each grant names them. */
 export const APP_SCOPES = ["runs", "library", "feedback"] as const;
 export type AppScope = (typeof APP_SCOPES)[number];
 
@@ -134,7 +134,7 @@ export function answerUrl(r: Pick<LinkRequest, "redirectUri" | "state">, answer:
 export const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
 export const USER_CODE_LENGTH = 8;
 
-/** A typed code as kept: its 8 letters in upper case, or null when it isn't one (spaces and dashes are fine). */
+/** A typed code in one form: its 8 letters in upper case, or null when it isn't one (spaces and dashes are fine). */
 export function normalizeUserCode(raw: string | null | undefined): string | null {
   const s = (raw ?? "").toUpperCase().replace(/[\s-]+/g, "");
   if (s.length !== USER_CODE_LENGTH) return null;

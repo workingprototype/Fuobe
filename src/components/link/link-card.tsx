@@ -154,7 +154,7 @@ function Choice({ lead, exact, note, email, token, subject, library, focus, onAn
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState<{ text: string; reload?: boolean } | null>(null);
 
-  // Back to this page from the app's (the browser's page cache keeps it as it was): the buttons work again.
+  // Back to this page from the app's (the browser's page cache shows it as it was): the buttons work again.
   useEffect(() => {
     const onShow = (e: PageTransitionEvent) => {
       if (e.persisted) setBusy(null);

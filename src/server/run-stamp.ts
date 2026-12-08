@@ -92,7 +92,7 @@ export function stamped(req: GenerationRequest): GenerationRequest {
 
 const short = (v: unknown, max: number): string | undefined => (typeof v === "string" && v && v.length <= max ? v : undefined);
 
-/** A stamped origin as kept: a linked app's grant with the app's name, address and version; undefined for anything else. */
+/** A stamped origin in its own shape: a linked app's grant with the app's name, address and version; undefined for anything else. */
 export function originOf(o: unknown): RunOrigin | undefined {
   if (!o || typeof o !== "object") return undefined;
   const v = o as Record<string, unknown>;

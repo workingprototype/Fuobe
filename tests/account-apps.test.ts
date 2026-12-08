@@ -182,7 +182,7 @@ describe("a link request", () => {
     expect(read({ ...base, redirect_uri: "http://example.com/api/link/callback" })).toEqual({ ok: false, why: "plain-http" });
   });
 
-  it("keeps a plain app name and falls back to Fuobe for anything else", () => {
+  it("takes a plain app name and falls back to Fuobe for anything else", () => {
     expect(lib.cleanAppName("My Studio (home)")).toBe("My Studio (home)");
     expect(lib.cleanAppName("  Fuobe   Desk ")).toBe("Fuobe Desk");
     for (const odd of ["", null, "<b>x</b>", "https://bank.example", "a".repeat(60), "Fuobe\u202Ecod", "x@y", "\u2713 Official"]) expect(lib.cleanAppName(odd), String(odd)).toBe("Fuobe");
@@ -415,7 +415,7 @@ describe("grants", () => {
     const t0 = Date.now();
     const old = [linked("quiet-1", who, t0), linked("quiet-2", who, t0), linked("quiet-3", who, t0)];
     expect(apps.listGrants(who, t0)).toHaveLength(3);
-    // Its apps never came back before their refresh tokens ran out (90 days).
+    // Its apps never came back before their refresh tokens ran out.
     const late = t0 + 90 * 86_400_000 + 1;
     expect(apps.listGrants(who, late)).toEqual([]);
     expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE account_id = ?").get(who)).toEqual({ n: 3 });

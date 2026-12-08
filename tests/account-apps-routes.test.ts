@@ -119,7 +119,7 @@ beforeEach(() => {
 });
 
 describe("asking with a browser", () => {
-  it("sends a guest to sign in, and keeps the page to come back to", async () => {
+  it("sends a guest to sign in, with the page to come back to", async () => {
     const q = asked(verifier());
     const res = await routes.check.GET(req(allowUrl(q)));
     expect(res.status).toBe(401);
@@ -843,28 +843,28 @@ describe("a run a linked app asks for", () => {
 });
 
 describe("coming back after signing in", () => {
-  const kept = (next: string) => `fuobe_link=${requests.returnCookieValue(next)}`;
+  const back = (next: string) => `fuobe_link=${requests.returnCookieValue(next)}`;
   const allow = `/link/allow?${lib.linkRequestQuery((lib.readLinkRequest((k) => asked("v".repeat(43), { code_challenge: challengeOf("v".repeat(43)) })[k] ?? null) as { ok: true; request: import("@/lib/account-apps").LinkRequest }).request)}`;
 
   it("sends a signed-in account's next page back to the Allow page, once", () => {
     for (const path of ["/", "/welcome", "/settings", "/image?x=1"]) {
-      const res = proxy(req(path, { cookie: ann.cookie, cookies: kept(allow), headers: { accept: "text/html", "sec-fetch-dest": "document" } }));
+      const res = proxy(req(path, { cookie: ann.cookie, cookies: back(allow), headers: { accept: "text/html", "sec-fetch-dest": "document" } }));
       expect(res.status, path).toBe(303);
       expect(new URL(res.headers.get("location")!).pathname + new URL(res.headers.get("location")!).search).toBe(allow);
       expect(res.headers.get("set-cookie")).toContain("fuobe_link=; Max-Age=0");
     }
-    const code = proxy(req("/welcome", { cookie: ann.cookie, cookies: kept("/link/code"), headers: { accept: "text/html", "sec-fetch-dest": "document" } }));
+    const code = proxy(req("/welcome", { cookie: ann.cookie, cookies: back("/link/code"), headers: { accept: "text/html", "sec-fetch-dest": "document" } }));
     expect(new URL(code.headers.get("location")!).pathname).toBe("/link/code");
   });
 
   it("leaves everything else alone: a guest, the owner, the link pages, API calls, and a cookie this server didn't make", () => {
     const doc = { accept: "text/html", "sec-fetch-dest": "document" };
-    expect(proxy(req("/welcome", { cookies: kept(allow), headers: doc })).status).not.toBe(303);
-    expect(proxy(req("/welcome", { cookie: owner, cookies: kept(allow), headers: doc })).status).not.toBe(303);
-    expect(passed(proxy(req(allow, { cookie: ann.cookie, cookies: kept(allow), headers: doc })))).toBe(true);
-    expect(passed(proxy(req("/link/code", { cookie: ann.cookie, cookies: kept(allow), headers: doc })))).toBe(true);
-    expect(proxy(req("/api/auth/me", { cookie: ann.cookie, cookies: kept(allow) })).status).not.toBe(303);
-    expect(proxy(req("/welcome", { cookie: ann.cookie, cookies: kept(allow), method: "POST", headers: doc })).status).not.toBe(303);
+    expect(proxy(req("/welcome", { cookies: back(allow), headers: doc })).status).not.toBe(303);
+    expect(proxy(req("/welcome", { cookie: owner, cookies: back(allow), headers: doc })).status).not.toBe(303);
+    expect(passed(proxy(req(allow, { cookie: ann.cookie, cookies: back(allow), headers: doc })))).toBe(true);
+    expect(passed(proxy(req("/link/code", { cookie: ann.cookie, cookies: back(allow), headers: doc })))).toBe(true);
+    expect(proxy(req("/api/auth/me", { cookie: ann.cookie, cookies: back(allow) })).status).not.toBe(303);
+    expect(proxy(req("/welcome", { cookie: ann.cookie, cookies: back(allow), method: "POST", headers: doc })).status).not.toBe(303);
     const forged = `fuobe_link=${Buffer.from(JSON.stringify({ next: "https://evil.example/", exp: Date.now() + 60_000 })).toString("base64url")}.${"A".repeat(43)}`;
     expect(proxy(req("/welcome", { cookie: ann.cookie, cookies: forged, headers: doc })).status).not.toBe(303);
     expect(proxy(req("/welcome", { cookie: ann.cookie, headers: doc })).status).not.toBe(303);
@@ -932,7 +932,7 @@ describe("with linked apps off", () => {
       expect(seen instanceof Response && seen.status).toBe(404);
       expect(auth.requestViewer(req("/api/v1/runs", { bearer: tokens.access_token }))).toEqual({ kind: "guest" });
     }
-    // The pages: not there (the owner's included), and a kept return page sends nobody anywhere.
+    // The pages: not there (the owner's included), and a return cookie sends nobody anywhere.
     process.env.FUOBE_PUBLIC_SIGNUP = "1";
     delete process.env.FUOBE_ACCOUNT_APPS;
     for (const cookie of [undefined, ann.cookie, owner]) {
