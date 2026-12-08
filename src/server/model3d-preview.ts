@@ -12,7 +12,8 @@ import { json } from "./computer/tasks";
 import { db } from "./db";
 import { removePreviewDir, renderPreviewHere } from "./model3d-finish";
 import { getSetting } from "./settings";
-import { absolutePath, deleteAsset, getAsset, saveFile, type Asset } from "./storage";
+import { absolutePath, localFile, readStoredSync } from "./file-store";
+import { deleteAsset, getAsset, saveFile, type Asset } from "./storage";
 
 /**
  * Every finished 3D result gets a preview, made once: a turntable clip (one turn, about 5 s, looping with no seam) and a
@@ -200,7 +201,7 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number): boolean
         inputs: [
           {
             slot: "model",
-            data: fs.readFileSync(absolutePath(asset.relPath)),
+            data: readStoredSync(asset.relPath),
             contentType: o.contentType || "application/octet-stream",
             name: `model.${s.format}`,
           },
@@ -242,7 +243,10 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number): boolean
     tries,
     where: "here",
   });
-  void renderPreviewHere(absolutePath(asset.relPath), s, ctl.signal)
+  // The script reads a path on this disk. A model that is gone: the script says so.
+  void localFile(asset.relPath)
+    .catch(() => null)
+    .then((local) => renderPreviewHere(local?.path ?? absolutePath(asset.relPath), s, ctl.signal).finally(() => local?.release()))
     .then(async ({ dir, code, error }) => {
       try {
         const files = Object.fromEntries(Object.entries(PREVIEW_FILES).map(([role, f]) => [role, path.join(dir, f.file)]));

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { OutputFile } from "@/lib/catalog/types";
-import { absolutePath, deleteAsset, getAsset, saveFile } from "./storage";
+import { absolutePath, localFile } from "./file-store";
+import { deleteAsset, getAsset, saveFile } from "./storage";
 import { inTurn } from "./account-send";
 import { ACCOUNT_LIMITS, accountTotalBytes, accountUsage, diskHasRoom } from "./account-files";
 import { hit } from "./rate";
@@ -229,7 +230,6 @@ export async function finishModel(
   const mesh = outputs[i];
   const asset = getAsset(mesh.assetId!);
   if (!asset) return outputs;
-  const raw = absolutePath(asset.relPath);
   const finish: Record<string, unknown> = { version: MODEL_FINISH_VERSION };
   const meta: Record<string, unknown> = { ...mesh.meta };
   // An account's model is finished under its own limits (accountFinishProblem), or kept as it came.
@@ -239,6 +239,9 @@ export async function finishModel(
     return outputs.map((x, j) => (j === i ? { ...mesh, meta: { ...meta, finish } } : x));
   }
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "fuobe-3d-"));
+  // The script reads a path on this disk. A model that is gone: the script says so.
+  const local = await localFile(asset.relPath).catch(() => null);
+  const raw = local?.path ?? absolutePath(asset.relPath);
   try {
     o.onMessage?.("Finishing the 3D model");
     const webFile = path.join(tmp, "web.glb");
@@ -268,6 +271,7 @@ export async function finishModel(
       Object.assign(finish, { material: stats.material, triangles: stats.triangles, rawBytes: stats.bytesIn, webBytes: stats.bytesOut, webAsset: web.id, turntable: turntableState(outputs, o.account) });
     }
   } finally {
+    local?.release();
     await removeDir(tmp);
   }
   if (finish.error) console.warn(`[fuobe] 3D finish for ${generationId}: ${finish.error}`);
@@ -382,6 +386,7 @@ async function renderTurntable(generationId: string, mesh: OutputFile, store: Ou
   const web = finish.webAsset ? getAsset(finish.webAsset) : null;
   if (!web) return void set({ state: "failed: the web GLB is missing" });
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "fuobe-turntable-"));
+  const glb = await localFile(web.relPath).catch(() => null);
   try {
     const video = path.join(tmp, "turntable.mp4");
     const posterFile = path.join(tmp, "poster.webp");
@@ -390,7 +395,7 @@ async function renderTurntable(generationId: string, mesh: OutputFile, store: Ou
       run = await oneAtATime(() => {
         if (signal.aborted || !set({ state: "rendering", progress: 0 })) throw new Error("Stopped");
         let last = Date.now();
-        return runScript("render-turntable.mjs", ["--glb", absolutePath(web.relPath), "--out", video, "--poster", posterFile, "--material", finish.material ?? "auto"], {
+        return runScript("render-turntable.mjs", ["--glb", glb?.path ?? absolutePath(web.relPath), "--out", video, "--poster", posterFile, "--material", finish.material ?? "auto"], {
           timeoutMs: TURNTABLE_TIMEOUT_MS,
           signal,
           cwd: tmp,
@@ -427,6 +432,7 @@ async function renderTurntable(generationId: string, mesh: OutputFile, store: Ou
     // Deleted while the files were saved: nothing points at them.
     if (!stored) for (const a of [clip, poster]) if (a) deleteAsset(a.id);
   } finally {
+    glb?.release();
     await removeDir(tmp);
   }
 }

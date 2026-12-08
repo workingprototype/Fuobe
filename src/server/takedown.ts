@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { OutputFile } from "@/lib/catalog/types";
 import { DATA_DIR, db } from "./db";
-import { absolutePath, deleteAsset, getAsset } from "./storage";
+import { readStoredSync, storedOnDisk } from "./file-store";
+import { deleteAsset, getAsset } from "./storage";
 
 /**
  * Take a result down (the owner, POST /api/admin/outputs/{hide,unhide,remove}): by asset id or by run. Hidden files are
@@ -53,10 +54,14 @@ export function removeOutputs(t: Targets, evidence: boolean): number {
       const dir = evidenceDir();
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const dest = path.join(dir, `${id}${path.extname(a.relPath)}`);
-      try {
-        fs.renameSync(absolutePath(a.relPath), dest);
-      } catch {
-        fs.copyFileSync(absolutePath(a.relPath), dest);
+      const here = storedOnDisk(a.relPath);
+      if (!here) fs.writeFileSync(dest, readStoredSync(a.relPath));
+      else {
+        try {
+          fs.renameSync(here, dest);
+        } catch {
+          fs.copyFileSync(here, dest);
+        }
       }
       try {
         fs.chmodSync(dest, 0o600);
