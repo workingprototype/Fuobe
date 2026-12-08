@@ -153,7 +153,7 @@ import { convertMask, decodePng, encodePng } from "./png";
 import { engineMode, getSetting, runFailureDetail, withCandidates, withoutCandidates } from "./settings";
 import { blockedForAccounts, discardBody, fetchRemoteToFile, RemoteFetchError } from "./remote-fetch";
 import { accountSend } from "./account-send";
-import { stamped, stampOf, withoutStamp, withRunStamp, type RunStamp } from "./run-stamp";
+import { originOf, stamped, stampOf, withoutStamp, withRunStamp, type RunStamp } from "./run-stamp";
 import { anyHeld, dropGone, dropHold, HELD, NOT_HELD } from "./pool-holds";
 import { FILE_TROUBLE_WORDS, POOL_WORDS, RELAY_WORDS } from "@/lib/relay";
 import { heldRun, isPoolRunWords, startedWords } from "@/lib/run-progress";
@@ -238,6 +238,7 @@ export function toGeneration(r: Row): Generation {
   // Its hold set an amount aside: only then does a run that can't finish say it wasn't charged.
   const charged = !!hold && !!stored.charged;
   const request = withoutStamp(stored);
+  const origin = originOf(stored.origin);
   // A run on this install's GPUs shows the account only where it is (in line, working) and its result, or one plain
   // sentence when it can't finish: never the technical reason, which the owner reads in the accounts' runs.
   const pool = stored.place === "pool";
@@ -312,6 +313,8 @@ export function toGeneration(r: Row): Generation {
     ...((r.status === "failed" || r.status === "canceled") && !r.external_id && (r.provider === "fal" || r.provider === "replicate") && !maybeSent(r) && { notBilled: true as const }),
     // On this install's GPUs (hosted runs): what it cost, or that it cost nothing.
     ...(stored.place === "pool" && { place: "pool" as const }),
+    // Asked for by a linked app: which one (run-stamp.ts).
+    ...(origin && { origin }),
     ...(stored.charge && r.status === "succeeded" && { charge: stored.charge }),
     // (Only when its hold set an amount aside: a free run's hold has nothing to give back, so nothing is said.)
     ...(charged && (r.status === "failed" || r.status === "canceled") && { notCharged: true as const }),
@@ -810,6 +813,8 @@ export interface ListOptions {
   q?: string;
   /** "oldest": oldest first, and `before` then pages forward (the rows after it). Default: newest first. */
   order?: ListOrder;
+  /** "app": only the runs a linked app asked for (the run's stamped origin). */
+  origin?: "app";
 }
 
 const featureLike = (f: string) => (f.endsWith("*") ? `${f.slice(0, -1)}%` : f);
@@ -834,6 +839,7 @@ export function listGenerations(o: ListOptions = {}): Generation[] {
   if (o.where === "pool") add(`(${place} = 'pool' OR (json_extract(g.request_json, '$.account') IS NULL AND g.provider = 'comfyui'))`);
   else if (o.where === "provider") add(`${place} <> 'pool' AND g.provider NOT IN ('comfyui', 'mock')`);
   else if (o.where === "own") add(`${place} <> 'pool' AND g.provider = 'comfyui' AND json_extract(g.request_json, '$.account') > ''`);
+  if (o.origin === "app") add("json_extract(g.request_json, '$.origin.kind') = 'app'");
   if (o.modelLike) add("g.model_id LIKE ? ESCAPE '!'", `%${o.modelLike.replace(/[!%_]/g, (c) => `!${c}`)}%`);
   if (o.ids) {
     if (!o.ids.length) add("0");

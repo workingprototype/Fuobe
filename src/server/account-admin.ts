@@ -127,8 +127,8 @@ function dayStart(v: string | null): number | undefined {
  * GET /api/admin/generations query → listGenerations options: `account` (one account), else `whose` (`people`: every
  * account's and guest's, the default; `ours`: the owner's own; `everyone`), `source` (the owner's runs only: `hands-on`
  * or `batch`), `where` (`pool`, `provider`, `own`), `status` (STATUSES), `kind`, `model` (letters of the model id), `from`
- * and `to` (yyyy-mm-dd in UTC, both days included), `q` (words of the prompt, or a run id), `before=<createdAt>:<id>` and
- * `limit` (≤ 100). Unknown values are ignored, as the Library's list ignores them.
+ * and `to` (yyyy-mm-dd in UTC, both days included), `q` (words of the prompt, or a run id), `origin` (`app`: only the
+ * runs a linked app asked for), `before=<createdAt>:<id>` and `limit` (≤ 100). Unknown values are ignored, as the Library's list ignores them.
  */
 export function accountRunOptions(sp: URLSearchParams): (ListOptions & { whose: RunsWhose }) | { error: string } {
   const account = sp.get("account")?.trim();
@@ -155,6 +155,7 @@ export function accountRunOptions(sp: URLSearchParams): (ListOptions & { whose: 
     kind: KINDS.has(kind) ? kind : undefined,
     ...(model && { modelLike: model }),
     ...(q && { q }),
+    ...(sp.get("origin") === "app" && { origin: "app" as const }),
     ...(ids && { ids }),
     ...(from !== undefined && { since: from }),
     ...(to !== undefined && { until: to + DAY }),
@@ -262,7 +263,7 @@ function withStates(outputs: OutputFile[]): (OutputFile & { state: OutputState }
  */
 export type AccountRunFacts = Pick<
   AdminRun,
-  "id" | "batchId" | "feature" | "presetId" | "presetName" | "modelId" | "modelName" | "engine" | "provider" | "op" | "kind" | "status" | "progress" | "costUsd" | "createdAt" | "updatedAt" | "completedAt" | "place" | "account" | "whose" | "source" | "sourceName" | "step"
+  "id" | "batchId" | "feature" | "presetId" | "presetName" | "modelId" | "modelName" | "engine" | "provider" | "op" | "kind" | "status" | "progress" | "costUsd" | "createdAt" | "updatedAt" | "completedAt" | "place" | "origin" | "account" | "whose" | "source" | "sourceName" | "step"
 > & { outputs: { kind: OutputFile["kind"]; state: OutputState }[] };
 
 function factsOnly(r: AdminRun): AccountRunFacts {
@@ -285,6 +286,7 @@ function factsOnly(r: AdminRun): AccountRunFacts {
     updatedAt: r.updatedAt,
     completedAt: r.completedAt,
     ...(r.place && { place: r.place }),
+    ...(r.origin && { origin: r.origin }),
     account: r.account,
     whose: r.whose,
     ...(r.source && { source: r.source }),

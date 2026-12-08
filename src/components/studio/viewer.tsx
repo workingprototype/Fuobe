@@ -119,6 +119,8 @@ function Details({ g, index }: { g: Generation; index: number }) {
         <div className="divide-y rounded-lg border px-3">
           <Row label="Model" value={g.modelName ?? g.modelId} />
           <Row label="Made on" value={g.provider === "mock" ? "Placeholder" : g.provider === "local" ? "In your browser" : g.place === "pool" ? site : g.engine === "open" ? "Your GPU" : "Cloud"} />
+          {/* Asked for by a linked app: its address (an app linked with a code has only its name). */}
+          <Row label="Made from" value={g.origin ? (g.origin.address ?? g.origin.name) : undefined} />
           <Row label="Mode" value={OPERATION_LABELS[g.op]} />
           <Row label={g.modelId.startsWith("fuobe-soul") ? "Look" : "Preset"} value={g.presetName} />
           <Row label="Finish" value={finishText(g.outputs[index])} />

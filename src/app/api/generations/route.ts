@@ -29,6 +29,7 @@ import { queueRelease } from "@/server/billing-outbox";
 import { runOnPool } from "@/server/hosted";
 import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
 import { withRunStamp, type RunStamp } from "@/server/run-stamp";
+import { runOriginOf } from "@/server/account-app-requests";
 import { hostedRunsOn } from "@/server/hosted-switch";
 import { endTry, notePressRun, pressPrior, pressRun, pressTries, pressTry, readPressId } from "@/server/run-requests";
 import { limitFields, limitWords } from "@/lib/limit-words";
@@ -430,7 +431,9 @@ export async function POST(request: Request) {
     }
     const make = () => createGenerations(req);
     // An account's run made here is its own, in no tool's project: Run with your key may take its place while it waits.
-    const alone = (s: RunStamp): RunStamp => ({ ...s, standalone: true });
+    // Asked for by a linked app: the run says which (the server's own note of the request, never a field it sent).
+    const origin = runOriginOf(request);
+    const alone = (s: RunStamp): RunStamp => ({ ...s, standalone: true, ...(origin && { origin }) });
     const inScope = <T,>(fn: () => T): T =>
       account && onPool ? runOnPool(account.id, () => withRunStamp(alone(stamp ?? { place: "pool" }), fn)) : account ? onOwn(() => withRunStamp(alone(stamp ?? {}), fn)) : stamp ? onOwn(() => withRunStamp(stamp, fn)) : onOwn(fn);
     let items: ReturnType<typeof createGenerations>;
