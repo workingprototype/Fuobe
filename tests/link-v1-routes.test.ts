@@ -1,0 +1,608 @@
+import crypto from "node:crypto";
+import http from "node:http";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { listenOnFreePort } from "./helpers/fake-billing";
+import { startFakeComfy, TINY_PNG, type FakeComfy } from "./helpers/fake-comfy-runner";
+import { appRequest, linkApp, params, readEvents, SITE, until, type AppCall } from "./helpers/link-v1";
+import { tempDir } from "./helpers/temp-dir";
+
+/**
+ * The linked apps' API (/api/v1/): each route takes an app's access token and acts as the account that linked the app,
+ * on that account's own runs and files only. Every refusal is `{ error, code }`. Runs here go to this install's own
+ * ComfyUI (a stand-in), with hosted runs on and free.
+ */
+
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+vi.setConfig({ testTimeout: 60_000 });
+
+const dir = tempDir("fuobe-link-v1-");
+process.env.FUOBE_DATA_DIR = dir;
+process.env.FUOBE_PUBLIC_SIGNUP = "1";
+process.env.FUOBE_ACCOUNT_APPS = "1";
+process.env.FUOBE_HOSTED_RUNS = "1";
+process.env.FUOBE_HOSTED_FREE = "1";
+for (const k of ["FUOBE_PASSWORD", "FUOBE_BILLING_URL", "FUOBE_BILLING_TOKEN", "FUOBE_MODERATION_URL", "FUOBE_TRUST_PROXY", "FUOBE_ALLOWED_ORIGINS"]) delete process.env[k];
+globalThis.__fuobeTestDiskFree = 1e13;
+
+const probe = http.createServer();
+const comfyPort = await listenOnFreePort(probe);
+await new Promise<void>((r) => probe.close(() => r()));
+const comfy: FakeComfy = await startFakeComfy({ output: "image", delayMs: 0 }, comfyPort);
+process.env.COMFYUI_URL = comfy.url;
+
+const auth = await import("@/server/auth");
+const apps = await import("@/server/account-apps");
+const { db } = await import("@/server/db");
+const { resetRates } = await import("@/server/rate");
+const { proxy, config } = await import("@/proxy");
+const { NextRequest } = await import("next/server");
+const { purgeAccount } = await import("@/server/account-sweep");
+const v1 = await import("@/lib/link-v1");
+const routes = {
+  site: await import("@/app/api/v1/site/route"),
+  account: await import("@/app/api/v1/account/route"),
+  catalog: await import("@/app/api/v1/catalog/route"),
+  uploads: await import("@/app/api/v1/uploads/route"),
+  check: await import("@/app/api/v1/uploads/check/route"),
+  runs: await import("@/app/api/v1/runs/route"),
+  run: await import("@/app/api/v1/runs/[id]/route"),
+  cancel: await import("@/app/api/v1/runs/[id]/cancel/route"),
+  events: await import("@/app/api/v1/runs/[id]/events/route"),
+  preview: await import("@/app/api/v1/runs/[id]/preview/route"),
+  files: await import("@/app/api/v1/files/[...ref]/route"),
+  generations: await import("@/app/api/generations/route"),
+  siteFiles: await import("@/app/api/files/[...path]/route"),
+};
+
+type Run = import("@/lib/link-v1").V1Run;
+type Tokens = Awaited<ReturnType<typeof linkApp>>;
+
+let ann = { id: "", cookie: "" };
+let bea = { id: "", cookie: "" };
+let annApp: Tokens;
+let beaApp: Tokens;
+
+beforeAll(async () => {
+  auth.setPassword("install password");
+  const a = auth.createAccount("ann@example.com", "long enough");
+  const b = auth.createAccount("bea@example.com", "long enough");
+  ann = { id: a.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(a.id).value}` };
+  bea = { id: b.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(b.id).value}` };
+  annApp = await linkApp(a.id);
+  beaApp = await linkApp(b.id);
+});
+afterAll(async () => {
+  globalThis.__fuobeTestDiskFree = undefined;
+  for (const k of ["FUOBE_PUBLIC_SIGNUP", "FUOBE_ACCOUNT_APPS", "FUOBE_HOSTED_RUNS", "FUOBE_HOSTED_FREE"]) delete process.env[k];
+  await comfy.close();
+});
+beforeEach(() => {
+  resetRates();
+  comfy.opts.delayMs = 0;
+  process.env.FUOBE_ACCOUNT_APPS = "1";
+});
+
+const IMAGE = { feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse" };
+const rid = () => `r-${crypto.randomUUID()}`;
+const json = async <T,>(r: Response) => (await r.json()) as T;
+type Refusal = { error: string; code: string; label?: string; needs?: unknown };
+
+const call = {
+  site: (o: AppCall = {}) => routes.site.GET(appRequest("/api/v1/site", o)),
+  account: (o: AppCall = {}) => routes.account.GET(appRequest("/api/v1/account", o)),
+  catalog: (o: AppCall = {}) => routes.catalog.GET(appRequest("/api/v1/catalog", o)),
+  upload: (bytes: Uint8Array, type: string, o: AppCall = {}) => routes.uploads.POST(appRequest("/api/v1/uploads", { ...o, bytes, headers: { "content-type": type, "x-file-name": "picture.png", ...o.headers } })),
+  check: (files: unknown, o: AppCall = {}) => routes.check.POST(appRequest("/api/v1/uploads/check", { ...o, body: { files } })),
+  start: (body: unknown, o: AppCall = {}) => routes.runs.POST(appRequest("/api/v1/runs", { ...o, body })),
+  list: (query: string, o: AppCall = {}) => routes.runs.GET(appRequest(`/api/v1/runs${query}`, o)),
+  run: (id: string, o: AppCall = {}) => routes.run.GET(appRequest(`/api/v1/runs/${id}`, o), params({ id })),
+  cancel: (id: string, o: AppCall = {}) => routes.cancel.POST(appRequest(`/api/v1/runs/${id}/cancel`, { method: "POST", ...o }), params({ id })),
+  events: (id: string, o: AppCall = {}) => routes.events.GET(appRequest(`/api/v1/runs/${id}/events`, o), params({ id })),
+  preview: (id: string, o: AppCall = {}) => routes.preview.GET(appRequest(`/api/v1/runs/${id}/preview?n=0`, o), params({ id })),
+  file: (url: string, o: AppCall = {}) => routes.files.GET(appRequest(url, o), params({ ref: url.slice(v1.V1_FILES.length).split("/") })),
+};
+
+const asAnn = (): AppCall => ({ bearer: annApp.accessToken });
+const asBea = (): AppCall => ({ bearer: beaApp.accessToken });
+
+/** Start a run as Ann's app and answer with it. */
+async function started(body: Record<string, unknown> = {}, o: AppCall = asAnn()): Promise<Run> {
+  const r = await call.start({ ...IMAGE, requestId: rid(), ...body }, o);
+  expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
+  return (await json<{ run: Run }>(r)).run;
+}
+const read = async (id: string, o: AppCall = asAnn()) => (await json<{ run: Run }>(await call.run(id, o))).run;
+const done = (id: string, o: AppCall = asAnn()) => until(async () => (v1.finalState((await read(id, o)).state) ? read(id, o) : null));
+const rowsOf = (accountId: string) => (db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ?").get(accountId) as { n: number }).n;
+
+/** Every route but the one that takes no token, each as an app calls it (`id`: a run of Ann's, `file`: a file of hers). */
+const withToken = (id: string, file: string): Record<string, (o: AppCall) => Promise<Response>> => ({
+  "GET /api/v1/account": (o) => call.account(o),
+  "GET /api/v1/catalog": (o) => call.catalog(o),
+  "POST /api/v1/uploads": (o) => call.upload(new Uint8Array(TINY_PNG), "image/png", o),
+  "POST /api/v1/uploads/check": (o) => call.check([{ sha256: "a".repeat(64), size: 10 }], o),
+  "POST /api/v1/runs": (o) => call.start({ ...IMAGE, requestId: rid() }, o),
+  "GET /api/v1/runs": (o) => call.list("", o),
+  "GET /api/v1/runs/<id>": (o) => call.run(id, o),
+  "POST /api/v1/runs/<id>/cancel": (o) => call.cancel(id, o),
+  "GET /api/v1/runs/<id>/events": (o) => call.events(id, o),
+  "GET /api/v1/files/<ref>": (o) => call.file(file, o),
+});
+
+describe("who may call", () => {
+  let id = "";
+  let file = "";
+  beforeAll(async () => {
+    const run = await started();
+    id = run.id;
+    file = (await done(id))!.outputs[0].url;
+  });
+
+  it("an app's token works on every route", async () => {
+    for (const [name, go] of Object.entries(withToken(id, file))) {
+      const r = await go(asAnn());
+      expect([200, 201], name).toContain(r.status);
+      await r.body?.cancel();
+    }
+    // A run that has ended has no preview picture: the route still answers the app, in the one shape.
+    const preview = await call.preview(id, asAnn());
+    expect(preview.status).toBe(404);
+    expect((await json<Refusal>(preview)).code).toBe("not-found");
+  });
+
+  it("no token, a token that isn't one, and a session cookie: sign in again", async () => {
+    for (const [name, go] of Object.entries({ ...withToken(id, file), "GET /api/v1/runs/<id>/preview": (o: AppCall) => call.preview(id, o) })) {
+      for (const who of [{}, { bearer: "fuobe_app_not-a-real-token" }, { cookie: ann.cookie }, { bearer: annApp.refreshToken }] as AppCall[]) {
+        const r = await go(who);
+        expect(r.status, `${name} ${JSON.stringify(Object.keys(who))}`).toBe(401);
+        const body = await json<Refusal>(r);
+        expect(body.code, name).toBe("sign-in-again");
+        expect(Object.keys(body).sort(), name).toEqual(["code", "error"]);
+        expect(r.headers.get("www-authenticate"), name).toMatch(/^Bearer/);
+      }
+    }
+  });
+
+  it("an app that was removed, and an account that was switched off: sign in again", async () => {
+    const cay = auth.createAccount("cay@example.com", "long enough");
+    const one = await linkApp(cay.id);
+    expect((await call.account({ bearer: one.accessToken })).status).toBe(200);
+    apps.revokeGrant(cay.id, one.grant.id);
+    for (const [name, go] of Object.entries(withToken(id, file))) {
+      const r = await go({ bearer: one.accessToken });
+      expect(r.status, name).toBe(401);
+      expect((await json<Refusal>(r)).code, name).toBe("sign-in-again");
+    }
+    const two = await linkApp(cay.id);
+    expect((await call.account({ bearer: two.accessToken })).status).toBe(200);
+    auth.setAccountDisabled(cay.id, true);
+    expect((await call.account({ bearer: two.accessToken })).status).toBe(401);
+    expect((await call.start({ ...IMAGE, requestId: rid() }, { bearer: two.accessToken })).status).toBe(401);
+  });
+
+  it("with linked apps off, every route answers 404 as if it weren't there", async () => {
+    delete process.env.FUOBE_ACCOUNT_APPS;
+    for (const [name, go] of Object.entries({ ...withToken(id, file), "GET /api/v1/runs/<id>/preview": (o: AppCall) => call.preview(id, o), "GET /api/v1/site": (o: AppCall) => call.site(o) })) {
+      for (const who of [asAnn(), {}]) {
+        const r = await go(who);
+        expect(r.status, name).toBe(404);
+        expect((await json<Refusal>(r)).code, name).toBe("not-here");
+      }
+    }
+  });
+
+  it("another account's token reads none of this account's runs or files", async () => {
+    for (const go of [call.run, call.cancel, call.events, call.preview]) {
+      const r = await go(id, asBea());
+      expect(r.status).toBe(404);
+      expect((await json<Refusal>(r)).code).toBe("not-found");
+    }
+    const r = await call.file(file, asBea());
+    expect(r.status).toBe(404);
+    expect((await json<Refusal>(r)).code).toBe("not-found");
+    expect((await json<{ runs: Run[] }>(await call.list("", asBea()))).runs.map((x) => x.id)).not.toContain(id);
+    // Nor does it run with this account's file as its input.
+    const borrowed = await call.start({ ...IMAGE, requestId: rid(), inputs: { images: [file] } }, asBea());
+    expect(borrowed.status).toBe(409);
+    expect((await json<Refusal>(borrowed)).code).toBe("upload-again");
+    // The run still goes on untouched.
+    expect((await read(id)).state).toBe("done");
+  });
+
+  it("the proxy lets the API answer for itself, and keeps an app's token off every other route", async () => {
+    const via = (path: string, o: AppCall = {}) => proxy(new NextRequest(`${SITE}${path}`, { method: o.method ?? "GET", headers: { host: "localhost:3000", ...(o.bearer && { authorization: `Bearer ${o.bearer}` }), ...(o.cookie && { cookie: o.cookie }) } }));
+    const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
+    for (const path of ["/api/v1/site", "/api/v1/account", "/api/v1/runs", `/api/v1/runs/${id}`, `/api/v1/runs/${id}/events`, file]) {
+      expect(passed(via(path)), path).toBe(true);
+      expect(passed(via(path, asAnn())), path).toBe(true);
+      expect(passed(via(path, { cookie: ann.cookie })), path).toBe(true);
+    }
+    // A token that isn't live stops at the proxy with the same answer the route gives.
+    expect(via("/api/v1/account", { bearer: "fuobe_app_nope" }).status).toBe(401);
+    for (const path of ["/api/generations", "/api/uploads", "/api/status", "/api/account/apps", file.replace("/api/v1/files/", "/api/files/")]) {
+      const r = via(path, asAnn());
+      expect(r.status, path).toBe(403);
+      expect((await json<Refusal>(r)).code, path).toBe("app-token");
+    }
+    // A file streams straight to its route (the proxy doesn't hold it), which checks where it comes from itself.
+    expect(new RegExp(`^${config.matcher[0]}$`).test("/api/v1/uploads")).toBe(false);
+    expect(new RegExp(`^${config.matcher[0]}$`).test("/api/v1/uploads/check")).toBe(true);
+    const elsewhere = await call.upload(new Uint8Array(TINY_PNG), "image/png", { ...asAnn(), headers: { origin: "http://evil.example" } });
+    expect(elsewhere.status).toBe(403);
+    expect((await json<Refusal>(elsewhere)).code).toBe("declined");
+  });
+
+  it("the app's version and install id are kept on its grant", async () => {
+    const r = await call.account({ ...asAnn(), headers: { "x-fuobe-app-version": "0.9.1", "x-fuobe-install": "install-z" } });
+    expect(r.status).toBe(200);
+    const grant = apps.listGrants(ann.id).find((g) => g.id === annApp.grant.id)!;
+    expect(grant.appVersion).toBe("0.9.1");
+    expect(grant.installId).toBe("install-z");
+  });
+
+  it("an app that calls too often is told when to come back, and another app isn't slowed by it", async () => {
+    let last: Response | undefined;
+    for (let i = 0; i < 61; i++) last = await call.account(asAnn());
+    expect(last!.status).toBe(429);
+    expect((await json<Refusal>(last!)).code).toBe("too-many");
+    expect(Number(last!.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await call.account(asBea())).status).toBe(200);
+  });
+});
+
+describe("site and account", () => {
+  it("the site says what it speaks, with no token", async () => {
+    const r = await call.site();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(await r.json()).toEqual({ api: ["v1"], linking: true, signIn: ["email"], placeName: "Our GPUs", appVersion: null });
+  });
+
+  it("with sign-up closed, the site says linking is off", async () => {
+    globalThis.__fuobeLinkSite?.clear();
+    process.env.FUOBE_PUBLIC_SIGNUP = "0";
+    try {
+      const r = await call.site();
+      expect(r.status).toBe(200);
+      expect(await r.json()).toMatchObject({ linking: false, signIn: [] });
+    } finally {
+      process.env.FUOBE_PUBLIC_SIGNUP = "1";
+      globalThis.__fuobeLinkSite?.clear();
+    }
+  });
+
+  it("the account is named by its email, most of it left out, with the address of its page", async () => {
+    const r = await call.account(asAnn());
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(await r.json()).toEqual({ name: "an••••@example.com", accountUrl: `${SITE}/settings#account` });
+    expect(v1.maskedEmail("x@example.com")).toBe("x••••@example.com");
+  });
+});
+
+describe("the catalog", () => {
+  it("says what the GPUs here take, and what runs elsewhere with its label and needs", async () => {
+    const r = await call.catalog(asAnn());
+    expect(r.status).toBe(200);
+    const c = await json<import("@/lib/link-v1").V1Catalog>(r);
+    expect(c.placeName).toBe("Our GPUs");
+    const turbo = c.models.find((m) => m.id === "oss-z-image-turbo")!;
+    expect(turbo).toMatchObject({ here: true, kind: "image" });
+    expect(turbo.ops).toContain("t2i");
+    expect(turbo.label).toBeUndefined();
+    const regen = c.models.find((m) => m.id === "oss-h3-regenerate");
+    if (regen) expect(regen).toMatchObject({ here: false, label: "Self-hosted", needs: { kind: "gpu", memoryGb: 48 } });
+    const paid = c.models.find((m) => !m.here && (m.needs as { kind?: string } | undefined)?.kind === "key");
+    expect(paid?.label).toMatch(/^Self-hosted · your .+ key$/);
+    expect(c.apps.length).toBeGreaterThan(0);
+    expect(c.options.every((o) => o.id.includes(":"))).toBe(true);
+    expect(c.uploads).toEqual({ image: true, video: expect.any(Boolean), audio: expect.any(Boolean) });
+    // Nothing about what a run costs or how many an account may make.
+    expect(JSON.stringify(c)).not.toMatch(/price|credit|usage|limit|plan\b/i);
+  });
+
+  it("an unchanged catalog answers 304 to its tag", async () => {
+    const first = await call.catalog(asAnn());
+    const etag = first.headers.get("etag")!;
+    expect(etag).toMatch(/^"[\w-]+"$/);
+    const again = await call.catalog({ ...asAnn(), headers: { "if-none-match": etag } });
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe("");
+    expect((await call.catalog({ ...asAnn(), headers: { "if-none-match": '"other"' } })).status).toBe(200);
+  });
+
+  it("with hosted runs off, everything runs on the person's own GPU or key", async () => {
+    delete process.env.FUOBE_HOSTED_RUNS;
+    globalThis.__fuobeLinkCatalogs?.clear();
+    try {
+      const c = await json<import("@/lib/link-v1").V1Catalog>(await call.catalog(asAnn()));
+      expect(c.placeName).toBeNull();
+      expect(c.models.some((m) => m.here)).toBe(false);
+      expect(c.models.find((m) => m.id === "oss-z-image-turbo")).toMatchObject({ here: false, label: "Self-hosted", needs: { kind: "gpu" } });
+      expect(c.uploads).toEqual({ image: false, video: false, audio: false });
+    } finally {
+      process.env.FUOBE_HOSTED_RUNS = "1";
+      globalThis.__fuobeLinkCatalogs?.clear();
+    }
+  });
+});
+
+describe("files an app sends", () => {
+  const sha = (b: Uint8Array) => crypto.createHash("sha256").update(b).digest("hex");
+  /** A PNG nobody has sent yet (its bytes differ after the picture's own). */
+  const png = () => new Uint8Array(Buffer.concat([TINY_PNG, crypto.randomBytes(8)]));
+
+  it("a file is stored as the account's own, and read back with the token", async () => {
+    const bytes = png();
+    const r = await call.upload(bytes, "image/png", asAnn());
+    expect(r.status).toBe(201);
+    const { file } = await json<{ file: import("@/lib/link-v1").V1File }>(r);
+    expect(file).toEqual({ url: expect.stringMatching(/^\/api\/v1\/files\/uploads\//), kind: "image", contentType: "image/png", size: bytes.byteLength });
+    const back = await call.file(file.url, asAnn());
+    expect(back.status).toBe(200);
+    expect(Buffer.from(await back.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+    const part = await call.file(file.url, { ...asAnn(), headers: { range: "bytes=1-3" } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe(`bytes 1-3/${bytes.byteLength}`);
+    expect(Buffer.from(await part.arrayBuffer()).equals(Buffer.from(bytes.subarray(1, 4)))).toBe(true);
+    // The account's own browser reads the same file at the site's own address.
+    const rel = file.url.slice(v1.V1_FILES.length);
+    const own = await routes.siteFiles.GET(new Request(`${SITE}/api/files/${rel}`), params({ path: rel.split("/") }));
+    expect(Buffer.from(await own.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it("the route makes the checks the site's own upload makes", async () => {
+    const page = await call.upload(new TextEncoder().encode("<html><script>1</script></html>"), "image/png", asAnn());
+    expect(page.status).toBe(400);
+    expect((await json<Refusal>(page)).code).toBe("invalid");
+    const form = await call.upload(png(), "multipart/form-data; boundary=x", asAnn());
+    expect((await json<Refusal>(form)).code).toBe("invalid");
+    const noLength = await routes.uploads.POST(new Request(`${SITE}/api/v1/uploads`, { method: "POST", headers: { host: "localhost:3000", authorization: `Bearer ${annApp.accessToken}`, "content-type": "image/png" } }));
+    expect((await json<Refusal>(noLength)).code).toBe("invalid");
+    const huge = await call.upload(png(), "image/png", { ...asAnn(), headers: { "content-length": String(900 * 1024 * 1024) } });
+    expect(huge.status).toBe(413);
+    expect((await json<Refusal>(huge)).code).toBe("too-big");
+  });
+
+  it("a check says which files the account already has, and never names another account's", async () => {
+    const bytes = png();
+    const { file } = await json<{ file: { url: string } }>(await call.upload(bytes, "image/png", asAnn()));
+    const other = png();
+    const asked = [{ sha256: sha(bytes), size: bytes.byteLength }, { sha256: sha(other), size: other.byteLength }];
+    const r = await call.check(asked, asAnn());
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ files: [{ ...asked[0], url: file.url }, asked[1]] });
+    expect(await (await call.check(asked, asBea())).json()).toEqual({ files: asked });
+    // A run's result is known by its bytes too.
+    const run = (await done((await started()).id))!;
+    const out = Buffer.from(await (await call.file(run.outputs[0].url, asAnn())).arrayBuffer());
+    const known = await json<{ files: { url?: string }[] }>(await call.check([{ sha256: sha(out), size: out.byteLength }], asAnn()));
+    expect(known.files[0].url).toMatch(/^\/api\/v1\/files\//);
+    for (const bad of [[], [{ sha256: "nope", size: 1 }], [{ sha256: sha(bytes), size: 0 }], "x", Array.from({ length: 101 }, () => asked[0])]) {
+      const no = await call.check(bad, asAnn());
+      expect(no.status).toBe(400);
+      expect((await json<Refusal>(no)).code).toBe("invalid");
+    }
+  });
+
+  it("a file that was deleted is gone for the app too, and a run that names it says to send it again", async () => {
+    const bytes = png();
+    const { file } = await json<{ file: { url: string } }>(await call.upload(bytes, "image/png", asAnn()));
+    const { deleteAsset } = await import("@/server/storage");
+    const rel = file.url.slice(v1.V1_FILES.length);
+    const asset = db().prepare("SELECT id FROM assets WHERE rel_path IN (?, ?)").get(rel, rel.split("/").join("\\")) as { id: string };
+    deleteAsset(asset.id);
+    const gone = await call.file(file.url, asAnn());
+    expect(gone.status).toBe(404);
+    expect((await json<Refusal>(gone)).code).toBe("not-found");
+    expect(await (await call.check([{ sha256: sha(bytes), size: bytes.byteLength }], asAnn())).json()).toEqual({ files: [{ sha256: sha(bytes), size: bytes.byteLength }] });
+    const r = await call.start({ ...IMAGE, requestId: rid(), inputs: { images: [file.url] } }, asAnn());
+    expect(r.status).toBe(409);
+    expect((await json<Refusal>(r)).code).toBe("upload-again");
+    for (const ref of ["/api/v1/files/../auth.json", "/api/v1/files/uploads/..%2f..%2fauth.json", "/api/v1/files/nothing/here.png"]) {
+      expect((await call.file(ref, asAnn())).status, ref).toBe(404);
+    }
+  });
+});
+
+describe("runs", () => {
+  it("a run is made, followed to its end, and its result fetched", async () => {
+    const before = rowsOf(ann.id);
+    const run = await started();
+    expect(run).toMatchObject({ id: expect.stringMatching(/^[a-f0-9]{20}$/), requestId: expect.stringMatching(/^r-/), outputs: [] });
+    expect(["waiting", "working"]).toContain(run.state);
+    expect(rowsOf(ann.id)).toBe(before + 1);
+    const end = (await done(run.id))!;
+    expect(end).toMatchObject({ id: run.id, state: "done", progress: null });
+    expect(end.outputs).toHaveLength(1);
+    expect(end.outputs[0]).toMatchObject({ kind: "image", contentType: "image/png", url: expect.stringMatching(/^\/api\/v1\/files\//) });
+    expect(end.line).toBeUndefined();
+    expect(end.continueUrl).toBeUndefined();
+    const file = await call.file(end.outputs[0].url, asAnn());
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-type")).toBe("image/png");
+    // The run is the account's own, made by the app: its own pages list it with where it came from.
+    const row = db().prepare("SELECT request_json FROM generations WHERE json_extract(request_json, '$.account') = ? ORDER BY created_at DESC LIMIT 1").get(ann.id) as { request_json: string };
+    expect(JSON.parse(row.request_json)).toMatchObject({ account: ann.id, origin: { kind: "app", grant: annApp.grant.id } });
+    expect(JSON.parse(row.request_json).requestId).toBeUndefined();
+  });
+
+  it("the same request id always answers with the same run: sent again, twice at once, and after a restart", async () => {
+    const requestId = rid();
+    const before = rowsOf(ann.id);
+    const first = await call.start({ ...IMAGE, requestId }, asAnn());
+    expect(first.status).toBe(201);
+    const run = (await json<{ run: Run }>(first)).run;
+    const again = await call.start({ ...IMAGE, requestId }, asAnn());
+    expect(again.status).toBe(200);
+    expect((await json<{ run: Run }>(again)).run.id).toBe(run.id);
+    // Another body under the same id is still that run: the id decides, never the body.
+    const other = await call.start({ ...IMAGE, prompt: "something else", requestId }, asAnn());
+    expect((await json<{ run: Run }>(other)).run.id).toBe(run.id);
+    expect(rowsOf(ann.id)).toBe(before + 1);
+
+    // Two requests at the same moment: one makes the run, the other gets it.
+    const twin = rid();
+    const both = await Promise.all([call.start({ ...IMAGE, requestId: twin }, asAnn()), call.start({ ...IMAGE, requestId: twin }, asAnn())]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    const ids = await Promise.all(both.map(async (r) => (await json<{ run: Run }>(r)).run.id));
+    expect(ids[0]).toBe(ids[1]);
+    expect(rowsOf(ann.id)).toBe(before + 2);
+
+    // Nothing of it is kept in memory only: with every count and kept answer forgotten, the id still has its run.
+    resetRates();
+    globalThis.__fuobeLinkRunViews?.clear();
+    const late = await call.start({ ...IMAGE, requestId }, asAnn());
+    expect(late.status).toBe(200);
+    expect((await json<{ run: Run }>(late)).run.id).toBe(run.id);
+    expect(rowsOf(ann.id)).toBe(before + 2);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM link_runs WHERE account_id = ? AND request_id IN (?, ?)").get(ann.id, requestId, twin) as { n: number }).n).toBe(2);
+    // Another account's same id is its own run.
+    const beas = await call.start({ ...IMAGE, requestId }, asBea());
+    expect(beas.status).toBe(201);
+    expect((await json<{ run: Run }>(beas)).run.id).not.toBe(run.id);
+  });
+
+  it("a request the route doesn't take, a model this Fuobe doesn't know, and a run that goes elsewhere each say so", async () => {
+    const before = rowsOf(ann.id);
+    for (const body of [{ ...IMAGE }, { ...IMAGE, requestId: "short" }, { ...IMAGE, requestId: "has spaces in it" }, [], "text"]) {
+      const r = await call.start(body, asAnn());
+      expect(r.status).toBe(400);
+      expect((await json<Refusal>(r)).code).toBe("invalid");
+    }
+    const notJson = await routes.runs.POST(new Request(`${SITE}/api/v1/runs`, { method: "POST", headers: { host: "localhost:3000", authorization: `Bearer ${annApp.accessToken}` }, body: "{not json" }));
+    expect((await json<Refusal>(notJson)).code).toBe("invalid");
+    const unknown = await call.start({ ...IMAGE, modelId: "a-model-from-next-year", requestId: rid() }, asAnn());
+    expect(unknown.status).toBe(409);
+    expect(await unknown.json()).toEqual({ error: v1.V1_ERRORS["update-app"], code: "update-app" });
+    const shape = await call.start({ ...IMAGE, params: { numOutputs: "three" }, requestId: rid() }, asAnn());
+    expect(shape.status).toBe(409);
+    expect((await json<Refusal>(shape)).code).toBe("update-app");
+    const loras = await call.start({ ...IMAGE, loras: [{ file: "x.safetensors", url: "https://huggingface.co/x/x.safetensors" }], requestId: rid() }, asAnn());
+    expect(loras.status).toBe(409);
+    const elsewhere = await json<Refusal>(loras);
+    expect(elsewhere).toMatchObject({ error: v1.V1_ERRORS["not-here"], code: "not-here", label: "LoRAs run self-hosted", needs: { kind: "gpu" } });
+    expect(Object.keys(elsewhere).sort()).toEqual(["code", "error", "label", "needs"]);
+    const big = await call.start({ ...IMAGE, prompt: "x".repeat(9000), requestId: rid(), pad: "y".repeat(2 * 1024 * 1024) }, asAnn());
+    expect(big.status).toBe(413);
+    expect((await json<Refusal>(big)).code).toBe("too-big");
+    // A file from somewhere else is not a stored file of the account's.
+    const link = await call.start({ ...IMAGE, requestId: rid(), inputs: { images: ["https://example.com/a.png"] } }, asAnn());
+    expect(link.status).toBe(400);
+    expect((await json<Refusal>(link)).code).toBe("invalid");
+    expect(rowsOf(ann.id)).toBe(before);
+    // A refused request took no id: the same id works once the request does.
+    const requestId = rid();
+    expect((await call.start({ ...IMAGE, modelId: "a-model-from-next-year", requestId }, asAnn())).status).toBe(409);
+    expect((await call.start({ ...IMAGE, requestId }, asAnn())).status).toBe(201);
+  });
+
+  it("a run is stopped by its app, once, and stays stopped", async () => {
+    comfy.opts.delayMs = 20_000;
+    const run = await started();
+    expect(["waiting", "working"]).toContain((await read(run.id)).state);
+    const r = await call.cancel(run.id, asAnn());
+    expect(r.status).toBe(200);
+    expect((await json<{ run: Run }>(r)).run).toMatchObject({ id: run.id, state: "stopped", progress: null, outputs: [] });
+    expect((await json<{ run: Run }>(await call.cancel(run.id, asAnn()))).run.state).toBe("stopped");
+    expect((await read(run.id)).state).toBe("stopped");
+    const none = await call.cancel("0".repeat(20), asAnn());
+    expect(none.status).toBe(404);
+    expect((await call.run("not-an-id", asAnn())).status).toBe(404);
+  });
+
+  it("an app lists the runs it asked for, oldest first, from a cursor", async () => {
+    const cay = auth.createAccount("list@example.com", "long enough");
+    const app = await linkApp(cay.id);
+    const second = await linkApp(cay.id, { installId: "install-b" });
+    const o = { bearer: app.accessToken };
+    const made: string[] = [];
+    for (let i = 0; i < 3; i++) made.push((await started({}, o)).id);
+    const first = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list("?limit=2", o));
+    expect(first.runs.map((r) => r.id)).toEqual(made.slice(0, 2));
+    expect(first.more).toBe(true);
+    const next = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list(`?limit=2&after=${first.cursor}`, o));
+    expect(next.runs.map((r) => r.id)).toEqual(made.slice(2));
+    expect(next.more).toBe(false);
+    const end = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list(`?after=${next.cursor}`, o));
+    expect(end).toEqual({ runs: [], cursor: next.cursor, more: false });
+    // Another app of the same account lists its own runs only, and still reads a run by its id.
+    expect((await json<{ runs: Run[] }>(await call.list("", { bearer: second.accessToken }))).runs).toEqual([]);
+    expect((await call.run(made[0], { bearer: second.accessToken })).status).toBe(200);
+    for (const q of ["?after=NOPE!", "?limit=0", "?limit=101", "?limit=x"]) {
+      const r = await call.list(q, o);
+      expect(r.status, q).toBe(400);
+      expect((await json<Refusal>(r)).code, q).toBe("invalid");
+    }
+    // A run the account deleted in its browser is gone for the app; the request id is still taken.
+    const gone = await started({}, o);
+    await done(gone.id, o);
+    const { deleteForever } = await import("@/server/library");
+    const ids = JSON.parse((db().prepare("SELECT generation_ids FROM link_runs WHERE id = ?").get(gone.id) as { generation_ids: string }).generation_ids) as string[];
+    await deleteForever(ids);
+    globalThis.__fuobeLinkRunViews?.clear();
+    expect((await call.run(gone.id, o)).status).toBe(404);
+    expect((await json<{ runs: Run[] }>(await call.list("", o))).runs.map((r) => r.id)).not.toContain(gone.id);
+    const resent = await call.start({ ...IMAGE, requestId: gone.requestId }, o);
+    expect(resent.status).toBe(404);
+    expect((await json<Refusal>(resent)).code).toBe("not-found");
+    // The account deleted: its request ids go with it.
+    await purgeAccount(cay.id);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM link_runs WHERE account_id = ?").get(cay.id) as { n: number }).n).toBe(0);
+  });
+});
+
+describe("a run's events", () => {
+  it("the stream sends the run as it changes, ends with its last state, and goes on from Last-Event-ID", async () => {
+    comfy.opts.delayMs = 1500;
+    const run = await started();
+    const open = await call.events(run.id, asAnn());
+    expect(open.status).toBe(200);
+    expect(open.headers.get("content-type")).toMatch(/^text\/event-stream/);
+    // The app reads the first event and loses the connection.
+    const first = await readEvents(open, { until: () => true });
+    expect(first.events).toHaveLength(1);
+    expect(first.events[0].event).toBe("run");
+    expect(first.events[0].id).toMatch(/^[a-f0-9]{16}$/);
+    const seen = (first.events[0].data as { run: Run }).run;
+    expect(seen.id).toBe(run.id);
+    expect(["waiting", "working"]).toContain(seen.state);
+    // It opens the stream again from there: what it has isn't sent again, and the stream ends with the run done.
+    const rest = await readEvents(await call.events(run.id, { ...asAnn(), headers: { "last-event-id": first.events[0].id! } }), { maxMs: 30_000 });
+    expect(rest.ended).toBe(true);
+    expect(rest.events.length).toBeGreaterThan(0);
+    expect(rest.events.map((e) => e.id)).not.toContain(first.events[0].id);
+    const last = (rest.events.at(-1)!.data as { run: Run }).run;
+    expect(last.state).toBe("done");
+    expect(last.outputs).toHaveLength(1);
+    expect(last).toEqual(await read(run.id));
+    // Opened once more after the end, with or without the last id: the last state, and the stream ends.
+    for (const headers of [{}, { "last-event-id": rest.events.at(-1)!.id! }]) {
+      const after = await readEvents(await call.events(run.id, { ...asAnn(), headers }), { maxMs: 5000 });
+      expect(after.ended).toBe(true);
+      expect(after.events).toHaveLength(1);
+      expect((after.events[0].data as { run: Run }).run.state).toBe("done");
+    }
+  });
+
+  it("a stream ends when its app goes away or is removed, and holds no place after", async () => {
+    comfy.opts.delayMs = 20_000;
+    const cay = auth.createAccount("stream@example.com", "long enough");
+    const app = await linkApp(cay.id);
+    const o = { bearer: app.accessToken };
+    const run = await started({}, o);
+    const busy = () => globalThis.__fuobeRateBusy?.get(`v1:events:${app.grant.id}`) ?? 0;
+    const gone = await readEvents(await call.events(run.id, o), { until: () => true });
+    expect(gone.events).toHaveLength(1);
+    expect(await until(() => busy() === 0)).toBe(true);
+    // A few dozen at once, then the next is told to come back.
+    const open: Response[] = [];
+    for (let i = 0; i < 32; i++) open.push(await call.events(run.id, o));
+    expect(busy()).toBe(32);
+    const over = await call.events(run.id, o);
+    expect(over.status).toBe(429);
+    expect((await json<Refusal>(over)).code).toBe("too-many");
+    for (const r of open) await r.body!.cancel();
+    expect(await until(() => busy() === 0)).toBe(true);
+    await call.cancel(run.id, o);
+  });
+});
