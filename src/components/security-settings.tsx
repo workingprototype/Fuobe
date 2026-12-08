@@ -48,20 +48,38 @@ async function call<T>(url: string, method: string, body?: unknown): Promise<T> 
   return j;
 }
 
+interface PublicSignupStatus {
+  setting: boolean;
+  fromEnv: boolean | null;
+  active: boolean;
+  /** Continue with Google or GitHub: its client id and secret are set on the server, and the owner's switch. */
+  oauth?: { provider: "google" | "github"; configured: boolean; on: boolean }[];
+}
+
+/** Public sign-up as the server has it, once a password is set (the password form and the switch both read it). */
+const usePublicSignup = (enabled = true) => useQuery({ queryKey: ["auth", "public"], queryFn: () => call<PublicSignupStatus>("/api/auth/public", "GET"), enabled });
+
+/**
+ * The password. A new one ends every other owner sign-in. With public sign-up on, the form offers "Also sign everyone
+ * out": every account signs in again as well, and the apps they linked are linked again.
+ */
 function PasswordForm({ status, onDone }: { status: AuthStatus; onDone: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [everyone, setEveryone] = useState(false);
   const [busy, setBusy] = useState(false);
   const id = useId();
+  const offered = !!usePublicSignup(status.enabled).data?.active;
   const run = async (password: string | null) => {
     setBusy(true);
     try {
-      await call("/api/auth/password", "POST", { current: current || undefined, password });
+      await call("/api/auth/password", "POST", { current: current || undefined, password, everyone: (offered && everyone) || undefined });
       toast.success(password === null ? "Password removed — the studio is open again" : status.enabled ? "Password changed" : "Password set — sign-in is now required");
       setCurrent("");
       setNext("");
       setConfirm("");
+      setEveryone(false);
       onDone();
     } catch (e) {
       toastError(e);
@@ -89,6 +107,19 @@ function PasswordForm({ status, onDone }: { status: AuthStatus; onDone: () => vo
         </div>
       </div>
       {mismatch && <p className="text-[12px] text-destructive">The passwords don&apos;t match</p>}
+      {offered && (
+        <div className="space-y-1 sm:w-[36rem] sm:max-w-full">
+          <div className="flex items-start gap-2">
+            <Checkbox id={`${id}-everyone`} className="mt-0.5" checked={everyone} disabled={busy} aria-describedby={`${id}-everyone-help`} onCheckedChange={(v) => setEveryone(!!v)} />
+            <Label htmlFor={`${id}-everyone`} className="text-[13px] leading-snug font-normal">
+              Also sign everyone out
+            </Label>
+          </div>
+          <p id={`${id}-everyone-help`} className="pl-6 text-[12px] text-muted-foreground">
+            Every account signs in again, and apps they linked are linked again.
+          </p>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={busy || next.length < 8 || next !== confirm || (status.enabled && !current)} onClick={() => void run(next)}>
           {busy && <Loader2 className="animate-spin" />}
@@ -270,14 +301,6 @@ function SignOutEveryone({ tokens }: { tokens: number }) {
   );
 }
 
-interface PublicSignupStatus {
-  setting: boolean;
-  fromEnv: boolean | null;
-  active: boolean;
-  /** Continue with Google or GitHub: its client id and secret are set on the server, and the owner's switch. */
-  oauth?: { provider: "google" | "github"; configured: boolean; on: boolean }[];
-}
-
 const OAUTH_SWITCH = { google: { name: "oauthGoogle", label: "Sign in with Google", env: "FUOBE_OAUTH_GOOGLE_ID" }, github: { name: "oauthGithub", label: "Sign in with GitHub", env: "FUOBE_OAUTH_GITHUB_ID" } } as const;
 
 /**
@@ -328,7 +351,7 @@ function OAuthSwitches({ status }: { status: PublicSignupStatus }) {
 function PublicSignup() {
   const qc = useQueryClient();
   const id = useId();
-  const q = useQuery({ queryKey: ["auth", "public"], queryFn: () => call<PublicSignupStatus>("/api/auth/public", "GET") });
+  const q = usePublicSignup();
   const [busy, setBusy] = useState(false);
   if (!q.data) return null;
   const p = q.data;
