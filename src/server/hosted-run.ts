@@ -806,6 +806,44 @@ export async function reservePool(
 }
 
 /**
+ * A linked app's run (the linked apps' API, link-runs.ts) that reservePool let in to wait with its price still to be set
+ * aside (`wait`: the service is quiet, holds the run until it says ready, or its free generations renew later), sent
+ * with no price shown: it isn't made, so no run waits for a reserve that has no price the person saw. Null: the run
+ * goes on.
+ *
+ * While the service is quiet or says runs are paused: the plain words for that (503), also for a price shown that
+ * says nothing (none was known). Otherwise the service's quote for the run now, answered as a changed price is (409,
+ * `price-changed`, with the card's look when the service gave one): the app shows it and sends the run again with
+ * that price shown. A hold a try with no answer may have made goes back by its request id, as for a reserve given up.
+ */
+export async function unshownWait(
+  account: Account,
+  req: GenerationRequest,
+  wish: PlaceWish,
+  shown: { amount: number; priceVersion: string } | null,
+  wait: ReserveWait | undefined,
+  press: Press | null,
+  addr: () => string | null,
+): Promise<Refusal | null> {
+  if (!wait || (wait.reason !== "service" && wait.reason !== "credits")) return null;
+  const quiet = wait.reason === "service" && !wait.ready;
+  if (quiet ? shown && (shown.amount !== 0 || shown.priceVersion !== "") : shown) return null;
+  if (quiet) {
+    if (!wait.paused) {
+      db().transaction(() => {
+        if (!press || press.gaveUp()) queueRequestRelease(wait.requestId);
+      })();
+    }
+    return billingRefusal("paused", BILLING_WAIT.run);
+  }
+  const ready = wait.reason === "service" ? wait.ready : undefined;
+  const { text, waitFor: _waitFor, ...look } = ready ?? { text: "" };
+  void _waitFor;
+  const check = await poolQuote(account, req, wish, { addr });
+  return billingRefusal("price-changed", text, { ...(check && { quote: check.quote }), ...look });
+}
+
+/**
  * When free generations that renew would pay for a run its reserve turned down for credit (`top-up`, with credits on):
  * the service's quote for the run says so, allowed with a later `startAt` (the refusal's own quote when it carries one).
  * Null for any other refusal, or when nothing renews in time (the refusal stands).

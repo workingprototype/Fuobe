@@ -27,7 +27,7 @@ import { connectNeeds } from "@/server/connect-refusal";
 import { BILLING_HEADER, BILLING_WAIT, holdsOn } from "@/server/billing";
 import { queueRelease } from "@/server/billing-outbox";
 import { runOnPool } from "@/server/hosted";
-import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
+import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, unshownWait, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
 import { withRunStamp, type RunStamp } from "@/server/run-stamp";
 import { runOriginOf } from "@/server/account-app-requests";
 import { linkClaimOf, linkRunsFollow } from "@/server/link-runs";
@@ -414,6 +414,9 @@ export async function POST(request: Request) {
         const press = poolTry === null ? null : pressTry(account.id, pressId!, poolTry);
         const held = await reservePool(account, req, onPool.planned, shown, checkOutputs, onPool.steps, press, onPool.policy, { heldMs: heldGuessMs(limit) });
         if (!held.ok) return refusedBy(held.refusal);
+        // A linked app's run that would wait for its price to be set aside says the price it showed (unshownWait).
+        const unshown = linkClaimOf(request) ? await unshownWait(account, req, wish, shown, held.wait, press, () => clientAddress(request)) : null;
+        if (unshown) return refusedBy(unshown);
         stamp = held.stamp;
         wait = held.wait;
         facts = held.facts;
