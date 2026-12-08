@@ -489,6 +489,48 @@ describe("what a token reaches", () => {
     expect(passed(proxy(req("/api/settings", { bearer: tokens.refresh_token })))).toBe(false);
   });
 
+  it("counts an app's refreshes for that app, so other callers never use them up", async () => {
+    const { tokens } = await link(ann, { install_id: "install-limits" });
+    const refresh = (token: string, headers: Record<string, string> = {}) => routes.token.POST(req("/api/v1/link/token", { headers, body: { grant_type: "refresh_token", refresh_token: token } }));
+    const junk = (headers: Record<string, string> = {}) => routes.token.POST(req("/api/v1/link/token", { headers, body: { grant_type: "refresh_token", refresh_token: `fuobe_apr_${"z".repeat(43)}` } }));
+    resetRates();
+    // The server can't tell callers apart: one of them uses up what they share.
+    for (let i = 0; i < 600; i++) expect((await junk()).status).toBe(401);
+    expect((await junk()).status).toBe(429);
+    const trade = await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "authorization_code", code: "x".repeat(43), code_verifier: verifier(), redirect_uri: CALLBACK } }));
+    expect(trade.status).toBe(429);
+    // The app's own refresh goes through all the same, ten times a minute.
+    let token = tokens.refresh_token;
+    for (let i = 0; i < 10; i++) {
+      const res = await refresh(token);
+      expect(res.status, `refresh ${i}`).toBe(200);
+      token = ((await res.json()) as { refresh_token: string }).refresh_token;
+    }
+    const held = await refresh(token);
+    expect(held.status).toBe(429);
+    expect(((await held.json()) as { code: string }).code).toBe("too-many");
+    expect(Number(held.headers.get("retry-after"))).toBeGreaterThan(0);
+    // Held, not used: a minute on it works, and the link is as it was.
+    resetRates();
+    const next = await refresh(token);
+    expect(next.status).toBe(200);
+    token = ((await next.json()) as { refresh_token: string }).refresh_token;
+
+    // Behind a proxy that names each caller: an address has its own count as well, the app's own included.
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const noisy = { "x-forwarded-for": "203.0.113.60" };
+      for (let i = 0; i < 60; i++) expect((await junk(noisy)).status).toBe(401);
+      expect((await junk(noisy)).status).toBe(429);
+      expect((await refresh(token, noisy)).status).toBe(429);
+      const res = await refresh(token, { "x-forwarded-for": "203.0.113.61" });
+      expect(res.status).toBe(200);
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
+
   it("is its own account's and never another's; a removed link and a switched-off account get 401", async () => {
     const a = await link(ann, { install_id: "install-ann" });
     const b = await link(bea, { install_id: "install-bea" });

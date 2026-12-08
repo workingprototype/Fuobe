@@ -359,6 +359,12 @@ export function tradeCode(
 // ---------------------------------------------------------------------------
 // Refresh
 
+/** The grant a refresh token belongs to (one used before too), or null: what its calls are limited by. */
+export function grantOfRefreshToken(token: string | null | undefined): string | null {
+  if (!token || !REFRESH_SHAPE.test(token)) return null;
+  return (db().prepare("SELECT grant_id FROM account_app_tokens WHERE hash = ? AND kind = 'refresh'").pluck().get(sha256(token)) as string | undefined) ?? null;
+}
+
 export type RefreshRefusal = "invalid" | "expired" | "reused" | "account";
 
 /**

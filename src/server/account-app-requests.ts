@@ -35,6 +35,19 @@ export function visitorLimit(request: Request, name: string, limit: number, wind
   return r.ok ? null : tooMany(r.retryAfterS);
 }
 
+/**
+ * A limit for one linked app's own calls (`key`: its grant), and the caller's address beside it where the server can
+ * tell addresses apart. It draws on no budget that callers share, so nobody else's calls use up an app's own.
+ */
+export function grantLimit(request: Request, name: string, key: string, limit: number, addressLimit: number, windowMs: number): Response | null {
+  const own = hit(`${name}:grant:${key}`, limit, windowMs);
+  if (!own.ok) return tooMany(own.retryAfterS);
+  const address = LoginGuard.clientKey(request.headers);
+  if (address === LoginGuard.DIRECT) return null;
+  const r = hit(`${name}:${address}`, addressLimit, windowMs);
+  return r.ok ? null : tooMany(r.retryAfterS);
+}
+
 // ---------------------------------------------------------------------------
 // A request with an app's token
 
