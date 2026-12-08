@@ -26,6 +26,7 @@ const adminRuns = await import("@/server/account-admin");
 const { runDetails } = await import("@/server/run-details");
 const { resetRates } = await import("@/server/rate");
 const { proxy } = await import("@/proxy");
+const gate = await import("@/server/direct-gate");
 const routes = {
   token: await import("@/app/api/v1/link/token/route"),
   device: await import("@/app/api/v1/link/device/route"),
@@ -368,6 +369,44 @@ describe("asking with a code", () => {
     expect(apps.listGrants(ann.id).find((g) => g.id === tokens.grant_id)).toMatchObject({ appName: "Render box", appAddress: null, appVersion: "0.1.0", installId: "box-1" });
   });
 
+  it("links the app to the account that typed the code and pressed Allow, whoever that is", async () => {
+    const { body } = await start({ app_name: "Shared box", install_id: "box-shared" });
+    const found = (await (await type(body.user_code, { cookie: bea.cookie })).json()) as { device: string; token: string };
+    expect(await (await routes.decide.POST(req("/link/allow/decide", { cookie: bea.cookie, body: { decision: "allow", token: found.token, device: found.device } }))).json()).toEqual({ done: true, allowed: true });
+    const got = await poll(body.device_code);
+    expect(got.status).toBe(200);
+    const tokens = (await got.json()) as { access_token: string; grant_id: string };
+    expect(auth.requestViewer(req("/api/v1/runs", { bearer: tokens.access_token }))).toMatchObject({ kind: "account", account: { id: bea.id } });
+    expect(apps.listGrants(bea.id).map((g) => g.id)).toContain(tokens.grant_id);
+    expect(apps.listGrants(ann.id).map((g) => g.id)).not.toContain(tokens.grant_id);
+  });
+
+  it("typed by two accounts, it is answered by the first press only", async () => {
+    const { body } = await start({ app_name: "Two typists", install_id: "box-two" });
+    const a = (await (await type(body.user_code, { cookie: ann.cookie })).json()) as { device: string; token: string };
+    const b = (await (await type(body.user_code, { cookie: bea.cookie })).json()) as { device: string; token: string };
+    expect(a.device).toBe(b.device);
+    expect(a.token).not.toBe(b.token);
+    // Each one's token is for its own session.
+    expect((await routes.decide.POST(req("/link/allow/decide", { cookie: ann.cookie, body: { decision: "allow", token: b.token, device: b.device } }))).status).toBe(403);
+    expect(await (await routes.decide.POST(req("/link/allow/decide", { cookie: bea.cookie, body: { decision: "allow", token: b.token, device: b.device } }))).json()).toEqual({ done: true, allowed: true });
+    const late = await routes.decide.POST(req("/link/allow/decide", { cookie: ann.cookie, body: { decision: "allow", token: a.token, device: a.device } }));
+    expect(late.status).toBe(409);
+    expect(((await late.json()) as { code: string }).code).toBe("ended");
+    const tokens = (await (await poll(body.device_code)).json()) as { access_token: string };
+    expect(auth.requestViewer(req("/api/v1/runs", { bearer: tokens.access_token }))).toMatchObject({ kind: "account", account: { id: bea.id } });
+  });
+
+  it("can't be allowed once its ten minutes have passed", async () => {
+    const { body } = await start({});
+    const found = (await (await type(body.user_code)).json()) as { device: string; token: string };
+    db().prepare("UPDATE account_app_devices SET expires_at = ? WHERE id = ?").run(Date.now() - 1, found.device);
+    const press = await routes.decide.POST(req("/link/allow/decide", { cookie: ann.cookie, body: { decision: "allow", token: found.token, device: found.device } }));
+    expect(press.status).toBe(409);
+    expect(((await press.json()) as { code: string }).code).toBe("ended");
+    expect(((await (await poll(body.device_code)).json()) as { code: string }).code).toBe("expired");
+  });
+
   it("answers denied after Not now, and invalid_grant for a code nobody gave", async () => {
     const { body } = await start({});
     const found = (await (await type(body.user_code)).json()) as { device: string; token: string };
@@ -487,6 +526,69 @@ describe("what a token reaches", () => {
     expect(proxy(req("/api/v1/runs", { bearer })).status).toBe(401);
     // A refresh token is no sign-in anywhere.
     expect(passed(proxy(req("/api/settings", { bearer: tokens.refresh_token })))).toBe(false);
+  });
+
+  it("is refused by the routes the proxy leaves to themselves, with or without a cookie beside it", async () => {
+    const { tokens } = await link(ann, { install_id: "install-gates" });
+    const refusal = { error: "A linked app's token only works on its own API.", code: "app-token" };
+    const never = `fuobe_app_${"x".repeat(43)}`;
+    for (const bearer of [tokens.access_token, never]) {
+      for (const cookie of [undefined, ann.cookie, owner]) {
+        // /api/uploads checks for itself (gateDirect); a finished run's upload stands in for the routes that ask the proxy (gateAsProxy).
+        const direct = gate.gateDirect(req("/api/uploads", { method: "POST", bearer, cookie, headers: { origin: HOST, "sec-fetch-site": "same-origin" } }));
+        expect(direct).toBeInstanceOf(Response);
+        expect(direct instanceof Response && direct.status).toBe(403);
+        expect(direct instanceof Response && (await direct.json())).toEqual(refusal);
+        for (const path of ["/api/generations/abc/finish", "/api/assist/skills/upload", "/api/audio-tools/export"]) {
+          const asProxy = gate.gateAsProxy(req(path, { method: "POST", bearer, cookie, headers: { origin: HOST, "sec-fetch-site": "same-origin" } }));
+          expect(asProxy?.status, path).toBe(403);
+          expect(await asProxy?.json(), path).toEqual(refusal);
+        }
+      }
+    }
+    // The same requests without the token are the cookie's own, as before.
+    expect(gate.gateDirect(req("/api/uploads", { method: "POST", cookie: ann.cookie, headers: { origin: HOST, "sec-fetch-site": "same-origin" } }))).toMatchObject({ kind: "account", account: { id: ann.id } });
+  });
+
+  it("is read the same however the header and the path are written", async () => {
+    const { tokens } = await link(ann, { install_id: "install-variants" });
+    const t = tokens.access_token;
+    const TAB = String.fromCharCode(9);
+    const withHeader = (path: string, authorization: string, cookie?: string) => proxy(req(path, { cookie, headers: { authorization } }));
+    // Outside its own API every spelling of an app's token is refused, the owner's cookie beside it or not.
+    for (const authorization of [`bearer ${t}`, `BEARER ${t}`, `Bearer${TAB}${t}`, `Bearer  ${t}`, `Bearer ${t} and more`, `Bearer ${t.toUpperCase()}`, `Bearer ${t}x`, "Bearer fuobe_app_"]) {
+      for (const cookie of [undefined, ann.cookie, owner]) {
+        const res = withHeader("/api/generations", authorization, cookie);
+        expect(res.status, authorization).toBe(403);
+        expect(((await res.json()) as { code: string }).code).toBe("app-token");
+        expect(auth.requestViewer(req("/api/generations", { cookie, headers: { authorization } })), authorization).toEqual({ kind: "guest" });
+        expect(auth.isOwnerRequest(req("/api/settings", { cookie, headers: { authorization } }), cookie), authorization).toBe(false);
+      }
+    }
+    // On its own API: the token as it was given, in any case of "Bearer" and with any space, and nothing else.
+    for (const authorization of [`bearer ${t}`, `BEARER ${t}`, `Bearer${TAB}${t}`, `Bearer  ${t}`]) {
+      expect(passed(withHeader("/api/v1/runs", authorization)), authorization).toBe(true);
+      expect(auth.requestViewer(req("/api/v1/runs", { headers: { authorization } })), authorization).toMatchObject({ kind: "account", account: { id: ann.id } });
+    }
+    for (const authorization of [`Bearer ${t} and more`, `Bearer ${t.toUpperCase()}`, `Bearer ${t}x`, `Bearer ${t.slice(0, -1)}`, "Bearer fuobe_app_"]) {
+      for (const cookie of [undefined, ann.cookie, owner]) {
+        expect(withHeader("/api/v1/runs", authorization, cookie).status, authorization).toBe(401);
+        expect(auth.requestViewer(req("/api/v1/runs", { cookie, headers: { authorization } })), authorization).toEqual({ kind: "guest" });
+      }
+    }
+    // A path that only looks like its own API is another route: refused.
+    for (const path of ["/api/v1/../generations", "/api/v1/%2e%2e/generations", "/api/v1/%2E%2E/settings", "/api/v1/./../auth/me", "/API/V1/runs", "/Api/v1/runs", "//api/v1/runs", "/api//v1/runs", "/api/v1%2fruns", "/api/v1%2Fruns", "/api/v1", "/api/v1x/runs", "/x/api/v1/runs"]) {
+      for (const cookie of [undefined, ann.cookie, owner]) {
+        const res = proxy(req(path, { bearer: t, cookie }));
+        expect(res.status, path).toBe(403);
+        expect(auth.requestViewer(req(path, { bearer: t, cookie })), path).toEqual({ kind: "guest" });
+      }
+    }
+    // One that stays under it goes to the linked apps' own routes, which have no such page, and nowhere else.
+    for (const path of ["/api/v1//runs", "/api/v1/..%2fgenerations", "/api/v1/runs/..%2f..%2f..%2fsettings"]) {
+      expect(passed(proxy(req(path, { bearer: t }))), path).toBe(true);
+      expect(new URL(req(path).url).pathname.startsWith("/api/v1/"), path).toBe(true);
+    }
   });
 
   it("counts an app's refreshes for that app, so other callers never use them up", async () => {

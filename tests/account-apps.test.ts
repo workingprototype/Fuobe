@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type Database from "better-sqlite3";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { tempDir } from "./helpers/temp-dir";
 import { authDb, dbBytes } from "./helpers/auth-db";
 
@@ -13,6 +14,7 @@ const auth = await import("@/server/auth");
 const apps = await import("@/server/account-apps");
 const lib = await import("@/lib/account-apps");
 const requests = await import("@/server/account-app-requests");
+const { db } = await import("@/server/db");
 const { originOf, stamped, stampOf, withRunStamp, withoutStamp } = await import("@/server/run-stamp");
 
 const verifier = () => crypto.randomBytes(32).toString("base64url");
@@ -447,6 +449,73 @@ describe("grants", () => {
     expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
     for (const table of ["account_app_grants", "account_app_codes"]) expect(authDb().prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ?`).get(who), table).toEqual({ n: 0 });
     expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
+  });
+});
+
+describe("two servers on one database", () => {
+  // A second connection to the same file, as a second server process has. It takes the place of the first while `fn` runs.
+  const g = globalThis as { __fuobeDb?: Database.Database };
+  let first: Database.Database;
+  let second: Database.Database;
+  beforeAll(() => {
+    first = db();
+    g.__fuobeDb = undefined;
+    second = db();
+    g.__fuobeDb = first;
+    expect(second).not.toBe(first);
+    // It waits for the write lock only a moment here (a server waits seconds).
+    second.pragma("busy_timeout = 50");
+  });
+  afterAll(() => {
+    g.__fuobeDb = first;
+    second.close();
+  });
+  const onSecond = <T,>(fn: () => T): T => {
+    g.__fuobeDb = second;
+    try {
+      return fn();
+    } finally {
+      g.__fuobeDb = first;
+    }
+  };
+  const busy = (fn: () => unknown): string => {
+    try {
+      fn();
+      return "ran";
+    } catch (e) {
+      return String((e as { code?: string }).code);
+    }
+  };
+
+  it("trade the same code at once: one is given tokens, the other waits its turn and gets none", () => {
+    const v = verifier();
+    const code = apps.issueCode(account, linkRequest(v, { install_id: "race-code" }))!;
+    let other = "";
+    // The second server's trade arrives while the first is in the middle of its own.
+    const won = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, () => {
+      other = busy(() => onSecond(() => apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live)));
+      return true;
+    });
+    expect(won.ok).toBe(true);
+    expect(other).toBe("SQLITE_BUSY");
+    // Its turn comes once the first is done: the code was used.
+    expect(onSecond(() => apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live))).toEqual({ ok: false, why: "used" });
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE install_id = 'race-code'").get()).toEqual({ n: 0 });
+  });
+
+  it("use the same refresh token at once: one is given the new pair, the other none", () => {
+    const t = linked("race-refresh");
+    let other = "";
+    const won = apps.refreshTokens(t.refreshToken, () => {
+      other = busy(() => onSecond(() => apps.refreshTokens(t.refreshToken, live)));
+      return true;
+    });
+    expect(won.ok).toBe(true);
+    expect(other).toBe("SQLITE_BUSY");
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ? AND kind = 'refresh' AND used_at IS NULL").get(t.grant.id)).toEqual({ n: 1 });
+    // Its turn: the token was used before, which ends the link (the app links again).
+    expect(onSecond(() => apps.refreshTokens(t.refreshToken, live))).toEqual({ ok: false, why: "reused", grantId: t.grant.id });
+    if (won.ok) expect(apps.grantOfAccessToken(won.tokens.accessToken)).toBeNull();
   });
 });
 
