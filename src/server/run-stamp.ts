@@ -1,6 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { GenerationRequest } from "@/lib/catalog/types";
+import type { GenerationRequest, RunOrigin } from "@/lib/catalog/types";
 import { cleanPriority } from "@/lib/run-priority";
 
 /**
@@ -20,6 +20,7 @@ import { cleanPriority } from "@/lib/run-priority";
  *   policy's limits on runs there (pool-limits.ts).
  * - `standalone`: an account's run made on its own in a studio (POST /api/generations, Image to 3D's route), not by a
  *   tool for one of its projects: Run with your key may take its place while it waits (generations.ts keyMoveBlock).
+ * - `origin`: the linked app that asked for the run (account-apps.ts), when one did: its grant, address and version.
  */
 export interface RunStamp {
   place?: "pool";
@@ -47,6 +48,8 @@ export interface RunStamp {
   rankAt?: number;
   /** Made on its own in a studio, not by a tool for one of the account's projects. */
   standalone?: boolean;
+  /** The linked app that asked for it (none: asked from this site's own pages). */
+  origin?: RunOrigin;
 }
 
 declare global {
@@ -62,7 +65,7 @@ export const withRunStamp = <T,>(stamp: RunStamp, fn: () => T): T => store().run
 export const runStamp = (): RunStamp | undefined => store().getStore();
 
 /** The server-only fields of a request. */
-export const STAMP_FIELDS = ["place", "hold", "charge", "charged", "checkOutputs", "waitMs", "class", "priority", "boostMs", "light", "standalone"] as const;
+export const STAMP_FIELDS = ["place", "hold", "charge", "charged", "checkOutputs", "waitMs", "class", "priority", "boostMs", "light", "standalone", "origin"] as const;
 
 /** A request with the current stamp's fields, and none of a stored request's own. */
 export function stamped(req: GenerationRequest): GenerationRequest {
@@ -83,7 +86,22 @@ export function stamped(req: GenerationRequest): GenerationRequest {
     ...(s.boostMs && s.boostMs > 0 && { boostMs: s.boostMs }),
     ...(s.light && { light: true }),
     ...(s.standalone && { standalone: true }),
+    ...(originOf(s.origin) && { origin: originOf(s.origin) }),
   };
+}
+
+const short = (v: unknown, max: number): string | undefined => (typeof v === "string" && v && v.length <= max ? v : undefined);
+
+/** A stamped origin as kept: a linked app's grant with the app's name, address and version; undefined for anything else. */
+export function originOf(o: unknown): RunOrigin | undefined {
+  if (!o || typeof o !== "object") return undefined;
+  const v = o as Record<string, unknown>;
+  const grant = short(v.grant, 64);
+  if (v.kind !== "app" || !grant) return undefined;
+  const name = short(v.name, 80);
+  const address = short(v.address, 300);
+  const version = short(v.version, 80);
+  return { kind: "app", grant, ...(name && { name }), ...(address && { address }), ...(version && { version }) };
 }
 
 /** A stamped wait limit as kept (0: no limit), or undefined for none at all (the install's own limit applies). */
@@ -103,6 +121,7 @@ export function stampOf(req: Pick<GenerationRequest, (typeof STAMP_FIELDS)[numbe
     ...(req.boostMs && req.boostMs > 0 && { boostMs: req.boostMs }),
     ...(req.light && { light: true }),
     ...(req.standalone && { standalone: true }),
+    ...(originOf(req.origin) && { origin: originOf(req.origin) }),
   };
 }
 

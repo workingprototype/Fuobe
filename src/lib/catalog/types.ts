@@ -1285,6 +1285,8 @@ export interface GenerationRequest {
    * a storyboard). Only such a run can move to the account's key while it waits (Run with your key).
    */
   standalone?: boolean;
+  /** Server-only too: the linked app that asked for the run, when one did (src/server/account-apps.ts). */
+  origin?: RunOrigin;
   feature: string;
   presetId?: string;
   modelId: string;
@@ -1603,6 +1605,8 @@ export interface Generation {
   moving?: true;
   /** Ran on this install's GPUs (hosted runs), not the account's own. */
   place?: "pool";
+  /** Asked for by a linked app (not from this site's own pages): which one. Its details say "Made from". */
+  origin?: RunOrigin;
   /** The billing service's words for what a run on this install's GPUs costs ("7 units"); shown when it succeeded. */
   charge?: string;
   /** A run whose billing hold set an amount aside, and that failed or was stopped: nothing was charged. */
@@ -1845,3 +1849,15 @@ export const LAST_FRAME_CHAIN = "chain:last-frame";
 /** Where an owner's run came from (GenerationRequest.source). */
 export const RUN_SOURCES = ["hands-on", "batch", "drill", "example", "test", "api"] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
+
+/**
+ * The linked app that asked for a run (GenerationRequest.origin, Generation.origin): its grant, and the app as it was
+ * then. `address`: the app's own address (none for an app linked with a typed code, which has its name only).
+ */
+export interface RunOrigin {
+  kind: "app";
+  grant: string;
+  name?: string;
+  address?: string;
+  version?: string;
+}
