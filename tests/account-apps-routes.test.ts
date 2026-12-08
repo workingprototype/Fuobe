@@ -36,6 +36,7 @@ const routes = {
   adminApps: await import("@/app/api/admin/accounts/[id]/apps/route"),
   adminRevoke: await import("@/app/api/admin/accounts/[id]/apps/[grant]/revoke/route"),
   adminRunsList: await import("@/app/api/admin/generations/route"),
+  generations: await import("@/app/api/generations/route"),
   me: await import("@/app/api/auth/me/route"),
   sessions: await import("@/app/api/auth/sessions/route"),
 };
@@ -650,6 +651,37 @@ describe("the admin API", () => {
     const facts = adminRuns.listAdminRuns({ account: ann.id, origin: "app" }, { content: false, emails: false }).items[0] as { origin?: unknown; prompt?: unknown };
     expect(facts.origin).toEqual(origin);
     expect(facts.prompt).toBeUndefined();
+  });
+});
+
+describe("a run a linked app asks for", () => {
+  it("is stamped with the app by the server, whatever the request's body says; the account's own run has none", async () => {
+    const who = auth.createAccount("runner@example.com", "long enough");
+    // Its runs go to the ComfyUI on its own computer: they wait for its tab, and nothing is sent anywhere here.
+    auth.setAccountGpu(who.id, { mode: "computer" });
+    const cookie = auth.createSession(who.id).value;
+    const linked = await link({ cookie }, { install_id: "install-run", app_version: "2.0.0" });
+    const viewer = requests.appViewer(req("/api/v1/runs", { bearer: linked.tokens.access_token }));
+    if (viewer instanceof Response) throw new Error("refused");
+    const body = { feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse", gpuCheck: "skip" };
+    const site = { host: "localhost:3000", origin: HOST, "sec-fetch-site": "same-origin", "content-type": "application/json" };
+    const stored = (id: string) => JSON.parse((db().prepare("SELECT request_json FROM generations WHERE id = ?").get(id) as { request_json: string }).request_json) as Record<string, unknown>;
+
+    const asApp = await routes.generations.POST(requests.linkedRequest(viewer, `${HOST}/api/generations`, { method: "POST", headers: site, body: JSON.stringify({ ...body, origin: { kind: "app", grant: "forged", address: "https://evil.example" } }) }));
+    expect(asApp.status).toBe(201);
+    const made = (await asApp.json()) as { items: { id: string; origin?: unknown; request: Record<string, unknown> }[] };
+    const origin = { kind: "app", grant: linked.tokens.grant_id, name: "Fuobe", address: "http://localhost:3412", version: "2.0.0" };
+    expect(stored(made.items[0].id).origin).toEqual(origin);
+    expect(stored(made.items[0].id).account).toBe(who.id);
+    expect(made.items[0].origin).toEqual(origin);
+    expect(made.items[0].request).not.toHaveProperty("origin");
+
+    const asSelf = await routes.generations.POST(req("/api/generations", { cookie, headers: { origin: HOST, "sec-fetch-site": "same-origin" }, body: { ...body, origin: { kind: "app", grant: "forged" } } }));
+    expect(asSelf.status).toBe(201);
+    const own = (await asSelf.json()) as { items: { id: string; origin?: unknown }[] };
+    expect(stored(own.items[0].id).origin).toBeUndefined();
+    expect(own.items[0].origin).toBeUndefined();
+    expect(gens.listGenerations({ account: who.id, origin: "app" }).map((g) => g.id)).toEqual([made.items[0].id]);
   });
 });
 
