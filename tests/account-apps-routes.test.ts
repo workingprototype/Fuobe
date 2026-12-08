@@ -470,7 +470,18 @@ describe("what a token reaches", () => {
       }
     }
     // A token that was never given is refused the same way outside /api/v1/: its shape is enough.
-    expect(proxy(req("/api/generations", { bearer: `fuobe_app_${"x".repeat(43)}` })).status).toBe(403);
+    const never = `fuobe_app_${"x".repeat(43)}`;
+    expect(proxy(req("/api/generations", { bearer: never })).status).toBe(403);
+    // Under /api/v1/ a token that isn't live stops at the door (401), whatever cookie is beside it; the routes that take none stay open.
+    for (const cookie of [undefined, ann.cookie, owner]) {
+      const res = proxy(req("/api/v1/runs", { bearer: never, cookie }));
+      expect(passed(res)).toBe(false);
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "Sign in again to keep going.", code: "sign-in-again" });
+    }
+    expect(passed(proxy(req("/api/v1/link/token", { bearer: never, method: "POST" })))).toBe(true);
+    apps.revokeGrant(ann.id, tokens.grant_id);
+    expect(proxy(req("/api/v1/runs", { bearer })).status).toBe(401);
     // A refresh token is no sign-in anywhere.
     expect(passed(proxy(req("/api/settings", { bearer: tokens.refresh_token })))).toBe(false);
   });
@@ -724,8 +735,9 @@ describe("with linked apps off", () => {
     }
     const back = proxy(req("/welcome", { cookie: ann.cookie, cookies: `fuobe_link=${requests.returnCookieValue("/link/code")}`, headers: { accept: "text/html", "sec-fetch-dest": "document" } }));
     expect(back.status).not.toBe(303);
-    // The token rule holds all the same: an app's token is never a way into the rest.
+    // The token rule holds all the same: an app's token is never a way into the rest, and its own API isn't there.
     expect(proxy(req("/api/generations", { bearer: tokens.access_token })).status).toBe(403);
+    expect(proxy(req("/api/v1/runs", { bearer: tokens.access_token })).status).toBe(404);
     // Nothing was removed: switched back on, the link is as it was.
     process.env.FUOBE_ACCOUNT_APPS = "1";
     expect(auth.requestViewer(req("/api/v1/runs", { bearer: tokens.access_token }))).toMatchObject({ kind: "account", account: { id: ann.id } });

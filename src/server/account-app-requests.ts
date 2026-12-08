@@ -53,6 +53,15 @@ export const originOfGrant = (g: AppGrant): RunOrigin => ({
   ...(g.appVersion && { version: g.appVersion }),
 });
 
+/**
+ * The answer for a request whose app token isn't live (unknown, past its hour, its app removed, its account switched
+ * off or gone): 401 `sign-in-again`, so the app refreshes or links again. 404 while linked apps are off.
+ */
+export function notLinked(request: Request): Response {
+  if (!accountAppsOn(request.headers.get("host"))) return linkOff();
+  return linkError(401, "Sign in again to keep going.", "sign-in-again", { headers: { "WWW-Authenticate": 'Bearer realm="fuobe-app"' } });
+}
+
 const ORIGINS = new WeakMap<Request, RunOrigin>();
 
 /** The linked app a request was made for, when one was: the run it makes is stamped with it. */
@@ -64,9 +73,8 @@ export const runOriginOf = (request: Request): RunOrigin | undefined => ORIGINS.
  * version and install id the app sent (X-Fuobe-App-Version, X-Fuobe-Install) on its grant.
  */
 export function appViewer(request: Request): LinkedViewer | Response {
-  if (!accountAppsOn(request.headers.get("host"))) return linkOff();
   const linked = linkedApp(request);
-  if (!linked) return linkError(401, "Sign in again to keep going.", "sign-in-again", { headers: { "WWW-Authenticate": 'Bearer realm="fuobe-app"' } });
+  if (!linked) return notLinked(request);
   const grant = noteGrantSeen(linked.grant, {
     appVersion: cleanToken(request.headers.get("x-fuobe-app-version"), MAX_APP_VERSION),
     installId: cleanToken(request.headers.get("x-fuobe-install"), MAX_INSTALL_ID),

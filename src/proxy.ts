@@ -31,9 +31,9 @@ import {
   ownGpuRun,
   poolToolRun,
 } from "@/lib/guest-access";
-import { accountAppsOn, ADMIN_BEARER, APP_BEARER, appRoute, authEnabled, crossSite, hasCloudKey, hostAllowed, LoginGuard, publicSignup, sessionCookieOf, sessionViewer, validSession, validToken, type Account, type Viewer } from "@/server/auth";
+import { accountAppsOn, ADMIN_BEARER, APP_BEARER, appRoute, authEnabled, crossSite, hasCloudKey, hostAllowed, linkedApp, LoginGuard, publicSignup, sessionCookieOf, sessionViewer, validSession, validToken, type Account, type Viewer } from "@/server/auth";
 import { fileAccount, generationAccount } from "@/server/account-library";
-import { readReturnCookie, RETURN_COOKIE, returnSetCookie } from "@/server/account-app-requests";
+import { notLinked, readReturnCookie, RETURN_COOKIE, returnSetCookie } from "@/server/account-app-requests";
 import { hit } from "@/server/rate";
 import { accountRecordExists, installRecordExists } from "@/server/records";
 import { findShare, shareGuard, shareTargetExists } from "@/server/share-access";
@@ -450,11 +450,11 @@ export function proxy(request: NextRequest) {
       ? NextResponse.next()
       : NextResponse.json({ error: "An admin token only works on the admin API." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
-  // A linked app's token works only on the linked apps' API, where each route checks it. Anywhere else it is refused.
+  // A linked app's token works only on the linked apps' API. Anywhere else it is refused. There, a token that isn't live
+  // goes no further than this (each route checks it again for itself); the routes that take no token stay open.
   if (authEnabled() && APP_BEARER.test(request.headers.get("authorization") ?? "")) {
-    return appRoute(pathname)
-      ? NextResponse.next()
-      : NextResponse.json({ error: "A linked app's token only works on its own API.", code: "app-token" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    if (!appRoute(pathname)) return NextResponse.json({ error: "A linked app's token only works on its own API.", code: "app-token" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    return OPEN.has(pathname) || linkedApp(request) ? NextResponse.next() : notLinked(request);
   }
   // Share links are read-only and public, password or not: exactly a share's page and its files.
   const read = request.method === "GET" || request.method === "HEAD";

@@ -281,7 +281,7 @@ try {
   await allowButton(tab).waitFor();
   const question = (await tab.locator("h1").innerText()).replace(/\s+/g, " ").trim();
   check("the same question, with the app's name and the code that was typed", question === `Allow Render box with the code ${device.user_code} to run on your account?`, question);
-  check("and a line saying the code was typed here", (await tab.locator("main").innerText()).includes("You typed this code here."));
+  check("and a line saying the code was typed here", (await tab.locator("main").innerText()).includes("You typed this code here. Go on when it came from an app of your own."));
   await shot(tab, "07-code-allow");
   await sleep(5200);
   const still = await poll();

@@ -333,7 +333,7 @@ export function CodeCard() {
       <Choice
         lead={`Allow ${named ? found.appName : "the Fuobe"} with the code`}
         exact={found.code}
-        note="You typed this code here. It belongs to the app that shows it."
+        note="You typed this code here. Go on when it came from an app of your own."
         email={checked.email}
         token={found.token}
         subject={() => ({ device: found.device })}
