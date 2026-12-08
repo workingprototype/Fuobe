@@ -70,9 +70,15 @@ function useOnScreen(el: React.RefObject<HTMLElement | null>) {
 function CoverMedia({ slide, sizes, lcp, load, run, onDone }: { slide: LeadCover; sizes: string; lcp: boolean; load: boolean; run: boolean; onDone: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
-  const done = useRef(onDone);
+  // Whether it has played through this time round: the next time it is on screen, it starts over.
+  const through = useRef(false);
+  const onDoneNow = useRef(onDone);
   useEffect(() => {
-    done.current = onDone;
+    onDoneNow.current = onDone;
+  });
+  const done = useRef(() => {
+    through.current = true;
+    onDoneNow.current();
   });
   const clip = load ? slide.clip : undefined;
 
@@ -86,7 +92,8 @@ function CoverMedia({ slide, sizes, lcp, load, run, onDone }: { slide: LeadCover
     const v = video.current;
     if (!v || !clip) return;
     if (!run) return void v.pause();
-    if (v.ended) v.currentTime = slide.start;
+    if (through.current || v.ended) v.currentTime = slide.start;
+    through.current = false;
     void v.play().catch(() => {});
   }, [run, clip, slide.start]);
 
