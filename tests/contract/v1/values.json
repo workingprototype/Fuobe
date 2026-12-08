@@ -1,6 +1,8 @@
 {
   "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
-  "api": ["v1"],
+  "api": [
+    "v1"
+  ],
   "codes": {
     "sign-in-again": 401,
     "update-app": 409,
@@ -11,15 +13,96 @@
     "not-found": 404,
     "upload-again": 409,
     "too-big": 413,
-    "declined": 403
+    "declined": 403,
+    "action-needed": 409
+  },
+  "otherStatuses": {
+    "not-here": {
+      "status": 404,
+      "when": "the API is off on this Fuobe: every route"
+    },
+    "invalid": {
+      "status": 416,
+      "when": "a range a file doesn't have"
+    }
   },
   "headers": {
-    "sign-in-again": ["www-authenticate"],
-    "too-many": ["retry-after"]
+    "sign-in-again": [
+      "www-authenticate"
+    ],
+    "too-many": [
+      "retry-after"
+    ],
+    "try-later": [
+      "retry-after"
+    ]
   },
-  "states": ["waiting", "working", "done", "stopped", "did-not-finish"],
-  "lastStates": ["done", "stopped", "did-not-finish"],
-  "needs": ["gpu", "key"],
+  "linkCodes": {
+    "invalid_request": 400,
+    "invalid_grant": 400,
+    "unsupported_grant_type": 400,
+    "pending": 400,
+    "slow_down": 400,
+    "denied": 400,
+    "expired": 400,
+    "sign-in-again": 401,
+    "not-here": 404,
+    "too-many": 429
+  },
+  "states": [
+    "waiting",
+    "working",
+    "done",
+    "stopped",
+    "did-not-finish"
+  ],
+  "lastStates": [
+    "done",
+    "stopped",
+    "did-not-finish"
+  ],
+  "needs": [
+    "gpu",
+    "key"
+  ],
+  "kinds": [
+    "image",
+    "video",
+    "audio",
+    "text",
+    "model3d"
+  ],
+  "signIn": [
+    "email",
+    "google",
+    "github"
+  ],
+  "cardTones": [
+    "info"
+  ],
+  "lineTones": [
+    "normal",
+    "warn",
+    "full",
+    "calm"
+  ],
+  "units": {
+    "createdAt": "milliseconds since 1970 (UTC)",
+    "waitSeconds": "seconds",
+    "progress": "0 to 1",
+    "bar": "0 to 100",
+    "size": "bytes",
+    "memoryGb": "gigabytes",
+    "megapixels": "megapixels",
+    "seconds": "seconds",
+    "Retry-After": "seconds",
+    "expires_in": "seconds",
+    "refresh_expires_in": "seconds",
+    "interval": "seconds"
+  },
+  "absent": "A field with nothing to say is left out. No answer carries null.",
   "requestId": "^[A-Za-z0-9_-]{8,64}$",
+  "runId": "^[a-f0-9]{20}$",
+  "eventId": "^[a-f0-9]{16}$",
   "files": "/api/v1/files/"
 }

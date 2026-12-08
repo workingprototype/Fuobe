@@ -1,0 +1,20 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": [
+    "POST /api/v1/runs/check 200"
+  ],
+  "shape": {
+    "run": "boolean",
+    "lines": [
+      "$line"
+    ],
+    "line?": {
+      "place": "number",
+      "waitSeconds?": "number"
+    },
+    "link?": "$link",
+    "button?": "$button",
+    "shown?": "$shown",
+    "needs?": "$needs"
+  }
+}

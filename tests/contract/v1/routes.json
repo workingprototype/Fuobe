@@ -2,6 +2,8 @@
   "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
   "routes": [
     "GET /api/v1/account",
+    "GET /api/v1/balance",
+    "POST /api/v1/button",
     "GET /api/v1/catalog",
     "GET /api/v1/files/[...ref]",
     "POST /api/v1/link/device",
@@ -12,6 +14,7 @@
     "POST /api/v1/runs/[id]/cancel",
     "GET /api/v1/runs/[id]/events",
     "GET /api/v1/runs/[id]/preview",
+    "POST /api/v1/runs/check",
     "GET /api/v1/site",
     "POST /api/v1/uploads",
     "POST /api/v1/uploads/check"

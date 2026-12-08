@@ -1,0 +1,15 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": [
+    "POST /api/v1/link/token 200"
+  ],
+  "shape": {
+    "token_type": "string",
+    "access_token": "string",
+    "expires_in": "number",
+    "refresh_token": "string",
+    "refresh_expires_in": "number",
+    "scope": "string",
+    "grant_id": "string"
+  }
+}

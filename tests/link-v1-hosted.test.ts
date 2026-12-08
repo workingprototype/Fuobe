@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAKE_POLICY, startFakeBilling, type FakeBilling } from "./helpers/fake-billing";
-import { appRequest, linkApp, params, readEvents, SITE, until, type AppCall } from "./helpers/link-v1";
+import { appRequest, linkApp, params, readEvents, SITE, until } from "./helpers/link-v1";
 import { FREE_RUNS_POLICY, startStandInBilling, type StandInBilling } from "./helpers/standin-billing";
 import { tempDir } from "./helpers/temp-dir";
 

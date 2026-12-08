@@ -1,0 +1,23 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": [
+    "GET /api/v1/balance 200"
+  ],
+  "shape": {
+    "chip?": "string",
+    "text?": "string",
+    "sub?": "string",
+    "lines": [
+      {
+        "label": "string",
+        "text": "string",
+        "bar?": "number",
+        "tone?": "string",
+        "note?": "string",
+        "picture?": "string"
+      }
+    ],
+    "link?": "$link",
+    "button?": "$button"
+  }
+}

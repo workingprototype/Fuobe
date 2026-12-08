@@ -1,0 +1,7 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": [
+    "inside check and card: a value the app sends back unchanged as a run's `shown`. An app never reads inside it, and nothing inside it is recorded"
+  ],
+  "shape": "opaque"
+}

@@ -1,0 +1,536 @@
+{
+  "note": "The recorded requests of /api/v1/ (tests/link-v1-contract.test.ts): what apps that exist send. Each is sent as it is here and must still be read, and mean what it meant. Add only: a new request, or a new optional field in a new request. A request that is here is never changed or removed. A value that starts with $ is filled in by the test (a token, a file it sent, a run it made).",
+  "requests": [
+    {
+      "name": "site: read before anyone signs in, with no token",
+      "route": "GET /api/v1/site",
+      "token": false,
+      "means": {
+        "status": 200,
+        "answer": {
+          "api": [
+            "v1"
+          ],
+          "linking": true
+        }
+      }
+    },
+    {
+      "name": "account: who the app acts as",
+      "route": "GET /api/v1/account",
+      "means": {
+        "status": 200,
+        "record": "account"
+      }
+    },
+    {
+      "name": "catalog",
+      "route": "GET /api/v1/catalog",
+      "means": {
+        "status": 200,
+        "record": "catalog"
+      }
+    },
+    {
+      "name": "catalog: with the tag an earlier answer had",
+      "route": "GET /api/v1/catalog",
+      "headers": {
+        "if-none-match": "$etag"
+      },
+      "means": {
+        "status": 304
+      }
+    },
+    {
+      "name": "upload: the file as the body, with its type, its length and its name",
+      "route": "POST /api/v1/uploads",
+      "headers": {
+        "content-type": "image/png",
+        "x-file-name": "my%20picture.png"
+      },
+      "bytes": "$png",
+      "means": {
+        "status": 201,
+        "record": "upload",
+        "answer": {
+          "file": {
+            "kind": "image",
+            "contentType": "image/png",
+            "size": "$pngSize"
+          }
+        },
+        "storedName": "my picture.png"
+      }
+    },
+    {
+      "name": "uploads/check: fingerprints of files, one the account has and one it doesn't",
+      "route": "POST /api/v1/uploads/check",
+      "body": {
+        "files": [
+          {
+            "sha256": "$sha",
+            "size": "$size"
+          },
+          {
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "size": 5
+          }
+        ]
+      },
+      "means": {
+        "status": 200,
+        "record": "uploads-check",
+        "answer": {
+          "files": [
+            {
+              "sha256": "$sha",
+              "size": "$size",
+              "url": "$upload"
+            },
+            {
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "size": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "run: its events, on from the last one the app has",
+      "route": "GET /api/v1/runs/[id]/events",
+      "path": "/api/v1/runs/$going/events",
+      "headers": {
+        "last-event-id": "$goingEvent"
+      },
+      "means": {
+        "status": 200,
+        "notAgain": "$goingEvent"
+      }
+    },
+    {
+      "name": "run: stop, with no body",
+      "route": "POST /api/v1/runs/[id]/cancel",
+      "path": "/api/v1/runs/$going/cancel",
+      "means": {
+        "status": 200,
+        "record": "run-answer",
+        "answer": {
+          "run": {
+            "id": "$going",
+            "state": "stopped"
+          }
+        }
+      }
+    },
+    {
+      "name": "run: words to a picture",
+      "route": "POST /api/v1/runs",
+      "body": {
+        "requestId": "recorded-run-0001",
+        "feature": "image",
+        "modelId": "oss-z-image-turbo",
+        "prompt": "a lighthouse at dusk"
+      },
+      "means": {
+        "status": 201,
+        "record": "run-answer",
+        "answer": {
+          "run": {
+            "requestId": "recorded-run-0001"
+          }
+        },
+        "made": {
+          "rows": 1,
+          "feature": "image",
+          "modelId": "oss-z-image-turbo",
+          "op": "t2i",
+          "kind": "image",
+          "prompt": "a lighthouse at dusk"
+        }
+      },
+      "keep": {
+        "$recorded1": "run.id"
+      }
+    },
+    {
+      "name": "run: with a shape, a seed and a number of pictures",
+      "route": "POST /api/v1/runs",
+      "body": {
+        "requestId": "recorded-run-0002",
+        "feature": "image",
+        "modelId": "oss-z-image-turbo",
+        "prompt": "a harbour in fog",
+        "params": {
+          "aspectRatio": "16:9",
+          "seed": 7,
+          "numOutputs": 2
+        }
+      },
+      "means": {
+        "status": 201,
+        "record": "run-answer",
+        "made": {
+          "rows": 2,
+          "feature": "image",
+          "modelId": "oss-z-image-turbo",
+          "op": "t2i",
+          "kind": "image",
+          "prompt": "a harbour in fog",
+          "request": {
+            "params": {
+              "aspectRatio": "16:9",
+              "seed": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "run: with the value the check before it gave",
+      "route": "POST /api/v1/runs",
+      "body": {
+        "requestId": "recorded-run-0003",
+        "feature": "image",
+        "modelId": "oss-z-image-turbo",
+        "prompt": "a lighthouse at dusk",
+        "shown": "$shown"
+      },
+      "means": {
+        "status": 201,
+        "record": "run-answer",
+        "made": {
+          "rows": 1,
+          "feature": "image",
+          "modelId": "oss-z-image-turbo",
+          "op": "t2i",
+          "kind": "image",
+          "prompt": "a lighthouse at dusk"
+        }
+      }
+    },
+    {
+      "name": "run: the same id again is the same run",
+      "route": "POST /api/v1/runs",
+      "body": {
+        "requestId": "recorded-run-0001",
+        "feature": "image",
+        "modelId": "oss-z-image-turbo",
+        "prompt": "a lighthouse at dusk"
+      },
+      "means": {
+        "status": 200,
+        "record": "run-answer",
+        "answer": {
+          "run": {
+            "requestId": "recorded-run-0001",
+            "id": "$recorded1"
+          }
+        }
+      }
+    },
+    {
+      "name": "runs/check: a run's body with no id",
+      "route": "POST /api/v1/runs/check",
+      "body": {
+        "feature": "image",
+        "modelId": "oss-z-image-turbo",
+        "prompt": "a lighthouse at dusk",
+        "params": {
+          "aspectRatio": "16:9",
+          "seed": 7,
+          "numOutputs": 2
+        }
+      },
+      "means": {
+        "status": 200,
+        "record": "check",
+        "answer": {
+          "run": true
+        },
+        "madeNothing": true
+      }
+    },
+    {
+      "name": "runs/check: a run this Fuobe's GPUs don't take",
+      "route": "POST /api/v1/runs/check",
+      "body": {
+        "feature": "image",
+        "modelId": "oss-z-image-turbo",
+        "prompt": "a lighthouse at dusk",
+        "loras": [
+          {
+            "file": "x.safetensors",
+            "url": "https://huggingface.co/x/x.safetensors"
+          }
+        ]
+      },
+      "means": {
+        "status": 200,
+        "record": "check",
+        "answer": {
+          "run": false,
+          "needs": {
+            "kind": "gpu"
+          }
+        },
+        "madeNothing": true
+      }
+    },
+    {
+      "name": "runs: the list, from the first",
+      "route": "GET /api/v1/runs",
+      "means": {
+        "status": 200,
+        "record": "runs-list"
+      }
+    },
+    {
+      "name": "runs: the list, so many at most",
+      "route": "GET /api/v1/runs",
+      "path": "/api/v1/runs?count=1",
+      "means": {
+        "status": 200,
+        "record": "runs-list",
+        "runs": 1,
+        "answer": {
+          "more": true
+        }
+      }
+    },
+    {
+      "name": "runs: the list, on from an earlier answer's cursor",
+      "route": "GET /api/v1/runs",
+      "path": "/api/v1/runs?after=$cursor&count=100",
+      "means": {
+        "status": 200,
+        "record": "runs-list",
+        "after": "$first",
+        "answer": {
+          "more": false
+        }
+      }
+    },
+    {
+      "name": "run: read",
+      "route": "GET /api/v1/runs/[id]",
+      "path": "/api/v1/runs/$run",
+      "means": {
+        "status": 200,
+        "record": "run-answer",
+        "answer": {
+          "run": {
+            "id": "$run",
+            "state": "done"
+          }
+        }
+      }
+    },
+    {
+      "name": "run: its events",
+      "route": "GET /api/v1/runs/[id]/events",
+      "path": "/api/v1/runs/$run/events",
+      "means": {
+        "status": 200,
+        "events": 1,
+        "ended": true
+      }
+    },
+    {
+      "name": "run: its preview picture, by number",
+      "route": "GET /api/v1/runs/[id]/preview",
+      "path": "/api/v1/runs/$run/preview?n=0",
+      "means": {
+        "status": 404,
+        "answer": {
+          "code": "not-found"
+        }
+      }
+    },
+    {
+      "name": "file: whole",
+      "route": "GET /api/v1/files/[...ref]",
+      "path": "$upload",
+      "means": {
+        "status": 200,
+        "headers": {
+          "accept-ranges": "bytes",
+          "content-length": "$size"
+        }
+      }
+    },
+    {
+      "name": "file: a part of it",
+      "route": "GET /api/v1/files/[...ref]",
+      "path": "$upload",
+      "headers": {
+        "range": "bytes=0-3"
+      },
+      "means": {
+        "status": 206,
+        "headers": {
+          "content-range": "bytes 0-3/$size",
+          "content-length": "4"
+        }
+      }
+    },
+    {
+      "name": "balance",
+      "route": "GET /api/v1/balance",
+      "means": {
+        "status": 200,
+        "record": "balance"
+      }
+    },
+    {
+      "name": "balance: with the reader's time zone",
+      "route": "GET /api/v1/balance",
+      "path": "/api/v1/balance?zone=Asia/Kolkata",
+      "means": {
+        "status": 200,
+        "record": "balance"
+      }
+    },
+    {
+      "name": "button: a press, by the button's key",
+      "route": "POST /api/v1/button",
+      "body": {
+        "key": "a.key-of_1:button"
+      },
+      "means": {
+        "status": 404,
+        "answer": {
+          "code": "not-found"
+        }
+      }
+    },
+    {
+      "name": "link/device: an app with no browser asks for a code, naming itself",
+      "route": "POST /api/v1/link/device",
+      "token": false,
+      "body": {
+        "app_name": "An app",
+        "app_version": "1.2.0",
+        "install_id": "install-1"
+      },
+      "keep": {
+        "$device": "device_code",
+        "$userCode": "user_code"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-device",
+        "device": {
+          "appName": "An app"
+        }
+      }
+    },
+    {
+      "name": "link/token: is the code typed yet",
+      "route": "POST /api/v1/link/token",
+      "token": false,
+      "body": {
+        "grant_type": "device_code",
+        "device_code": "$device"
+      },
+      "means": {
+        "status": 400,
+        "record": "link-error",
+        "answer": {
+          "code": "pending"
+        }
+      }
+    },
+    {
+      "name": "link/token: asked again too soon",
+      "route": "POST /api/v1/link/token",
+      "token": false,
+      "body": {
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        "device_code": "$device"
+      },
+      "means": {
+        "status": 400,
+        "record": "link-error",
+        "answer": {
+          "code": "slow_down",
+          "interval": 10
+        }
+      }
+    },
+    {
+      "name": "link/token: the code was allowed",
+      "route": "POST /api/v1/link/token",
+      "token": false,
+      "before": "allow-device",
+      "body": {
+        "grant_type": "device_code",
+        "device_code": "$device"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-tokens",
+        "answer": {
+          "token_type": "Bearer"
+        },
+        "grant": {
+          "appName": "An app",
+          "appVersion": "1.2.0",
+          "installId": "install-1"
+        }
+      }
+    },
+    {
+      "name": "link/token: the code of an Allow in a browser, as JSON",
+      "route": "POST /api/v1/link/token",
+      "token": false,
+      "body": {
+        "grant_type": "authorization_code",
+        "code": "$code",
+        "code_verifier": "$verifier",
+        "redirect_uri": "$redirect"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-tokens",
+        "answer": {
+          "token_type": "Bearer"
+        }
+      }
+    },
+    {
+      "name": "link/token: the code of an Allow in a browser, as a form",
+      "route": "POST /api/v1/link/token",
+      "token": false,
+      "form": {
+        "grant_type": "authorization_code",
+        "code": "$code2",
+        "code_verifier": "$verifier2",
+        "redirect_uri": "$redirect"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-tokens",
+        "answer": {
+          "token_type": "Bearer"
+        }
+      }
+    },
+    {
+      "name": "link/token: a new pair for a refresh token",
+      "route": "POST /api/v1/link/token",
+      "token": false,
+      "body": {
+        "grant_type": "refresh_token",
+        "refresh_token": "$refresh"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-tokens",
+        "answer": {
+          "token_type": "Bearer",
+          "grant_id": "$refreshGrant"
+        }
+      }
+    }
+  ]
+}

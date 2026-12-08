@@ -275,7 +275,7 @@ const clamp = (n: number) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000
  * Where a list of runs goes on from: opaque to an app, which sends back the last one it was given. It names the last
  * run of the app's own that a page ended with, and nothing else. Empty: from the first run.
  */
-export const CURSOR = /^([0-9a-z]{1,11}).([a-f0-9]{20})$/;
+export const CURSOR = /^([0-9a-z]{1,11})\.([a-f0-9]{20})$/;
 export interface RunsAfter {
   createdAt: number;
   id: string;
