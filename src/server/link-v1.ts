@@ -5,8 +5,10 @@ import { pollDelay } from "@/lib/generation-stream";
 import { finalState, V1_ERRORS, V1_STATUS, v1Run, type V1Code, type V1Needs, type V1Run } from "@/lib/link-v1";
 import type { OwnSetup } from "@/lib/own-setup";
 import { appViewer, grantLimit, linkedRequest, linkError, type LinkedViewer } from "./account-app-requests";
+import { grantOfAccessToken } from "./account-apps";
 import { ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
+import { accountAppsOn, accountById } from "./auth";
 import { BILLING_HEADER } from "./billing";
 import { getGeneration } from "./generations";
 import type { LinkRun } from "./link-runs";
@@ -349,4 +351,22 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
       "X-Accel-Buffering": "no",
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// A token that stays live
+
+/**
+ * A check that the access token a request came with is still live for the account, asked again while a long answer goes
+ * on: false once the token is past its hour, its app is removed, its account is switched off or gone, or linked apps go off.
+ */
+export function tokenCheck(request: Request, accountId: string): () => boolean {
+  const token = /^Bearer\s+(fuobe_app_[\w-]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  const host = request.headers.get("host");
+  return () => {
+    if (!token || !accountAppsOn(host)) return false;
+    const grant = grantOfAccessToken(token);
+    const account = grant ? accountById(grant.accountId) : undefined;
+    return !!account && !account.disabled && account.id === accountId;
+  };
 }
