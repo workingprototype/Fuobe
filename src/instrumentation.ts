@@ -45,6 +45,11 @@ export async function register() {
   // Skills whose steps wait across studios: each waiting step starts when the step it takes a result from is done.
   const { ensureSkillRunRunner } = await import("./server/skill-runs");
   ensureSkillRunRunner();
+  // Stored files: writes on their way to S3-compatible storage are sent, and a move between places goes on.
+  const { ensureStorageRunner, stopStorageRunner } = await import("./server/storage-move");
+  const { onShutdown } = await import("./server/shutdown");
+  ensureStorageRunner();
+  onShutdown(stopStorageRunner);
   // Character Swap Studio: takes queued behind the segments they continue from launch (or stop) when those finish.
   const { ensureSwapStudioRunner } = await import("./server/swap-studio");
   ensureSwapStudioRunner();

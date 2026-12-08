@@ -127,7 +127,7 @@ describe("the calls", () => {
 
   it("is refused with another secret, and with bytes that aren't the ones signed", async () => {
     await expect(s3.putObject({ ...cfg, secret: "another" }, "uploads/x.txt", { data: Buffer.from("x") }, sha("x"))).rejects.toThrow(/403 \(SignatureDoesNotMatch\)/);
-    const refused = await s3.putObject(cfg, "uploads/x.txt", { data: Buffer.from("x") }, sha("y")).catch((e) => e as Error);
+    const refused = (await s3.putObject(cfg, "uploads/x.txt", { data: Buffer.from("x") }, sha("y")).then(() => null, (e: Error) => e))!;
     expect(refused.message).toMatch(/400 \(XAmzContentSHA256Mismatch\)/);
     expect(refused.message).not.toContain(store.secret);
     expect(await store.get("uploads/x.txt")).toBeNull();

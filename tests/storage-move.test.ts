@@ -366,7 +366,7 @@ describe("moving the stored files", () => {
       delete process.env.FUOBE_S3_SECRET;
       await expect(move.startMove("s3")).rejects.toThrow(s3place.NOT_CONNECTED);
       process.env.FUOBE_S3_SECRET = "not-the-secret";
-      const refused = await move.startMove("s3").catch((e) => e as Error);
+      const refused = (await move.startMove("s3").then(() => null, (e: Error) => e))!;
       expect(refused).toBeInstanceOf(move.MoveError);
       expect(refused.message).toMatch(/isn't ready for the move yet: .*403 \(SignatureDoesNotMatch\)/);
       expect(refused.message).not.toContain("not-the-secret");
