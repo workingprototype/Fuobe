@@ -119,6 +119,94 @@ describe("a '?' in a file reference can't reach another file", () => {
     }
   });
 
+  // The one reading of a file's address that every check and every read goes by.
+  it("takes only plain names under /api/files/, each part decoded once", () => {
+    const at = (p: string) => `/api/files/${p}`;
+    const refused = [
+      // "..", "." and an empty part: written plainly, percent-encoded, or made by an encoded slash.
+      "..",
+      "../fuobe.db",
+      "outputs/..",
+      "outputs/../x.png",
+      "outputs/../../fuobe.db",
+      ".",
+      "./x.png",
+      "outputs/.",
+      "outputs/./x.png",
+      "%2e%2e/x.png",
+      "outputs/%2E%2E/x.png",
+      "outputs/%2e./x.png",
+      "outputs/.%2e/x.png",
+      "outputs/%2e/x.png",
+      "outputs/..%2fx.png",
+      "outputs%2f..%2f..%2ffuobe.db",
+      "%2e%2e%2f%2e%2e%2ffuobe.db",
+      "",
+      "/x.png",
+      "outputs//x.png",
+      "outputs/",
+      "outputs/x.png/",
+      "outputs%2f%2fx.png",
+      "%2fetc%2fpasswd",
+      "outputs/x.png%2f",
+      // A backslash, a colon and a NUL: written plainly or percent-encoded.
+      "outputs\\x.png",
+      "outputs\\..\\x.png",
+      "..\\x.png",
+      "outputs/%5c..%5cx.png",
+      "outputs/..%5Cx.png",
+      "\\\\server\\share\\x.png",
+      "%5c%5cserver%5cshare%5cx.png",
+      "C:/Windows/win.ini",
+      "C:x.png",
+      "outputs/x.png:stream",
+      "outputs/c%3a/x.png",
+      "outputs/x%3Ay.png",
+      "outputs/x\0.png",
+      "outputs/x%00.png",
+      "outputs/%00",
+      "\0",
+      // Text that doesn't decode: a bad escape, or bytes that aren't UTF-8 (an overlong dot among them).
+      "outputs/%",
+      "outputs/%2",
+      "outputs/%zz.png",
+      "outputs/%c0%ae%c0%ae/x.png",
+      "outputs/%e0%80%ae/x.png",
+      "outputs/%ff.png",
+    ];
+    for (const p of refused) expect(filesRel(at(p)), JSON.stringify(p)).toBeNull();
+    // Only an address that starts with /api/files/, written exactly so.
+    for (const ref of ["", "x.png", "outputs/x.png", "/api/files", "/api/filesx/x.png", " /api/files/x.png", "/API/FILES/x.png", "/api/files%2Fx.png", "/api%2Ffiles/x.png", "//api/files/x.png", "/api/../api/files/x.png", "\\api\\files\\x.png","http://localhost:3000/api/files/x.png"]) {
+      expect(filesRel(ref), JSON.stringify(ref)).toBeNull();
+    }
+    // Decoded once and no more: a dot, a slash, a backslash or a NUL encoded twice stays text in a name.
+    const once: [string, string][] = [
+      ["outputs/%252e%252e/x.png", "outputs/%2e%2e/x.png"],
+      ["outputs/..%252fx.png", "outputs/..%2fx.png"],
+      ["outputs%252f..%252fx.png", "outputs%2f..%2fx.png"],
+      ["outputs/%255c..%255cx.png", "outputs/%5c..%5cx.png"],
+      ["outputs/x%2500.png", "outputs/x%00.png"],
+      ["outputs/%25252e%25252e/x.png", "outputs/%252e%252e/x.png"],
+      // A name's own characters.
+      ["outputs/2026-01-02/a%20b.png", "outputs/2026-01-02/a b.png"],
+      ["outputs%2f2026-01-02%2fa.png", "outputs/2026-01-02/a.png"],
+      ["outputs/a..b.png", "outputs/a..b.png"],
+      ["outputs/..a.png", "outputs/..a.png"],
+      // The query and the fragment are left out before anything is decoded; an encoded "?" or "#" is a name's own.
+      ["outputs/a.png?x=/../../fuobe.db", "outputs/a.png"],
+      ["outputs/a.png#/../../fuobe.db", "outputs/a.png"],
+      ["outputs/a.png?%2e%2e%2f", "outputs/a.png"],
+      ["outputs/a.png%3fx", "outputs/a.png?x"],
+      ["outputs/a.png%23x", "outputs/a.png#x"],
+    ];
+    const files = absolutePath("x").slice(0, -1);
+    for (const [ref, rel] of once) {
+      expect(filesRel(at(ref)), ref).toBe(rel);
+      // And what it lets through is a path under the files folder.
+      expect(absolutePath(rel).startsWith(files), ref).toBe(true);
+    }
+  });
+
   it("sends the account's own picture to its ComfyUI, not the owner's, for a run named with '?/../'", async () => {
     const target = ownerFile();
     const own = mine();

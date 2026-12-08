@@ -69,6 +69,91 @@ function wav(seconds: number): Buffer {
 
 type Where = "disk" | "s3" | "s3, on its way";
 
+describe("a stored file's path stays inside the files folder", () => {
+  const FILES = store.FILES_DIR;
+  const inside = (abs: string) => abs.startsWith(FILES + path.sep);
+  /** What absolutePath gives for a path, or "refused" when it throws. */
+  const resolved = (p: string) => {
+    try {
+      return store.absolutePath(p);
+    } catch (e) {
+      expect((e as Error).message, JSON.stringify(p)).toBe("Invalid path");
+      return "refused";
+    }
+  };
+
+  it("gives a path under the folder for a file's own name, with either slash", () => {
+    const want = path.join(FILES, "outputs", "2026-01-02", "a.png");
+    expect(store.absolutePath("outputs/2026-01-02/a.png")).toBe(want);
+    expect(store.absolutePath(path.join("outputs", "2026-01-02", "a.png"))).toBe(want);
+    expect(inside(want)).toBe(true);
+  });
+
+  it("refuses a path that climbs out of the folder, and the folder itself", () => {
+    const climbs = ["..", "../", "../fuobe.db", "../../x.png", "./../fuobe.db", "outputs/../..", "outputs/../../fuobe.db", "outputs/./../../fuobe.db", "outputs/2026-01-02/../../../fuobe.db", "outputs/../../../../../../../../x.png"];
+    const itself = ["", ".", "./", "outputs/..", "outputs/2026-01-02/../..", "../files", `..${path.sep}${path.basename(FILES)}`];
+    for (const p of [...climbs, ...itself]) expect(resolved(p), JSON.stringify(p)).toBe("refused");
+  });
+
+  it("refuses an absolute path", () => {
+    const data = path.dirname(FILES);
+    const absolute = [path.join(data, "fuobe.db"), data, path.dirname(data), path.parse(FILES).root, FILES, "/etc/passwd", "/", "/fuobe.db", "//server/share/x.png"];
+    for (const p of absolute) expect(resolved(p), JSON.stringify(p)).toBe("refused");
+  });
+
+  it("refuses a folder beside it whose name starts with the folder's name", () => {
+    const beside = ["../files-old/x.png", "../files2/x.png", "../files.bak/x.png", "../filesx", `${FILES}-old${path.sep}x.png`, `${FILES}2${path.sep}x.png`, `${FILES}.bak${path.sep}x.png`, `${FILES}2`, `${FILES} ${path.sep}x.png`];
+    for (const p of beside) expect(resolved(p), JSON.stringify(p)).toBe("refused");
+  });
+
+  it("refuses a drive letter, a UNC path and a backslash climb where the system reads them as paths", () => {
+    const drive = path.parse(FILES).root.slice(0, 2);
+    const other = drive.toUpperCase() === "Z:" ? "Y:" : "Z:";
+    const paths = [
+      "C:\\Windows\\win.ini",
+      "C:/Windows/win.ini",
+      `${other}\\x.png`,
+      `${other}/x.png`,
+      "\\Windows\\win.ini",
+      "..\\fuobe.db",
+      "outputs\\..\\..\\fuobe.db",
+      "outputs\\2026-01-02\\..\\..\\..\\fuobe.db",
+      "\\\\server\\share\\x.png",
+      "\\\\localhost\\c$\\Windows\\win.ini",
+      "\\\\?\\C:\\Windows\\win.ini",
+      "\\\\.\\C:\\Windows\\win.ini",
+    ];
+    for (const p of paths) {
+      const r = resolved(p);
+      // On Windows each of these is a path outside the folder. Elsewhere a backslash and a colon are a name's own
+      // characters, so the same text is one file's name: it is refused, or it stays under the folder.
+      if (process.platform === "win32") expect(r, JSON.stringify(p)).toBe("refused");
+      else expect(r === "refused" || inside(r), JSON.stringify(p)).toBe(true);
+    }
+    // A drive letter with no slash after it goes by that drive's current folder: refused, or under the folder.
+    for (const p of ["C:fuobe.db", "C:..\\fuobe.db", `${other}x.png`]) {
+      const r = resolved(p);
+      expect(r === "refused" || inside(r), JSON.stringify(p)).toBe(true);
+    }
+  });
+
+  it("gives nothing but a refusal or a path under the folder, whatever the text", () => {
+    const parts = ["..", ".", "", "outputs", "a.png", "C:", "\\", "..\\", "%2e%2e", "files", "..files", "files..", " ", "\0"];
+    for (const x of parts) {
+      for (const y of parts) {
+        for (const sep of ["/", "\\"]) {
+          const p = `${x}${sep}${y}`;
+          const r = resolved(p);
+          expect(r === "refused" || inside(r), JSON.stringify(p)).toBe(true);
+          const q = `outputs${sep}${x}${sep}${y}`;
+          const s = resolved(q);
+          expect(s === "refused" || inside(s), JSON.stringify(q)).toBe(true);
+        }
+      }
+    }
+  });
+});
+
 describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (where) => {
   const onS3 = where !== "disk";
   const sent = where === "s3";
