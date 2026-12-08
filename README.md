@@ -183,23 +183,13 @@ Real covers from the galleries. Every clip and still below was rendered locally 
 
 ## Quick start
 
-```bash
-git clone https://github.com/workingprototype/fuobe.git && cd fuobe
-pnpm install
-pnpm dev          # http://localhost:3000  (production: pnpm build && pnpm start)
-```
+[Start on fuobe.com](#on-fuobecom), [connect your own GPU to it](#your-own-gpu-with-fuobecom), or [run Fuobe yourself](#run-fuobe-yourself).
 
-Open **Settings → Engine mode** and connect what you have: a ComfyUI server, a fal.ai or Replicate key, or nothing at all. With nothing connected, a run asks you to connect one. To give a tour without keys or a GPU, turn on **Settings → Show placeholder results (for a tour)**: every run then makes a labelled placeholder.
+### On fuobe.com
 
-**Requirements:** Windows, macOS or Linux · Node 22+ · pnpm · for the open engine, a GPU running ComfyUI (24 GB of VRAM covers almost every workflow). On Windows, `start.bat` installs and starts everything for you.
+Open [fuobe.com](https://fuobe.com) and start making things. There is nothing to install.
 
-## Run on ComfyUI
-
-Choose **Open source only** and Fuobe runs every generation on open weights through your ComfyUI: 268 API-format workflows, 191 of them validated against real node definitions. `scripts/comfy/install-comfyui.sh` installs ComfyUI and its node packs at pinned commits. In Fuobe, the **ComfyUI workflows** page lists the model files each workflow needs and copies the exact install commands.
-
-[Set up the open-source engine →](docs/SELF-HOSTING.md#the-open-source-engine-comfyui) · [ComfyUI scripts](scripts/comfy/README.md)
-
-### Your own ComfyUI with fuobe.com
+### Your own GPU with fuobe.com
 
 An account on [fuobe.com](https://fuobe.com) can run its jobs on the ComfyUI on its own computer. Open **Connect your GPU**, or **Settings → Your GPU**. You can connect ComfyUI in one of three ways:
 
@@ -216,6 +206,24 @@ git clone https://github.com/workingprototype/ComfyUI-Fuobe-Connect
 ```
 
 You can also enter the same address in ComfyUI-Manager's **Install via Git URL**, or search for `Fuobe Connect` in ComfyUI-Manager, which installs it from the Comfy Registry (if the Manager shows no version to install, use the git address). Fuobe Connect trusts `https://fuobe.com` by default. If you run your own Fuobe studio, add its address in ComfyUI under **Settings → Fuobe Connect**. The source of Fuobe Connect is [`integrations/fuobe-connect`](integrations/fuobe-connect) in this repository, and the [ComfyUI-Fuobe-Connect](https://github.com/workingprototype/ComfyUI-Fuobe-Connect) repository is published from it. [How it works →](docs/gpu-workers.md#fuobe-connect-a-persons-own-comfyui)
+
+### Run Fuobe yourself
+
+```bash
+git clone https://github.com/workingprototype/fuobe.git && cd fuobe
+pnpm install
+pnpm dev          # http://localhost:3000  (production: pnpm build && pnpm start)
+```
+
+Open **Settings → Engine mode** and connect what you have: a ComfyUI server, a fal.ai or Replicate key, or nothing at all. With nothing connected, a run asks you to connect one. To give a tour without keys or a GPU, turn on **Settings → Show placeholder results (for a tour)**: every run then makes a labelled placeholder.
+
+**Requirements:** Windows, macOS or Linux · Node 22+ · pnpm · for the open engine, a GPU running ComfyUI (24 GB of VRAM covers almost every workflow). On Windows, `start.bat` installs and starts everything for you.
+
+## Run on ComfyUI
+
+Choose **Open source only** and Fuobe runs every generation on open weights through your ComfyUI: 268 API-format workflows, 191 of them validated against real node definitions. `scripts/comfy/install-comfyui.sh` installs ComfyUI and its node packs at pinned commits. In Fuobe, the **ComfyUI workflows** page lists the model files each workflow needs and copies the exact install commands.
+
+[Set up the open-source engine →](docs/SELF-HOSTING.md#the-open-source-engine-comfyui) · [ComfyUI scripts](scripts/comfy/README.md)
 
 ## Local models and cloud keys
 
