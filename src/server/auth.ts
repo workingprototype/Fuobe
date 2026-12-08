@@ -18,6 +18,7 @@ import crypto from "node:crypto";
 import net from "node:net";
 import os from "node:os";
 import { LOCAL_SUFFIXES } from "@/lib/page-place";
+import { deleteAccountApps, grantOfAccessToken, type AppGrant } from "./account-apps";
 import { markApiCaller } from "./api-caller";
 import { accountFrom, authStoreClosed, authStoreVersion, authWrite, sql, type AccountRow, type GpuRow, type KeyRow } from "./auth-store";
 
@@ -734,11 +735,14 @@ export function deleteAccount(id: string): void {
     sql("DELETE FROM auth_account_gpu WHERE account_id = ?").run(id);
     sql("DELETE FROM auth_oauth_links WHERE account_id = ?").run(id);
     if (!sql("DELETE FROM auth_accounts WHERE id = ?").run(id).changes) throw new AccountError("No such account", 404);
+    // Its linked apps, their tokens and codes that wait.
+    deleteAccountApps(id);
   });
 }
 
 /** The owner: the install password's session or an API token (everyone while no password is set). */
 export function isOwnerRequest(request: Request, cookie: string | undefined): boolean {
+  if (authEnabled() && hasAppBearer(request)) return false;
   return !authEnabled() || validSession(cookie) || validToken(request.headers.get("authorization"));
 }
 
@@ -848,10 +852,55 @@ export function accountRequest(account: Account, url: string, init: RequestInit)
   return request;
 }
 
+/**
+ * A linked app's access token (src/server/account-apps.ts): it acts as the account that allowed the app, on the linked
+ * apps' own API only (/api/v1/). Anywhere else it is refused, whatever else the request carries, and it is never the
+ * owner. A session cookie sent with it is ignored.
+ */
+export const APP_BEARER = /^Bearer\s+fuobe_app_/i;
+export const hasAppBearer = (request: Request) => APP_BEARER.test(request.headers.get("authorization") ?? "");
+
+/** The linked apps' API: the only paths an app's token works on. */
+export const appRoute = (pathname: string): boolean => pathname.startsWith("/api/v1/");
+
+/** FUOBE_ACCOUNT_APPS=1, while public sign-up is on for this host: accounts may link apps. Off otherwise. */
+export function accountAppsOn(host: string | null | undefined): boolean {
+  return process.env.FUOBE_ACCOUNT_APPS?.trim() === "1" && publicSignup(host);
+}
+
+/** What a request's app token stands for, worked out once per request. */
+const LINKED = new WeakMap<Request, { account: Account; grant: AppGrant } | null>();
+
+/**
+ * The account and the grant behind a request's app token: only on the linked apps' API, while linked apps are on, for
+ * a token that is live and an account that exists and isn't switched off. Null for anything else.
+ */
+export function linkedApp(request: Request): { account: Account; grant: AppGrant } | null {
+  const known = LINKED.get(request);
+  if (known !== undefined) return known;
+  let found: { account: Account; grant: AppGrant } | null = null;
+  const token = /^Bearer\s+(fuobe_app_[\w-]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  let pathname = "";
+  try {
+    pathname = new URL(request.url).pathname;
+  } catch {}
+  if (token && appRoute(pathname) && !authStoreClosed() && accountAppsOn(request.headers.get("host"))) {
+    const grant = grantOfAccessToken(token);
+    const account = grant ? accountById(grant.accountId) : undefined;
+    if (grant && account && !account.disabled) found = { account, grant };
+  }
+  LINKED.set(request, found);
+  return found;
+}
+
 export function requestViewer(request: Request, cookie = sessionCookieOf(request)): RequestViewer {
   const acting = ACTING.get(request);
   if (acting) return { kind: "account", account: acting };
   if (hasAdminBearer(request)) return { kind: "guest" };
+  if (authEnabled() && hasAppBearer(request)) {
+    const linked = linkedApp(request);
+    return linked ? { kind: "account", account: linked.account } : { kind: "guest" };
+  }
   if (!authEnabled() || validToken(request.headers.get("authorization"))) return { kind: "owner" };
   const v = sessionViewer(cookie);
   if (v?.kind === "owner") return v;
@@ -863,6 +912,7 @@ export function requestViewer(request: Request, cookie = sessionCookieOf(request
 export function requestAccount(request: Request, cookie = sessionCookieOf(request)): Account | null {
   const acting = ACTING.get(request);
   if (acting) return acting;
+  if (authEnabled() && hasAppBearer(request)) return linkedApp(request)?.account ?? null;
   if (hasAdminBearer(request) || validToken(request.headers.get("authorization"))) return null;
   const v = sessionViewer(cookie);
   return v?.kind === "account" && publicSignup(request.headers.get("host")) ? v.account : null;
@@ -1081,10 +1131,10 @@ export class LoginGuard {
 const tokenHash = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
 
 export function createToken(name: string): { token: string; info: Omit<ApiToken, "hash"> } {
-  // A random part that starts like a worker's or an admin token's would never work as the owner's (validToken): roll again.
+  // A random part that starts like a worker's, an admin token's or a linked app's would never work as the owner's (validToken): roll again.
   let token: string;
   do token = `fuobe_${crypto.randomBytes(24).toString("base64url")}`;
-  while (/^fuobe_(wkr|adm)_/i.test(token));
+  while (/^fuobe_(wkr|adm|app|apr)_/i.test(token));
   const t: ApiToken = { id: crypto.randomBytes(6).toString("hex"), name: name.trim() || "API token", hash: tokenHash(token), prefix: token.slice(0, 12), createdAt: Date.now() };
   authWrite(() => {
     ensureSecret();
@@ -1101,8 +1151,8 @@ const touched = new Map<string, number>();
 
 export function validToken(header: string | null): boolean {
   const m = /^Bearer\s+(fuobe_[\w-]+)$/i.exec(header ?? "");
-  // A worker's token (src/server/computer/workers.ts) or a scoped admin token is never the owner.
-  if (!m || /^fuobe_(wkr|adm)_/i.test(m[1])) return false;
+  // A worker's token (src/server/computer/workers.ts), a scoped admin token or a linked app's token is never the owner.
+  if (!m || /^fuobe_(wkr|adm|app|apr)_/i.test(m[1])) return false;
   if (authStoreClosed()) return false;
   // Found by its SHA-256 (unique): what is looked up is a hash, never the token.
   const hit = sql("SELECT id FROM auth_tokens WHERE hash = ?").get(tokenHash(m[1])) as { id: string } | undefined;

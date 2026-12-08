@@ -31,8 +31,9 @@ import {
   ownGpuRun,
   poolToolRun,
 } from "@/lib/guest-access";
-import { ADMIN_BEARER, authEnabled, crossSite, hasCloudKey, hostAllowed, LoginGuard, publicSignup, sessionCookieOf, sessionViewer, validSession, validToken, type Account, type Viewer } from "@/server/auth";
+import { accountAppsOn, ADMIN_BEARER, APP_BEARER, appRoute, authEnabled, crossSite, hasCloudKey, hostAllowed, LoginGuard, publicSignup, sessionCookieOf, sessionViewer, validSession, validToken, type Account, type Viewer } from "@/server/auth";
 import { fileAccount, generationAccount } from "@/server/account-library";
+import { readReturnCookie, RETURN_COOKIE, returnSetCookie } from "@/server/account-app-requests";
 import { hit } from "@/server/rate";
 import { accountRecordExists, installRecordExists } from "@/server/records";
 import { findShare, shareGuard, shareTargetExists } from "@/server/share-access";
@@ -44,7 +45,21 @@ import { followsRuns, noteWatching } from "@/server/computer/watching";
  * Paths that work signed out: the login page and its API (and share links: openShare). Sign-up and
  * "who am I" answer for themselves whether public sign-up is on.
  */
-const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/signup", "/api/auth/me", "/api/gpu/pair/start", "/api/gpu/pair/poll", "/api/version"]);
+const OPEN = new Set([
+  "/login",
+  "/api/auth/login",
+  "/api/auth/signup",
+  "/api/auth/me",
+  "/api/gpu/pair/start",
+  "/api/gpu/pair/poll",
+  "/api/version",
+  // Linking an app (docs/public-signup.md "Linked apps"): each route answers for itself who is asking, and 404 while it is off.
+  "/api/v1/link/token",
+  "/api/v1/link/device",
+  "/link/allow/check",
+  "/link/allow/decide",
+  "/link/code/check",
+]);
 /** Continue with Google or GitHub, and the provider's way back: open the same way (the routes answer 404 while it's off). */
 const OAUTH_ROUTE = /^\/api\/auth\/oauth\/[a-z]+(\/callback)?$/;
 
@@ -65,6 +80,9 @@ const adminRoute = (pathname: string) => {
   return p.startsWith("/api/admin/") && (!/^\/api\/admin\/tokens(\/|$)/i.test(p) || p === "/api/admin/tokens/self");
 };
 
+/** The pages where a person allows an app (src/app/link): not there while linked apps are off. */
+const linkPage = (pathname: string) => pathname === "/link" || pathname.startsWith("/link/");
+
 const APP_IDS = new Set(APPS.map((a) => a.id));
 
 /**
@@ -78,6 +96,7 @@ function pass(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
   const app = /^\/apps\/([^/]+)\/?$/.exec(pathname)?.[1];
   if ((app && !APP_IDS.has(safeDecode(app))) || unknownHubMode(pathname) || unknownStarterPage(pathname)) return notFound(request);
+  if (linkPage(pathname) && !accountAppsOn(request.headers.get("host") ?? request.nextUrl.host)) return notFound(request);
   // The owner's and a guest's rule: an account's row in a tool's shared table is never theirs to open.
   const record = recordForPath(pathname);
   if (record && !installRecordExists(record)) return notFound(request);
@@ -375,6 +394,29 @@ function hubModeLink(request: NextRequest): URL | null {
   return url;
 }
 
+/**
+ * A person who came to link an app and signed in or up on the way (the return cookie, account-app-requests.ts): the
+ * first page they open afterwards is the page they came for, once. Only a page a browser navigates to counts, never a
+ * prefetch or a page's own data, and the link pages themselves are left alone (they read the cookie).
+ */
+function linkResume(request: NextRequest): NextResponse | null {
+  const value = request.cookies.get(RETURN_COOKIE)?.value;
+  if (!value) return null;
+  const { pathname } = request.nextUrl;
+  if (request.method !== "GET" || pathname.startsWith("/api/") || linkPage(pathname)) return null;
+  const h = request.headers;
+  if (h.has("rsc") || h.has("next-router-prefetch") || h.get("purpose") === "prefetch" || h.get("sec-purpose")?.startsWith("prefetch")) return null;
+  const dest = h.get("sec-fetch-dest");
+  if (dest ? dest !== "document" : !(h.get("accept") ?? "").includes("text/html")) return null;
+  if (!accountAppsOn(h.get("host") ?? request.nextUrl.host)) return null;
+  const next = readReturnCookie(value);
+  const res = next ? NextResponse.redirect(new URL(next, request.url), 303) : null;
+  if (!res) return null;
+  res.headers.append("Set-Cookie", returnSetCookie(null, request.nextUrl.protocol === "https:"));
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
 function safeDecode(s: string): string {
   try {
     return decodeURIComponent(s);
@@ -408,6 +450,12 @@ export function proxy(request: NextRequest) {
       ? NextResponse.next()
       : NextResponse.json({ error: "An admin token only works on the admin API." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
+  // A linked app's token works only on the linked apps' API, where each route checks it. Anywhere else it is refused.
+  if (authEnabled() && APP_BEARER.test(request.headers.get("authorization") ?? "")) {
+    return appRoute(pathname)
+      ? NextResponse.next()
+      : NextResponse.json({ error: "A linked app's token only works on its own API.", code: "app-token" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
   // Share links are read-only and public, password or not: exactly a share's page and its files.
   const read = request.method === "GET" || request.method === "HEAD";
   const share = read && shareRoute(pathname);
@@ -432,7 +480,7 @@ export function proxy(request: NextRequest) {
   if (viewer?.kind === "owner") return pass(request);
   // A starter with no real cover yet is the owner's: anyone else gets a real 404, not its words.
   if ((viewer || open) && read && hiddenStarterPage(pathname)) return notFound(request);
-  if (viewer?.kind === "account") return account(request, viewer.account);
+  if (viewer?.kind === "account") return (read && linkResume(request)) || account(request, viewer.account);
   if (open) return guest(request);
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Sign in, or send an API token as Authorization: Bearer fuobe_…" }, { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="fuobe"' } });
