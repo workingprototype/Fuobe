@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { ALLOW_PATH, CODE_PATH, LINKED_LIBRARY, linkRequestQuery, readLinkRequest } from "@/lib/account-apps";
-import { allowToken, linkError, linkOff, returnCookieFrom, returnCookieValue, returnSetCookie, tooMany } from "@/server/account-app-requests";
+import { allowToken, linkError, linkOff, returnCookieFrom, returnCookieValue, returnSetCookie, tooMany, visitorLimit } from "@/server/account-app-requests";
 import { accountAppsOn, requestViewer, sessionCookieOf } from "@/server/auth";
 import { hit } from "@/server/rate";
 
@@ -15,15 +15,19 @@ import { hit } from "@/server/rate";
  * - An account: `{ ok: true, … }` with the token its Allow press sends back. The Allow page never answers by itself,
  *   whatever was allowed before.
  *
- * 404 while linked apps are off.
+ * 404 while linked apps are off. 120 loads a minute per visitor, and 60 per account.
  */
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const PER_MINUTE = 60;
+/** Loads of the pages a visitor may make a minute, signed in or not. */
+const PER_VISITOR = 120;
 
 export async function GET(request: Request): Promise<Response> {
   await connection();
   if (!accountAppsOn(request.headers.get("host"))) return linkOff();
+  const limited = visitorLimit(request, "link-check", PER_VISITOR, 60_000);
+  if (limited) return limited;
   const url = new URL(request.url);
   const secure = url.protocol === "https:";
   const codePage = url.searchParams.get("page") === "code";

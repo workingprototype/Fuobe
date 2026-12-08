@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { answerUrl, linkRequestQuery, readLinkRequest } from "@/lib/account-apps";
 import { decideDevice, issueCode } from "@/server/account-apps";
-import { allowTokenOk, linkError, linkOff, tooMany } from "@/server/account-app-requests";
+import { allowTokenOk, linkError, linkOff, tooMany, visitorLimit } from "@/server/account-app-requests";
 import { accountAppsOn, requestViewer, sessionCookieOf } from "@/server/auth";
 import { hit } from "@/server/rate";
 
@@ -13,10 +13,13 @@ import { hit } from "@/server/rate";
  *   with a code that works once within a minute (or `error=access_denied` for Not now) and the app's `state`.
  * - A typed code (`device`: the id /link/code/check gave): the answer is `{ done: true, allowed }`.
  *
- * A guest gets 401, the studio's owner 403. 404 while linked apps are off.
+ * A guest gets 401, the studio's owner 403. 404 while linked apps are off. 60 presses a minute per visitor, and 30 per
+ * account.
  */
 
 const PER_MINUTE = 30;
+/** Presses a visitor may send a minute, signed in or not. */
+const PER_VISITOR = 60;
 
 const Field = z.string().max(600).nullish();
 const Body = z.object({
@@ -33,6 +36,8 @@ const reload = () => linkError(403, "This page has been open a while. Reload it 
 
 export async function POST(request: Request): Promise<Response> {
   if (!accountAppsOn(request.headers.get("host"))) return linkOff();
+  const limited = visitorLimit(request, "link-decide", PER_VISITOR, 60_000);
+  if (limited) return limited;
   const viewer = requestViewer(request);
   if (viewer.kind === "guest") return linkError(401, "Sign in to keep going.", "sign-in");
   if (viewer.kind === "owner") return linkError(403, "Sign in with an account to link an app to it.", "owner");

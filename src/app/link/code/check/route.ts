@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { deviceForUserCode } from "@/server/account-apps";
-import { allowToken, linkError, linkOff, tooMany } from "@/server/account-app-requests";
+import { allowToken, linkError, linkOff, tooMany, visitorLimit } from "@/server/account-app-requests";
 import { accountAppsOn, LoginGuard, requestViewer, sessionCookieOf } from "@/server/auth";
 import { hit } from "@/server/rate";
 
@@ -16,11 +16,15 @@ const WINDOW_MS = 10 * 60_000;
 const PER_ACCOUNT = 10;
 const PER_ADDRESS = 20;
 const SHARED = 10 * PER_ADDRESS;
+/** Calls a visitor may send a minute, signed in or not. */
+const PER_VISITOR = 60;
 
 const Body = z.object({ code: z.string().max(40) });
 
 export async function POST(request: Request): Promise<Response> {
   if (!accountAppsOn(request.headers.get("host"))) return linkOff();
+  const limited = visitorLimit(request, "link-code-calls", PER_VISITOR, 60_000);
+  if (limited) return limited;
   const viewer = requestViewer(request);
   if (viewer.kind === "guest") return linkError(401, "Sign in to keep going.", "sign-in");
   if (viewer.kind === "owner") return linkError(403, "Sign in with an account to link an app to it.", "owner");

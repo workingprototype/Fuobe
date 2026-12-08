@@ -733,6 +733,26 @@ describe("the pages and the open routes", () => {
   });
 });
 
+describe("the pages' own routes", () => {
+  it("take only so many calls a minute from one visitor, signed in or not", async () => {
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const from = { "x-forwarded-for": "203.0.113.40" };
+      for (let i = 0; i < 120; i++) expect((await routes.check.GET(req("/link/allow/check?page=code", { headers: from }))).status).toBe(401);
+      const held = await routes.check.GET(req("/link/allow/check?page=code", { headers: from }));
+      expect(held.status).toBe(429);
+      expect(held.headers.get("set-cookie")).toBeNull();
+      expect((await routes.check.GET(req("/link/allow/check?page=code", { headers: { "x-forwarded-for": "203.0.113.41" } }))).status).toBe(401);
+      for (let i = 0; i < 60; i++) expect((await routes.decide.POST(req("/link/allow/decide", { headers: from, body: {} }))).status).toBe(401);
+      expect((await routes.decide.POST(req("/link/allow/decide", { headers: from, body: {} }))).status).toBe(429);
+      for (let i = 0; i < 60; i++) expect((await routes.code.POST(req("/link/code/check", { headers: from, body: { code: "BCDF-GHJK" } }))).status).toBe(401);
+      expect((await routes.code.POST(req("/link/code/check", { headers: from, body: { code: "BCDF-GHJK" } }))).status).toBe(429);
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
+});
+
 describe("with linked apps off", () => {
   it("answers 404 on every route and page, and a token made before is nobody", async () => {
     const { tokens } = await link(ann, { install_id: "install-off" });
