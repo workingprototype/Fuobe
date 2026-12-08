@@ -381,8 +381,8 @@ describe("an account makes, reopens and runs its own shorts on its own ComfyUI",
     expect(viaProxy(out, "GET", "b").status).toBe(403);
     // A's clip in B's short: refused before anything is planned or sent.
     const r = await sessionsRoute.POST(json("/api/shorts/sessions", "POST", short(clip), "b"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     // The same request id from B is B's own request, never A's short.
     const bClip = await upload("b", CLIP, "video/mp4", "b.mp4");
     const bRun = await create(short(bClip, { requestId: "same-shorts-request-1" }), "b");
@@ -414,8 +414,8 @@ describe("an account makes, reopens and runs its own shorts on its own ComfyUI",
     const ownerClip = (db().prepare("SELECT source_json FROM shorts_sessions WHERE id = ?").get(owner.id) as { source_json: string }).source_json;
     const url = (JSON.parse(ownerClip) as { url: string }).url;
     const r = await sessionsRoute.POST(json("/api/shorts/sessions", "POST", short(url), "a"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     expect(viaProxy(url, "GET", "a").status).toBe(403);
     // The owner still sees it.
     const mine = (await (await sessionsRoute.GET(json("/api/shorts/sessions", "GET", undefined, "owner"))).json()) as { items: { id: string }[] };
@@ -450,7 +450,8 @@ describe("an account's presets are its own", () => {
     expect(use.status).toBe(400);
     // A's picture in B's preset: refused.
     const steal = await presetsRoute.POST(json("/api/shorts/presets", "POST", { references: [pic] }, "b"));
-    expect(steal.status).toBe(403);
+    expect(steal.status).toBe(404);
+    expect((await steal.json()).error).toBe("That file has expired. Upload it again.");
     // A renames and deletes its own.
     const named = await presetRoute.PATCH(json(`/api/shorts/presets/${preset.id}`, "PATCH", { name: "Clay two" }, "a"), params({ id: preset.id }));
     expect(((await named.json()) as { name: string }).name).toBe("Clay two");

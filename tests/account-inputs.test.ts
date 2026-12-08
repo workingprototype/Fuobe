@@ -56,14 +56,17 @@ function run(body: unknown, raw?: string) {
 const own = () => saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload", accountId: a });
 
 describe("an account's run names only files it uploaded here", () => {
-  it("refuses the owner's file, in inputs or in params.extra", async () => {
+  it("refuses the owner's file, in inputs or in params.extra, as a file that isn't here", async () => {
     const owners = saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload" });
     const r = await run(motion([owners.url]));
-    expect(r.status).toBe(403);
-    expect(await r.json()).toMatchObject({ code: "input-not-yours", error: "We can't find that file. Upload it again." });
+    expect(r.status).toBe(404);
+    expect(await r.json()).toMatchObject({ code: "input-gone", error: "That file has expired. Upload it again." });
     const extra = await run(motion([own().url], { params: { extra: { audio2: owners.url } } }));
-    expect(extra.status).toBe(403);
+    expect(extra.status).toBe(404);
+    expect((await extra.json()).code).toBe("input-gone");
     expect(extra.headers.get("x-fuobe-gpu-setup")).toBeNull();
+    // Nothing was made from it.
+    expect(db().prepare("SELECT COUNT(*) FROM generations WHERE status IN ('queued', 'running')").pluck().get()).toBe(0);
   });
 
   it("refuses data: URIs, links and asset ids", async () => {

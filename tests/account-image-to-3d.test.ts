@@ -203,8 +203,8 @@ describe("an account makes a 3D model on its own ComfyUI", () => {
     // A's photo, or A's model to rig, in B's run: refused before anything is planned or sent.
     for (const req of [fromImage(photo), rigRequest({ glb: model.url })]) {
       const r = await route.POST(json("/api/image-to-3d", "POST", req, "b"));
-      expect(r.status, req.modelId).toBe(403);
-      expect((await r.json()).code).toBe("input-not-yours");
+      expect(r.status, req.modelId).toBe(404);
+      expect((await r.json()).code).toBe("input-gone");
     }
     expect(fake.log.some((e) => e.path === "/prompt")).toBe(false);
     // The same request id from B is B's own request, never A's run.
@@ -221,8 +221,8 @@ describe("an account makes a 3D model on its own ComfyUI", () => {
     const ownerGlb = saveFile({ data: TINY_GLB, contentType: "model/gltf-binary", source: "generation", name: "owner.glb" }).url;
     for (const req of [fromImage(ownerPhoto), rigRequest({ glb: ownerGlb })]) {
       const r = await route.POST(json("/api/image-to-3d", "POST", req, "a"));
-      expect(r.status, req.modelId).toBe(403);
-      expect((await r.json()).code).toBe("input-not-yours");
+      expect(r.status, req.modelId).toBe(404);
+      expect((await r.json()).code).toBe("input-gone");
     }
     const t = Date.now();
     db()

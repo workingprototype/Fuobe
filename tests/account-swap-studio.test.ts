@@ -305,24 +305,24 @@ describe("an account's projects are its own", () => {
     const bPic = await upload("b", TINY_PNG, "image/png", "b.png");
     const ownerPic = saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload", name: "owner.png" }).url;
     for (const [image, code] of [
-      [bPic, "input-not-yours"],
-      [ownerPic, "input-not-yours"],
+      [bPic, "input-gone"],
+      [ownerPic, "input-gone"],
     ] as const) {
       const r = await create("a", { name: "x", engine: "open", character: { image } });
-      expect(r.status, image).toBe(403);
+      expect(r.status, image).toBe(404);
       expect((await r.json()).code).toBe(code);
       const e = await patch(mine, { type: "character", image }, "a");
-      expect(e.status).toBe(403);
+      expect(e.status).toBe(404);
       const imp = await patch(mine, { type: "anchor-import", clipId: "c", shotId: "s", url: image }, "a");
-      expect(imp.status).toBe(403);
+      expect(imp.status).toBe(404);
     }
     // A clip that isn't its own: refused before anything is read or made.
     const bClip = await upload("b", CLIP, "video/mp4", "b2.mp4");
     const ownerClip = saveFile({ data: CLIP, contentType: "video/mp4", source: "upload", name: "owner.mp4" }).url;
     for (const url of [bClip, ownerClip]) {
       const r = await job(clipsRoute, mine, "clips", { url, name: "x.mp4" }, "a");
-      expect(r.status, url).toBe(403);
-      expect((await r.json()).code).toBe("input-not-yours");
+      expect(r.status, url).toBe(404);
+      expect((await r.json()).code).toBe("input-gone");
     }
     expect((await view(mine, "a")).project.clips).toEqual([]);
   });

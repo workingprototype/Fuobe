@@ -370,8 +370,8 @@ describe("Explainer: an account's explainers are its own and render on its own G
     expect(fake.log.some((e) => e.path === "/prompt")).toBe(false);
     // A's narrator in B's explainer: refused before anything is planned or sent.
     const r = await explainerRoute.POST(json("/api/explainer", "POST", { prompt: "Tides", settings: explainerSettings("a") }, "b"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
   });
 
   it("never reaches the owner's explainers", async () => {
@@ -520,7 +520,8 @@ describe("Faceless Studio: an account's channels and episodes are its own", () =
     const own = await channelsRoute.POST(json("/api/faceless/channels", "POST", { idea: "Night trains", genre: "education", engine: "open" }, "b"));
     const bChannel = ((await own.json()) as { id: string }).id;
     const steal = await channelRoute.PATCH(json(`/api/faceless/channels/${bChannel}`, "PATCH", { avatarUrl: pic }, "b"), params({ id: bChannel }));
-    expect(steal.status).toBe(403);
+    expect(steal.status).toBe(404);
+    expect((await steal.json()).code).toBe("input-gone");
     // A's own picture as its own channel's: fine.
     const mine = await channelRoute.PATCH(json(`/api/faceless/channels/${channel}`, "PATCH", { avatarUrl: pic, name: "Water hotels" }, "a"), params({ id: channel }));
     expect(mine.status, await mine.clone().text()).toBe(200);
@@ -619,7 +620,8 @@ describe("Content Factory: an account's series are its own", () => {
 
   it("refuses another account's clip, and reading for an account with no GPU or key", async () => {
     const steal = await seriesListRoute.POST(json("/api/content-factory/series", "POST", { reference: { kind: "upload", url: clip }, engine: "open" }, "b"));
-    expect(steal.status).toBe(403);
+    expect(steal.status).toBe(404);
+    expect((await steal.json()).code).toBe("input-gone");
     const n = count();
     const own = runAsTenant({ kind: "account", id: c }, () => saveFile({ data: CLIP, contentType: "video/mp4", source: "upload", name: "c.mp4" }).url);
     const r = await seriesListRoute.POST(json("/api/content-factory/series", "POST", { reference: { kind: "upload", url: own }, engine: "open" }, "c"));

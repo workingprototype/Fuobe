@@ -240,8 +240,8 @@ describe("an account runs Genjutsu on its own ComfyUI", () => {
     fake.log.length = 0;
     const own = await upload("b", TINY_PNG, "image/png", "b.png");
     const r = await genjutsuRoute.POST(json("/api/genjutsu", "POST", motion(clip, own), "b"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     expect(fake.log.some((e) => e.path === "/prompt")).toBe(false);
     // The same request id from B is B's own request, never A's run.
     const bClip = await upload("b", CLIP, "video/mp4", "b.mp4");
@@ -255,8 +255,8 @@ describe("an account runs Genjutsu on its own ComfyUI", () => {
   it("the owner's Library is never reachable: an owner's file is refused, and the owner's runs aren't in its list", async () => {
     const ownerClip = saveFile({ data: CLIP, contentType: "video/mp4", source: "upload", name: "owner.mp4" }).url;
     const r = await genjutsuRoute.POST(json("/api/genjutsu", "POST", motion(ownerClip, pic), "a"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     // Through the proxy the owner's file and the owner's Genjutsu runs are closed to it, and its list never has them.
     expect(viaProxy(ownerClip, "GET", "a").status).toBe(403);
     const t = Date.now();
@@ -272,7 +272,8 @@ describe("an account runs Genjutsu on its own ComfyUI", () => {
     expect(ids).not.toContain("owner-genjutsu");
     // The owner's own result as an input: refused like any file that isn't its own.
     const reuse = await genjutsuRoute.POST(json("/api/genjutsu", "POST", motion(clip, ownerClip), "a"));
-    expect(reuse.status).toBe(403);
+    expect(reuse.status).toBe(404);
+    expect((await reuse.json()).code).toBe("input-gone");
     // A link or a data: URI never goes in.
     for (const url of ["https://example.com/a.mp4", "data:video/mp4;base64,AAAA"]) {
       const bad = await genjutsuRoute.POST(json("/api/genjutsu", "POST", motion(url, pic), "a"));
@@ -312,8 +313,8 @@ describe("an account runs Genjutsu on its own ComfyUI", () => {
     expect(getGeneration(id)!.request.account).toBe(a);
     expect(getGeneration(id)!.provider).toBe("comfyui");
     const other = await transcribeRoute.POST(json("/api/genjutsu/transcribe", "POST", { engine: "open", source: { url: clip, duration: 12 } }, "b"));
-    expect(other.status).toBe(403);
-    expect((await other.json()).code).toBe("input-not-yours");
+    expect(other.status).toBe(404);
+    expect((await other.json()).code).toBe("input-gone");
     // On its own ComfyUI a press sent twice (the page's id in its header) makes a transcription each time, as before the
     // page sent an id: only a run on this install's GPUs is kept once.
     const press = () => {

@@ -360,7 +360,7 @@ export async function readRef(ref: string): Promise<{ data: Buffer; contentType:
 // ---------------------------------------------------------------------------
 // Public sign-up: an account's run reads only its own files
 
-/** A file a run may not read: `status` is the HTTP answer a route gives (403; 404 for one that is gone; 413 too big). */
+/** A file a run may not read: `status` is the HTTP answer a route gives (403 a link; 404 a file that isn't here for this tenant; 413 too big). */
 export class RefError extends Error {
   constructor(
     message: string,
@@ -371,7 +371,6 @@ export class RefError extends Error {
 }
 
 export const LINK_INPUT_MESSAGE = "Upload the file to use it here.";
-export const NOT_YOURS_MESSAGE = "We can't find that file. Upload it again.";
 export const GONE_MESSAGE = "That file has expired. Upload it again.";
 
 /**
@@ -390,7 +389,10 @@ export function filesRel(ref: string): string | null {
   return rel.split("/").every((p) => p && p !== "." && p !== ".." && !/[\\:\0]/.test(p)) ? rel : null;
 }
 
-/** Whether the tenant owns this file (an account: its own; a guest: none). */
+/**
+ * Whether the tenant owns this file (an account: its own; a guest: none). One lookup, the same for another's file, one
+ * held for its check and one that isn't stored: each is false.
+ */
 function ownsRef(ref: string, rel?: string | null): boolean {
   const who = tenantAccount();
   if (!who) return false;
@@ -404,16 +406,14 @@ function ownsRef(ref: string, rel?: string | null): boolean {
 /**
  * Inside a tenant (an account's run, a visitor's price check), what a run may read: a data: URI (the server makes these;
  * the run route refuses them from accounts) and the tenant's own stored files. A link is refused (the server never
- * fetches one for an account); another's file reads as not yours, one that is gone as gone. Throws a RefError.
+ * fetches one for an account); a file that isn't the tenant's own reads exactly as one that is gone. Throws a RefError.
  */
 export function guardRef(ref: string): void {
   if (!tenant() || ref.startsWith("data:")) return;
   // Fuobe's published example inputs: an exact listed path, the same for everyone (example-files.ts).
   if (isExampleRef(ref)) return;
   if (/^https?:\/\//i.test(ref)) throw new RefError(LINK_INPUT_MESSAGE, 403);
-  const owner = ref.startsWith("/api/files/") ? (filesRel(ref) === null ? undefined : fileAccount(filesRel(ref)!)) : assetAccount(ref);
-  if (owner === undefined) throw new RefError(GONE_MESSAGE, 404);
-  if (!tenantAccount() || owner !== tenantAccount()) throw new RefError(NOT_YOURS_MESSAGE, 403);
+  if (!ownsRef(ref)) throw new RefError(GONE_MESSAGE, 404);
 }
 
 declare global {

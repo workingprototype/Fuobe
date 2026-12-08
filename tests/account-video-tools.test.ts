@@ -436,8 +436,8 @@ describe("an account runs the video tools on its own ComfyUI", () => {
     fake.log.length = 0;
     for (const [what, send] of tries) {
       const r = await send();
-      expect(r.status, what).toBe(403);
-      expect((await r.json()).code, what).toBe("input-not-yours");
+      expect(r.status, what).toBe(404);
+      expect((await r.json()).code, what).toBe("input-gone");
     }
     expect(fake.log.some((e) => e.path === "/prompt")).toBe(false);
     const link = await removeRoute.POST(json("/api/remove-object", "POST", removal({ source: { url: "https://example.com/a.mp4" } }), "a"));
@@ -501,7 +501,8 @@ describe("an account runs the video tools on its own ComfyUI", () => {
     await ranAsOwn(r, "a", a);
     // Another account's clip is refused; one with neither a GPU nor a key is asked to connect one.
     const theirs = await restoreRoute.POST(json("/api/restore", "POST", { engine: "open", source: { url: clip, ...src } }, "b"));
-    expect(theirs.status).toBe(403);
+    expect(theirs.status).toBe(404);
+    expect((await theirs.json()).code).toBe("input-gone");
     const none = await restoreRoute.POST(json("/api/restore", "POST", { engine: "open", source: { url: clip, ...src } }, "c"));
     expect([403, 404]).toContain(none.status);
     expect((await none.json()).code).not.toBe("own-gpu-tool");

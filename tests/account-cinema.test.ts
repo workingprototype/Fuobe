@@ -296,17 +296,17 @@ describe("an account's own projects", () => {
     const bFile = runAsTenant({ kind: "account", id: b }, () => saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload", name: "b.png" }).url);
     for (const cover of [ownerFile, bFile]) {
       const r = await projectRoute.PATCH(json(`/api/cinema/projects/${mine}`, "PATCH", { cover }, "a"), params({ id: mine }));
-      expect(r.status, cover).toBe(403);
-      expect((await r.json()).code).toBe("input-not-yours");
-      expect((await projectsRoute.POST(json("/api/cinema/projects", "POST", { name: "x", cover }, "a"))).status, cover).toBe(403);
+      expect(r.status, cover).toBe(404);
+      expect((await r.json()).code).toBe("input-gone");
+      expect((await projectsRoute.POST(json("/api/cinema/projects", "POST", { name: "x", cover }, "a"))).status, cover).toBe(404);
     }
     const own = await upload("a", TINY_PNG, "image/png", "cover.png");
     expect((await projectRoute.PATCH(json(`/api/cinema/projects/${mine}`, "PATCH", { cover: own }, "a"), params({ id: mine }))).status).toBe(200);
     // An owner's file as a take's start frame: refused before anything is planned or sent.
     fake.log.length = 0;
     const r = await take(mine, { ...STILL, mode: "video", images: [ownerFile] }, "a");
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     expect(fake.log.some((e) => e.path === "/prompt")).toBe(false);
   });
 
@@ -452,7 +452,8 @@ describe("an account's takes run on its own ComfyUI", () => {
     const own = await upload("a", TINY_PNG, "image/png", "tile.png");
     const ownerFile = saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload", name: "owner-tile.png" }).url;
     const bad = await tilesRoute.PUT(json(`/api/cinema/projects/${project}/items/${still}/tiles`, "PUT", { tiles: [{ url: ownerFile, row: 0, col: 0 }] }, "a"), params({ id: project, generationId: still }));
-    expect(bad.status).toBe(403);
+    expect(bad.status).toBe(404);
+    expect((await bad.json()).code).toBe("input-gone");
     const good = await tilesRoute.PUT(json(`/api/cinema/projects/${project}/items/${still}/tiles`, "PUT", { tiles: [{ url: own, row: 0, col: 0 }] }, "a"), params({ id: project, generationId: still }));
     expect(good.status).toBe(200);
     const theirs = await tilesRoute.PUT(json(`/api/cinema/projects/${project}/items/${still}/tiles`, "PUT", { tiles: [] }, "b"), params({ id: project, generationId: still }));

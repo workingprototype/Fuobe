@@ -47,7 +47,7 @@ const { clearAccountLoras } = await import("@/server/account-loras");
 const { setSetting } = await import("@/server/settings");
 const { saveFile } = await import("@/server/storage");
 const { runAsTenant } = await import("@/server/tenant");
-const { NOT_YOURS_MESSAGE } = await import("@/server/storage");
+const { GONE_MESSAGE } = await import("@/server/storage");
 const { offlineRestorePrompt, RESTORE } = await import("@/lib/catalog/restore");
 
 const CLIP = fs.readFileSync(path.join(__dirname, "fixtures/shorts-12s.mp4"));
@@ -154,13 +154,13 @@ describe("Restore & colourise for an account", () => {
     expect(body).toMatchObject({ prompt: "a harbour at dawn, natural colour", by: "you" });
   });
 
-  it("takes only its own clip: another account's real upload is refused as not its own, before anything is made", async () => {
+  it("takes only its own clip: another account's real upload is refused as a file that isn't here, before anything is made", async () => {
     const theirs = runAsTenant({ kind: "account", id: c }, () => saveFile({ data: CLIP, contentType: "video/mp4", source: "upload", name: "theirs.mp4" }).url);
     const n = count();
     fetched.length = 0;
     const r = await restoreRoute.POST(json("/api/restore", "POST", { engine: "open", source: source(theirs), requestId: "restore-theirs" }, "a"));
-    expect(r.status, await r.clone().text()).toBe(403);
-    expect(await r.json()).toEqual({ error: NOT_YOURS_MESSAGE, code: "input-not-yours" });
+    expect(r.status, await r.clone().text()).toBe(404);
+    expect(await r.json()).toEqual({ error: GONE_MESSAGE, code: "input-gone" });
     expect(count()).toBe(n);
     expect(fetched.filter(notStatus)).toEqual([]);
     // Its own copy of the same clip runs.

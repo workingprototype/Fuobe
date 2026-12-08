@@ -294,7 +294,8 @@ describe("an account runs every photo app on its own ComfyUI", () => {
     expect(use.status).toBe(422);
     expect((await use.json()).error).toBe("That pack no longer exists");
     const steal = await packsRoute.POST(json("/api/photodump/packs", "POST", { name: "Mine", refs: [ref] }, "b"));
-    expect(steal.status).toBe(403);
+    expect(steal.status).toBe(404);
+    expect((await steal.json()).error).toBe("That file has expired. Upload it again.");
     // A deletes its own.
     expect((await packRoute.DELETE(json(`/api/photodump/packs/${pack.id}`, "DELETE", undefined, "a"), params({ id: pack.id }))).status).toBe(204);
     expect(store.getAccountProject(a, PACK_KIND, pack.id)).toBeNull();
@@ -319,12 +320,12 @@ describe("an account runs every photo app on its own ComfyUI", () => {
     expect(bChar.status).toBe(422);
     expect((await bChar.json()).error).toBe("That character no longer exists");
     const bOutfit = await fashionRoute.POST(json("/api/photodump/fashion", "POST", { step: "photoset", templateId: TEMPLATE.id, dressed: photoset, engine: "open" }, "b"));
-    expect(bOutfit.status).toBe(403);
-    expect((await bOutfit.json()).code).toBe("input-not-yours");
+    expect(bOutfit.status).toBe(404);
+    expect((await bOutfit.json()).code).toBe("input-gone");
     expect((await characterRoute.DELETE(json(`/api/photodump/characters/${character.id}`, "DELETE", undefined, "b"), params({ id: character.id }))).status).toBe(404);
     expect(await (await charactersRoute.GET(json("/api/photodump/characters", "GET", undefined, "b"))).json()).toEqual({ items: [] });
     // A's photo in B's character: refused.
-    expect((await charactersRoute.POST(json("/api/photodump/characters", "POST", { name: "Not mine", references: [face] }, "b"))).status).toBe(403);
+    expect((await charactersRoute.POST(json("/api/photodump/characters", "POST", { name: "Not mine", references: [face] }, "b"))).status).toBe(404);
     expect(store.getAccountProject(a, CHARACTER_KIND, character.id)).not.toBeNull();
   });
 
@@ -335,7 +336,8 @@ describe("an account runs every photo app on its own ComfyUI", () => {
     await runsAsOwn(() => sheetRoute.POST(json("/api/photodump/character", "POST", { mode: "describe", engine: "open", prompt: "a surfer and photographer from Lisbon" }, "a")), "a", a);
     // Another's photo is refused before anything is made.
     const bRef = await sheetRoute.POST(json("/api/photodump/character", "POST", { mode: "reference", engine: "open", images: [photo] }, "b"));
-    expect(bRef.status).toBe(403);
+    expect(bRef.status).toBe(404);
+    expect((await bRef.json()).code).toBe("input-gone");
   });
 
   it("builds an AI Influencer sheet, and dresses it in its own face photo (two chained steps, both its own)", async () => {
@@ -344,7 +346,8 @@ describe("an account runs every photo app on its own ComfyUI", () => {
     const { gens } = await runsAsOwn(() => influencerRoute.POST(json("/api/influencer", "POST", { engine: "open", state: INFLUENCER_START, start: "face", photo: face }, "a")), "a", a);
     expect(gens.length).toBe(2);
     const bFace = await influencerRoute.POST(json("/api/influencer", "POST", { engine: "open", state: INFLUENCER_START, start: "face", photo: face }, "b"));
-    expect(bFace.status).toBe(403);
+    expect(bFace.status).toBe(404);
+    expect((await bFace.json()).code).toBe("input-gone");
   });
 
   it("retries its own failed photo on its GPU (the failed one is deleted for good); never another's or the owner's", async () => {

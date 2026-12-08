@@ -278,19 +278,20 @@ describe("an account runs the Audio tools on its own ComfyUI", () => {
     // Another account can't put A's mix on its video.
     const bClip = await upload("b", CLIP, "video/mp4", "b.mp4");
     const other = await tool({ tool: "remux", engine: "open", video: bClip, audio: mix.outputs[0].url }, "b");
-    expect(other.status).toBe(403);
-    expect((await other.json()).code).toBe("input-not-yours");
+    expect(other.status).toBe(404);
+    expect((await other.json()).code).toBe("input-gone");
   });
 
   it("refuses another's file, the owner's file, a link, and an account with nothing to run on, before anything is made", async () => {
     const n = generationCount();
     const before = prompts();
     const theirs = await tool({ tool: "split", engine: "open", media: clip, kind: "video" }, "b");
-    expect(theirs.status).toBe(403);
-    expect((await theirs.json()).code).toBe("input-not-yours");
+    expect(theirs.status).toBe(404);
+    expect((await theirs.json()).code).toBe("input-gone");
     const ownerClip = saveFile({ data: CLIP, contentType: "video/mp4", source: "upload", name: "owner.mp4" }).url;
     const owners = await tool({ tool: "remove-dialogue", engine: "open", video: ownerClip }, "a");
-    expect(owners.status).toBe(403);
+    expect(owners.status).toBe(404);
+    expect((await owners.json()).code).toBe("input-gone");
     expect((await tool({ tool: "split", engine: "open", media: "https://example.com/a.mp4", kind: "video" }, "a")).status).toBe(400);
     const own = runAsTenant({ kind: "account", id: c }, () => saveFile({ data: CLIP, contentType: "video/mp4", source: "upload", name: "c.mp4" }).url);
     const none = await tool({ tool: "split", engine: "open", media: own, kind: "video" }, "c");
@@ -401,8 +402,8 @@ describe("an account dubs a video on its own ComfyUI, and its dubs are its own",
     // A's video in B's dub: refused before anything is made.
     const n = generationCount();
     const other = await dubsRoute.POST(json("/api/dub", "POST", { engine: "open", mode: "steps", video: clip, targets: ["es"] }, "b"));
-    expect(other.status).toBe(403);
-    expect((await other.json()).code).toBe("input-not-yours");
+    expect(other.status).toBe(404);
+    expect((await other.json()).code).toBe("input-gone");
     expect(generationCount()).toBe(n);
   });
 

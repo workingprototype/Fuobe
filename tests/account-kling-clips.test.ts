@@ -63,10 +63,10 @@ describe("an account's Kling 4.0 reference clips", () => {
     });
     expect(accountInputProblem(run([mine.url]), a)).toBeNull();
     expect(accountInputProblem(run([mine.url, theirs.url]), a)).toMatchObject({
-      code: "input-not-yours",
+      code: "input-gone",
     });
     expect(accountInputProblem(run([owners.url]), a)).toMatchObject({
-      code: "input-not-yours",
+      code: "input-gone",
     });
     expect(
       accountInputProblem(run(["https://example.com/clip.mp4"]), a),
@@ -74,8 +74,8 @@ describe("an account's Kling 4.0 reference clips", () => {
     // The read that measures a clip for the price (generations.ts prepClip) goes through readRef's guard.
     await asA(async () => {
       expect((await readRef(mine.url)).data.equals(CLIP)).toBe(true);
-      await expect(readRef(theirs.url)).rejects.toThrow(/We can't find that file/);
-      await expect(readRef(owners.url)).rejects.toThrow(/We can't find that file/);
+      await expect(readRef(theirs.url)).rejects.toThrow(/That file has expired/);
+      await expect(readRef(owners.url)).rejects.toThrow(/That file has expired/);
     });
   });
 

@@ -295,12 +295,12 @@ describe("an account describes its character on its own ComfyUI", () => {
   it("another account never uses its picture or its run; the owner's picture and links are refused", async () => {
     fake.log.length = 0;
     const other = await describeAs("b", { engine: "open", image: pic, requestId: "describe-click-1" });
-    expect(other.status).toBe(403);
-    expect((await other.json()).code).toBe("input-not-yours");
+    expect(other.status).toBe(404);
+    expect((await other.json()).code).toBe("input-gone");
     const owners = saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload", name: "owner.png" }).url;
     const r = await describeAs("a", { engine: "open", image: owners });
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     expect((await describeAs("a", { engine: "open", image: "https://example.com/x.png" })).status).toBe(400);
     expect(prompts()).toEqual([]);
     // B's own picture with A's request id is B's own run.

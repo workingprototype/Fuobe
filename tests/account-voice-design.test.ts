@@ -70,8 +70,8 @@ const waitForGraph = async (n: number) => {
 describe("Design a voice for an account", () => {
   it("can't clone the owner's saved voice: the take is the owner's file", async () => {
     const r = await run(clone(ownerClip));
-    expect(r.status).toBe(403);
-    expect(await r.json()).toMatchObject({ code: "input-not-yours" });
+    expect(r.status).toBe(404);
+    expect(await r.json()).toMatchObject({ code: "input-gone" });
   });
 
   it("designs a voice on its own GPU", async () => {

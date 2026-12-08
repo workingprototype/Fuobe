@@ -302,12 +302,13 @@ describe("an account makes, reopens and films its own storyboards on its own Com
     // A's picture as B's look reference: refused before anything is planned or sent.
     fake.log.length = 0;
     const r = await boardsRoute.POST(json("/api/storyboards", "POST", { engine: "open", scenes: SCENES, references: [ref] }, "b"));
-    expect(r.status).toBe(403);
-    expect((await r.json()).code).toBe("input-not-yours");
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe("input-gone");
     expect(fake.log.some((e) => e.path === "/prompt")).toBe(false);
     // A's frame as B's reference: the same.
     const frame = await boardsRoute.POST(json("/api/storyboards", "POST", { engine: "open", scenes: SCENES, references: [out] }, "b"));
-    expect(frame.status).toBe(403);
+    expect(frame.status).toBe(404);
+    expect((await frame.json()).code).toBe("input-gone");
     // The same request id from B is B's own board, never A's.
     const own = await upload("b", TINY_PNG, "image/png", "b.png");
     const bRun = await board({ engine: "open", scenes: SCENES.slice(0, 2), references: [own], requestId: "board-request-1" }, "b");
@@ -336,8 +337,8 @@ describe("an account makes, reopens and films its own storyboards on its own Com
     expect(rows()).toBe(n);
     // The owner's picture as its look reference: refused like any file that isn't its own; a link never goes in.
     const reuse = await boardsRoute.POST(json("/api/storyboards", "POST", { engine: "open", scenes: SCENES, references: [ownerPic] }, "a"));
-    expect(reuse.status).toBe(403);
-    expect((await reuse.json()).code).toBe("input-not-yours");
+    expect(reuse.status).toBe(404);
+    expect((await reuse.json()).code).toBe("input-gone");
     const link = await boardsRoute.POST(json("/api/storyboards", "POST", { engine: "open", scenes: SCENES, references: ["https://example.com/a.png"] }, "a"));
     expect(link.status).toBe(400);
   });

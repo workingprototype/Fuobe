@@ -55,13 +55,16 @@ describe("inside an account's work, only its own files", () => {
     await asA(async () => {
       expect((await readRef(mine.url)).data.equals(TINY_PNG)).toBe(true);
       expect((await readRef(`data:text/plain;base64,${Buffer.from("hi").toString("base64")}`)).data.toString()).toBe("hi");
-      await expect(readRef(owners.url)).rejects.toThrow(/can't find that file/);
+      // The owner's file answers as one that isn't here, by its address and by its id.
+      await expect(readRef(owners.url)).rejects.toMatchObject({ status: 404, message: "That file has expired. Upload it again." });
+      await expect(readRef(owners.url)).rejects.toBeInstanceOf(RefError);
+      await expect(readRef(owners.id)).rejects.toMatchObject({ status: 404, message: "That file has expired. Upload it again." });
       await expect(readRef(owners.id)).rejects.toBeInstanceOf(RefError);
       await expect(readRef("https://example.com/a.png")).rejects.toThrow(/Upload the file/);
       await expect(readRef("/api/files/uploads/2020-01-01/nothing.png")).rejects.toThrow(/expired/);
     });
     // Another account can't read it either; the owner reads everything.
-    await runAsTenant({ kind: "account", id: b }, async () => expect(readRef(mine.url)).rejects.toThrow(/can't find that file/));
+    await runAsTenant({ kind: "account", id: b }, async () => expect(readRef(mine.url)).rejects.toMatchObject({ status: 404, message: "That file has expired. Upload it again." }));
     expect((await readRef(owners.url)).data.length).toBe(TINY_PNG.length);
   });
 

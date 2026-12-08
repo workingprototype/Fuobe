@@ -79,8 +79,8 @@ describe("an account's projects are its own", () => {
     const owners = saveFile({ data: Buffer.from("abc"), contentType: "image/png", source: "upload", name: "o.png" }).url;
     const others = runAsTenant({ kind: "account", id: b }, () => saveFile({ data: Buffer.from("abc"), contentType: "image/png", source: "upload", name: "b.png" }).url);
     expect(store.projectRefsProblem(a, { files: [own] })).toBeNull();
-    expect(store.projectRefsProblem(a, { files: [owners] })?.code).toBe("input-not-yours");
-    expect(store.projectRefsProblem(a, { files: [others] })?.code).toBe("input-not-yours");
+    expect(store.projectRefsProblem(a, { files: [owners] })?.code).toBe("input-gone");
+    expect(store.projectRefsProblem(a, { files: [others] })?.code).toBe("input-gone");
     expect(store.projectRefsProblem(a, { files: ["https://example.com/x.png"] })?.code).toBe("input-not-allowed");
     const t = Date.now();
     const run = (id: string, account?: string) =>

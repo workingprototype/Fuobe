@@ -133,7 +133,7 @@ describe("the published example inputs", () => {
     expect(accountInputProblem({ inputs: { images: [PICTURE, OWN] } }, a)).toBeNull();
     expect(accountInputProblem({ inputs: {}, params: { extra: { reference: PICTURE } } } as never, a)).toBeNull();
     const theirs = saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload", accountId: b });
-    expect(accountInputProblem({ inputs: { images: [PICTURE, theirs.url] } }, a)?.code).toBe("input-not-yours");
+    expect(accountInputProblem({ inputs: { images: [PICTURE, theirs.url] } }, a)?.code).toBe("input-gone");
     expect(accountInputProblem({ inputs: { images: ["/previews/presets/not-listed.jpg"] } }, a)?.code).toBe("input-not-allowed");
   });
 });

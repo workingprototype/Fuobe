@@ -298,7 +298,7 @@ describe("the route under public sign-up", () => {
     const request = (videos: string[], mask: string) => ({ inputs: { videos, mask }, params: { extra: { windowStart: 0, takeStart: 0, maskStart: 0 } } });
     expect(accountInputProblem(request([own, own, own], own), a.id)).toBeNull();
     // The owner's footage, or a link, is refused.
-    expect(accountInputProblem(request([clip, own, own], own), a.id)).toMatchObject({ code: "input-not-yours" });
+    expect(accountInputProblem(request([clip, own, own], own), a.id)).toMatchObject({ code: "input-gone" });
     expect(accountInputProblem(request([own, own, own], "https://x.example/m.mp4"), a.id)).toMatchObject({ code: "input-not-allowed" });
   });
 });

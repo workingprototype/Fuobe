@@ -149,6 +149,8 @@ export async function POST(request: Request) {
   if (typeProblem(rel, body.output, body.op)) return refuse(400, "Invalid result");
   const poster = body.output.meta?.poster;
   if (poster && (body.output.kind !== "video" || !contentTypeFor(filesRel(poster) ?? "").startsWith("image/"))) return refuse(400, "Invalid result");
+  // An account records only its own file. Another's answers as one that isn't here, before anything of it is read.
+  if (viewer.kind === "account" && fileAccount(rel) !== viewer.account.id) return refuse(403, NOT_FOUND);
   // A Kinetic result is the size its recipe makes (a picture's own header must say so), and is recorded with it; the clip
   // under its words is a stored video.
   let output: typeof body.output & { width?: number; height?: number } = body.output;
@@ -183,13 +185,12 @@ export async function POST(request: Request) {
 
   const account = viewer.account;
   // Accounts have their own runs, not the owner's Library: what they make in the browser is recorded as one of them.
-  if (fileAccount(rel) !== account.id) return refuse(403, NOT_FOUND);
   // A grade or a blend is what the page renders: a PNG picture, or an MP4 or WebM clip.
   if (body.op !== "motion" && !BROWSER_TYPES.test(contentTypeFor(rel))) return refuse(400, "Invalid result");
   // Every file it names is the account's own: its inputs, its poster, and a clip's recipe's logo, product and pictures.
   const named = body.op === "motion" ? recipeFiles(body.params?.extra) : {};
   const problem = accountInputProblem({ inputs: body.inputs, params: { extra: { ...named, ...(poster && { _poster: poster }) } } }, account.id);
-  if (problem) return refuse(problem.status === 404 ? 403 : problem.status, problem.status === 404 || problem.code === "input-not-yours" ? NOT_FOUND : problem.error, { code: problem.code });
+  if (problem) return refuse(problem.status === 404 ? 403 : problem.status, problem.status === 404 ? NOT_FOUND : problem.error, { code: problem.code });
   if (!diskHasRoom()) return refuse(503, ACCOUNT_MESSAGES.diskLow);
   // A saved result is one of the account's runs: the same hourly budget.
   const bucket = `run:${account.id}`;

@@ -446,4 +446,26 @@ describe("Kinetic page results: frames, contact sheets, versions and a clip unde
     // Its own frame as a picture result.
     expect((await call(picture(png(a.id, "kinetic-version"), "kinetic-version"), a.cookie)).status).toBe(201);
   });
+
+  it("answers the same for a picture that isn't the account's own, whatever it is, and for a name no file has", async () => {
+    process.env.FUOBE_PUBLIC_SIGNUP = "1";
+    const a = newAccount();
+    const b = newAccount();
+    const f = "kinetic-frame";
+    const theirs = png(b.id, f);
+    const none = theirs.replace(/([^/.]+)(\.png)$/, (_m, stem: string, ext: string) => `${stem.split("").reverse().join("")}${ext}`);
+    expect(none).not.toBe(theirs);
+    expect(fileRecord(filesRel(none)!)).toBeUndefined();
+    // Another account's frame at the recipe's size and at another size, the owner's frame, and a name no file has.
+    const answers: { status: number; headers: [string, string][]; body: string }[] = [];
+    for (const url of [theirs, png(b.id, f, { w: 640, h: 640 }), png(undefined, f), none]) {
+      const r = await call(picture(url, f), a.cookie);
+      answers.push({ status: r.status, headers: [...r.headers.entries()].sort(([x], [y]) => x.localeCompare(y)), body: await r.text() });
+    }
+    for (const x of answers) expect(x).toEqual(answers[0]);
+    expect(answers[0].status).toBe(403);
+    expect(JSON.parse(answers[0].body)).toEqual({ error: "We can't find that." });
+    // Its own frame is recorded.
+    expect((await call(picture(png(a.id, f), f), a.cookie)).status).toBe(201);
+  });
 });

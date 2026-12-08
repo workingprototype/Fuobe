@@ -535,10 +535,10 @@ cloudflared tunnel --url http://localhost:8188   # or: ngrok http 8188
   server) isn't offered to it (403 `own-gpu-tool`). "Regenerate to 1080p" runs on its own GPU only, one with 48 GB or
   more (`connect-gpu` otherwise). A guest gets the sign-up card.
 - **Files a run takes.** A run on your GPU takes only files you uploaded here, or your own results.
-  A link or a `data:` URI answers 400 with `code: "input-not-allowed"`, someone else's file 403
-  (`input-not-yours`), and a file that has expired 404 (`input-gone`, "That file has expired.
-  Upload it again."). A file bigger than an upload of its kind may be (one of your own results,
-  too) answers 413 (`input-too-big`). The server never fetches a link for an account. The one
+  A link or a `data:` URI answers 400 with `code: "input-not-allowed"`. A file that has expired
+  answers 404 (`input-gone`, "That file has expired. Upload it again."), and a file that isn't
+  yours gets the same answer. A file bigger than an upload of its kind may be (one of your own
+  results, too) answers 413 (`input-too-big`). The server never fetches a link for an account. The one
   exception is Fuobe's published example files ("Start from an example" on a page): a run may read
   them by their exact path, the same for everyone, from the server's own disk, with no upload and no
   space used. Nothing else outside your own files. A published example file is never removed or renamed.
