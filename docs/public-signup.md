@@ -1070,3 +1070,34 @@ and the clean-up in `src/server/account-sweep.ts`. The owner's view of what acco
 `src/server/account-admin.ts`. The tests are in `tests/public-signup.test.ts`,
 `tests/accounts-admin.test.ts`, `tests/account-runs-admin.test.ts`, `tests/account-gpu.test.ts` and
 the `tests/account-*.test.ts` files.
+
+## Linked apps
+
+With `FUOBE_ACCOUNT_APPS=1` on a studio with public sign-up, an account can let another app act as
+it, such as another Fuobe on the person's own computer. It is off by default. While it is off, the
+pages and routes of this part answer 404 and the rest of the studio is as it was.
+
+- **With a browser.** The app sends the person's browser to `/link/allow` on this studio. A visitor
+  who isn't signed in signs in or signs up first (with an email, or with Google or GitHub where the
+  studio has them), then comes back to the same page. The page shows the app's address and asks
+  **Allow** or **Not now**. It always waits for the press, also for an app that was allowed before,
+  and it is never shown inside a frame.
+- **With a code.** An app with no browser shows a code of 8 letters. The person opens `/link/code`
+  on this studio, signs in, types the code and gets the same choice. A code lasts 10 minutes.
+- An app asks with a browser from an `https` address, or from `http` on the same computer, a private
+  network address or a local name. An app at any other address uses a code.
+- A linked app works only through the routes made for linked apps. It never reaches the account's
+  settings, keys, password, email or Connected apps, and its token is refused (403) on every other
+  route. A run it asked for says **Made from** with the app's address in its details.
+- **Settings → Account → Connected apps** lists each app with its address, its version, when it was
+  added and when it was last used. **Remove** stops that app at once. An account that is switched
+  off stops its apps at once, deleting an account removes them, and **Sign everyone out** with
+  **Also revoke every API token** ends every linked app of every account.
+
+Only a hash of each token and code is stored. The owner's tools read an account's linked apps and
+remove one through the admin API ([admin-api.md](admin-api.md)).
+
+The rules are `src/lib/account-apps.ts`, the storage is `src/server/account-apps.ts`, who a token
+acts as is `src/server/auth.ts` (`linkedApp`) and `src/proxy.ts`, and the pages are
+`src/app/link`. The tests are `tests/account-apps.test.ts`, `tests/account-apps-routes.test.ts` and
+`tests/e2e/link-allow.mjs`.
