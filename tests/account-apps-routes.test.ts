@@ -1072,11 +1072,16 @@ describe("Sign everyone out", () => {
     expect(db().prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action = 'account.app.revoke_all'").get()).toEqual({ n: 2 });
   });
 
-  it("a new studio password in Settings signs everyone out, and ends every linked app too", async () => {
+  it("a new studio password in Settings leaves linked apps as they are; with everyone signed out too, it ends them", async () => {
     ann.cookie = auth.createSession(ann.id).value;
     const a = await link(ann, { install_id: "install-new-studio-password" });
     expect(requests.appViewer(req("/api/v1/runs", { bearer: a.tokens.access_token }))).not.toBeInstanceOf(Response);
-    auth.setPassword("another install password");
+    expect(auth.setPassword("another install password")).toBe(0);
+    expect(auth.sessionViewer(ann.cookie)).toMatchObject({ kind: "account" });
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: a.tokens.access_token }))).not.toBeInstanceOf(Response);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants").get()).toEqual({ n: 1 });
+    expect(auth.setPassword("one more install password", { everyone: true })).toBe(1);
+    expect(auth.sessionViewer(ann.cookie)).toBeNull();
     expect(requests.appViewer(req("/api/v1/runs", { bearer: a.tokens.access_token }))).toBeInstanceOf(Response);
     expect((await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: a.tokens.refresh_token } }))).status).toBe(401);
     expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants").get()).toEqual({ n: 0 });

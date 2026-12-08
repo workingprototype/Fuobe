@@ -90,8 +90,8 @@ interface Install {
   /** scrypt hash of the UI-set password ("salt:hash", hex). */
   password?: string;
   /**
-   * Signs session cookies (an owner's with the password's fingerprint too: keyFor). Replaced when the Settings password
-   * changes and by Settings → Security → Sign everyone out, which both sign every browser out.
+   * Signs session cookies (an owner's with the password's fingerprint too: keyFor). Replaced by Settings → Security →
+   * Sign everyone out, and by a Settings password change sent with "Also sign everyone out": both sign every browser out.
    */
   secret: string;
   /** Settings → Security: guests may browse and anyone may sign up (FUOBE_PUBLIC_SIGNUP overrides it). */
@@ -193,14 +193,26 @@ export async function verifyPassword(pw: string): Promise<boolean> {
   return !!stored && (await verifyHashAsync(pw, stored));
 }
 
-/** Set, change or (with null) remove the UI password. Signs every browser out, and ends every app an account linked. */
-export function setPassword(pw: string | null): void {
+/** Inside authWrite: a new cookie secret, and every app an account linked ends. Returns how many linked apps ended. */
+function endEverySignIn(): number {
+  sql("UPDATE auth_install SET secret = ? WHERE id = 1").run(crypto.randomBytes(32).toString("hex"));
+  return revokeAllGrants();
+}
+
+/**
+ * Set, change or (with null) remove the UI password. Every owner sign-in made with the password before ends (keyFor);
+ * accounts stay signed in, and the apps they linked stay linked. With `everyone`, it also does what Sign everyone out
+ * does: a new secret, so every account signs in again, and every linked app ends. Returns how many linked apps ended.
+ */
+export function setPassword(pw: string | null, opts: { everyone?: boolean } = {}): number {
   if (envPassword()) throw new Error("The password is set by FUOBE_PASSWORD on the server");
   if (pw !== null && pw.length < 8) throw new Error("Use at least 8 characters");
   const hash = pw === null ? null : hashPassword(pw);
-  authWrite(() => {
-    sql("UPDATE auth_install SET password_hash = ?, secret = ? WHERE id = 1").run(hash, crypto.randomBytes(32).toString("hex"));
-    revokeAllGrants();
+  return authWrite(() => {
+    sql("UPDATE auth_install SET password_hash = ? WHERE id = 1").run(hash);
+    if (opts.everyone) return endEverySignIn();
+    ensureSecret();
+    return 0;
   });
 }
 
@@ -215,7 +227,7 @@ const fingerprint = (s: string) => crypto.createHash("sha256").update(s).digest(
  * The key a session is signed with: the secret and a password's fingerprint. The owner's password (FUOBE_PASSWORD, or
  * the Settings one): a new one (after a restart, or in Settings) ends every owner sign-in at once, and the secret alone
  * (in the database) can't make an owner cookie. An account's own password hash: its new password ends its other sign-ins.
- * A new FUOBE_PASSWORD signs no account out; a password set in Settings makes a new secret, which signs out everyone.
+ * A new owner password signs no account out: the secret stays as it is, unless the Settings change asks for a new one.
  */
 function keyFor(d: Install, who: "owner" | Pick<Account, "hash">): string {
   return `${d.secret}.${fingerprint(who === "owner" ? envPassword() || d.password || "" : who.hash)}`;
@@ -322,9 +334,8 @@ export function endSession(value: string | undefined): void {
  */
 export function signOutEveryone(opts: { tokens?: boolean } = {}): number {
   return authWrite(() => {
-    sql("UPDATE auth_install SET secret = ? WHERE id = 1").run(crypto.randomBytes(32).toString("hex"));
     if (opts.tokens) sql("DELETE FROM auth_tokens").run();
-    return revokeAllGrants();
+    return endEverySignIn();
   });
 }
 

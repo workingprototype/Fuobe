@@ -22,7 +22,7 @@ describe("auth", () => {
     expect(dbBytes(dir)).not.toContain("correct horse");
   });
 
-  it("signs sessions and signs everyone out when the password changes", () => {
+  it("signs sessions, and a new password ends the owner's sign-ins", () => {
     const s = auth.createSession();
     expect(auth.validSession(s.value)).toBe(true);
     expect(auth.validSession(s.value.replace(/.$/, (c) => (c === "A" ? "B" : "A")))).toBe(false);
