@@ -754,6 +754,7 @@ export function BentoRelease({
               alt=""
               width={p.width}
               height={p.height}
+              loading={lead && i === 0 ? undefined : "lazy"}
               fetchPriority={lead && i === 0 ? "high" : "low"}
               decoding={lead && i === 0 ? "sync" : "async"}
               draggable={false}

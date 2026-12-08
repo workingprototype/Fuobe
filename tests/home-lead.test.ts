@@ -21,6 +21,7 @@ import {
   releaseKey,
   releaseWords,
   type LeadCover,
+  type LeadSeen,
   type LeadSlide,
 } from "@/lib/home-lead";
 import { NEWS_DAYS } from "@/lib/home-news";
@@ -192,7 +193,7 @@ describe("the order each visitor sees", () => {
     // A visitor whose record holds only older covers: every cover is new to them, then the release (unseen).
     expect(leadOrder(covers, rel, { "cover:gone": ago(20) }, NOW)).toEqual([...covers, rel]);
     // Every key once, whatever the record.
-    for (const seen of [{}, all, { [rel]: ago(1) }, { "cover:b": ago(9) }]) expect([...leadOrder(covers, rel, seen, NOW)].sort()).toEqual([...covers, rel].sort());
+    for (const seen of [{}, all, { [rel]: ago(1) }, { "cover:b": ago(9) }] as LeadSeen[]) expect([...leadOrder(covers, rel, seen, NOW)].sort()).toEqual([...covers, rel].sort());
   });
 
   it("reads a broken or foreign record as nothing seen", () => {

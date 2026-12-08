@@ -823,6 +823,11 @@
 .hb-bento .hb-lead-slide:not([data-on], [data-prev]) .hb-release-slide .hb-fill {
   animation: none;
 }
+/* A cover is 4:3 and the tile mostly wider: it keeps more of the top of the frame, where the faces are. */
+.hb-lead-slide > picture .hb-fill,
+.hb-lead-clip {
+  object-position: 50% 28%;
+}
 .hb-lead-clip {
   opacity: 0;
   transition: opacity 0.45s ease;
