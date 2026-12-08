@@ -153,10 +153,10 @@ function CoverMedia({ slide, sizes, lcp, load, run, onDone }: { slide: LeadCover
 
 /**
  * Home's lead tile: what is new on Fuobe (src/lib/home-lead.ts). One link whose place, name and words follow the slide on
- * screen: the newest covers, each playing its clip once over its still, and the latest release, its pictures fading
- * one into the next; each fades in over the one before (the release's fade). The server's order (the newest cover, the
- * release, the other covers) is in the HTML, its first still the first screen's biggest picture; once in the browser
- * it orders them for this visitor (leadOrder: what they haven't seen first) and, where that starts elsewhere, fades to
+ * screen: the newest covers, each playing its clip once over its still, and the latest release, LEAD.releasePictures of
+ * its pictures fading one into the next (the ones after them the next time it comes round); each fades in over the one
+ * before (the release's fade). The server's order (the newest cover, the release, the other covers) is in the HTML,
+ * its first still the first screen's biggest picture; once in the browser it orders them for this visitor (leadOrder: what they haven't seen first) and, where that starts elsewhere, fades to
  * that slide as soon as its still is in. A slide on screen for LEAD.seenMs counts as seen (LEAD_SEEN_KEY). It moves only
  * while the first screen does (usePlay: on screen, the tab visible, previews not paused, no reduced motion or
  * Save-Data), and stays on its slide where it stopped. Only the slide on screen and the next have media; the next one's
@@ -176,6 +176,10 @@ export function BentoLead({ slides, release, sizes, className }: { slides: LeadS
   // The next slide's media are asked for once the tile has played.
   const [armed, setArmed] = useState(false);
   if (play && !armed) setArmed(true);
+  // The release's picture to start on, and the one to start on the next time it comes round (set once it is out of sight).
+  const relKey = slides.find((x) => x.kind === "release")?.key;
+  const [relFrom, setRelFrom] = useState(0);
+  const relNext = useRef(0);
 
   const curNow = useRef(cur);
   const wantNow = useRef<string | null>(null);
@@ -238,12 +242,19 @@ export function BentoLead({ slides, release, sizes, className }: { slides: LeadS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The slide fading out drops away once the one over it is in, so it can fade in again later.
+  // The slide fading out drops away once the one over it is in, so it can fade in again later; the release, out of
+  // sight, is set to start on its next pictures (its still is in once that picture is).
   useEffect(() => {
     if (!prev) return;
-    const t = window.setTimeout(() => setPrev(null), release.fade + 150);
+    const t = window.setTimeout(() => {
+      setPrev(null);
+      if (prev === relKey && relNext.current !== relFrom) {
+        loaded.current.delete(prev);
+        setRelFrom(relNext.current);
+      }
+    }, release.fade + 150);
     return () => clearTimeout(t);
-  }, [prev, cur, release.fade]);
+  }, [prev, cur, release.fade, relKey, relFrom]);
 
   // On screen for LEAD.seenMs: seen.
   useEffect(() => {
@@ -262,19 +273,29 @@ export function BentoLead({ slides, release, sizes, className }: { slides: LeadS
           const x = byKey.get(k)!;
           const media = k === cur || k === prev || k === want || (armed && k === next);
           return (
-            <LeadLayer key={k} k={k} on={k === cur} prev={k === prev} fade={release.fade} media={media} onStill={stillIn}>
+            <LeadLayer key={k} k={k} still={x.kind === "release" ? `${k}#${relFrom}` : k} on={k === cur} prev={k === prev} fade={release.fade} media={media} onStill={stillIn}>
               {media &&
                 (x.kind === "cover" ? (
                   <CoverMedia slide={x} sizes={sizes} lcp={k === first} load={armed} run={play && k === cur} onDone={() => finish(k)} />
                 ) : (
                   <BentoRelease
+                    key={relFrom}
                     slides={release.slides}
                     sizes={sizes}
-                    every={release.every}
+                    every={order.length > 1 ? LEAD.releaseEvery : release.every}
                     fade={release.fade}
                     lead={k === first}
                     active={k === cur}
-                    onRound={order.length > 1 ? () => finish(k) : undefined}
+                    from={relFrom}
+                    turns={order.length > 1 ? LEAD.releasePictures : undefined}
+                    onRound={
+                      order.length > 1
+                        ? (n) => {
+                            relNext.current = n;
+                            finish(k);
+                          }
+                        : undefined
+                    }
                   />
                 ))}
             </LeadLayer>
@@ -303,11 +324,12 @@ export function BentoLead({ slides, release, sizes, className }: { slides: LeadS
 
 /**
  * One slide's layer: shown (`on`, fading in over the one before), under it while it fades (`prev`), or out of sight.
- * It tells the tile when its first picture is in (`onStill`: true) or can't be had (false), so the tile never fades to
- * a slide with nothing to show.
+ * It tells the tile when its first picture (`still`: a name for it) is in (`onStill`: true) or can't be had (false), so
+ * the tile never fades to a slide with nothing to show.
  */
 function LeadLayer({
   k,
+  still,
   on,
   prev,
   fade,
@@ -316,6 +338,7 @@ function LeadLayer({
   children,
 }: {
   k: string;
+  still: string;
   on: boolean;
   prev: boolean;
   fade: number;
@@ -335,7 +358,7 @@ function LeadLayer({
       img.removeEventListener("load", done);
       img.removeEventListener("error", done);
     };
-  }, [media, k, onStill]);
+  }, [media, k, still, onStill]);
   return (
     <span ref={ref} className={s.leadSlide} data-slide={k} data-on={on || undefined} data-prev={prev || undefined} style={{ "--fade": `${fade}ms` } as React.CSSProperties}>
       {children}

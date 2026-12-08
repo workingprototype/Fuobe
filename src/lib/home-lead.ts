@@ -11,10 +11,21 @@ import { isNewSince, type NewClock } from "@/lib/new-badge";
 
 /**
  * The most covers the tile shows; how long a cover's clip plays at most (ms) and how long its still shows when its clip
- * can't play; how long a slide is on screen before it counts as seen; how many days a seen release waits behind what
- * is new; how many slides the browser remembers.
+ * can't play; how many of the release's pictures show each time it comes round, each for how long (ms; the next time,
+ * the pictures after them); how long a slide is on screen before it counts as seen; how many days a seen release waits
+ * behind what is new; how many slides the browser remembers. Every slide is on screen for a few seconds, so the tile
+ * keeps changing.
  */
-export const LEAD = { covers: 6, clipMs: 6000, stillMs: 5000, seenMs: 2000, releaseRestDays: 3, remember: 100 } as const;
+export const LEAD = {
+  covers: 6,
+  clipMs: 4500,
+  stillMs: 3500,
+  releasePictures: 2,
+  releaseEvery: 2500,
+  seenMs: 2000,
+  releaseRestDays: 3,
+  remember: 100,
+} as const;
 
 /** The browser's record of what this visitor has seen: slide key -> the last time (ms) it showed for LEAD.seenMs. */
 export const LEAD_SEEN_KEY = "fuobe.home.seen";
@@ -50,7 +61,10 @@ export interface LeadCover extends LeadWords {
   start: number;
 }
 
-/** The latest release: its own pictures (the first screen's release pictures, home-bento.ts), fading one into the next. */
+/**
+ * The latest release: its own pictures (the first screen's release pictures, home-bento.ts), fading one into the next,
+ * LEAD.releasePictures of them each time it comes round.
+ */
 export interface LeadRelease extends LeadWords {
   kind: "release";
 }

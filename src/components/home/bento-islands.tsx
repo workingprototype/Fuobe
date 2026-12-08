@@ -694,8 +694,9 @@ export function LiveTyping({ frames, phrases, sizes }: { frames: BentoPicture[];
  * not paused, on screen, not under reduced motion), and it carries on where it stopped. The first picture is in the
  * HTML; the others are asked for once it first plays, and it waits on one that hasn't arrived. `lead`: the tile is the
  * first screen's biggest, so its first picture is asked for first and lands with the first paint. Decorative: the
- * tile's link names it. In the lead tile (bento-lead.tsx) it is one of several slides: it turns only while `active`
- * (on screen there), and once each picture has shown, `onRound` hands the tile on instead of starting again.
+ * tile's link names it. In the lead tile (bento-lead.tsx) it is one of several slides: it starts on picture `from`,
+ * turns only while `active` (on screen there), and once `turns` pictures have shown (all of them when not given),
+ * `onRound` hands the tile on instead of going on, with the picture to start on the next time.
  */
 export function BentoRelease({
   slides,
@@ -704,6 +705,8 @@ export function BentoRelease({
   fade,
   lead,
   active = true,
+  from = 0,
+  turns,
   onRound,
 }: {
   slides: BentoSlide[];
@@ -712,38 +715,45 @@ export function BentoRelease({
   fade: number;
   lead?: boolean;
   active?: boolean;
-  onRound?: () => void;
+  from?: number;
+  turns?: number;
+  onRound?: (next: number) => void;
 }) {
   const run = usePlay() && active;
-  const [shown, setShown] = useState(0);
+  const start = slides.length ? from % slides.length : 0;
+  const [shown, setShown] = useState(start);
   const [prev, setPrev] = useState<number | null>(null);
   const [fetched, setFetched] = useState(false);
   if (run && !fetched) setFetched(true);
   const imgs = useRef<(HTMLImageElement | null)[]>([]);
-  const at = useRef(0);
+  const at = useRef(start);
+  // How many pictures have shown since it started.
+  const count = useRef(1);
   const round = useRef(onRound);
   useEffect(() => {
     round.current = onRound;
   });
+  const per = Math.min(turns ?? slides.length, slides.length);
   useEffect(() => {
-    if (!run || slides.length < 2) return;
+    if (!run || (slides.length < 2 && !round.current)) return;
     const t = window.setInterval(() => {
       const next = (at.current + 1) % slides.length;
-      // Every picture has shown: the lead tile goes on to its next slide.
-      if (next === 0 && round.current) return round.current();
+      // Its pictures for this time have shown: the lead tile goes on to its next slide.
+      if (round.current && count.current >= per) return round.current(next);
       const img = imgs.current[next];
       // Not in yet: this one stays a turn longer.
       if (!img?.complete || !img.naturalWidth) return;
       setPrev(at.current);
       setShown(next);
       at.current = next;
+      count.current += 1;
     }, every);
     return () => clearInterval(t);
-  }, [run, every, slides.length]);
+  }, [run, every, slides.length, per]);
   return (
     <span className={s.pic}>
       {slides.map((p, i) =>
-        i === 0 || fetched ? (
+        i === start || fetched ? (
           <picture key={p.fallback} className={s.releaseSlide} data-on={i === shown || undefined} data-prev={i === prev || undefined} style={{ "--fade": `${fade}ms`, "--o": p.position } as React.CSSProperties}>
             <source type="image/avif" srcSet={p.avif.map((a) => `${a.src} ${a.w}w`).join(", ")} sizes={sizes} />
             <img
@@ -754,9 +764,9 @@ export function BentoRelease({
               alt=""
               width={p.width}
               height={p.height}
-              loading={lead && i === 0 ? undefined : "lazy"}
-              fetchPriority={lead && i === 0 ? "high" : "low"}
-              decoding={lead && i === 0 ? "sync" : "async"}
+              loading={lead && i === start ? undefined : "lazy"}
+              fetchPriority={lead && i === start ? "high" : "low"}
+              decoding={lead && i === start ? "sync" : "async"}
               draggable={false}
               className={s.fill}
               style={{ objectPosition: p.position }}

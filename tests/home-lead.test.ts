@@ -157,6 +157,18 @@ describe("the lead tile's release", () => {
     expect(releaseWords({ released: "2026-11-10", name: "X", kind: "Image model" }, null)).toEqual({ chip: "X", meta: "Image model", isNew: false });
   });
 
+  it("shares the tile like a cover: a few of its pictures each time round, the next ones the time after", () => {
+    // Every slide is on screen for a few seconds, so the tile keeps changing.
+    expect(LEAD.releasePictures * LEAD.releaseEvery).toBeLessThanOrEqual(5000);
+    expect(LEAD.releasePictures).toBeGreaterThan(1);
+    expect(LEAD.clipMs).toBeLessThanOrEqual(5000);
+    expect(LEAD.stillMs).toBeLessThanOrEqual(4000);
+    expect(bento.release.slides.length).toBeGreaterThan(LEAD.releasePictures);
+    const src = fs.readFileSync(path.join(process.cwd(), "src/components/home/bento-lead.tsx"), "utf8");
+    expect(src).toMatch(/turns=\{order\.length > 1 \? LEAD\.releasePictures : undefined\}/);
+    expect(src).toMatch(/from=\{relFrom\}/);
+  });
+
   it("keeps its pictures, title and link as the release tile has them", () => {
     const r = release(released + 1);
     expect(r.key).toBe(releaseKey(HOME_RELEASE.modelId));
