@@ -93,6 +93,11 @@ export function s3StatSync(key: string): Facts | null {
 // ---------------------------------------------------------------------------
 // Writes and deletes
 
+/**
+ * Note a write or a delete of a key for the carrier. A process that has a request for this key on its way keeps its
+ * hold on the key (claim): it alone sends what is noted here next, after that request ended, so the newest change of
+ * a key is always the last one the storage gets.
+ */
 function enqueue(key: string, op: "put" | "delete", file: string | null): void {
   const prev = db()
     .transaction(() => {
@@ -101,7 +106,7 @@ function enqueue(key: string, op: "put" | "delete", file: string | null): void {
       db()
         .prepare(
           `INSERT INTO storage_ops (rel, op, file, seq, at, tries, next_at, claim, claim_until) VALUES (?, ?, ?, ?, ?, 0, 0, NULL, NULL)
-           ON CONFLICT(rel) DO UPDATE SET op = excluded.op, file = excluded.file, seq = excluded.seq, at = excluded.at, tries = 0, next_at = 0, claim = NULL, claim_until = NULL`,
+           ON CONFLICT(rel) DO UPDATE SET op = excluded.op, file = excluded.file, seq = excluded.seq, at = excluded.at, tries = 0, next_at = 0`,
         )
         .run(key, op, file, (before?.seq ?? 0) + 1, now);
       if (op === "delete") db().prepare("DELETE FROM storage_objects WHERE rel = ?").run(key);
@@ -125,9 +130,22 @@ export function s3AdoptSync(key: string, from: string): void {
   enqueue(key, "put", name);
 }
 
-export function s3RemoveSync(key: string): void {
-  if (!opRow(key) && !objectRow(key)) return;
+/**
+ * Delete a key. `always`: also when nothing here knows of an object (while files move between places, a copy can
+ * be in the storage before it is noted here).
+ */
+export function s3RemoveSync(key: string, always = false): void {
+  if (!always && !opRow(key) && !objectRow(key)) return;
   enqueue(key, "delete", null);
+}
+
+/** The top folders stored files are kept under (storage.ts names them). Nothing else in a bucket is taken for a stored file. */
+export const TOP_FOLDERS = ["outputs", "uploads"] as const;
+
+/** Whether a key names a stored file: under one of the top folders, with no empty, "." or ".." part. */
+export function isStoredKey(key: string): boolean {
+  const parts = key.split("/");
+  return parts.length > 1 && (TOP_FOLDERS as readonly string[]).includes(parts[0]) && parts.every((p) => p !== "" && p !== "." && p !== "..");
 }
 
 // ---------------------------------------------------------------------------
@@ -336,16 +354,28 @@ async function drainOnce(): Promise<void> {
   }
   for (;;) {
     const now = Date.now();
-    const row = db().prepare("SELECT rel, op, file, seq, tries, next_at FROM storage_ops WHERE next_at <= ? AND (claim IS NULL OR claim_until < ?) ORDER BY at LIMIT 1").get(now, now) as OpRow | undefined;
+    // Rows nobody holds, rows whose holder is gone (its hold ran out), and this process's own: a key whose request
+    // from another process is still on its way is that process's to go on with.
+    const free = "(claim IS NULL OR claim_until < ? OR claim = ?)";
+    const row = db().prepare(`SELECT rel, op, file, seq, tries, next_at FROM storage_ops WHERE next_at <= ? AND ${free} ORDER BY at LIMIT 1`).get(now, now, c.id) as OpRow | undefined;
     if (!row) return;
-    const claimed = db().prepare("UPDATE storage_ops SET claim = ?, claim_until = ? WHERE rel = ? AND seq = ? AND (claim IS NULL OR claim_until < ?)").run(c.id, now + CLAIM_MS, row.rel, row.seq, now).changes;
+    const claimed = db().prepare(`UPDATE storage_ops SET claim = ?, claim_until = ? WHERE rel = ? AND seq = ? AND ${free}`).run(c.id, now + CLAIM_MS, row.rel, row.seq, now, c.id).changes;
     if (!claimed) continue;
+    // A long upload keeps its hold.
+    const hold = setInterval(() => {
+      try {
+        db().prepare("UPDATE storage_ops SET claim_until = ? WHERE rel = ? AND claim = ?").run(Date.now() + CLAIM_MS, row.rel, c.id);
+      } catch {}
+    }, CLAIM_MS / 3);
+    hold.unref?.();
     try {
       await sendOne(row);
     } catch (e) {
       const wait = Math.min(5 * 60_000, 1000 * 2 ** Math.min(row.tries, 9));
       db().prepare("UPDATE storage_ops SET tries = tries + 1, next_at = ?, claim = NULL, claim_until = NULL WHERE rel = ? AND seq = ?").run(Date.now() + wait, row.rel, row.seq);
       warn((e as Error).message);
+    } finally {
+      clearInterval(hold);
     }
   }
 }
@@ -428,33 +458,36 @@ export async function s3Facts(key: string): Promise<(Facts & { sha256: string | 
   return headObject(config(), key);
 }
 
-/** Every stored key: what waits in the outbox, and every object of the bucket. Objects found are added to the list kept here. */
+/**
+ * Every stored key: what waits in the outbox, and the objects under the top folders of the bucket (anything else in
+ * a bucket is left alone). Objects found are added to the list kept here.
+ */
 export async function* s3List(): AsyncGenerator<{ key: string; size: number }> {
   const waiting = new Map((db().prepare("SELECT rel, op, file FROM storage_ops").all() as Pick<OpRow, "rel" | "op" | "file">[]).map((r) => [r.rel, r]));
   for (const r of waiting.values()) {
-    if (r.op !== "put" || !r.file) continue;
+    if (r.op !== "put" || !r.file || !isStoredKey(r.rel)) continue;
     const st = await fs.promises.stat(path.join(outboxDir(), r.file)).catch(() => null);
     if (st) yield { key: r.rel, size: st.size };
   }
-  for await (const o of listObjects(config())) {
-    if (waiting.has(o.key) || opRow(o.key)) continue;
-    // An object nothing here knows of (put in the bucket by hand) is taken in, once it is seen to be there still:
-    // the list's page may be older than a delete.
-    if (!db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(o.key)) {
-      if (o.key.endsWith("/") || !(await headObject(config(), o.key)) || opRow(o.key)) continue;
-      db().prepare("INSERT OR IGNORE INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, NULL)").run(o.key, o.size, Math.round(o.mtimeMs || Date.now()));
+  for (const top of TOP_FOLDERS) {
+    for await (const o of listObjects(config(), `${top}/`)) {
+      if (!isStoredKey(o.key) || waiting.has(o.key) || opRow(o.key)) continue;
+      // An object nothing here knows of (put in the bucket by hand) is taken in, once it is seen to be there still:
+      // the list's page may be older than a delete.
+      if (!db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(o.key)) {
+        if (!(await headObject(config(), o.key)) || opRow(o.key)) continue;
+        db().prepare("INSERT OR IGNORE INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, NULL)").run(o.key, o.size, Math.round(o.mtimeMs || Date.now()));
+      }
+      yield { key: o.key, size: o.size };
     }
-    yield { key: o.key, size: o.size };
   }
 }
 
-/** Delete the key's object now (and anything of it still on its way). */
+/**
+ * Delete the key's object and wait until it is gone. It goes the way every delete goes (after anything of the key
+ * that is still on its way), so a request sent earlier can't land after it.
+ */
 export async function s3RemoveNow(key: string): Promise<void> {
-  const op = opRow(key);
-  db().transaction(() => {
-    db().prepare("DELETE FROM storage_ops WHERE rel = ?").run(key);
-    db().prepare("DELETE FROM storage_objects WHERE rel = ?").run(key);
-  })();
-  if (op?.file) await fs.promises.rm(path.join(outboxDir(), op.file), { force: true }).catch(() => {});
-  await deleteObject(config(), key);
+  enqueue(key, "delete", null);
+  if (!(await opsSettled(key))) throw new Error("A delete is still on its way to the storage");
 }

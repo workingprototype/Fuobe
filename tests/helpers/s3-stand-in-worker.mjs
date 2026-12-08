@@ -11,6 +11,9 @@ const objects = new Map();
 let requests = [];
 /** Answers forced on coming requests: { method?, key?, status, times }. */
 let forced = [];
+/** Coming requests to hold: { method?, key?, times, answer? }; and the ones held now. */
+let holds = [];
+let held = [];
 const damage = new Set();
 
 const sha256 = (d) => crypto.createHash("sha256").update(d).digest("hex");
@@ -46,12 +49,18 @@ const server = http.createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = Buffer.concat(chunks);
-  const answer = (status, headers = {}, data = "") => {
+  const hold = holds.find((h) => h.times > 0 && (!h.method || h.method === req.method) && (h.key === undefined || h.key === key));
+  if (hold) hold.times--;
+  const answer = async (status, headers = {}, data = "") => {
     requests.push({ method: req.method, key, status });
+    // Applied, with its answer held back until it is let go.
+    if (hold?.answer) await new Promise((go) => held.push(go));
     res.writeHead(status, headers);
     res.end(req.method === "HEAD" ? undefined : data);
   };
   const refuse = (status, code) => answer(status, { "content-type": "application/xml" }, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code></Error>`);
+  // Received in full, and not applied or answered until it is let go.
+  if (hold && !hold.answer) await new Promise((go) => held.push(go));
   const rule = forced.find((f) => f.times > 0 && (!f.method || f.method === req.method) && (f.key === undefined || f.key === key));
   if (rule) {
     rule.times--;
@@ -113,6 +122,12 @@ const calls = {
   clearRequests: () => void (requests = []),
   fail: (rule) => void forced.push({ times: 1, ...rule }),
   clearFails: () => void (forced = []),
+  hold: (rule) => void holds.push({ times: 1, ...rule }),
+  holding: () => held.length,
+  release: () => {
+    holds = [];
+    for (const go of held.splice(0)) go();
+  },
   damage: (key, on) => void (on ? damage.add(key) : damage.delete(key)),
   pageSize: (n) => void (pageSize = n),
   close: () => new Promise((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),

@@ -73,7 +73,7 @@ describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (wh
   const onS3 = where !== "disk";
   const sent = where === "s3";
   /** Each place's files have names of their own. */
-  const tag = where.replace(/W+/g, "-");
+  const tag = where.replace(/\W+/g, "-");
   const rel = (name: string) => `outputs/2026-01-02/${tag}-${name}`;
   /** After a write: on "s3" it has reached the storage; on "s3, on its way" it waits in the outbox. */
   const settle = async () => {
@@ -417,5 +417,99 @@ describe("files in S3-compatible storage", () => {
       process.env.FUOBE_S3_SECRET = keep;
     }
     expect(s3place.NOT_CONNECTED).not.toContain(s3.secret);
+  });
+});
+
+describe("two servers sending one outbox", () => {
+  const sha = (d: Buffer) => crypto.createHash("sha256").update(d).digest("hex");
+  const held = async (n: number) => {
+    for (let i = 0; i < 600 && (await s3.holding()) !== n; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(await s3.holding()).toBe(n);
+  };
+  type Carrier = NonNullable<typeof globalThis.__fuobeStorageOps>;
+  let first: Carrier | undefined;
+
+  /** From here on this process is a second server on the same data: it has a carrier of its own for the outbox. */
+  function asSecondServer(): void {
+    first = globalThis.__fuobeStorageOps;
+    globalThis.__fuobeStorageOps = undefined;
+  }
+  /** The second server has done what it would do by itself; this process is the first server again. */
+  async function asFirstServer(): Promise<void> {
+    const second = globalThis.__fuobeStorageOps;
+    await second?.running;
+    if (second?.timer) clearTimeout(second.timer);
+    globalThis.__fuobeStorageOps = first;
+    first = undefined;
+  }
+
+  beforeAll(async () => {
+    await s3place.opsSettled();
+    store.saveStorageState({ active: "s3", move: null });
+  });
+  afterAll(async () => {
+    if (first) await asFirstServer();
+    await s3.release();
+    await s3place.opsSettled();
+    store.saveStorageState({ active: "disk", move: null });
+  });
+
+  it("a newer write of a file is the last one the storage gets, though an older one was still on its way", async () => {
+    const name = rel("two-write.bin");
+    const older = crypto.randomBytes(9000);
+    const newer = Buffer.from("the newer bytes");
+    await s3.clearRequests();
+    await s3.hold({ method: "PUT", key: name });
+    store.putStored(name, older);
+    await held(1);
+    // The other server rewrites the file meanwhile.
+    asSecondServer();
+    store.replaceStored(name, newer);
+    await asFirstServer();
+    // It sent nothing for the file: the request on its way is the first server's, and so is what comes after it.
+    expect((await s3.requests()).filter((r) => r.key === name)).toEqual([]);
+    expect((await store.readStored(name)).equals(newer)).toBe(true);
+    await s3.release();
+    expect(await s3place.opsSettled()).toBe(true);
+    expect((await s3.requests()).filter((r) => r.key === name && r.method === "PUT")).toHaveLength(2);
+    expect((await s3.get(name))?.equals(newer)).toBe(true);
+    expect(db().prepare("SELECT size, sha256 FROM storage_objects WHERE rel = ?").get(name)).toEqual({ size: newer.length, sha256: sha(newer) });
+    expect((await store.readStored(name)).equals(newer)).toBe(true);
+    expect(s3place.opsWaiting()).toBe(0);
+    expect(outbox()).toEqual([]);
+  });
+
+  it("a file deleted while its write was still on its way is not in the storage after", async () => {
+    const name = rel("two-delete.bin");
+    await s3.clearRequests();
+    await s3.hold({ method: "PUT", key: name });
+    store.putStored(name, Buffer.from("deleted by its owner"));
+    await held(1);
+    asSecondServer();
+    store.removeStored(name);
+    await asFirstServer();
+    expect((await s3.requests()).filter((r) => r.key === name)).toEqual([]);
+    expect(store.storedExists(name)).toBe(false);
+    await s3.release();
+    expect(await s3place.opsSettled()).toBe(true);
+    // The write landed, and the delete after it.
+    expect((await s3.requests()).filter((r) => r.key === name && (r.method === "PUT" || r.method === "DELETE")).map((r) => r.method)).toEqual(["PUT", "DELETE"]);
+    expect(await s3.get(name)).toBeNull();
+    expect(db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(name)).toBeUndefined();
+    expect(store.storedExists(name)).toBe(false);
+    expect(s3place.opsWaiting()).toBe(0);
+    expect(outbox()).toEqual([]);
+  });
+
+  it("a server that is gone gives up its hold on a file after a while, and another sends it", async () => {
+    const name = rel("two-gone.bin");
+    store.putStored(name, Buffer.from("sent by the one that is left"));
+    // As a server that stopped in the middle of sending it left the row.
+    db().prepare("UPDATE storage_ops SET claim = 'a-server-that-is-gone', claim_until = ? WHERE rel = ?").run(Date.now() + 60_000, name);
+    expect(await s3place.opsSettled(name)).toBe(false);
+    expect(await s3.get(name)).toBeNull();
+    db().prepare("UPDATE storage_ops SET claim_until = ? WHERE rel = ?").run(Date.now() - 1, name);
+    expect(await s3place.opsSettled(name)).toBe(true);
+    expect((await s3.get(name))?.toString()).toBe("sent by the one that is left");
   });
 });

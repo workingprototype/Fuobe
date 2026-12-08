@@ -26,6 +26,16 @@ export interface StandIn {
   /** The next `times` requests that match (any method or key when left out) are answered with `status`. */
   fail(rule: { method?: string; key?: string | null; status: number; times?: number }): Promise<void>;
   clearFails(): Promise<void>;
+  /**
+   * The next `times` requests that match (any method or key when left out) are received in full and then held: not
+   * applied and not answered until `release()`. A request that is on its way while other things happen. With
+   * `answer`, the request is applied at once and only its answer is held: one whose answer is on its way back.
+   */
+  hold(rule: { method?: string; key?: string | null; times?: number; answer?: boolean }): Promise<void>;
+  /** How many requests are held now. */
+  holding(): Promise<number>;
+  /** Let every held request go on, and hold no more. */
+  release(): Promise<void>;
   /** A key stored from now on is held changed, and the store says so (its size and sha-256 are of what it holds). */
   damage(key: string, on?: boolean): Promise<void>;
   pageSize(n: number): Promise<void>;
@@ -75,6 +85,9 @@ export async function startS3StandIn(o: { bucket?: string; pageSize?: number } =
     clearRequests: () => call("clearRequests"),
     fail: (rule) => call("fail", rule),
     clearFails: () => call("clearFails"),
+    hold: (rule) => call("hold", rule),
+    holding: () => call("holding"),
+    release: () => call("release"),
     damage: (key, on = true) => call("damage", key, on),
     pageSize: (n) => call("pageSize", n),
     connect() {
