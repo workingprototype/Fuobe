@@ -105,7 +105,7 @@ describe("each section's line", () => {
   });
 
   it("Storage says where the files are kept, and a move's step", () => {
-    const line = (storage: Parameters<typeof facts>[0]["storage"]) => settingsSummaries(facts({ storage })).storage;
+    const line = (storage: SettingsFacts["storage"]) => settingsSummaries(facts({ storage })).storage;
     expect(line(undefined)).toEqual({ text: "" });
     expect(line({ active: "disk" })).toEqual({ text: "On this server's disk" });
     expect(line({ active: "s3" })).toEqual({ text: "In S3-compatible storage" });
