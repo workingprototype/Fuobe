@@ -6,9 +6,8 @@ import { accountAppsOn, accountInfo } from "@/server/auth";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
- * An account's linked apps, the removed ones too (an admin token with accounts:read, or the owner): each with its name,
- * address, version, install id, scopes and when it was added, last used and removed. Never a token. 404 while linked
- * apps are off.
+ * An account's linked apps (an admin token with accounts:read, or the owner): each with its name, address, version,
+ * install id, scopes and when it was added and last used. Never a token. 404 while linked apps are off.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/admin/accounts/[id]/apps">) {
   await connection();
@@ -18,5 +17,5 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/accoun
   const { id } = await ctx.params;
   if (!accountInfo(id)) return Response.json({ error: "No such account" }, { status: 404, headers: NO_STORE });
   auditRead(access.actor, "account.read", null, id);
-  return Response.json({ items: listGrants(id, { all: true }).map(adminApp) }, { headers: NO_STORE });
+  return Response.json({ items: listGrants(id).map(adminApp) }, { headers: NO_STORE });
 }

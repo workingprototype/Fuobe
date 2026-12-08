@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import net from "node:net";
 import os from "node:os";
 import { LOCAL_SUFFIXES } from "@/lib/page-place";
-import { deleteAccountApps, grantOfAccessToken, type AppGrant } from "./account-apps";
+import { endAccountApps, grantOfAccessToken, revokeAllGrants, type AppGrant } from "./account-apps";
 import { markApiCaller } from "./api-caller";
 import { accountFrom, authStoreClosed, authStoreVersion, authWrite, sql, type AccountRow, type GpuRow, type KeyRow } from "./auth-store";
 
@@ -193,12 +193,15 @@ export async function verifyPassword(pw: string): Promise<boolean> {
   return !!stored && (await verifyHashAsync(pw, stored));
 }
 
-/** Set, change or (with null) remove the UI password. Signs every browser out. */
+/** Set, change or (with null) remove the UI password. Signs every browser out, and ends every app an account linked. */
 export function setPassword(pw: string | null): void {
   if (envPassword()) throw new Error("The password is set by FUOBE_PASSWORD on the server");
   if (pw !== null && pw.length < 8) throw new Error("Use at least 8 characters");
   const hash = pw === null ? null : hashPassword(pw);
-  authWrite(() => sql("UPDATE auth_install SET password_hash = ?, secret = ? WHERE id = 1").run(hash, crypto.randomBytes(32).toString("hex")));
+  authWrite(() => {
+    sql("UPDATE auth_install SET password_hash = ?, secret = ? WHERE id = 1").run(hash, crypto.randomBytes(32).toString("hex"));
+    revokeAllGrants();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -313,13 +316,15 @@ export function endSession(value: string | undefined): void {
 
 /**
  * Settings → Security → Sign everyone out: a new secret, so every session cookie (the owner's and every account's,
- * this browser's too) stops working at once. Works while FUOBE_PASSWORD is set, which the Settings password change
- * can't. With `tokens`, every API token is revoked as well. The password stays as it is.
+ * this browser's too) stops working at once, and every app an account linked ends with its account's sign-ins. Works
+ * while FUOBE_PASSWORD is set, which the Settings password change can't. With `tokens`, every API token is revoked as
+ * well. The password stays as it is. Returns how many linked apps ended.
  */
-export function signOutEveryone(opts: { tokens?: boolean } = {}): void {
-  authWrite(() => {
+export function signOutEveryone(opts: { tokens?: boolean } = {}): number {
+  return authWrite(() => {
     sql("UPDATE auth_install SET secret = ? WHERE id = 1").run(crypto.randomBytes(32).toString("hex"));
     if (opts.tokens) sql("DELETE FROM auth_tokens").run();
+    return revokeAllGrants();
   });
 }
 
@@ -447,8 +452,9 @@ export function createOAuthAccount(email: string, provider: OAuthProvider, subje
 /**
  * A provider's first sign-in to an account found by its email, when that email was never confirmed (email sign-up
  * doesn't confirm it): the provider's verified user owns the address, and whoever set the password may not be them. The
- * password stops working (a hash of random bytes nobody keeps), every other sign-in of the account ends, and the account
- * reads as one made with the provider, so its owner sets a password of their own (Settings → Account) if they want one.
+ * password stops working (a hash of random bytes nobody keeps), every other sign-in of the account ends with the apps it
+ * linked, and the account reads as one made with the provider, so its owner sets a password of their own (Settings →
+ * Account) if they want one.
  * An account whose email is confirmed, or that has no password, is left as it is. Returns the account as it is now.
  */
 export function claimUnconfirmedAccount(account: Account, provider: OAuthProvider, subject: string): Account {
@@ -459,6 +465,7 @@ export function claimUnconfirmedAccount(account: Account, provider: OAuthProvide
   const after = at - 1;
   authWrite(() => {
     sql("UPDATE auth_accounts SET password_hash = ?, password_changed_at = NULL, sessions_after = ? WHERE id = ?").run(hash, after, account.id);
+    endAccountApps(account.id);
     sql(
       `INSERT INTO auth_oauth_links (provider, subject, account_id, made_account, created_at, last_used_at) VALUES (?, ?, ?, 1, ?, ?)
        ON CONFLICT (provider, subject) DO UPDATE SET account_id = excluded.account_id, made_account = 1, last_used_at = excluded.last_used_at`,
@@ -517,7 +524,8 @@ export function accountHasPassword(account: Pick<Account, "id" | "passwordChange
 
 /**
  * An account made with a provider sets its first password (Settings → Account). There is no current one to check: the
- * caller asks for a recent sign-in with the provider instead (sessionIssuedAt). Its other sign-ins end, as with a change.
+ * caller asks for a recent sign-in with the provider instead (sessionIssuedAt). Its other sign-ins end, as with a change,
+ * and the apps it linked with them.
  */
 export async function setFirstAccountPassword(id: string, next: string): Promise<Account> {
   if (next.length < 8) throw new AccountError("Use at least 8 characters", 400);
@@ -527,7 +535,7 @@ export async function setFirstAccountPassword(id: string, next: string): Promise
   const salt = crypto.randomBytes(16);
   const hash = `${salt.toString("hex")}:${(await scrypt(next, salt)).toString("hex")}`;
   const changed = { hash, passwordChangedAt: Date.now() };
-  updateAccount(id, "password_hash = ?, password_changed_at = ?", changed.hash, changed.passwordChangedAt);
+  updateSignedOut(id, "password_hash = ?, password_changed_at = ?", changed.hash, changed.passwordChangedAt);
   return { ...account, ...changed };
 }
 
@@ -580,6 +588,7 @@ export async function verifyAccount(email: string, password: string): Promise<Ac
 /**
  * An account changes its own password (Settings → Account): the current one first. A new hash changes the account's
  * session key (keyFor), so every sign-in it had ends, this browser's too: the caller gives this browser a new cookie.
+ * The apps it linked end in the same write.
  */
 export async function setAccountPassword(id: string, current: string, next: string): Promise<Account> {
   if (next.length < 8) throw new AccountError("Use at least 8 characters", 400);
@@ -593,13 +602,15 @@ export async function setAccountPassword(id: string, current: string, next: stri
   authWrite(() => {
     const r = sql("UPDATE auth_accounts SET password_hash = ?, password_changed_at = ? WHERE id = ?").run(changed.hash, changed.passwordChangedAt, id);
     if (!r.changes) throw new AccountError("No such account", 404);
+    endAccountApps(id);
   });
   return { ...account, ...changed };
 }
 
 /**
  * The owner sets an account's password (the admin API): the same 8-character rule and scrypt hash as sign-up. Every
- * sign-in the account had ends (a new hash, and sessions_after), so it logs in again with the new password.
+ * sign-in the account had ends (a new hash, and sessions_after) with the apps it linked, so it logs in again with the
+ * new password.
  */
 export async function setAccountPasswordAsOwner(id: string, next: string): Promise<void> {
   if (next.length < 8) throw new AccountError("Use at least 8 characters", 400);
@@ -608,12 +619,12 @@ export async function setAccountPasswordAsOwner(id: string, next: string): Promi
   const hash = `${salt.toString("hex")}:${(await scrypt(next, salt)).toString("hex")}`;
   const now = Date.now();
   // The account may have gone while the password was hashed.
-  updateAccount(id, "password_hash = ?, password_changed_at = ?, sessions_after = ?", hash, now, now);
+  updateSignedOut(id, "password_hash = ?, password_changed_at = ?, sessions_after = ?", hash, now, now);
 }
 
 /**
  * The owner changes an account's sign-in email (the admin API), normalised as sign-up does. Another account's email
- * answers 409. Every sign-in the account had ends. Returns the email as stored.
+ * answers 409. Every sign-in the account had ends, with the apps it linked. Returns the email as stored.
  */
 export function setAccountEmailAsOwner(id: string, email: string): string {
   const e = normalizeEmail(email);
@@ -625,6 +636,7 @@ export function setAccountEmailAsOwner(id: string, email: string): string {
       if (other && other.id !== id) throw taken();
       const was = sql("SELECT email FROM auth_accounts WHERE id = ?").get(id) as { email: string } | undefined;
       if (!sql("UPDATE auth_accounts SET email = ?, sessions_after = ? WHERE id = ?").run(e, Date.now(), id).changes) throw new AccountError("No such account", 404);
+      endAccountApps(id);
       // A new address isn't confirmed yet.
       if (was && was.email !== e) patchExtra(id, { emailVerifiedAt: undefined });
     });
@@ -718,14 +730,25 @@ function updateAccount(id: string, set: string, ...values: unknown[]): void {
   });
 }
 
+/**
+ * Change one account's row where the change ends every sign-in it had: the apps it linked end in the same write
+ * (account-apps.ts), so a linked app lasts no longer than the sign-ins of its account.
+ */
+function updateSignedOut(id: string, set: string, ...values: unknown[]): void {
+  authWrite(() => {
+    if (!sql(`UPDATE auth_accounts SET ${set} WHERE id = ?`).run(...values, id).changes) throw new AccountError("No such account", 404);
+    endAccountApps(id);
+  });
+}
+
 /** Switch an account off (it is signed out at once) or on again. */
 export function setAccountDisabled(id: string, disabled: boolean): void {
   updateAccount(id, "disabled = ?", disabled ? 1 : 0);
 }
 
-/** End every sign-in of an account at once, without switching it off: it can log in again. */
+/** End every sign-in of an account at once, and every app it linked, without switching it off: it can log in again. */
 export function signOutAccount(id: string): void {
-  updateAccount(id, "sessions_after = ?", Date.now());
+  updateSignedOut(id, "sessions_after = ?", Date.now());
 }
 
 /** Delete an account with its GPU link and keys (its sessions stop working at once). */
@@ -736,7 +759,7 @@ export function deleteAccount(id: string): void {
     sql("DELETE FROM auth_oauth_links WHERE account_id = ?").run(id);
     if (!sql("DELETE FROM auth_accounts WHERE id = ?").run(id).changes) throw new AccountError("No such account", 404);
     // Its linked apps, their tokens and codes that wait.
-    deleteAccountApps(id);
+    endAccountApps(id);
   });
 }
 

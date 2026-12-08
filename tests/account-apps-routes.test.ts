@@ -39,6 +39,7 @@ const routes = {
   adminRunsList: await import("@/app/api/admin/generations/route"),
   generations: await import("@/app/api/generations/route"),
   me: await import("@/app/api/auth/me/route"),
+  adminAccount: await import("@/app/api/admin/accounts/[id]/route"),
   sessions: await import("@/app/api/auth/sessions/route"),
 };
 afterAll(() => {
@@ -535,7 +536,7 @@ describe("what a token reaches", () => {
     auth.setAccountDisabled(who.id, true);
     const res = await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "authorization_code", code: new URL(pressed.to).searchParams.get("code"), code_verifier: v, redirect_uri: CALLBACK } }));
     expect(res.status).toBe(400);
-    expect(apps.listGrants(who.id, { all: true })).toEqual([]);
+    expect(apps.listGrants(who.id)).toEqual([]);
   });
 });
 
@@ -585,7 +586,7 @@ describe("Connected apps", () => {
 });
 
 describe("the admin API", () => {
-  it("lists an account's linked apps, the removed ones too, and removes one", async () => {
+  it("lists an account's linked apps and removes one: it is gone from the list", async () => {
     const who = auth.createAccount("managed@example.com", "long enough");
     const cookie = auth.createSession(who.id).value;
     const a = await link({ cookie }, { install_id: "install-m1" });
@@ -595,7 +596,7 @@ describe("the admin API", () => {
     expect(res.status).toBe(200);
     const items = ((await res.json()) as { items: Record<string, unknown>[] }).items;
     expect(items.map((x) => x.id)).toEqual([b.tokens.grant_id, a.tokens.grant_id]);
-    expect(Object.keys(items[0]).sort()).toEqual(["address", "createdAt", "id", "installId", "lastUsedAt", "name", "revokedAt", "scopes", "version"]);
+    expect(Object.keys(items[0]).sort()).toEqual(["address", "createdAt", "id", "installId", "lastUsedAt", "name", "scopes", "version"]);
     expect(JSON.stringify(items)).not.toContain("fuobe_ap");
     // Not an account's, a guest's or an app's to read.
     for (const o of [{}, { cookie }, { bearer: a.tokens.access_token }]) expect((await list(o)).status).not.toBe(200);
@@ -613,9 +614,10 @@ describe("the admin API", () => {
     expect(gone instanceof Response && gone.status).toBe(401);
     expect(requests.appViewer(req("/api/v1/runs", { bearer: b.tokens.access_token }))).not.toBeInstanceOf(Response);
     expect((await revoke(who.id, a.tokens.grant_id)).status).toBe(404);
-    const after = ((await (await list({ cookie: owner })).json()) as { items: { id: string; revokedAt: number | null }[] }).items;
-    expect(after.find((x) => x.id === a.tokens.grant_id)?.revokedAt).toBeGreaterThan(0);
-    expect(after.find((x) => x.id === b.tokens.grant_id)?.revokedAt).toBeNull();
+    const after = ((await (await list({ cookie: owner })).json()) as { items: { id: string }[] }).items;
+    expect(after.map((x) => x.id)).toEqual([b.tokens.grant_id]);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id = ?").get(a.tokens.grant_id)).toEqual({ n: 0 });
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(a.tokens.grant_id)).toEqual({ n: 0 });
     const log = db().prepare("SELECT actor, action, target, detail_json, status FROM admin_audit WHERE action = 'account.app.revoke' ORDER BY id DESC LIMIT 1").get();
     expect(log).toEqual({ actor: "owner", action: "account.app.revoke", target: who.id, detail_json: null, status: 404 });
     expect(db().prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action = 'account.app.revoke' AND status = 200 AND target = ?").get(who.id)).toEqual({ n: 1 });
@@ -686,6 +688,13 @@ describe("a run a linked app asks for", () => {
     expect(stored(own.items[0].id).origin).toBeUndefined();
     expect(own.items[0].origin).toBeUndefined();
     expect(gens.listGenerations({ account: who.id, origin: "app" }).map((g) => g.id)).toEqual([made.items[0].id]);
+
+    // The app is removed: its run still says where it was made from (the run has the app's name, address and version itself).
+    expect((await routes.app.DELETE(req(`/api/account/apps/${linked.tokens.grant_id}`, { method: "DELETE", cookie }), ctx({ id: linked.tokens.grant_id }))).status).toBe(204);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id = ?").get(linked.tokens.grant_id)).toEqual({ n: 0 });
+    expect(gens.getGeneration(made.items[0].id)?.origin).toEqual(origin);
+    expect(gens.listGenerations({ account: who.id, origin: "app" }).map((g) => g.origin)).toEqual([origin]);
+    expect(runDetails(made.items[0].id)?.run.origin).toEqual(origin);
   });
 });
 
@@ -800,23 +809,132 @@ describe("with linked apps off", () => {
   });
 });
 
-describe("Sign everyone out, with every API token", () => {
-  it("ends every linked app of every account", async () => {
+describe("an account's linked apps last as long as its sign-ins", () => {
+  const patch = (id: string, body: unknown) => routes.adminAccount.PATCH(req(`/api/admin/accounts/${id}`, { method: "PATCH", cookie: owner, body }), ctx({ id }));
+  const refresh = (token: string) => routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: token } }));
+  /** Both of an app's tokens have stopped, and nothing of the link is left. */
+  const ended = async (who: string, t: { access_token: string; refresh_token: string; grant_id: string }, why: string) => {
+    const seen = requests.appViewer(req("/api/v1/runs", { bearer: t.access_token }));
+    expect(seen instanceof Response && seen.status, why).toBe(401);
+    expect(proxy(req("/api/v1/runs", { bearer: t.access_token })).status, why).toBe(401);
+    expect((await refresh(t.refresh_token)).status, why).toBe(401);
+    expect(apps.listGrants(who), why).toEqual([]);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE account_id = ?").get(who), why).toEqual({ n: 0 });
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant_id), why).toEqual({ n: 0 });
+  };
+  const person = (email: string) => {
+    const a = auth.createAccount(email, "long enough");
+    return { id: a.id, cookie: auth.createSession(a.id).value };
+  };
+
+  it("the owner signing an account out, giving it a new password or a new email ends its apps, and nobody else's", async () => {
+    const other = await link(bea, { install_id: "install-bystander" });
+    for (const [body, why] of [
+      [{ signOut: true }, "signOut"],
+      [{ password: "another long one" }, "password"],
+      [{ email: "moved@example.com" }, "email"],
+    ] as const) {
+      const who = person(`${why.toLowerCase()}@example.com`);
+      const t = (await link(who, { install_id: `install-${why}` })).tokens;
+      // A code that waits for its trade, and a typed code it allowed, go too.
+      const v = verifier();
+      const q = asked(v, { install_id: `install-${why}-waiting` });
+      const checked = (await (await routes.check.GET(req(allowUrl(q), { cookie: who.cookie }))).json()) as { token: string };
+      const pressed = (await (await routes.decide.POST(req("/link/allow/decide", { cookie: who.cookie, body: { decision: "allow", token: checked.token, request: q } }))).json()) as { to: string };
+      expect(requests.appViewer(req("/api/v1/runs", { bearer: t.access_token }))).not.toBeInstanceOf(Response);
+      expect((await patch(who.id, body)).status, why).toBe(200);
+      await ended(who.id, t, why);
+      const late = await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "authorization_code", code: new URL(pressed.to).searchParams.get("code"), code_verifier: v, redirect_uri: CALLBACK } }));
+      expect(late.status, why).toBe(400);
+      expect(apps.listGrants(who.id), why).toEqual([]);
+      // Its sign-ins ended with them.
+      expect(auth.requestViewer(req("/api/auth/me", { cookie: who.cookie })), why).toEqual({ kind: "guest" });
+    }
+    // Switching an account off and on again ends nothing: its apps stop while it is off, as its sign-ins do.
+    const paused = person("paused@example.com");
+    const p = (await link(paused, { install_id: "install-paused" })).tokens;
+    expect((await patch(paused.id, { disabled: true })).status).toBe(200);
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: p.access_token }))).toBeInstanceOf(Response);
+    expect((await patch(paused.id, { disabled: false })).status).toBe(200);
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: p.access_token }))).not.toBeInstanceOf(Response);
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: other.tokens.access_token }))).not.toBeInstanceOf(Response);
+  });
+
+  it("an account's own new password ends its apps; its browser goes on with a new session", async () => {
+    const who = person("own-password@example.com");
+    const t = (await link(who, { install_id: "install-own-password" })).tokens;
+    // The wrong current password changes nothing.
+    const wrong = await routes.me.PATCH(req("/api/auth/me", { method: "PATCH", cookie: who.cookie, body: { current: "not the password", next: "a brand new one" } }));
+    expect(wrong.status).toBe(403);
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: t.access_token }))).not.toBeInstanceOf(Response);
+    jar.set.mockClear();
+    const res = await routes.me.PATCH(req("/api/auth/me", { method: "PATCH", cookie: who.cookie, body: { current: "long enough", next: "a brand new one" } }));
+    expect(res.status).toBe(200);
+    expect(jar.set).toHaveBeenCalledTimes(1);
+    await ended(who.id, t, "own password");
+    // Linked again from the app with the new sign-in: it works as before.
+    const cookie = auth.createSession(who.id).value;
+    const again = await link({ cookie }, { install_id: "install-own-password" });
+    expect(again.res.status).toBe(200);
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: again.tokens.access_token }))).not.toBeInstanceOf(Response);
+  });
+
+  it("a first password, and a provider's first sign-in to an account whose email was never confirmed, end them too", async () => {
+    const made = auth.createOAuthAccount("provider@example.com", "google", "subject-1");
+    const first = (await link({ cookie: auth.createSession(made.id).value }, { install_id: "install-first-password" })).tokens;
+    await auth.setFirstAccountPassword(made.id, "its first password");
+    await ended(made.id, first, "first password");
+
+    const who = person("claimed@example.com");
+    const t = (await link(who, { install_id: "install-claimed" })).tokens;
+    auth.claimUnconfirmedAccount(auth.accountById(who.id)!, "github", "subject-2");
+    await ended(who.id, t, "claimed");
+  });
+
+  it("the function the admin API calls does it in one write: no such account changes nothing", async () => {
+    const who = person("one-write@example.com");
+    const t = (await link(who, { install_id: "install-one-write" })).tokens;
+    expect(() => auth.signOutAccount("nobody")).toThrow();
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: t.access_token }))).not.toBeInstanceOf(Response);
+    auth.signOutAccount(who.id);
+    await ended(who.id, t, "signOutAccount");
+  });
+});
+
+describe("Sign everyone out", () => {
+  it("ends every linked app of every account with their sign-ins, with or without the API tokens", async () => {
     const a = await link(ann, { install_id: "install-everyone-a" });
     const b = await link(bea, { install_id: "install-everyone-b" });
-    const keep = await routes.sessions.POST(req("/api/auth/sessions", { cookie: owner, body: {} }));
-    expect(keep.status).toBe(200);
-    // Sign-ins ended; the apps stay linked until the tokens are asked for too.
-    owner = auth.createSession().value;
-    expect(requests.appViewer(req("/api/v1/runs", { bearer: a.tokens.access_token }))).not.toBeInstanceOf(Response);
-    const all = await routes.sessions.POST(req("/api/auth/sessions", { cookie: owner, body: { tokens: true } }));
-    expect(all.status).toBe(200);
+    const out = await routes.sessions.POST(req("/api/auth/sessions", { cookie: owner, body: {} }));
+    expect(out.status).toBe(200);
     for (const t of [a, b]) {
       const res = requests.appViewer(req("/api/v1/runs", { bearer: t.tokens.access_token }));
       expect(res instanceof Response && res.status).toBe(401);
       expect((await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: t.tokens.refresh_token } }))).status).toBe(401);
     }
-    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE revoked_at IS NULL").get()).toEqual({ n: 0 });
+    for (const table of ["account_app_grants", "account_app_tokens", "account_app_codes", "account_app_devices"]) expect(db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
     expect(db().prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action = 'account.app.revoke_all'").get()).toEqual({ n: 1 });
+
+    // Everyone signs in again and links again; with the API tokens it is the same, and nothing is logged when no app was linked.
+    owner = auth.createSession().value;
+    ann.cookie = auth.createSession(ann.id).value;
+    const again = await link(ann, { install_id: "install-everyone-a" });
+    expect(again.res.status).toBe(200);
+    expect((await routes.sessions.POST(req("/api/auth/sessions", { cookie: owner, body: { tokens: true } }))).status).toBe(200);
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: again.tokens.access_token }))).toBeInstanceOf(Response);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action = 'account.app.revoke_all'").get()).toEqual({ n: 2 });
+    owner = auth.createSession().value;
+    expect((await routes.sessions.POST(req("/api/auth/sessions", { cookie: owner, body: {} }))).status).toBe(200);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action = 'account.app.revoke_all'").get()).toEqual({ n: 2 });
+  });
+
+  it("a new studio password in Settings signs everyone out, and ends every linked app too", async () => {
+    ann.cookie = auth.createSession(ann.id).value;
+    const a = await link(ann, { install_id: "install-new-studio-password" });
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: a.tokens.access_token }))).not.toBeInstanceOf(Response);
+    auth.setPassword("another install password");
+    expect(requests.appViewer(req("/api/v1/runs", { bearer: a.tokens.access_token }))).toBeInstanceOf(Response);
+    expect((await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: a.tokens.refresh_token } }))).status).toBe(401);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants").get()).toEqual({ n: 0 });
   });
 });

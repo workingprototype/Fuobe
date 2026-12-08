@@ -5,9 +5,9 @@ import { accountAppsOn, accountInfo } from "@/server/auth";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
- * Remove one of an account's linked apps (an admin token with accounts:write, or the owner): its tokens stop at once.
- * Answers the app as it is now. 404 for an unknown account or an app that isn't linked to it (or was removed already),
- * and while linked apps are off.
+ * Remove one of an account's linked apps (an admin token with accounts:write, or the owner): it is deleted with its
+ * tokens, at once. Answers the app as it was. 404 for an unknown account or an app that isn't linked to it, and while
+ * linked apps are off.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/accounts/[id]/apps/[grant]/revoke">) {
   const access = adminAccess(request, "accounts:write", "You can't open this.");

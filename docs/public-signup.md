@@ -274,7 +274,7 @@ are deleted with it.
 
 An account changes its password in **Settings → Account**: `PATCH /api/auth/me` with
 `{ "current", "next" }` (at least 8 characters, and not the current one). Every other browser signed in to the account is
-signed out; the browser that changed it gets a new session. Changing the password and deleting the
+signed out, and the apps the account linked are removed ([Linked apps](#linked-apps)); the browser that changed it gets a new session. Changing the password and deleting the
 account share one limit: 5 password checks a minute per account. A browser that was signed out gets
 401 from both, so the page can offer Log in; the owner gets 403.
 
@@ -1090,9 +1090,11 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
   settings, keys, password, email or Connected apps, and its token is refused (403) on every other
   route. A run it asked for says **Made from** with the app's address in its details.
 - **Settings → Account → Connected apps** lists each app with its address, its version, when it was
-  added and when it was last used. **Remove** stops that app at once. An account that is switched
-  off stops its apps at once, deleting an account removes them, and **Sign everyone out** with
-  **Also revoke every API token** ends every linked app of every account.
+  added and when it was last used. **Remove** removes that app at once. An account that is switched
+  off stops its apps at once, and deleting an account removes them.
+- A linked app lasts as long as the sign-ins of its account. A new password, a new sign-in email,
+  the owner signing the account out, and **Sign everyone out** each remove the account's linked
+  apps; the app is then linked again.
 
 Only a hash of each token and code is stored. The owner's tools read an account's linked apps and
 remove one through the admin API ([admin-api.md](admin-api.md)).

@@ -200,7 +200,7 @@ describe("a link request", () => {
     expect(no.searchParams.has("code")).toBe(false);
   });
 
-  it("is a page a sign-in may come back to, with every value kept, and nothing else is", () => {
+  it("is a page a sign-in may come back to, with every value as it was, and nothing else is", () => {
     const r = linkRequest(verifier());
     const path = `/link/allow?${lib.linkRequestQuery(r)}`;
     expect(lib.linkReturnPath(path)).toBe(path);
@@ -240,7 +240,7 @@ describe("the code an Allow answers with", () => {
     expect(done.tokens.accessToken).toMatch(/^fuobe_app_[\w-]{43}$/);
     expect(done.tokens.refreshToken).toMatch(/^fuobe_apr_[\w-]{43}$/);
     expect(done.tokens.expiresIn).toBe(3600);
-    expect(done.tokens.grant).toMatchObject({ accountId: account, appName: "Fuobe", appAddress: "http://localhost:3412", appVersion: "0.1.0+abc", installId: "inst-1", scopes: ["runs", "library", "feedback"], revokedAt: null });
+    expect(done.tokens.grant).toMatchObject({ accountId: account, appName: "Fuobe", appAddress: "http://localhost:3412", appVersion: "0.1.0+abc", installId: "inst-1", scopes: ["runs", "library", "feedback"] });
     expect(apps.grantOfAccessToken(done.tokens.accessToken)?.id).toBe(done.tokens.grant.id);
   });
 
@@ -270,7 +270,7 @@ describe("the code an Allow answers with", () => {
     expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, t0 + 59_000).ok).toBe(true);
   });
 
-  it("sent a second time gives nothing and ends the grant its first trade made", () => {
+  it("sent a second time with its verifier gives nothing and ends the grant its first trade made", () => {
     const v = verifier();
     const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-3" }))!;
     const first = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live);
@@ -319,7 +319,9 @@ describe("refresh", () => {
     expect(apps.grantOfAccessToken(next.tokens.accessToken)).toBeNull();
     expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
     expect(apps.refreshTokens(next.tokens.refreshToken, live)).toEqual({ ok: false, why: "invalid" });
-    expect(apps.listGrants(account, { all: true }).find((g) => g.id === t.grant.id)?.revokedAt).toBeGreaterThan(0);
+    // The grant is gone, with every token it had.
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id = ?").get(t.grant.id)).toEqual({ n: 0 });
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
   });
 
   it("refuses an access token, an unknown token and one past its time", () => {
@@ -347,18 +349,19 @@ describe("refresh", () => {
 });
 
 describe("grants", () => {
-  it("removing one ends its tokens at once, and only its own account can", () => {
+  it("removing one deletes it with its tokens at once, and only its own account can", () => {
     const t = linked("grant-1");
     expect(apps.revokeGrant(other, t.grant.id)).toBeNull();
     expect(apps.grantOfAccessToken(t.accessToken)?.id).toBe(t.grant.id);
-    expect(apps.revokeGrant(account, t.grant.id)?.revokedAt).toBeGreaterThan(0);
+    expect(apps.revokeGrant(account, t.grant.id)).toMatchObject({ id: t.grant.id, installId: "grant-1" });
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id = ?").get(t.grant.id)).toEqual({ n: 0 });
     expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
     expect(apps.refreshTokens(t.refreshToken, live)).toEqual({ ok: false, why: "invalid" });
     expect(apps.revokeGrant(account, t.grant.id)).toBeNull();
     expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
   });
 
-  it("the same install linked again takes the earlier one's place; another install stays", () => {
+  it("the same install linked again takes the earlier one's place; another install is its own", () => {
     const a = linked("same-install");
     const b = linked("other-install");
     const again = linked("same-install");
@@ -371,7 +374,7 @@ describe("grants", () => {
     expect(apps.grantOfAccessToken(theirs.accessToken)?.accountId).toBe(other);
   });
 
-  it("keeps at most 50 live for an account: the ones used longest ago end", () => {
+  it("an account has at most 50: past it, the ones used longest ago end", () => {
     const who = auth.createAccount("many@example.com", "long enough").id;
     const t0 = Date.now();
     const first = linked("cap-0", who, t0);
@@ -529,7 +532,7 @@ describe("a token acts as its account, on the linked apps' API only", () => {
     expect(auth.requestViewer(req("/api/v1/runs", t.accessToken))).toMatchObject({ kind: "account" });
   });
 
-  it("appViewer gives a route the account, the grant and the origin, and keeps what the app sent", async () => {
+  it("appViewer gives a route the account, the grant and the origin, and notes what the app sent", async () => {
     on();
     const t = linked("viewer-5");
     const r = req("/api/v1/runs", t.accessToken, { "x-fuobe-app-version": "0.3.0+def", "x-fuobe-install": "viewer-5" });
@@ -551,7 +554,7 @@ describe("a token acts as its account, on the linked apps' API only", () => {
 });
 
 describe("the page a sign-in comes back to", () => {
-  it("is kept in a cookie only this server can make, for a while", () => {
+  it("is in a cookie only this server can make, for 20 minutes", () => {
     const path = `/link/allow?${lib.linkRequestQuery(linkRequest(verifier()))}`;
     const now = Date.now();
     const value = requests.returnCookieValue(path, now)!;
@@ -591,7 +594,7 @@ describe("where a run came from", () => {
   const origin = { kind: "app" as const, grant: "0123456789abcdef01", name: "Fuobe", address: "http://localhost:3412", version: "0.1.0" };
   const base = { feature: "image", modelId: "m" };
 
-  it("is stamped on the run by the server, and kept for its later steps", () => {
+  it("is stamped on the run by the server, and its later steps carry it", () => {
     const row = withRunStamp({ origin }, () => stamped(base));
     expect(row.origin).toEqual(origin);
     expect(stampOf(row).origin).toEqual(origin);

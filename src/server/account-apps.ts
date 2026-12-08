@@ -24,13 +24,13 @@ import { db } from "./db";
  * Linked apps, as stored (ACCOUNT_APP_TABLES in src/server/db.ts; docs/public-signup.md "Linked apps").
  *
  * - A grant: one app an account allowed, with its name, its address (none when it was linked with a typed code), its
- *   version, its install id and its scopes. Removing it ends its tokens at once.
+ *   version, its install id and its scopes. Removing it deletes it with its tokens, at once.
  * - Its tokens, by their SHA-256 only: an access token (an hour) and a refresh token. A refresh gives a new pair and
  *   ends the old refresh token; a refresh token sent a second time ends the whole grant.
  * - Codes that wait: the code an Allow answers with (a minute, once), and a typed code with the code its app asks by
  *   (ten minutes). Rows go when their time has passed.
  *
- * No token or code is ever stored or logged: what is kept and looked up is its hash.
+ * No token or code is ever stored or logged: what is stored and looked up is its hash.
  */
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
@@ -41,14 +41,12 @@ const ACCESS_SHAPE = /^fuobe_app_[A-Za-z0-9_-]{43}$/;
 const REFRESH_SHAPE = /^fuobe_apr_[A-Za-z0-9_-]{43}$/;
 const SECRET_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
-/** Live grants an account keeps: past it, the ones used longest ago are removed. */
+/** The most apps an account has linked at once: past it, the ones used longest ago are removed. */
 export const MAX_GRANTS = 50;
 /** Codes an account's Allow presses may have waiting at once. */
 const MAX_CODES = 20;
 /** Typed codes that may wait at once on an install. */
 export const MAX_DEVICES = 5000;
-/** A removed grant's row stays this long (its runs still name it), then goes. */
-const REMOVED_KEEP_MS = 90 * 86_400_000;
 /** How often a grant's use is written down. */
 const TOUCH_MS = 10 * 60_000;
 const SWEEP_MS = 60_000;
@@ -64,7 +62,6 @@ export interface AppGrant {
   scopes: AppScope[];
   createdAt: number;
   lastUsedAt: number | null;
-  revokedAt: number | null;
 }
 
 interface GrantRow {
@@ -77,7 +74,6 @@ interface GrantRow {
   scopes_json: string;
   created_at: number;
   last_used_at: number | null;
-  revoked_at: number | null;
 }
 
 function scopesOf(json: string): AppScope[] {
@@ -99,7 +95,6 @@ const grantFrom = (r: GrantRow): AppGrant => ({
   scopes: scopesOf(r.scopes_json),
   createdAt: r.created_at,
   lastUsedAt: r.last_used_at,
-  revokedAt: r.revoked_at,
 });
 
 /** The tokens an app is given: the only time either is seen. */
@@ -124,7 +119,6 @@ function sweep(now: number): void {
   d.prepare("DELETE FROM account_app_tokens WHERE expires_at <= ?").run(now);
   d.prepare("DELETE FROM account_app_codes WHERE expires_at <= ?").run(now - 10 * 60_000);
   d.prepare("DELETE FROM account_app_devices WHERE expires_at <= ?").run(now - 10 * 60_000);
-  d.prepare("DELETE FROM account_app_grants WHERE revoked_at IS NOT NULL AND revoked_at <= ?").run(now - REMOVED_KEEP_MS);
 }
 
 /** One change, with the write lock held from its first read (a second server on the same database waits its turn). */
@@ -144,11 +138,11 @@ export function pkceMatches(verifier: string | null | undefined, challenge: stri
 // ---------------------------------------------------------------------------
 // Grants and tokens
 
-/** Inside a transaction: end a grant and its tokens. */
-function endGrant(id: string, now: number): boolean {
+/** Inside a transaction: a grant and its tokens are deleted. */
+function endGrant(id: string): boolean {
   const d = db();
   d.prepare("DELETE FROM account_app_tokens WHERE grant_id = ?").run(id);
-  return d.prepare("UPDATE account_app_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id).changes > 0;
+  return d.prepare("DELETE FROM account_app_grants WHERE id = ?").run(id).changes > 0;
 }
 
 /** Inside a transaction: a new pair of tokens for a grant. */
@@ -176,10 +170,10 @@ function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
   const d = db();
   if (app.installId) {
     const earlier = d
-      .prepare("SELECT id FROM account_app_grants WHERE account_id = ? AND revoked_at IS NULL AND install_id = ? AND COALESCE(app_address, '') = ?")
+      .prepare("SELECT id FROM account_app_grants WHERE account_id = ? AND install_id = ? AND COALESCE(app_address, '') = ?")
       .pluck()
       .all(accountId, app.installId, app.appAddress ?? "") as string[];
-    for (const id of earlier) endGrant(id, now);
+    for (const id of earlier) endGrant(id);
   }
   const row: GrantRow = {
     id: newId(),
@@ -191,55 +185,52 @@ function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
     scopes_json: JSON.stringify(APP_SCOPES),
     created_at: now,
     last_used_at: null,
-    revoked_at: null,
   };
   d.prepare(
     "INSERT INTO account_app_grants (id, account_id, app_name, app_address, app_version, install_id, scopes_json, created_at) VALUES (@id, @account_id, @app_name, @app_address, @app_version, @install_id, @scopes_json, @created_at)",
   ).run(row);
   const extra = d
-    .prepare("SELECT id FROM account_app_grants WHERE account_id = ? AND revoked_at IS NULL ORDER BY COALESCE(last_used_at, created_at) DESC, rowid DESC LIMIT -1 OFFSET ?")
+    .prepare("SELECT id FROM account_app_grants WHERE account_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC, rowid DESC LIMIT -1 OFFSET ?")
     .pluck()
     .all(accountId, MAX_GRANTS) as string[];
-  for (const id of extra) endGrant(id, now);
+  for (const id of extra) endGrant(id);
   return issueTokens(grantFrom(row), now);
 }
 
-/** An account's linked apps, newest first; `all`: the removed ones too. */
-export function listGrants(accountId: string, opts: { all?: boolean } = {}): AppGrant[] {
-  const rows = db()
-    .prepare(`SELECT * FROM account_app_grants WHERE account_id = ?${opts.all ? "" : " AND revoked_at IS NULL"} ORDER BY created_at DESC, rowid DESC`)
-    .all(accountId) as GrantRow[];
+/** An account's linked apps, newest first. */
+export function listGrants(accountId: string): AppGrant[] {
+  const rows = db().prepare("SELECT * FROM account_app_grants WHERE account_id = ? ORDER BY created_at DESC, rowid DESC").all(accountId) as GrantRow[];
   return rows.map(grantFrom);
 }
 
-/** Remove one of an account's linked apps: its tokens stop at once. Null when it isn't this account's, or was removed already. */
-export function revokeGrant(accountId: string, grantId: string, now = Date.now()): AppGrant | null {
+/** Remove one of an account's linked apps: it is deleted with its tokens, at once. The app as it was, or null when it isn't this account's. */
+export function revokeGrant(accountId: string, grantId: string): AppGrant | null {
   return write(() => {
-    const row = db().prepare("SELECT * FROM account_app_grants WHERE id = ? AND account_id = ? AND revoked_at IS NULL").get(grantId, accountId) as GrantRow | undefined;
+    const row = db().prepare("SELECT * FROM account_app_grants WHERE id = ? AND account_id = ?").get(grantId, accountId) as GrantRow | undefined;
     if (!row) return null;
-    endGrant(row.id, now);
-    return grantFrom({ ...row, revoked_at: now });
+    endGrant(row.id);
+    return grantFrom(row);
   });
 }
 
-/** Every linked app of every account ends (Sign everyone out, with every API token). How many ended. */
-export function revokeAllGrants(now = Date.now()): number {
+/** Every linked app of every account is deleted, with its tokens and every code that waits. How many apps. */
+export function revokeAllGrants(): number {
   return write(() => {
     db().prepare("DELETE FROM account_app_tokens").run();
     db().prepare("DELETE FROM account_app_codes").run();
     db().prepare("DELETE FROM account_app_devices").run();
-    return db().prepare("UPDATE account_app_grants SET revoked_at = ? WHERE revoked_at IS NULL").run(now).changes;
+    return db().prepare("DELETE FROM account_app_grants").run().changes;
   });
 }
 
-/** A deleted account's linked apps, tokens and waiting codes go with it. */
-export function deleteAccountApps(accountId: string): void {
-  write(() => {
+/** Every linked app of one account is deleted, with its tokens and the account's codes that wait. How many apps. */
+export function endAccountApps(accountId: string): number {
+  return write(() => {
     const d = db();
     d.prepare("DELETE FROM account_app_tokens WHERE grant_id IN (SELECT id FROM account_app_grants WHERE account_id = ?)").run(accountId);
-    d.prepare("DELETE FROM account_app_grants WHERE account_id = ?").run(accountId);
     d.prepare("DELETE FROM account_app_codes WHERE account_id = ?").run(accountId);
     d.prepare("DELETE FROM account_app_devices WHERE account_id = ?").run(accountId);
+    return d.prepare("DELETE FROM account_app_grants WHERE account_id = ?").run(accountId).changes;
   });
 }
 
@@ -249,7 +240,7 @@ export function grantOfAccessToken(token: string, now = Date.now()): AppGrant | 
   // Found by its SHA-256 (the primary key): what is looked up is a hash, never the token.
   const row = db()
     .prepare(
-      "SELECT g.* FROM account_app_tokens t JOIN account_app_grants g ON g.id = t.grant_id WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at > ? AND g.revoked_at IS NULL",
+      "SELECT g.* FROM account_app_tokens t JOIN account_app_grants g ON g.id = t.grant_id WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at > ?",
     )
     .get(sha256(token), now) as GrantRow | undefined;
   return row ? grantFrom(row) : null;
@@ -270,7 +261,7 @@ export function noteGrantSeen(grant: AppGrant, seen: { appVersion?: string | nul
   while (touched.size > 10_000) touched.delete(touched.keys().next().value!);
   try {
     db()
-      .prepare("UPDATE account_app_grants SET last_used_at = ?, app_version = COALESCE(?, app_version), install_id = COALESCE(?, install_id) WHERE id = ? AND revoked_at IS NULL")
+      .prepare("UPDATE account_app_grants SET last_used_at = ?, app_version = COALESCE(?, app_version), install_id = COALESCE(?, install_id) WHERE id = ?")
       .run(now, version, install, grant.id);
   } catch (e) {
     console.warn(`[fuobe] Couldn't note a linked app's use: ${(e as Error).message}`);
@@ -331,7 +322,7 @@ export function tradeCode(
     const row = d.prepare("SELECT * FROM account_app_codes WHERE hash = ?").get(sha256(code)) as CodeRow | undefined;
     if (!row) return { ok: false, why: "invalid" } as const;
     if (row.used_at !== null) {
-      if (row.grant_id) endGrant(row.grant_id, now);
+      if (row.grant_id) endGrant(row.grant_id);
       return { ok: false, why: "used" } as const;
     }
     if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
@@ -371,10 +362,10 @@ export function refreshTokens(
       | { grant_id: string; expires_at: number; used_at: number | null }
       | undefined;
     if (!row) return { ok: false, why: "invalid" } as const;
-    const grant = d.prepare("SELECT * FROM account_app_grants WHERE id = ? AND revoked_at IS NULL").get(row.grant_id) as GrantRow | undefined;
+    const grant = d.prepare("SELECT * FROM account_app_grants WHERE id = ?").get(row.grant_id) as GrantRow | undefined;
     if (!grant) return { ok: false, why: "invalid" } as const;
     if (row.used_at !== null) {
-      endGrant(grant.id, now);
+      endGrant(grant.id);
       return { ok: false, why: "reused", grantId: grant.id } as const;
     }
     if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
@@ -483,7 +474,7 @@ export function pollDevice(deviceCode: string | null | undefined, accountLive: (
     if (!row) return { state: "invalid" };
     if (row.state === "done") {
       // Its tokens were given already: a second ask ends the grant they belong to.
-      if (row.grant_id) endGrant(row.grant_id, now);
+      if (row.grant_id) endGrant(row.grant_id);
       return { state: "invalid" };
     }
     if (row.state === "denied") return { state: "denied" };
@@ -526,5 +517,5 @@ export const connectedApp = (g: AppGrant): ConnectedApp => ({
   lastUsedAt: g.lastUsedAt,
 });
 
-/** The same for the admin API, with the app's install id and when it was removed (null: still linked). */
-export const adminApp = (g: AppGrant): ConnectedApp & { installId: string | null; revokedAt: number | null } => ({ ...connectedApp(g), installId: g.installId, revokedAt: g.revokedAt });
+/** The same for the admin API, with the app's install id. */
+export const adminApp = (g: AppGrant): ConnectedApp & { installId: string | null } => ({ ...connectedApp(g), installId: g.installId });

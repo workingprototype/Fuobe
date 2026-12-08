@@ -1659,7 +1659,7 @@ const HELPER_TABLES = `CREATE TABLE IF NOT EXISTS helper_jobs (
 /**
  * Linked apps (src/server/account-apps.ts): the apps an account allowed to act as it. account_app_grants: one row per
  * app, with its name, its address (none: linked with a typed code), its version, its install id and its scopes; a
- * removed one keeps its row for a while. account_app_tokens: a grant's access and refresh tokens by their SHA-256,
+ * removed one is deleted with its tokens. account_app_tokens: a grant's access and refresh tokens by their SHA-256,
  * never a token. account_app_codes and account_app_devices: codes that wait a short time, by their SHA-256. No foreign
  * keys, as auth_oauth_links has none. Made empty on every install, and written only while linked apps are on. Not a
  * numbered migration.
@@ -1673,8 +1673,7 @@ const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
     install_id TEXT,
     scopes_json TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    last_used_at INTEGER,
-    revoked_at INTEGER
+    last_used_at INTEGER
   );
   CREATE INDEX IF NOT EXISTS account_app_grants_account ON account_app_grants(account_id, created_at);
   CREATE TABLE IF NOT EXISTS account_app_tokens (

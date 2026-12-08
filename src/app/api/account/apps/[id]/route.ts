@@ -3,7 +3,7 @@ import { accountAppsOn, hasAppBearer, requestAccount } from "@/server/auth";
 import { hit } from "@/server/rate";
 
 /**
- * Remove one of an account's linked apps: its tokens stop at once. The account's own signed-in browser only (an app's
+ * Remove one of an account's linked apps: it is deleted with its tokens, at once. The account's own signed-in browser only (an app's
  * token can't remove an app). 404 for an app that isn't this account's, for anyone else, and while linked apps are off.
  */
 const NO_STORE = { "Cache-Control": "no-store" };
