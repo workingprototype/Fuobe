@@ -42,7 +42,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const random = () => crypto.randomBytes(32).toString("base64url");
 const INSTALL_ID = `e2e-${crypto.randomBytes(6).toString("hex")}`;
-/** Each link the app started, by its state: the verifier it keeps, and how it ended. */
+/** Each link the app started, by its state: its verifier, and how it ended. */
 const started = new Map();
 let appUrl = "";
 
@@ -282,6 +282,10 @@ try {
   const question = (await tab.locator("h1").innerText()).replace(/\s+/g, " ").trim();
   check("the same question, with the app's name and the code that was typed", question === `Allow Render box with the code ${device.user_code} to run on your account?`, question);
   check("and a line saying the code was typed here", (await tab.locator("main").innerText()).includes("You typed this code here. Go on when it came from an app of your own."));
+  const focusOn = () => tab.evaluate(() => (document.activeElement?.tagName === "H1" ? "h1" : (document.activeElement?.tagName ?? "none")));
+  check("the question's heading has the focus, and the page says the code was found", (await focusOn()) === "h1" && (await tab.locator("[data-link-status]").innerText()) === "Code found." && (await tab.locator("[data-link-status]").getAttribute("role")) === "status", await focusOn());
+  await tab.keyboard.press("Tab");
+  check("the next key reaches Allow", await allowButton(tab).evaluate((el) => el === document.activeElement));
   await shot(tab, "07-code-allow");
   await sleep(5200);
   const still = await poll();
@@ -289,6 +293,7 @@ try {
   await allowButton(tab).click();
   await tab.getByRole("heading", { name: "Linked", exact: true }).waitFor();
   check("after Allow the page says Linked, and to go back to the app", (await tab.locator("main").innerText()).includes("Go back to the app"));
+  check("and its heading has the focus", (await focusOn()) === "h1", await focusOn());
   await shot(tab, "08-code-linked");
   await sleep(5200);
   const got = await poll();
