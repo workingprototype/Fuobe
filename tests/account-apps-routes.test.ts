@@ -23,6 +23,7 @@ const requests = await import("@/server/account-app-requests");
 const lib = await import("@/lib/account-apps");
 const gens = await import("@/server/generations");
 const adminRuns = await import("@/server/account-admin");
+const { runDetails } = await import("@/server/run-details");
 const { resetRates } = await import("@/server/rate");
 const { proxy } = await import("@/proxy");
 const routes = {
@@ -651,6 +652,9 @@ describe("the admin API", () => {
     const facts = adminRuns.listAdminRuns({ account: ann.id, origin: "app" }, { content: false, emails: false }).items[0] as { origin?: unknown; prompt?: unknown };
     expect(facts.origin).toEqual(origin);
     expect(facts.prompt).toBeUndefined();
+    // One run in full (GET /api/admin/generations/<id>) says it too.
+    expect(runDetails("run-app")?.run.origin).toEqual(origin);
+    expect(runDetails("run-site")?.run.origin).toBeUndefined();
   });
 });
 
