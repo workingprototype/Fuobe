@@ -322,7 +322,8 @@ export type TradeRefusal = "invalid" | "expired" | "used" | "verifier" | "redire
 
 /**
  * Trade an Allow's code for tokens: once, within its minute, with the verifier whose challenge the request carried and
- * the same address. `accountLive` says whether the account may still be acted for. A code sent a second time ends the
+ * the same address. `accountLive` says whether the account may still be acted for. The address and the verifier are
+ * checked first: a code sent without them is refused and changes nothing. A code sent a second time with them ends the
  * grant its first trade made.
  */
 export function tradeCode(
@@ -337,14 +338,14 @@ export function tradeCode(
     const d = db();
     const row = d.prepare("SELECT * FROM account_app_codes WHERE hash = ?").get(sha256(code)) as CodeRow | undefined;
     if (!row) return { ok: false, why: "invalid" } as const;
+    const redirect = checkRedirect(input.redirectUri);
+    if (!redirect.ok || redirect.redirectUri !== row.redirect_uri) return { ok: false, why: "redirect" } as const;
+    if (!pkceMatches(input.verifier, row.challenge)) return { ok: false, why: "verifier" } as const;
     if (row.used_at !== null) {
       if (row.grant_id) endGrant(row.grant_id);
       return { ok: false, why: "used" } as const;
     }
     if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
-    const redirect = checkRedirect(input.redirectUri);
-    if (!redirect.ok || redirect.redirectUri !== row.redirect_uri) return { ok: false, why: "redirect" } as const;
-    if (!pkceMatches(input.verifier, row.challenge)) return { ok: false, why: "verifier" } as const;
     if (!accountLive(row.account_id)) return { ok: false, why: "account" } as const;
     const tokens = createGrant(row.account_id, { appName: row.app_name, appAddress: row.app_address, appVersion: row.app_version, installId: row.install_id }, now);
     // Marked used only while it still isn't (a second server trading the same code at this moment waits for this write).

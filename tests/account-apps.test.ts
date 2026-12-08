@@ -270,6 +270,21 @@ describe("the code an Allow answers with", () => {
     expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, t0 + 59_000).ok).toBe(true);
   });
 
+  it("sent again without its verifier or its address is refused and changes nothing", () => {
+    const v = verifier();
+    const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-replay" }))!;
+    const first = apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live);
+    if (!first.ok) throw new Error("no tokens");
+    // Whoever holds only the code (a log line, a page's history) can't end the link with it.
+    expect(apps.tradeCode({ code, verifier: null, redirectUri: null }, live)).toEqual({ ok: false, why: "redirect" });
+    expect(apps.tradeCode({ code, verifier: undefined, redirectUri: CALLBACK }, live)).toEqual({ ok: false, why: "verifier" });
+    expect(apps.tradeCode({ code, verifier: verifier(), redirectUri: CALLBACK }, live)).toEqual({ ok: false, why: "verifier" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: "http://localhost:9999/api/link/callback" }, live)).toEqual({ ok: false, why: "redirect" });
+    expect(apps.grantOfAccessToken(first.tokens.accessToken)?.id).toBe(first.tokens.grant.id);
+    expect(apps.listGrants(account).some((g) => g.id === first.tokens.grant.id)).toBe(true);
+    expect(apps.refreshTokens(first.tokens.refreshToken, live).ok).toBe(true);
+  });
+
   it("sent a second time with its verifier gives nothing and ends the grant its first trade made", () => {
     const v = verifier();
     const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-3" }))!;
