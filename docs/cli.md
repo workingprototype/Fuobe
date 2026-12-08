@@ -194,7 +194,7 @@ file to the other place and checks each copy by size and SHA-256. When all of th
 switches over in one step: from then on files are read from and written to the new place. Every file
 stays readable the whole time. The old copies stay where they were until you run
 `fuobe storage remove-old`, which reads both copies of each file in full, compares them, and only then
-removes the old one. A copy that differs is kept, and the command says how many.
+removes the old one. A copy that differs, or one with no file in use, is kept, and the command says how many.
 
 `--wait` follows the move until it has switched over, is done or has stopped (`--timeout` and
 `--interval` in seconds; Ctrl+C stops following, not the move). The exit code is 1 when the move
