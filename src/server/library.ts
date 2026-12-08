@@ -1,5 +1,4 @@
 import "server-only";
-import fs from "node:fs";
 import { nanoid } from "nanoid";
 import { getModel } from "@/lib/catalog";
 import type { MediaKind, OutputFile, ReviewStatus } from "@/lib/catalog/types";
@@ -28,7 +27,8 @@ import { shownSettings } from "@/lib/catalog/made";
 import { fileAccount, generationAccount } from "./account-library";
 import { db } from "./db";
 import { assetUses, cancelGeneration, deleteGeneration, getGeneration, type ListOptions } from "./generations";
-import { absolutePath, deleteAsset, getAsset } from "./storage";
+import { storedStat } from "./file-store";
+import { deleteAsset, getAsset } from "./storage";
 import type { ZipEntry } from "./zip";
 
 /**
@@ -448,20 +448,21 @@ function addEntries(list: string[], prefix: string, used: Set<string>, out: ZipE
     const made = g.feature === "upload" ? null : { prompt: g.prompt ?? g.request.prompt, model: g.modelName ?? g.modelId, seed: shownSettings(g).seed };
     g.outputs.forEach((o, i) => {
       if (!o.url.startsWith("/api/files/")) return;
-      let file: string;
+      let rel: string;
+      let size: number | undefined;
       try {
-        const rel = decodeURIComponent(o.url.slice("/api/files/".length).split("?")[0]);
+        rel = decodeURIComponent(o.url.slice("/api/files/".length).split("?")[0]);
         if (account !== undefined && fileAccount(rel) !== account) return;
-        file = absolutePath(rel);
+        size = storedStat(rel)?.size;
       } catch {
         return;
       }
-      if (!fs.existsSync(file)) return;
+      if (size === undefined) return;
       const base = `${prefix}${downloadName(g, o, i)}`;
       let name = base;
       for (let k = 2; used.has(name); k++) name = base.replace(/(\.[^./]+)?$/, (ext) => `-${k}${ext}`);
       used.add(name);
-      out.push({ name, path: file, size: fs.statSync(file).size });
+      out.push({ name, rel, size });
       if (made) lines.push({ file: name, ...made });
     });
   }

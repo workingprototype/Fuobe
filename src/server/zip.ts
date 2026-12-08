@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import zlib from "node:zlib";
+import { storedStat, streamStored } from "./file-store";
 import { crc32 } from "./png";
 
 /** Minimal ZIP writers (stored, no compression): media files are already compressed. */
@@ -74,12 +75,12 @@ export function zip(files: { name: string; data: Buffer }[]): Buffer {
   return Buffer.concat([...local, cd, endRecord(files.length, cd.length, offset)]);
 }
 
-/** A file on disk (`path`, absolute), or a small one made in memory (`data`: the prompts.txt of a download). */
-export type ZipEntry = { name: string; size: number } & ({ path: string; data?: undefined } | { data: Buffer; path?: undefined });
+/** A stored file (`rel`: its path under the files folder), or a small one made in memory (`data`: the prompts.txt of a download). */
+export type ZipEntry = { name: string; size: number } & ({ rel: string; data?: undefined } | { data: Buffer; rel?: undefined });
 
-async function fileCrc(path: string): Promise<number> {
+async function fileCrc(rel: string): Promise<number> {
   let crc = 0;
-  for await (const chunk of fs.createReadStream(path)) crc = zlib.crc32(chunk as Buffer, crc);
+  for await (const chunk of streamStored(rel)) crc = zlib.crc32(chunk as Buffer, crc);
   return crc;
 }
 
@@ -89,7 +90,7 @@ export function zipSize(entries: ZipEntry[]): number {
 }
 
 /**
- * Stream a zip of files on disk. Each file is read twice (its CRC first, then its bytes), so memory
+ * Stream a zip of stored files. Each file is read twice (its CRC first, then its bytes), so memory
  * stays flat whatever the size. Stays under 4 GB (no ZIP64): check `zipSize()` first.
  */
 export function zipStream(entries: ZipEntry[]): ReadableStream<Uint8Array> {
@@ -109,13 +110,14 @@ export function zipStream(entries: ZipEntry[]): ReadableStream<Uint8Array> {
         offset += head.length + name.length + e.data.length;
         continue;
       }
-      const stat = fs.statSync(e.path);
+      const stat = storedStat(e.rel);
+      if (!stat) throw new Error(`ENOENT: no such file or directory, stat '${e.rel}'`);
       const when = dosTime(stat.mtimeMs);
-      const crc = await fileCrc(e.path);
+      const crc = await fileCrc(e.rel);
       const head = localHeader(name, crc, stat.size, when);
       yield head;
       yield name;
-      for await (const chunk of fs.createReadStream(e.path)) yield chunk as Buffer;
+      for await (const chunk of streamStored(e.rel)) yield chunk as Buffer;
       central.push(centralHeader(name, crc, stat.size, offset, when), name);
       offset += head.length + name.length + stat.size;
     }
