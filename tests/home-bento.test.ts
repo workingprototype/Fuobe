@@ -411,6 +411,18 @@ describe("Home's first screen", () => {
     }
   });
 
+  it("keeps the Canvas board in the room over its words, however many lines they take", () => {
+    const css = fs.readFileSync(path.join(root, "src", "components", "home", "home-bento.css"), "utf8");
+    // Two rows: the board's room (a size container) and the words in the flow under it, never laid over each other.
+    expect(css).toMatch(/\.hb-canvas \{\s*display: grid;\s*grid-template-rows: minmax\(0, 1fr\) auto;/);
+    expect(css).toMatch(/\.hb-canvas \.hb-copy \{\s*position: relative;\s*inset: auto;/);
+    expect(css).toMatch(/\.hb-board-room \{[^}]*container: hb-board-room \/ size;/);
+    // The board fits the room both ways, its shape kept.
+    expect(css).toMatch(/\.hb-board \{[^}]*width: min\(250px, [^;]*100cqw[^;]*\(100cqh - 12px\) \* 260 \/ 88\);[^}]*aspect-ratio: 260 \/ 88;/);
+    const tile = /<a [^>]*data-tile="canvas"[\s\S]*?<\/a>/.exec(html)![0];
+    expect(tile).toMatch(/^<a [^>]*><span aria-hidden="true" class="hb-board-room"><span class="hb-board">/);
+  });
+
   it("draws the Canvas board as the template builds it: its photo, two steps, its film", () => {
     const graph = getTemplate(BENTO_BOARD)!.build("open");
     const { photo, steps, film } = bento.canvas;

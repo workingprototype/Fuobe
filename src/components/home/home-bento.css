@@ -1527,22 +1527,49 @@
   background-size: 14px 14px;
 }
 /*
- * The board keeps its plan's shape (home-bento.tsx, BOARD: 260 x 88) and sits centred in the space above the tile's
- * words (the words take about 78 px at the foot of the tile).
+ * The tile is two rows: the board's room, and under it the tile's words in the flow (on the same inset as every tile's).
+ * However many lines the words take, the board sits in the room they leave, centred, and never under them. It keeps its
+ * plan's shape (home-bento.tsx, BOARD: 260 x 88) at 250 px wide (300 px in a wide tile), less where the room is
+ * narrower or shorter: 12 px either side (8 px on a board under 200 px, whose pictures have no labels under them) and
+ * 6 px over and under it. The board holds the top, so no corner arrow.
  */
+.hb-canvas {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.hb-canvas .hb-copy {
+  position: relative;
+  inset: auto;
+  margin: 0 14px 12px;
+}
+@container (min-width: 220px) {
+  .hb-canvas .hb-copy {
+    margin: 0 18px 16px;
+  }
+}
+.hb-board-room {
+  position: relative;
+  display: block;
+  min-height: 0;
+  container: hb-board-room / size;
+  pointer-events: none;
+}
 .hb-board {
   position: absolute;
   left: 50%;
-  top: calc((100% - 78px) / 2);
+  top: 50%;
   translate: -50% -50%;
-  width: min(250px, 100% - 24px);
+  width: min(250px, max(100cqw - 24px, min(100cqw - 16px, 199px)), (100cqh - 12px) * 260 / 88);
   aspect-ratio: 260 / 88;
-  pointer-events: none;
+  container-type: inline-size;
 }
-@container (min-width: 440px) {
+@container hb-board-room (min-width: 440px) {
   .hb-board {
-    width: 300px;
+    width: min(300px, (100cqh - 12px) * 260 / 88);
   }
+}
+.hb-canvas .hb-corner {
+  display: none;
 }
 .hb-node {
   position: absolute;
@@ -1614,26 +1641,25 @@
   flex: none;
   color: color-mix(in oklch, var(--bento-accent) 55%, white);
 }
-/* A narrow tile keeps the steps words whole: the icons step aside. */
-@container (max-width: 259.98px) {
+/*
+ * A smaller board (a narrow or a short tile: from lg, the bottom row at 1024 x 768 to 1440 x 900) keeps the steps' words
+ * whole: their icons step aside, and under 200 px the two pictures keep to themselves (the film's play mark and glow say
+ * which is which).
+ */
+@container (max-width: 229.98px) {
   .hb-step svg {
     display: none;
   }
 }
-/*
- * A short tile (from lg, the bottom row at 1024 x 768 to 1440 x 900) has about 66 px over its words: the board sits
- * from its top, a little smaller, the steps' words whole without their icons, and the two pictures keep to themselves
- * (the film's play mark and glow say which is which), so nothing reaches the edge or the title.
- */
-@container (max-height: 200px) {
-  .hb-board {
-    top: 10px;
-    translate: -50% 0;
-    width: min(196px, 100% - 28px);
-  }
-  .hb-node-label,
-  .hb-step svg {
+@container (max-width: 199.98px) {
+  .hb-node-label {
     display: none;
+  }
+}
+@container (max-width: 179.98px) {
+  .hb-step {
+    padding: 0 4px;
+    font-size: 10px;
   }
 }
 .hb-edges {

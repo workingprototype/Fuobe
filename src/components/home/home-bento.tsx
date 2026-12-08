@@ -130,8 +130,9 @@ function Tile({ tile, area, children, bigMeta, title }: { tile: BentoTile; area:
 
 /**
  * The canvas tile's board, drawn as the board itself runs: the photo goes in, the scene is set, the effect makes the
- * film, which comes out with a frame of the real film in it. Laid out on a 260 x 88 plan (BOARD), scaled to the tile:
- * the two steps stacked between the photo and the film, joined by curved links.
+ * film, which comes out with a frame of the real film in it. Laid out on a 260 x 88 plan (BOARD), scaled to the room
+ * the tile's words leave above them (home-bento.css): the two steps stacked between the photo and the film, joined by
+ * curved links.
  */
 const BOARD = { w: 260, h: 88, pic: { w: 52, y: 10 }, step: { x: 70, w: 120, h: 28, y: [4, 50] }, filmX: 208 } as const;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
@@ -166,20 +167,22 @@ function CanvasBoard({ board }: { board: Bento["canvas"] }) {
     `M${step.x + step.w} ${stepMid(1)} C${step.x + step.w + 14} ${stepMid(1)} ${filmX - 14} ${picMid} ${filmX} ${picMid}`,
   ];
   return (
-    <span aria-hidden className={s.board}>
-      <svg className={s.edges} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
-        {links.map((d) => (
-          <path key={d} d={d} vectorEffect="non-scaling-stroke" />
+    <span aria-hidden className={s.boardRoom}>
+      <span className={s.board}>
+        <svg className={s.edges} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+          {links.map((d) => (
+            <path key={d} d={d} vectorEffect="non-scaling-stroke" />
+          ))}
+        </svg>
+        <BoardPicture style={picBox(0)} node={board.photo} />
+        {board.steps.map((n, i) => (
+          <span key={n.id} className={s.step} style={{ left: pct(step.x, w), top: pct(step.y[i], h), width: pct(step.w, w), height: pct(step.h, h) }}>
+            {i === 0 ? <Sparkles className="size-3" /> : <Video className="size-3" />}
+            <span>{n.label}</span>
+          </span>
         ))}
-      </svg>
-      <BoardPicture style={picBox(0)} node={board.photo} />
-      {board.steps.map((n, i) => (
-        <span key={n.id} className={s.step} style={{ left: pct(step.x, w), top: pct(step.y[i], h), width: pct(step.w, w), height: pct(step.h, h) }}>
-          {i === 0 ? <Sparkles className="size-3" /> : <Video className="size-3" />}
-          <span>{n.label}</span>
-        </span>
-      ))}
-      <BoardPicture style={picBox(filmX)} node={board.film} out />
+        <BoardPicture style={picBox(filmX)} node={board.film} out />
+      </span>
     </span>
   );
 }
