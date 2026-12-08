@@ -3,6 +3,8 @@ import fs from "node:fs";
 import { ACCOUNT_ZIP_MAX_BYTES, ACCOUNT_ZIP_MAX_RUNS } from "@/lib/guest-access";
 import { accountById } from "./auth";
 import { DATA_DIR, db } from "./db";
+import { storageState } from "./file-store";
+import { getSetting } from "./settings";
 
 /**
  * Public sign-up ("Your GPU"): what an account may keep on this server, and how much. An account's uploads and the
@@ -14,6 +16,22 @@ const MB = 2 ** 20;
 const GB = 2 ** 30;
 const DAY = 24 * 60 * 60_000;
 
+declare global {
+  /** Tests only: what an account may keep in all, in bytes, in place of the setting. */
+  var __fuobeTestAccountBytes: number | undefined;
+}
+
+/**
+ * The space every account may keep, in GB: Settings → Accounts → "Space for each account" (the accountSpaceGb setting),
+ * 10 by default. Read from the database each time it is asked, so a change applies at once, in every process.
+ */
+export function accountSpaceGb(): number {
+  const n = Number(getSetting("accountSpaceGb"));
+  return Number.isFinite(n) && n >= 1 ? n : 10;
+}
+
+const accountSpaceBytes = (): number => (process.env.VITEST === "true" && typeof globalThis.__fuobeTestAccountBytes === "number" ? globalThis.__fuobeTestAccountBytes : accountSpaceGb() * GB);
+
 export const ACCOUNT_LIMITS = {
   /** Picture uploads: PNG, JPEG or WebP, up to this size and 40 megapixels. */
   imageBytes: 25 * MB,
@@ -24,11 +42,16 @@ export const ACCOUNT_LIMITS = {
   videoBytes: 95 * MB,
   /** A multipart upload (an old tab) is read in memory: only this small. */
   multipartBytes: 26 * MB,
-  /** Live uploads per account, and all its files (uploads and results). */
+  /** Live uploads per account. */
   uploadsBytes: 1 * GB,
-  totalBytes: 5 * GB,
-  /** All its files in its first days (accounts made in bulk can't fill the disk fast): the same 5 GB for now. */
-  newAccountBytes: 5 * GB,
+  /** All its files (uploads and results): the owner's setting (accountSpaceGb), 10 GB by default. */
+  get totalBytes(): number {
+    return accountSpaceBytes();
+  },
+  /** All its files in its first days (accounts made in bulk can't fill the disk fast): the same for now. */
+  get newAccountBytes(): number {
+    return accountSpaceBytes();
+  },
   newAccountDays: 7,
   /** Uploads: per hour, per day, and at once. */
   uploadsPerHour: 60,
@@ -79,7 +102,10 @@ export const ACCOUNT_MESSAGES = {
   fileTooBig: "That file is over 95 MB. Make it smaller, then try again.",
   wrongType: "Fuobe takes PNG, JPEG or WebP pictures, MP4, MOV, WebM, MKV or AVI clips, and MP3, WAV, OGG, FLAC or M4A sound.",
   uploadsFull: "You've used your 1 GB for uploads. Older uploads clear after 14 days, or delete some to make room now.",
-  filesFull: "Your files have reached 5 GB. Delete some runs to make room.",
+  /** Names the space every account may keep, as it is set now. */
+  get filesFull(): string {
+    return `Your files have reached ${Math.round(accountSpaceBytes() / GB)} GB. Delete some runs to make room.`;
+  },
   uploadRate: "That's a lot of uploads at once. Try again in a few minutes.",
   uploadsBusy: "Lots of uploads right now. Try again in a moment.",
   uploadStalled: "The upload stopped arriving. Check your connection, then try again.",
@@ -100,7 +126,7 @@ export const ACCOUNT_MESSAGES = {
   zipBusy: "Your last download is still going. Try again when it finishes.",
 } as const;
 
-/** What an account may keep in all: 5 GB, or newAccountBytes in its first 7 days when that is less (`created`: when it signed up). */
+/** What an account may keep in all: the owner's setting (10 GB by default), or newAccountBytes in its first 7 days when that is less (`created`: when it signed up). */
 export function accountTotalBytes(id: string, created = accountById(id)?.createdAt ?? 0): number {
   return Date.now() - created < ACCOUNT_LIMITS.newAccountDays * DAY ? ACCOUNT_LIMITS.newAccountBytes : ACCOUNT_LIMITS.totalBytes;
 }
@@ -159,8 +185,15 @@ export function diskFloorBytes(size = diskSpace().size): number {
 /**
  * What all accounts together may keep: FUOBE_ACCOUNTS_DISK_GB when it is set, else a quarter of the data disk. The rest
  * stays the owner's (and the other sites' on a shared server), however many accounts sign up.
+ *
+ * With the files in S3-compatible storage the disk's size says nothing about them: FUOBE_ACCOUNTS_SPACE_GB when it is
+ * set, else no total.
  */
 export function accountsMaxBytes(size = diskSpace().size): number {
+  if (storageState().active === "s3") {
+    const total = process.env.FUOBE_ACCOUNTS_SPACE_GB?.trim();
+    return total && Number.isFinite(Number(total)) && Number(total) >= 0 ? Number(total) * GB : Infinity;
+  }
   const set = process.env.FUOBE_ACCOUNTS_DISK_GB?.trim();
   if (set && Number.isFinite(Number(set)) && Number(set) >= 0) return Number(set) * GB;
   return size / 4;
@@ -187,7 +220,9 @@ export function diskHasRoom(): boolean {
     console.warn(
       free < floor
         ? `[fuobe] Accounts can't upload or run now: the data disk has ${(free / GB).toFixed(1)} GB free, and ${(floor / GB).toFixed(1)} GB is kept free (FUOBE_ACCOUNT_DISK_FREE_GB sets it).`
-        : `[fuobe] Accounts can't upload or run now: their files take ${(used / GB).toFixed(1)} GB, their share of the disk (FUOBE_ACCOUNTS_DISK_GB sets it).`,
+        : storageState().active === "s3"
+          ? `[fuobe] Accounts can't upload or run now: their files take ${(used / GB).toFixed(1)} GB, the total set for them (FUOBE_ACCOUNTS_SPACE_GB sets it).`
+          : `[fuobe] Accounts can't upload or run now: their files take ${(used / GB).toFixed(1)} GB, their share of the disk (FUOBE_ACCOUNTS_DISK_GB sets it).`,
     );
   }
   return false;

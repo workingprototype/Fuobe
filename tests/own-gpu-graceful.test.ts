@@ -817,14 +817,11 @@ describe("runs that wait, and a file too big for the address", () => {
     expect(await ask()).toEqual({ status: 429, error: "Lots of smaller copies are being made right now — try again in a minute." });
     globalThis.__fuobeSmallerCopies = undefined;
     // Files that are full say so before any copy is made.
-    const { ACCOUNT_LIMITS } = await import("@/server/account-files");
-    const limits = ACCOUNT_LIMITS as { newAccountBytes: number };
-    const was = limits.newAccountBytes;
-    limits.newAccountBytes = 1;
+    globalThis.__fuobeTestAccountBytes = 1;
     try {
       expect(await ask()).toEqual({ status: 422, error: "Your files are full, so a smaller copy can't be kept. Delete a few results, then try again." });
     } finally {
-      limits.newAccountBytes = was;
+      globalThis.__fuobeTestAccountBytes = undefined;
     }
     // Three for this run this hour (the busy answers aren't counted, the full one is), then none.
     expect((await ask()).status).toBe(200);

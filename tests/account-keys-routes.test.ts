@@ -159,8 +159,8 @@ describe("adding a key", () => {
       keys: { fal: { last4: "3f9a", addedAt: expect.any(Number), readable: true }, replicate: { last4: "5c21", addedAt: expect.any(Number), readable: true } },
       engineMode: "both",
       paidAllowed: true,
-      // Every account keeps 5 GB, a new one too.
-      limits: "4 runs at once, 60 an hour, up to 4 pictures a run, 5 GB of files",
+      // Every account keeps 10 GB, a new one too.
+      limits: "4 runs at once, 60 an hour, up to 4 pictures a run, 10 GB of files",
     });
   });
 

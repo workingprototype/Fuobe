@@ -167,6 +167,11 @@ export const SETTINGS = {
    */
   oauthGoogle: { key: "oauth.google", default: "on", options: ["on", "off"] },
   oauthGithub: { key: "oauth.github", default: "on", options: ["on", "off"] },
+  /**
+   * Settings → Accounts → "Space for each account": what every account may keep in all (uploads and results), in GB
+   * (src/server/account-files.ts accountSpaceGb). Read on every use, so a change applies at once without a restart.
+   */
+  accountSpaceGb: { key: "accounts.spaceGb", default: "10" },
   /** "1" once the first-run guide was put away, or /api/status first saw something the engine mode generates with connected: Home stops offering it. */
   onboarded: { key: "onboarding.done", default: "0", options: ["0", "1"] },
 } satisfies Record<string, SettingDef>;
@@ -273,6 +278,10 @@ export function validateSetting(name: SettingName, value: string, from: "api" | 
     const problems = autoTriggerModelsProblems(value, getModel);
     if (problems.length) throw new Error(`Auto's models for matched prompts: ${problems.join("; ")}`);
   }
+  // A whole number of GB, as the page's box and the admin API send it.
+  if (name === "accountSpaceGb" && value !== "" && !(/^\d{1,6}$/.test(value) && Number(value) >= 1)) {
+    throw new Error("accountSpaceGb must be a whole number of GB, 1 or more");
+  }
   if (name === "smartPlan" && value !== "" && value !== "auto" && !/^[a-z0-9-]{2,32}\|[\w.:/@+-]{1,200}$/.test(value)) {
     throw new Error("smartPlan must be auto, or a provider and model as provider|model");
   }
@@ -280,9 +289,9 @@ export function validateSetting(name: SettingName, value: string, from: "api" | 
 
 /**
  * Settings whose every change is in the admin log, with the value before and after: where ComfyUI runs (it decides whose
- * GPUs run every job), and what people read when a run fails.
+ * GPUs run every job), what people read when a run fails, and the space each account may keep.
  */
-const AUDITED: Partial<Record<SettingName, string>> = { comfyWhere: "settings.comfy_where", runFailureDetail: "settings.run_failure_detail" };
+const AUDITED: Partial<Record<SettingName, string>> = { comfyWhere: "settings.comfy_where", runFailureDetail: "settings.run_failure_detail", accountSpaceGb: "settings.account_space" };
 
 /** Save a setting. `o.audited`: the caller writes its own admin log row (the admin API, with its actor). */
 export function setSetting(name: SettingName, value: string, o: { audited?: boolean } = {}): void {
