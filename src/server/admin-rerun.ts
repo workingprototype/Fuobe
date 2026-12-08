@@ -1,5 +1,6 @@
 import "server-only";
 import type { GenerationRequest } from "@/lib/catalog/types";
+import { withStoredOrigin } from "./account-app-requests";
 import { accountInputProblem } from "./account-inputs";
 import { accountById, accountRequest } from "./auth";
 import { db } from "./db";
@@ -101,8 +102,12 @@ export async function rerunFor(id: string, submit: SubmitRun, now = Date.now()):
   const place = stampOf(stored).place === "pool" ? "pool" : "own";
   const send = async (preview: boolean, extra: Record<string, unknown>) => {
     const text = JSON.stringify({ ...body, place, ...extra });
+    // A run a linked app asked for: its re-run says the same (the stored run's origin, set by the server).
     const res = await submit(
-      accountRequest(account, `http://localhost/api/generations${preview ? "?preview=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: text }),
+      withStoredOrigin(
+        accountRequest(account, `http://localhost/api/generations${preview ? "?preview=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: text }),
+        stored,
+      ),
     );
     return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
   };

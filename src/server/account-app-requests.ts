@@ -5,6 +5,7 @@ import type { RunOrigin } from "@/lib/catalog/types";
 import { noteGrantSeen, type AppGrant } from "./account-apps";
 import { accountAppsOn, accountRequest, installMac, linkedApp, LoginGuard, type Account } from "./auth";
 import { hit } from "./rate";
+import { originOf } from "./run-stamp";
 
 /**
  * What the linked apps' routes and pages share (docs/public-signup.md "Linked apps"): their answers, their limits, who
@@ -91,6 +92,16 @@ export function appViewer(request: Request): LinkedViewer | Response {
 export function linkedRequest(viewer: LinkedViewer, url: string, init: RequestInit): Request {
   const request = accountRequest(viewer.account, url, init);
   ORIGINS.set(request, viewer.origin);
+  return request;
+}
+
+/**
+ * A request this server makes by itself from a stored run (a re-run, a run made again in another place): the run it
+ * makes carries the stored run's origin. Read from the stored run, never from a request.
+ */
+export function withStoredOrigin(request: Request, stored: { origin?: unknown }): Request {
+  const origin = originOf(stored.origin);
+  if (origin) ORIGINS.set(request, origin);
   return request;
 }
 

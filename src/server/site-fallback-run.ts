@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type { GenerationRequest } from "@/lib/catalog/types";
 import { siteFallbackOf, siteRunRequest } from "@/lib/site-run";
+import { withStoredOrigin } from "./account-app-requests";
 import { accountInputProblem } from "./account-inputs";
 import { accountById, accountRequest } from "./auth";
 import { db } from "./db";
@@ -69,8 +70,12 @@ async function send(id: string, submit: SubmitRun): Promise<string[] | null> {
 
   const post = async (preview: boolean, extra: Record<string, unknown>) => {
     const text = JSON.stringify({ ...req, place: "pool", ...extra });
+    // A run a linked app asked for: the run made in its place says the same (the stored run's origin, set by the server).
     const res = await submit(
-      accountRequest(account, `http://localhost/api/generations${preview ? "?preview=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: text }),
+      withStoredOrigin(
+        accountRequest(account, `http://localhost/api/generations${preview ? "?preview=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: text }),
+        stored,
+      ),
     );
     return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
   };

@@ -211,4 +211,20 @@ describe("re-running an account's run for it", () => {
     const r = await post({ feature: "image", modelId: "oss-z-image-turbo", prompt: "x" }, "");
     expect(r.status).toBe(401);
   });
+
+  it("makes the re-run of a run a linked app asked for say the same, from the stored run", async () => {
+    const origin = { kind: "app", grant: "0123456789abcdef01", name: "Fuobe", address: "http://localhost:3412", version: "0.1.0" };
+    const first = await ended("failed");
+    db().prepare("UPDATE generations SET request_json = json_set(request_json, '$.origin', json(?)) WHERE id = ?").run(JSON.stringify(origin), first);
+    const res = await rerun(first);
+    expect(res.status).toBe(201);
+    const made = ((await res.json()) as { ids: string[] }).ids[0];
+    expect(stored(made).origin).toEqual(origin);
+    expect(getGeneration(made)!.origin).toEqual(origin);
+    // A run asked for from this site's own pages has none, and neither has its re-run.
+    const plain = await ended("failed");
+    const again = await rerun(plain);
+    expect(again.status).toBe(201);
+    expect(stored(((await again.json()) as { ids: string[] }).ids[0]).origin).toBeUndefined();
+  });
 });

@@ -284,6 +284,28 @@ describe("a run its own GPU couldn't make", () => {
     expect(fallback.claimSiteFallback(theirs, b.id, troubleOf("gpu-offline"))).toBe(false);
   });
 
+  it("says where the first run came from: a linked app's run is made again as that app's", async () => {
+    const origin = { kind: "app", grant: "0123456789abcdef01", name: "Fuobe", address: "http://localhost:3412", version: "0.1.0" };
+    const stored = (id: string) => JSON.parse((db().prepare("SELECT request_json FROM generations WHERE id = ?").get(id) as { request_json: string }).request_json) as Record<string, unknown>;
+    const a = account();
+    fallback.setSiteFallback(a.id, true);
+    const first = await ownRun(a.cookie);
+    db().prepare("UPDATE generations SET request_json = json_set(request_json, '$.origin', json(?)) WHERE id = ?").run(JSON.stringify(origin), first);
+    failOwn(first, "gpu-offline");
+    expect(fallback.claimSiteFallback(first, a.id, troubleOf("gpu-offline"))).toBe(true);
+    const made = await sendToSite(first, generationsRoute.POST);
+    expect(made?.ids).toHaveLength(1);
+    expect(stored(made!.ids[0]).origin).toEqual(origin);
+    expect(getGeneration(made!.ids[0])!.origin).toEqual(origin);
+    // A run asked for from this site's own pages has none, moved or not.
+    const plain = await ownRun(a.cookie);
+    failOwn(plain, "gpu-offline");
+    expect(fallback.claimSiteFallback(plain, a.id, troubleOf("gpu-offline"))).toBe(true);
+    const moved = await sendToSite(plain, generationsRoute.POST);
+    expect(moved?.ids).toHaveLength(1);
+    expect(stored(moved!.ids[0]).origin).toBeUndefined();
+  });
+
   it("is left as it was when this install's GPUs refuse it: its card keeps its own buttons", async () => {
     const a = account();
     fallback.setSiteFallback(a.id, true);
