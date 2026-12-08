@@ -136,14 +136,25 @@ export function s3RemoveSync(key: string): void {
 const HEAD_BYTES = 1024 * 1024;
 const heads = new Map<string, Buffer>();
 
-function rangeSync(key: string, start: number, end: number): Buffer {
+function rangeSync(key: string, start: number, end: number, timeoutMs?: number): Buffer {
   if (end <= start) return Buffer.alloc(0);
-  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024 });
+  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024, timeoutMs });
   if (a.status === 404) throw missing(key);
   if (a.status === 416) return Buffer.alloc(0);
   if (a.status !== 206 && a.status !== 200) throw new Error(`Reading a file: the storage answered ${a.status}`);
   return a.status === 200 ? a.body.subarray(start, end) : a.body;
 }
+
+/** A whole object read at once, a part at a time, so a large file has no limit in time as a whole. */
+function wholeSync(key: string, size: number): Buffer {
+  if (size <= WHOLE_PART) return rangeSync(key, 0, size);
+  const parts: Buffer[] = [];
+  for (let at = 0; at < size; at += WHOLE_PART) parts.push(rangeSync(key, at, Math.min(size, at + WHOLE_PART), 30_000));
+  const all = Buffer.concat(parts);
+  if (all.length !== size) throw new Error("Reading a file: it changed while it was read");
+  return all;
+}
+const WHOLE_PART = 8 * 1024 * 1024;
 
 /** A stored file open for reads at once: `read(start, end)` gives those bytes. Null when there is none. */
 export function s3OpenSync(key: string): (Facts & { read: (start: number, end: number) => Buffer; close: () => void }) | null {
@@ -185,7 +196,7 @@ export function s3OpenSync(key: string): (Facts & { read: (start: number, end: n
 }
 
 export function s3ReadSync(key: string): Buffer {
-  const data = located(key, (f) => (f.where === "outbox" ? fs.readFileSync(f.file) : rangeSync(key, 0, f.size)));
+  const data = located(key, (f) => (f.where === "outbox" ? fs.readFileSync(f.file) : wholeSync(key, f.size)));
   if (!data) throw missing(key);
   return data;
 }
@@ -294,7 +305,7 @@ async function sendOne(row: OpRow): Promise<void> {
   const cfg = config();
   if (row.op === "delete") {
     await deleteObject(cfg, row.rel);
-    db().prepare("DELETE FROM storage_ops WHERE rel = ? AND seq = ?").run(row.rel, row.seq);
+    db().prepare("DELETE FROM storage_ops WHERE rel = ? AND seq = ? AND op = 'delete'").run(row.rel, row.seq);
     return;
   }
   const file = path.join(outboxDir(), row.file!);
@@ -306,7 +317,9 @@ async function sendOne(row: OpRow): Promise<void> {
   const sent = await s3Upload(row.rel, file);
   const mine = db()
     .transaction(() => {
-      if (opRow(row.rel)?.seq !== row.seq) return false;
+      // Still this very write: the same turn and the same waiting file (a key deleted and written again starts its turns anew).
+      const now = opRow(row.rel);
+      if (!now || now.seq !== row.seq || now.file !== row.file) return false;
       recordObject(row.rel, sent.size, sent.sha256);
       db().prepare("DELETE FROM storage_ops WHERE rel = ?").run(row.rel);
       return true;
@@ -354,11 +367,16 @@ export function kickOps(): void {
     .catch((e) => warn((e as Error).message))
     .finally(() => {
       c.running = null;
-      const next = db().prepare("SELECT MIN(next_at) AS at FROM storage_ops").get() as { at: number | null };
-      if (next.at === null || !s3Config()) return;
-      if (c.timer) clearTimeout(c.timer);
-      c.timer = setTimeout(kickOps, Math.max(250, Math.min(60_000, next.at - Date.now())));
-      c.timer.unref?.();
+      try {
+        // The next look: when the earliest waiting file is due, or when another process's hold on it ends.
+        const next = db().prepare("SELECT MIN(CASE WHEN claim IS NOT NULL AND claim_until > next_at THEN claim_until ELSE next_at END) AS at FROM storage_ops").get() as { at: number | null };
+        if (next.at === null || !s3Config()) return;
+        if (c.timer) clearTimeout(c.timer);
+        c.timer = setTimeout(kickOps, Math.max(250, Math.min(60_000, next.at - Date.now())));
+        c.timer.unref?.();
+      } catch (e) {
+        warn((e as Error).message);
+      }
     });
 }
 
@@ -420,7 +438,12 @@ export async function* s3List(): AsyncGenerator<{ key: string; size: number }> {
   }
   for await (const o of listObjects(config())) {
     if (waiting.has(o.key) || opRow(o.key)) continue;
-    db().prepare("INSERT OR IGNORE INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, NULL)").run(o.key, o.size, Math.round(o.mtimeMs || Date.now()));
+    // An object nothing here knows of (put in the bucket by hand) is taken in, once it is seen to be there still:
+    // the list's page may be older than a delete.
+    if (!db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(o.key)) {
+      if (o.key.endsWith("/") || !(await headObject(config(), o.key)) || opRow(o.key)) continue;
+      db().prepare("INSERT OR IGNORE INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, NULL)").run(o.key, o.size, Math.round(o.mtimeMs || Date.now()));
+    }
     yield { key: o.key, size: o.size };
   }
 }

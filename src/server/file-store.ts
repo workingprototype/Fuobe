@@ -303,7 +303,7 @@ export function removeStored(rel: string): void {
 // For a move (storage-move.ts)
 
 /** Every file under the files folder, by key. Files being written (.part) are left out. */
-export function* diskList(dir = FILES_DIR, prefix = ""): Generator<{ key: string; size: number }> {
+export function* diskList(dir = FILES_DIR, prefix = "", depth = 0): Generator<{ key: string; size: number }> {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -312,8 +312,22 @@ export function* diskList(dir = FILES_DIR, prefix = ""): Generator<{ key: string
   }
   for (const e of entries) {
     const key = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) yield* diskList(path.join(dir, e.name), key);
-    else if (e.isFile() && !e.name.endsWith(".part")) {
+    let folder = e.isDirectory();
+    let file = e.isFile();
+    // A link is what it leads to, as it is for every read.
+    if (e.isSymbolicLink()) {
+      try {
+        const st = fs.statSync(path.join(dir, e.name));
+        folder = st.isDirectory();
+        file = st.isFile();
+      } catch {
+        continue;
+      }
+    }
+    if (folder) {
+      // Links can lead round in a ring: no stored file is this deep.
+      if (depth < 24) yield* diskList(path.join(dir, e.name), key, depth + 1);
+    } else if (file && !e.name.endsWith(".part")) {
       try {
         yield { key, size: fs.statSync(path.join(dir, e.name)).size };
       } catch {}

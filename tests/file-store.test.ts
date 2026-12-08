@@ -367,6 +367,47 @@ describe("files in S3-compatible storage", () => {
     expect(fs.existsSync(stray)).toBe(false);
   });
 
+  it("reads a large file whole at once, a part at a time", async () => {
+    const data = crypto.randomBytes(19 * 1024 * 1024 + 123);
+    store.putStored(rel("large.bin"), data);
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.clearRequests();
+    expect(store.readStoredSync(rel("large.bin")).equals(data)).toBe(true);
+    expect((await s3.requests()).filter((r) => r.method === "GET" && r.key === rel("large.bin"))).toHaveLength(3);
+    store.removeStored(rel("large.bin"));
+    expect(await s3place.opsSettled()).toBe(true);
+  });
+
+  it("a shared file's clean-up is worked out from one copy, however many ask at once", async () => {
+    const png = pngWithPrompt("words that stay private");
+    store.putStored(rel("many.png"), png);
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.clearRequests();
+    const ask = () => storedFileResponse(new Request("http://localhost:3000/s/t/f/x"), rel("many.png"), { clean: true });
+    const answers = await Promise.all(Array.from({ length: 5 }, async () => bytes(await ask())));
+    for (const a of answers) {
+      expect(a.length).toBe(png.length);
+      expect(a.toString("latin1")).not.toContain("words that stay private");
+    }
+    const gets = async () => (await s3.requests()).filter((r) => r.method === "GET" && r.key === rel("many.png")).length;
+    // One copy for the clean-up, then each answer's own stream.
+    expect(await gets()).toBe(6);
+    await bytes(await ask());
+    expect(await gets()).toBe(7);
+  });
+
+  it("a shared file the storage can't give just now answers 503, not 404", async () => {
+    store.putStored(rel("later.png"), pngWithPrompt("more private words"));
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.fail({ method: "GET", key: rel("later.png"), status: 500, times: 1 });
+    const ask = () => storedFileResponse(new Request("http://localhost:3000/s/t/f/x"), rel("later.png"), { clean: true, headers: { "X-Content-Type-Options": "nosniff" } });
+    const busy = await ask();
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("retry-after")).toBe("5");
+    expect(busy.headers.get("cache-control")).toBe("no-store");
+    expect((await ask()).status).toBe(200);
+  });
+
   it("says plainly when the connection isn't set, and never names the secret", async () => {
     const keep = process.env.FUOBE_S3_SECRET;
     delete process.env.FUOBE_S3_SECRET;

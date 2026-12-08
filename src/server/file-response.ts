@@ -1,7 +1,7 @@
 import "server-only";
 import { pipeline, type Readable } from "node:stream";
 import { absolutePath, storedOnDisk, storedStat, streamStored, withLocalFile } from "./file-store";
-import { cachedPatches, patchStream, type Patch } from "./media-clean";
+import { cachedPatches, patchStream, rememberedPatches, type Patch } from "./media-clean";
 import { contentTypeFor } from "./storage";
 
 /** The policy every stored SVG is served with, whoever asks (an <img> of an SVG never runs scripts anyway). */
@@ -103,6 +103,27 @@ export async function storedFileResponse(request: Request, relPath: string, opts
     return fileResponse(request, relPath, opts);
   }
   const type = contentTypeFor(relPath);
-  const patches = await withLocalFile(relPath, (file) => cachedPatches(file, stat, type, `stored:${relPath}`)).catch(() => null);
+  const name = `stored:${relPath}`;
+  let patches = rememberedPatches(name, stat);
+  if (patches === undefined) {
+    // Worked out once per file version: requests that arrive meanwhile wait for the same copy.
+    const key = `${name}:${stat.size}:${stat.mtimeMs}`;
+    let job = working.get(key);
+    if (!job) {
+      const version = stat;
+      job = withLocalFile(relPath, (file) => cachedPatches(file, version, type, name)).finally(() => working.delete(key));
+      working.set(key, job);
+    }
+    try {
+      patches = await job;
+    } catch (e) {
+      // Gone meanwhile: not found, as on the disk. Anything else is the storage's trouble, not a missing file.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return new Response("Not found", { status: 404, headers: opts.headers });
+      return new Response("This file can't be read just now. Try again in a moment.", { status: 503, headers: { ...opts.headers, "Retry-After": "5", "Cache-Control": "no-store" } });
+    }
+  }
   return fileResponse(request, relPath, { ...opts, patches });
 }
+
+/** Clean files whose patches are being worked out now, by file version. */
+const working = new Map<string, Promise<Patch[] | null>>();

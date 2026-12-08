@@ -139,14 +139,33 @@ function send(req: PreparedRequest, body?: { data: Buffer } | { stream: Readable
     const u = new URL(req.url);
     const headers: Record<string, string> = { ...req.headers };
     if (body) headers["Content-Length"] = String("data" in body ? body.data.length : body.length);
-    const out = (u.protocol === "https:" ? https : http).request(u, { method: req.method, headers }, (res) => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res }));
+    const out = (u.protocol === "https:" ? https : http).request(u, { method: req.method, headers }, (res) => {
+      // From here the reader sets the pace: a reader that waits (a paused clip, a slow download) is no silence of
+      // the storage. Only a body that stops arriving while its reader waits for more is ended.
+      out.setTimeout(0);
+      let seen = res.socket?.bytesRead ?? 0;
+      let at = Date.now();
+      const watch = setInterval(() => {
+        const now = res.socket?.bytesRead ?? 0;
+        if (now !== seen || res.readableLength > 0) {
+          seen = now;
+          at = Date.now();
+        } else if (Date.now() - at >= TIMEOUT_MS) res.destroy(new Error("The storage stopped sending"));
+      }, 5000);
+      watch.unref();
+      res.once("close", () => clearInterval(watch));
+      resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res });
+    });
     out.setTimeout(TIMEOUT_MS, () => out.destroy(new Error("The storage didn't answer in time")));
     out.on("error", reject);
     if (!body) out.end();
     else if ("data" in body) out.end(body.data);
     else {
-      body.stream.on("error", (e) => out.destroy(e));
-      body.stream.pipe(out);
+      const file = body.stream;
+      file.on("error", (e) => out.destroy(e));
+      // However the request ends (an error, no answer in time, an early answer), the file is closed.
+      out.on("close", () => file.destroy());
+      file.pipe(out);
     }
   });
 }

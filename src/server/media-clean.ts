@@ -511,8 +511,16 @@ const cache = new Map<string, Patch[] | null>();
  * metadataPatches, remembered per file version (path, size, modified time). Stored files don't change. `name`: what
  * the file is remembered by when `abs` is a short-lived copy of it.
  */
+const versionKey = (name: string, stat: { size: number; mtimeMs: number }) => `${name}\0${stat.size}\0${stat.mtimeMs}`;
+
+/** What cachedPatches remembers for this file version already (undefined: nothing yet). */
+export function rememberedPatches(name: string, stat: { size: number; mtimeMs: number }): Patch[] | null | undefined {
+  const key = versionKey(name, stat);
+  return cache.has(key) ? cache.get(key)! : undefined;
+}
+
 export function cachedPatches(abs: string, stat: { size: number; mtimeMs: number }, contentType: string, name = abs): Patch[] | null {
-  const key = `${name}\0${stat.size}\0${stat.mtimeMs}`;
+  const key = versionKey(name, stat);
   if (cache.has(key)) return cache.get(key)!;
   const patches = metadataPatches(abs, contentType);
   if (cache.size >= 500) cache.delete(cache.keys().next().value!);
