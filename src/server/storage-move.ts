@@ -60,7 +60,7 @@ export function storageStatus(): StorageStatus {
     const c = db()
       .prepare(
         `SELECT COUNT(*) AS files, COALESCE(SUM(state = 'done'), 0) AS done, COALESCE(SUM(state = 'failed'), 0) AS failed,
-         COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(CASE WHEN state = 'done' THEN size ELSE 0 END), 0) AS bytesDone FROM storage_move_files`,
+         COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(CASE WHEN state = 'done' THEN size ELSE 0 END), 0) AS bytesDone FROM storage_move_files WHERE state != 'stale'`,
       )
       .get() as { files: number; done: number; failed: number; bytes: number; bytesDone: number };
     move = { ...s.move, files: Number(c.files), filesDone: Number(c.done), filesToCheck: Number(c.failed), bytes: Number(c.bytes), bytesDone: Number(c.bytesDone) };
@@ -106,7 +106,8 @@ async function* listAt(place: Place): AsyncGenerator<{ key: string; size: number
     return;
   }
   for await (const f of s3List()) {
-    if (f.key.startsWith(CHECK_PREFIX)) continue;
+    // The connection's test file, and a key that names a folder, are no stored files.
+    if (f.key.startsWith(CHECK_PREFIX) || f.key.endsWith("/")) continue;
     try {
       absolutePath(f.key);
     } catch {
@@ -199,17 +200,28 @@ async function carry(move: MoveState, row: MoveRow): Promise<Carried> {
   try {
     const src = await factsAt(move.from, row.rel);
     if (!src) {
-      // Deleted since it was listed: gone from the new place too.
-      await removeAt(move.to, row.rel);
+      // Deleted since it was listed: gone from the new place too. After the switch the place in use is left alone: a
+      // delete cleared both places itself, and what is there now is the file in use.
+      if (move.phase === "copying") await removeAt(move.to, row.rel);
       db().prepare(`DELETE FROM storage_move_files WHERE ${mine}`).run(row.rel, row.seq);
       return "done";
     }
     const copied = await copy(move.from, move.to, row.rel, src);
+    // Deleted while its copy was on the way: the copy that landed after the delete goes too.
+    if (move.phase === "copying" && !(await factsAt(move.from, row.rel))) {
+      await removeAt(move.to, row.rel);
+      return "again";
+    }
     if (!copied) return "again";
     db().prepare(`UPDATE storage_move_files SET state = 'done', size = ?, sha256 = ?, tries = 0, note = NULL WHERE ${mine}`).run(copied.size, copied.sha256, row.rel, row.seq);
     return "done";
   } catch (e) {
-    if (!(e instanceof CheckFailed)) throw e;
+    // A check that failed, or this one file's own trouble on the disk (no leave to write it, a folder in its place):
+    // the file is tried again after the others, and set aside after three tries. A place that can't be reached is
+    // the caller's to count.
+    const err = e as NodeJS.ErrnoException;
+    const itsOwn = e instanceof CheckFailed || (typeof err.path === "string" && err.code !== "ENOENT");
+    if (!itsOwn) throw e;
     const failed = row.tries + 1 >= 3;
     db().prepare(`UPDATE storage_move_files SET tries = tries + 1, state = ?, note = ? WHERE ${mine}`).run(failed ? "failed" : "pending", (e as Error).message.slice(0, 200), row.rel, row.seq);
     return failed ? "check-failed" : "again";
@@ -266,7 +278,7 @@ async function copying(move: MoveState): Promise<void> {
     if (!(await carryAll(move))) return;
     const failed = waitingToCheck();
     if (failed) {
-      stopWith(move, `${failed} ${failed === 1 ? "file's copy differs" : "files' copies differ"} from the file in use, so nothing was switched. Press Resume to copy ${failed === 1 ? "it" : "them"} again.`);
+      stopWith(move, `${failed} ${failed === 1 ? "file" : "files"} couldn't be copied and checked, so nothing was switched. Press Resume to copy ${failed === 1 ? "it" : "them"} again.`);
       return;
     }
     // Anything written past the layer since the first look.
@@ -287,6 +299,12 @@ async function copying(move: MoveState): Promise<void> {
 async function removing(move: MoveState): Promise<void> {
   // Files that reached the old place as reads switched go over first.
   if (!(await carryAll(move))) return;
+  // Copies a cancelled move made of files that changed since: none is a file in use.
+  for (const r of db().prepare("SELECT rel FROM storage_move_files WHERE state = 'stale'").all() as { rel: string }[]) {
+    if (halted(move)) return;
+    await removeAt(move.from, r.rel);
+    db().prepare("DELETE FROM storage_move_files WHERE rel = ? AND state = 'stale'").run(r.rel);
+  }
   let kept = 0;
   let troubles = 0;
   for await (const f of listAt(move.from)) {
@@ -385,7 +403,10 @@ async function work(): Promise<void> {
 function later(ms: number): void {
   const r = runner();
   if (r.timer) clearTimeout(r.timer);
-  r.timer = setTimeout(kickMove, ms);
+  r.timer = setTimeout(() => {
+    r.timer = null;
+    kickMove();
+  }, ms);
   r.timer.unref?.();
 }
 
@@ -473,7 +494,10 @@ export async function startMove(to: Place): Promise<StorageStatus> {
       .transaction(() => {
         const now = storageState();
         if (now.move?.phase !== "copying") return;
-        db().prepare("DELETE FROM storage_move_files").run();
+        // What was copied and checked is an old copy now. A file that changed or went since its copy was made has a
+        // copy that isn't the file in use: it is marked, and goes first when the old copies are removed.
+        db().prepare("DELETE FROM storage_move_files WHERE state = 'done'").run();
+        db().prepare("UPDATE storage_move_files SET state = 'stale', tries = 0, note = NULL").run();
         saveStorageState({ active: now.active, move: { from: now.move.to, to: now.move.from, phase: "switched", paused: false, startedAt: now.move.startedAt, switchedAt: Date.now() } });
       })
       .immediate();
@@ -512,7 +536,9 @@ export function pauseMove(): StorageStatus {
 
 export function resumeMove(): StorageStatus {
   const status = update((m) => {
-    db().prepare("UPDATE storage_move_files SET state = 'pending', tries = 0, note = NULL WHERE state = 'failed'").run();
+    // Files whose check failed are copied again, while copying only: after the switch a copy that differs is an old
+    // copy, which is kept and never written over the file in use.
+    if (m.phase === "copying") db().prepare("UPDATE storage_move_files SET state = 'pending', tries = 0, note = NULL WHERE state = 'failed'").run();
     return { ...m, paused: false, stopped: undefined };
   });
   kickMove();

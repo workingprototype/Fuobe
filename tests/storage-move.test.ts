@@ -240,7 +240,7 @@ describe("moving the stored files", () => {
     await move.moveSettled();
     const status = move.storageStatus();
     expect(status).toMatchObject({ active: "disk", move: { phase: "copying", paused: true, files: 5, filesDone: 4, filesToCheck: 1 } });
-    expect(status.move!.stopped).toMatch(/1 file's copy differs .* nothing was switched/);
+    expect(status.move!.stopped).toMatch(/1 file couldn't be copied and checked, so nothing was switched/);
     // Nothing changed for anyone: files are read from and written to the disk.
     await everyFileReads();
     const [fresh] = seed(1);
@@ -314,6 +314,69 @@ describe("moving the stored files", () => {
     expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
     expect(onDisk(files[1])).toBe(false);
     await everyFileReads();
+  });
+
+  it("Resume never writes an old copy over the file in use, nor removes the file in use", async () => {
+    const files = seed(3);
+    await move.startMove("s3");
+    await move.moveSettled();
+    // One old copy on the disk is no longer what the file in use is.
+    fs.writeFileSync(path.join(dir, "files", key(files[0])), "an old copy that differs");
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus().move).toMatchObject({ phase: "switched" });
+    expect(move.storageStatus().move!.stopped).toMatch(/1 old copy is kept/);
+    for (let i = 0; i < 2; i++) {
+      move.resumeMove();
+      await move.moveSettled();
+      expect((await s3.get(key(files[0])))?.equals(want.get(files[0].id)!)).toBe(true);
+      expect(fs.readFileSync(path.join(dir, "files", key(files[0])), "utf8")).toBe("an old copy that differs");
+      // A file listed to carry whose old copy is gone leaves the file in use alone too.
+      fs.rmSync(path.join(dir, "files", key(files[1])), { force: true });
+      db().prepare("INSERT INTO storage_move_files (rel, state, seq, size) VALUES (?, 'pending', 0, 1) ON CONFLICT(rel) DO UPDATE SET state = 'pending'").run(key(files[1]));
+    }
+    expect((await s3.get(key(files[1])))?.equals(want.get(files[1].id)!)).toBe(true);
+    await everyFileReads();
+  });
+
+  it("asked to go back while it copies: a copy of a file that changed since is removed with the rest", async () => {
+    const files = seed(6);
+    onStep({ 4: () => void move.pauseMove() });
+    await move.startMove("s3");
+    await move.moveSettled();
+    globalThis.__fuobeStorageMoveStep = undefined;
+    // A file copied already gets new bytes, and another copied already is deleted, while the move is held.
+    const copied = files.filter((a) => (move.storageStatus(), db().prepare("SELECT 1 FROM storage_move_files WHERE rel = ? AND state = 'done'").get(key(a))));
+    expect(copied.length).toBeGreaterThanOrEqual(2);
+    const fresh = crypto.randomBytes(4000);
+    store.replaceStored(copied[0].relPath, fresh);
+    want.set(copied[0].id, fresh);
+    storage.deleteAsset(copied[1].id);
+    want.delete(copied[1].id);
+    expect(await move.startMove("disk")).toMatchObject({ active: "disk", move: { from: "s3", to: "disk", phase: "switched", files: 0 } });
+    await move.moveSettled();
+    await everyFileReads();
+    expect(store.storedExists(copied[1].relPath)).toBe(false);
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: null });
+    expect(await s3.keys()).toEqual([]);
+    await everyFileReads();
+    expect(store.storedExists(copied[1].relPath)).toBe(false);
+  });
+
+  it("a key in the bucket that names a folder is no file: the move back goes on past it", async () => {
+    seed(2);
+    await move.startMove("s3");
+    await move.moveSettled();
+    move.removeOldCopies();
+    await move.moveSettled();
+    await s3.set("outputs/", Buffer.alloc(0));
+    await move.startMove("disk");
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: { phase: "switched", files: 2, filesDone: 2 } });
+    await everyFileReads();
+    await s3.remove("outputs/");
   });
 
   it("a file written during the move goes too, and a file that reached the old place as reads switched is carried over", async () => {
