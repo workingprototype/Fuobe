@@ -1,0 +1,16 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": ["inside run-answer, runs-list and run-event"],
+  "shape": {
+    "id": "string",
+    "requestId": "string",
+    "state": "string",
+    "createdAt": "number",
+    "progress": "number|null",
+    "line?": { "place": "number", "waitSeconds": "number|null" },
+    "preview?": "string",
+    "outputs": ["$file"],
+    "error?": "string",
+    "continueUrl?": "string"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "api": ["v1"],
+  "codes": {
+    "sign-in-again": 401,
+    "update-app": 409,
+    "not-here": 409,
+    "too-many": 429,
+    "try-later": 503,
+    "invalid": 400,
+    "not-found": 404,
+    "upload-again": 409,
+    "too-big": 413,
+    "declined": 403
+  },
+  "headers": {
+    "sign-in-again": ["www-authenticate"],
+    "too-many": ["retry-after"]
+  },
+  "states": ["waiting", "working", "done", "stopped", "did-not-finish"],
+  "lastStates": ["done", "stopped", "did-not-finish"],
+  "needs": ["gpu", "key"],
+  "requestId": "^[A-Za-z0-9_-]{8,64}$",
+  "files": "/api/v1/files/"
+}

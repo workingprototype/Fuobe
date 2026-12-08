@@ -1,0 +1,10 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": ["every route, any status from 400"],
+  "shape": {
+    "error": "string",
+    "code": "string",
+    "label?": "string",
+    "needs?": "$needs"
+  }
+}

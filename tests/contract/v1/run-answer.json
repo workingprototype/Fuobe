@@ -1,0 +1,5 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": ["POST /api/v1/runs 201", "POST /api/v1/runs 200", "GET /api/v1/runs/[id] 200", "POST /api/v1/runs/[id]/cancel 200"],
+  "shape": { "run": "$run" }
+}

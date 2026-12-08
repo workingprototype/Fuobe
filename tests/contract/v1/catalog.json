@@ -1,0 +1,22 @@
+{
+  "note": "The recorded answers of /api/v1/ (tests/link-v1-contract.test.ts). Add only: a new field is a new optional line (its name ends in ?). A line that is here is never changed or removed.",
+  "from": ["GET /api/v1/catalog 200"],
+  "shape": {
+    "placeName": "string|null",
+    "models": [
+      {
+        "id": "string",
+        "name": "string",
+        "kind": "string",
+        "ops": ["string"],
+        "here": "boolean",
+        "label?": "string",
+        "needs?": "$needs",
+        "most?": { "megapixels?": "number", "seconds?": "number" }
+      }
+    ],
+    "apps": [{ "id": "string", "here": "boolean", "label?": "string", "needs?": "$needs" }],
+    "options": [{ "id": "string", "here": "boolean", "label?": "string", "needs?": "$needs" }],
+    "uploads": { "image": "boolean", "video": "boolean", "audio": "boolean" }
+  }
+}
