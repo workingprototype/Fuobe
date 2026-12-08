@@ -408,6 +408,60 @@ describe("files in S3-compatible storage", () => {
     expect((await ask()).status).toBe(200);
   });
 
+  it("fetches the start and the header of a run's input files ahead, so the checks that are waited for ask the storage nothing", async () => {
+    const box = (type: string, ...body: Buffer[]) => {
+      const data = Buffer.concat(body);
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(8 + data.length);
+      head.write(type, 4, "latin1");
+      return Buffer.concat([head, data]);
+    };
+    // An MP4 whose index comes after its media, past the first bytes that are fetched.
+    const mvhd = Buffer.alloc(100);
+    mvhd.writeUInt32BE(1000, 12);
+    mvhd.writeUInt32BE(7000, 16);
+    const tkhd = Buffer.alloc(84);
+    tkhd.writeUInt32BE(0x10000, 40);
+    tkhd.writeUInt32BE(0x10000, 56);
+    tkhd.writeUInt32BE(1280 << 16, 76);
+    tkhd.writeUInt32BE(720 << 16, 80);
+    const mdhd = Buffer.alloc(24);
+    mdhd.writeUInt32BE(1000, 12);
+    mdhd.writeUInt32BE(7000, 16);
+    const hdlr = Buffer.alloc(24);
+    hdlr.write("vide", 8, "latin1");
+    const moov = box("moov", box("mvhd", mvhd), box("trak", box("tkhd", tkhd), box("mdia", box("mdhd", mdhd), box("hdlr", hdlr))));
+    const clipBytes = Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0isomiso2mp41", "latin1")), box("mdat", Buffer.alloc(1_500_000, 7)), moov]);
+    const sound = wav(2);
+    const tune = storage.saveFile({ data: sound, contentType: "audio/wav", name: "ahead.wav", source: "upload" });
+    const clip = storage.saveFile({ data: clipBytes, contentType: "video/mp4", name: "ahead.mp4", source: "upload" });
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.clearRequests();
+    const gets = async () => (await s3.requests()).filter((r) => r.method === "GET").length;
+    await storage.warmInputs({ audio: tune.url, videos: [clip.id], other: ["16:9", "https://elsewhere.example/x.png", "/api/files/uploads/2026-01-02/none.png"] });
+    // The start of each file, and the clip's index.
+    const fetched = await gets();
+    expect(fetched).toBe(3);
+    const ask = () => [
+      storage.localHead(tune.url, 12)?.toString("latin1"),
+      storage.storedMedia(tune.url),
+      storage.storedMedia(clip.url),
+      storage.storedMedia(clip.url, { allContainers: true }),
+      storage.localHead(clip.id, 64)?.toString("latin1"),
+    ];
+    const ahead = ask();
+    expect(ahead[1]).toEqual({ info: probeMedia(new Uint8Array(sound)) });
+    expect(ahead[2]).toMatchObject({ info: { duration: 7, width: 1280, height: 720 } });
+    expect(await gets()).toBe(fetched);
+    // Asked again: nothing more is fetched.
+    await storage.warmInputs({ audio: tune.url, videos: [clip.id] });
+    expect(await gets()).toBe(fetched);
+    // The same answers as the checks work out by themselves.
+    globalThis.__fuobeStoredFacts?.clear();
+    expect(ask()).toEqual(ahead);
+    expect(await gets()).toBeGreaterThan(fetched);
+  });
+
   it("says plainly when the connection isn't set, and never names the secret", async () => {
     const keep = process.env.FUOBE_S3_SECRET;
     delete process.env.FUOBE_S3_SECRET;

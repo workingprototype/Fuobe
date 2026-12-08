@@ -33,7 +33,7 @@ import { hostedRunsOn } from "@/server/hosted-switch";
 import { endTry, notePressRun, pressPrior, pressRun, pressTries, pressTry, readPressId } from "@/server/run-requests";
 import { limitFields, limitWords } from "@/lib/limit-words";
 import { motionCopyRequest } from "@/lib/motion-copy";
-import { storedMedia } from "@/server/storage";
+import { storedMedia, warmInputs } from "@/server/storage";
 
 /**
  * List generations, newest first (order=oldest: oldest first). Filters: kind / kinds, features (`x*` = prefix), models,
@@ -189,6 +189,9 @@ export async function POST(request: Request) {
   const onOwn = <T,>(fn: () => T): T => (account ? asAccount(account.id, fn) : fn());
   // The person in a picture moving like the clip, asked of H3 with references, runs as Motion transfer (src/lib/motion-copy.ts),
   // from the start of the clip for as long as it lasts.
+  // Input files kept in S3-compatible storage: their first bytes are fetched here, so the checks below read them from
+  // memory. With every file on this disk, nothing is read.
+  await (viewer.kind === "owner" ? warmInputs(req.inputs) : account ? asAccount(account.id, () => warmInputs(req.inputs)) : null);
   const clip = req.inputs?.videos?.[0];
   const copied = motionCopyRequest(req, clip ? onOwn(() => storedMedia(clip)?.info?.duration) : undefined);
   if (copied) req = copied;

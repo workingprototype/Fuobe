@@ -152,7 +152,27 @@ export function isStoredKey(key: string): boolean {
 // Reads
 
 const HEAD_BYTES = 1024 * 1024;
+/** The first bytes of the files read last, by key, size and time. */
 const heads = new Map<string, Buffer>();
+
+function keepHead(id: string, head: Buffer): void {
+  if (heads.size >= 32) heads.delete(heads.keys().next().value!);
+  heads.set(id, head);
+}
+
+/**
+ * Fetch the first bytes of a key the storage holds, without holding up the server, so a read of the file's start that
+ * is waited for (s3OpenSync) finds them in memory. Gives those bytes; null for a file in the outbox (it is on this
+ * disk), an empty one, or one that isn't there.
+ */
+export async function s3Warm(key: string): Promise<Buffer | null> {
+  const f = find(key);
+  if (!f || f.where !== "remote" || !f.size) return null;
+  const id = `${key}:${f.size}:${f.mtimeMs}`;
+  let head = heads.get(id);
+  if (!head) keepHead(id, (head = await collect(s3Stream(key, { start: 0, end: Math.min(f.size, HEAD_BYTES) - 1 }))));
+  return head;
+}
 
 function rangeSync(key: string, start: number, end: number, timeoutMs?: number): Buffer {
   if (end <= start) return Buffer.alloc(0);
@@ -201,8 +221,7 @@ export function s3OpenSync(key: string): (Facts & { read: (start: number, end: n
         if (!head && start < HEAD_BYTES) {
           const got = rangeSync(key, 0, Math.max(end, Math.min(f.size, HEAD_BYTES)));
           head = Buffer.from(got.subarray(0, HEAD_BYTES));
-          if (heads.size >= 32) heads.delete(heads.keys().next().value!);
-          heads.set(id, head);
+          keepHead(id, head);
           if (end <= got.length) return Buffer.from(got.subarray(start, end));
         }
         if (head && end <= head.length) return Buffer.from(head.subarray(start, end));

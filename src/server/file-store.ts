@@ -4,7 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { nanoid } from "nanoid";
 import { DATA_DIR, db } from "./db";
-import { missing, s3AdoptSync, s3Download, s3OpenSync, s3PutSync, s3Read, s3ReadSync, s3RemoveSync, s3StatSync, s3Stream } from "./file-store-s3";
+import { missing, s3AdoptSync, s3Download, s3OpenSync, s3PutSync, s3Read, s3ReadSync, s3RemoveSync, s3StatSync, s3Stream, s3Warm } from "./file-store-s3";
 
 /**
  * Where stored files live: every read, write, size check and delete of a stored file (a run's outputs, uploads,
@@ -196,6 +196,29 @@ export function openStored(rel: string): OpenStored | null {
     if (f) return f;
   }
   return null;
+}
+
+/** Whether every stored file is on this disk (as on a new install): none is in S3-compatible storage, or on its way to or from it. */
+export function allOnDisk(): boolean {
+  const s = storageState();
+  return s.active === "disk" && !s.move;
+}
+
+/**
+ * Before reads of a file's start that are waited for (openStored): for a file in S3-compatible storage, its first
+ * bytes (up to 1 MiB) are fetched now, without holding up the server, and given back. A file on this disk needs
+ * nothing: nothing is read, and the answer is null.
+ */
+export async function warmStored(rel: string): Promise<Buffer | null> {
+  return placeOf(rel) === "s3" ? s3Warm(storedKey(rel)) : null;
+}
+
+/** The bytes from `start` up to `end` (not included) of a stored file, without holding up the server. */
+export async function readStoredRange(rel: string, start: number, end: number): Promise<Buffer> {
+  if (end <= start) return Buffer.alloc(0);
+  const parts: Buffer[] = [];
+  for await (const c of streamStored(rel, { start, end: end - 1 })) parts.push(c as Buffer);
+  return Buffer.concat(parts);
 }
 
 /** The file's own path when it is on this disk now (to move it elsewhere on the disk); null when it is in the storage, or gone. */

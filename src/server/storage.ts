@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
 import { db } from "./db";
-import { absolutePath, adoptStored, FILES_DIR, openStored, putStored, readStored, removeStored, replaceStored, scratchDir, storedStat } from "./file-store";
+import { absolutePath, adoptStored, allOnDisk, FILES_DIR, openStored, putStored, readStored, readStoredRange, removeStored, replaceStored, scratchDir, storedKey, storedStat, warmStored } from "./file-store";
 import type { MediaKind } from "@/lib/catalog/types";
 import { probeMediaRangesSync, type MediaInfo } from "@/lib/media-probe";
 import { fetchRemote } from "./remote-fetch";
@@ -478,6 +478,77 @@ export function storedMedia(ref: string, opts: { allContainers?: boolean } = {})
   if (cache.size >= STORED_FACTS_KEPT) cache.delete(cache.keys().next().value!);
   cache.set(key, info);
   return { info };
+}
+
+/** The stored files a request's inputs name (/api/files/ URLs and asset ids), at most 24. */
+function refsIn(value: unknown, out = new Set<string>(), depth = 0): Set<string> {
+  if (out.size >= 24 || depth > 6) return out;
+  if (typeof value === "string") {
+    if (value.startsWith("/api/files/") || /^[\w-]{6,40}$/.test(value)) out.add(value);
+  } else if (Array.isArray(value)) for (const v of value) refsIn(v, out, depth + 1);
+  else if (value && typeof value === "object") for (const v of Object.values(value)) refsIn(v, out, depth + 1);
+  return out;
+}
+
+/**
+ * For a request about to check or price a run, before those checks: the first bytes and the header facts of its input
+ * files that are kept in S3-compatible storage are fetched now, without holding up the server, so the checks that
+ * follow (localHead, storedMedia) find them in memory. With every file on this disk it does nothing, and reads nothing.
+ * It never fails a request: a file it can't fetch is left to the check itself.
+ */
+export async function warmInputs(inputs: unknown): Promise<void> {
+  if (allOnDisk()) return;
+  for (const ref of refsIn(inputs)) {
+    try {
+      if (isExampleRef(ref)) continue;
+      const rel = ref.startsWith("/api/files/") ? filesRel(ref) : getAsset(ref)?.relPath;
+      if (!rel || (tenant() && !ownsRef(ref, rel))) continue;
+      const head = await warmStored(rel);
+      if (head) await warmFacts(rel, head);
+    } catch {}
+  }
+}
+
+/** storedMedia's answer for a file in S3-compatible storage, worked out ahead from the same reads, fetched without holding up the server. */
+async function warmFacts(rel: string, head: Buffer): Promise<void> {
+  const st = storedStat(rel);
+  if (!st || (tenant() && st.size > accountInputLimit(contentTypeFor(rel)).bytes)) return;
+  const cache = (globalThis.__fuobeStoredFacts ??= new Map());
+  // As storedMedia names it: by the file's path with forward slashes.
+  const key = `${storedKey(rel)}:${st.size}:${st.mtimeMs}`;
+  if (cache.has(key)) return;
+  const have: { start: number; data: Buffer }[] = [{ start: 0, data: head }];
+  // The header reader asks for a few ranges, each from what the one before said: it is run on what is here so far,
+  // and the first range it lacks is fetched, until it lacks none.
+  for (let round = 0; round < 12; round++) {
+    let lacks: { start: number; end: number } | null = null;
+    const read = (start: number, end: number): Buffer => {
+      end = Math.min(end, st.size);
+      if (end <= start) return Buffer.alloc(0);
+      const hit = have.find((h) => h.start <= start && end <= h.start + h.data.length);
+      if (hit) return hit.data.subarray(start - hit.start, end - hit.start);
+      lacks ??= { start, end };
+      throw new Error("not fetched yet");
+    };
+    const info = probeMediaRangesSync(read, st.size, { headBytes: STORED_HEAD_BYTES, maxMoov: tenant() ? TENANT_MOOV_BYTES : OWNER_MOOV_BYTES });
+    let all = info;
+    if (!info && !lacks) {
+      try {
+        all = otherHeaderInfo(read(0, Math.min(st.size, STORED_HEAD_BYTES)));
+      } catch {
+        all = null;
+      }
+    }
+    const next = lacks as { start: number; end: number } | null;
+    if (!next) {
+      for (const [k, v] of [[key, info], [`${key}:all`, all]] as const) {
+        if (cache.size >= STORED_FACTS_KEPT) cache.delete(cache.keys().next().value!);
+        cache.set(k, v);
+      }
+      return;
+    }
+    have.push({ start: next.start, data: await readStoredRange(rel, next.start, Math.min(st.size, Math.max(next.end, next.start + 64 * 1024))) });
+  }
 }
 
 /** One of the published example inputs (a file of the app itself, not a stored one), open for reads at once. */

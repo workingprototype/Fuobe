@@ -11,7 +11,7 @@ import { moderateRun } from "@/server/hosted-run";
 import { holdForCheck } from "@/server/output-checks";
 import { hit, unhit } from "@/server/rate";
 import { db } from "@/server/db";
-import { openStored } from "@/server/file-store";
+import { openStored, warmStored } from "@/server/file-store";
 import { contentTypeFor, filesRel } from "@/server/storage";
 import { runAsTenant } from "@/server/tenant";
 import { limitWords } from "@/lib/limit-words";
@@ -156,6 +156,8 @@ export async function POST(request: Request) {
     const recipe = RecipeSchema.parse(body.params?.extra?.motion);
     const size = kineticOutputSize(recipe, body.feature);
     if (imageFeature(body.feature)) {
+      // A picture kept in S3-compatible storage: its first bytes are fetched first, so the read below is from memory.
+      await warmStored(rel).catch(() => null);
       const real = storedImageSize(rel);
       if (!real || real.width !== size.width || real.height !== size.height) return refuse(400, "Invalid result");
     }
