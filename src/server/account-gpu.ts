@@ -430,6 +430,12 @@ const presetPresses = (): PresetPress[] =>
     return [{ id: p.id, steps: [...(end ? [{ modelId: end.modelId, op: end.op }] : []), { modelId: route.modelId, op: end ? "flf2v" : route.op, ...(loras.length && { loras }) }] }];
   }));
 
+/**
+ * What this studio's GPUs keep off under a policy, the open models and presets they can't run right now among it: the
+ * rules GET /api/status sends a visitor (`viewer.pool`), or undefined when they keep nothing off.
+ */
+export const poolRulesFor = (p: Parameters<typeof poolRulesOf>[0]): PoolRules | undefined => poolRulesOf(p, presetModels(), poolOwnModels(), poolOwnPresets(presetPresses(), poolTakes, poolHasFiles));
+
 /** Keys whose balance ran out on a run, as the status says them. */
 function emptyKeysOf(id: string): { emptyKeys: CloudProvider[] } | Record<string, never> {
   const info = accountKeyInfo(id);
@@ -496,7 +502,7 @@ export async function visitorStatus(account: Account | null, zone?: string | nul
     // What this studio's GPUs keep off, the open models they can't run right now among it: shown in the pickers with
     // what the visitor needs to run them on its own setup. For every viewer, a GPU of its own or not: its runs go
     // there first too, and the label says what runs on its own GPU instead.
-    const rules = p?.hosted ? poolRulesOf(p, presetModels(), poolOwnModels(), poolOwnPresets(presetPresses(), poolTakes, poolHasFiles)) : undefined;
+    const rules = p?.hosted ? poolRulesFor(p) : undefined;
     if (rules) viewer.pool = rules;
     if (account && p?.links?.length) viewer.links = p.links;
     if (account && p?.notice) viewer.notice = p.notice;
