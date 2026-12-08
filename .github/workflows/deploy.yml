@@ -134,20 +134,30 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # A package mirror that stops answering can hold apt for the job's whole time limit: each try is cut off after a
-      # few minutes and tried again, so a slow mirror costs minutes, never the run.
+      # few minutes, and when apt gives no ffmpeg the step takes a static build pinned by its SHA-256 instead (the
+      # same encoders the tests use), so a stalled mirror costs minutes, never the run.
       - name: Install ffmpeg
         timeout-minutes: 15
+        env:
+          FFMPEG_STATIC_URL: https://johnvansickle.com/ffmpeg/old-releases/ffmpeg-6.0.1-amd64-static.tar.xz
+          FFMPEG_STATIC_SHA256: 28268bf402f1083833ea269331587f60a242848880073be8016501d864bd07a5
         run: |
-          apt_opts="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
-          for try in 1 2 3; do
-            if timeout 180 sudo apt-get update -qq $apt_opts \
-              && timeout 240 sudo apt-get install -y -qq --no-install-recommends $apt_opts ffmpeg > /dev/null; then
+          apt_opts="-o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          for try in 1 2; do
+            if timeout 150 sudo apt-get update -qq $apt_opts \
+              && timeout 210 sudo apt-get install -y -qq --no-install-recommends $apt_opts ffmpeg > /dev/null; then
               break
             fi
-            echo "apt try $try did not finish; trying again"
+            echo "apt try $try did not finish"
             sudo dpkg --configure -a > /dev/null 2>&1 || true
-            sleep 5
           done
+          if ! command -v ffmpeg > /dev/null || ! command -v ffprobe > /dev/null; then
+            echo "apt gave no ffmpeg: using the pinned static build"
+            curl -fsSL --retry 3 --max-time 300 -o "$RUNNER_TEMP/ffmpeg.tar.xz" "$FFMPEG_STATIC_URL"
+            echo "$FFMPEG_STATIC_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+            tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP"
+            sudo install -m 0755 "$RUNNER_TEMP"/ffmpeg-*-static/ffmpeg "$RUNNER_TEMP"/ffmpeg-*-static/ffprobe /usr/local/bin/
+          fi
           ffmpeg -hide_banner -version | sed -n 1p
 
       # The metrics venv (scripts/eval/metrics/.venv, as pnpm eval:setup makes it) with the test packages, and aiohttp
