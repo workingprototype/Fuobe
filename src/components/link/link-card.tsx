@@ -308,7 +308,7 @@ export function CodeCard() {
     return (
       <Notice
         title={done ? "Linked" : "Nothing was linked"}
-        text={done ? "Go back to the app: it carries on by itself in a few seconds. You can close this page." : "The app wasn't linked to your account. You can close this page, or type another code."}
+        text={done ? "Go back to the app: it carries on by itself in a few seconds. You can close this page." : "You chose Not now, so your account is as it was. You can close this page, or type another code."}
       >
         {!done && (
           <Button
