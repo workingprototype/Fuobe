@@ -181,3 +181,87 @@ describe("where the stored files are kept: the move, from the page or the comman
     expect((await route.GET(req({ cookie: owner }))).status).toBe(200);
   });
 });
+
+describe("fuobe storage: the same from the command line", () => {
+  /** The command line in this process, its requests answered by the proxy and then the route, as a server would. */
+  async function fuobe(args: string[], token: string | null = apiToken) {
+    const { main } = await import("../bin/lib/cli.mjs");
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = {
+      stdout: { write: (t: string) => out.push(t) },
+      stderr: { write: (t: string) => err.push(t) },
+      env: { FUOBE_URL: "http://localhost:3000", ...(token && { FUOBE_TOKEN: token }), FUOBE_CONFIG: `${dir}/cli-config.json` },
+      cwd: dir,
+      home: dir,
+      fetch: async (url: URL | string, init: RequestInit = {}) => {
+        const make = () => new NextRequest(String(url), init as ConstructorParameters<typeof NextRequest>[1]);
+        const gate = proxy(make());
+        if (!passed(gate)) return gate;
+        return make().method === "GET" ? route.GET(make()) : route.POST(make());
+      },
+      columns: 100,
+      stdinIsTTY: false,
+      stderrIsTTY: false,
+      now: () => Date.now(),
+      sleep: (ms: number) => new Promise((r) => setTimeout(r, Math.min(ms, 20))),
+      onInterrupt: () => () => {},
+      ask: async () => "n",
+      readStdin: async () => "",
+    };
+    const code = await main(args, io);
+    return { code, out: out.join(""), err: err.join("") };
+  }
+
+  it("says where the files are, moves them and follows the move, and removes the old copies", async () => {
+    const data = crypto.randomBytes(5000);
+    const file = storage.saveFile({ data, contentType: "image/png", source: "upload" });
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: null });
+
+    const where = await fuobe(["storage"]);
+    expect(where.code).toBe(0);
+    expect(where.out).toContain("Files are kept on the server's disk.");
+    expect(where.out).toContain(`S3-compatible storage: ${s3.endpoint} · bucket ${s3.bucket} · key id ${s3.keyId} · secret set`);
+    expect(where.out + where.err).not.toContain(s3.secret);
+
+    expect((await fuobe(["storage", "move"])).code).toBe(2);
+    expect((await fuobe(["storage", "move", "--to", "tape"])).code).toBe(2);
+    expect((await fuobe(["storage", "shuffle"])).code).toBe(2);
+    expect(move.storageStatus().move).toBeNull();
+
+    const moved = await fuobe(["storage", "move", "--to", "s3", "--wait"]);
+    expect(moved.code).toBe(0);
+    expect(moved.out).toContain("Files are kept in S3-compatible storage.");
+    expect(moved.out).toContain("Moved to S3-compatible storage. The old copies are still on the server's disk");
+    expect((await storage.readRef(file.id)).data.equals(data)).toBe(true);
+
+    const again = await fuobe(["storage", "move", "--to", "s3"]);
+    expect(again.code).toBe(1);
+    expect(again.err.trim()).toBe("Your files are in S3-compatible storage already.");
+
+    const removed = await fuobe(["storage", "remove-old", "--wait", "--json"]);
+    expect(removed.code).toBe(0);
+    expect(removed.out).not.toContain(s3.secret);
+    expect(JSON.parse(removed.out)).toMatchObject({ active: "s3", move: null, s3: { secretSet: true } });
+    expect((await storage.readRef(file.id)).data.equals(data)).toBe(true);
+
+    // And back, started without waiting: it goes on in the server.
+    const back = await fuobe(["storage", "move", "--to", "disk"]);
+    expect(back.code).toBe(0);
+    await move.moveSettled();
+    expect((await fuobe(["storage", "--wait"])).out).toContain("Files are kept on the server's disk.");
+    expect((await fuobe(["storage", "pause"])).code).toBe(0);
+    expect((await fuobe(["storage"])).out).toContain("Moved to the server's disk.");
+  });
+
+  it("needs the owner's API token", async () => {
+    const guest = await fuobe(["storage"], null);
+    expect(guest.code).toBe(1);
+    expect(guest.err).toMatch(/needs an API token/);
+    const adminToken = admin.createAdminToken({ name: "storage reader", scopes: [...admin.SCOPES], expiresInDays: null }).token;
+    const other = await fuobe(["storage", "move", "--to", "s3"], adminToken);
+    expect(other.code).toBe(1);
+    expect(move.storageStatus().active).toBe("disk");
+    admin.revokeAllAdminTokens();
+  });
+});

@@ -526,6 +526,101 @@ async function upload(ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// storage
+
+const PLACE = { disk: "the server's disk", s3: "S3-compatible storage" };
+const AT = { disk: "on the server's disk", s3: "in S3-compatible storage" };
+const sizeWords = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : megabytes(n));
+const filesWords = (n) => `${n} ${n === 1 ? "file" : "files"}`;
+
+/** A move that is going on by itself now (not held, and not waiting for the owner's next word). */
+const moveBusy = (s) => !!s.move && !s.move.paused && s.move.phase !== "switched";
+
+/** One line on a move's progress. */
+export function moveWords(m) {
+  if (m.phase === "copying") return `Moving to ${PLACE[m.to]}: ${m.filesDone} of ${filesWords(m.files)} copied and checked · ${sizeWords(m.bytesDone)} of ${sizeWords(m.bytes)}${m.paused ? " · paused" : ""}`;
+  if (m.phase === "removing") return `Checking the old copies ${AT[m.from]} once more and removing them${m.paused ? " · paused" : ""}`;
+  return `Moved to ${PLACE[m.to]}. The old copies are still ${AT[m.from]}: fuobe storage remove-old checks each one again, then removes it`;
+}
+
+/** What `fuobe storage` prints: where the files are, what is connected, and a move's progress. The secret is never in the answer. */
+export function storageLines(s) {
+  const c = s.s3 ?? {};
+  const lines = [`Files are kept ${AT[s.active] ?? s.active}.`];
+  if (c.ready) lines.push(`S3-compatible storage: ${c.endpoint} · bucket ${c.bucket} · key id ${c.keyId} · secret set`);
+  else if (c.problem) lines.push(`S3-compatible storage: ${c.problem}`);
+  else lines.push("S3-compatible storage: to connect it, set FUOBE_S3_ENDPOINT, FUOBE_S3_BUCKET, FUOBE_S3_KEY_ID and FUOBE_S3_SECRET on the server and start it again");
+  if (s.move) {
+    lines.push(moveWords(s.move));
+    if (s.move.filesToCheck) lines.push(`${filesWords(s.move.filesToCheck)} to copy again`);
+    if (s.move.stopped) lines.push(s.move.stopped.replace(/Press Resume/g, "Run fuobe storage resume"));
+  }
+  if (s.waiting) lines.push(`${filesWords(s.waiting)} on the way to the storage`);
+  return lines;
+}
+
+/** Follow a move until it has switched over, is done, is held, or stopped (or the timeout, or Ctrl+C: the move itself goes on in the server). */
+async function followMove(ctx, first) {
+  const v = ctx.values;
+  const timeout = (v.timeout ?? 0) * 1000;
+  const interval = Math.max(0.2, v.interval ?? 2) * 1000;
+  const started = ctx.io.now();
+  const pause = new AbortController();
+  const stopped = new Promise((resolve) => pause.signal.addEventListener("abort", resolve, { once: true }));
+  const off = ctx.io.onInterrupt(() => pause.abort());
+  const live = ctx.io.stderrIsTTY && !v.json;
+  let s = first;
+  let said = "";
+  try {
+    for (;;) {
+      if (!moveBusy(s)) return { status: s };
+      const words = moveWords(s.move);
+      if (live) ctx.io.stderr.write(`\r\x1b[2K${words} · ${formatDuration(ctx.io.now() - started)}`);
+      else if (!v.json && words !== said) ctx.note(words);
+      said = words;
+      if (timeout > 0 && ctx.io.now() - started >= timeout) return { status: s, stopped: "timeout" };
+      await Promise.race([ctx.io.sleep(interval, pause.signal), stopped]);
+      if (pause.signal.aborted) return { status: s, stopped: "interrupted" };
+      s = await ctx.client.request("GET", "/api/storage");
+    }
+  } finally {
+    off();
+    if (live) ctx.io.stderr.write("\r\x1b[2K");
+  }
+}
+
+async function storage(ctx) {
+  const [sub = "status", ...more] = ctx.positionals;
+  const v = ctx.values;
+  if (more.length) throw new UsageError(`fuobe storage ${sub} takes nothing after it (got “${more[0]}”)`, "storage");
+  if (v.to && sub !== "move") throw new UsageError("--to goes with fuobe storage move", "storage");
+  const act = (json) => ctx.client.request("POST", "/api/storage", { json });
+  let s;
+  if (sub === "status") s = await ctx.client.request("GET", "/api/storage");
+  else if (sub === "move") {
+    if (!v.to) throw new UsageError("fuobe storage move needs --to s3 or --to disk", "storage");
+    s = await act({ action: "move", to: v.to });
+  } else if (sub === "pause" || sub === "resume" || sub === "remove-old") s = await act({ action: sub });
+  else throw new UsageError(`Unknown storage command “${sub}”: use move, pause, resume or remove-old (or nothing, for where the files are)`, "storage");
+
+  let end;
+  if (v.wait && sub !== "pause") {
+    const followed = await followMove(ctx, s);
+    s = followed.status;
+    end = followed.stopped;
+  }
+  if (v.json) ctx.json(s);
+  else {
+    for (const line of storageLines(s)) ctx.print(line);
+    if (end === "timeout") ctx.note("Still going after --timeout. It goes on in the server: fuobe storage --wait follows it again.");
+    else if (end === "interrupted") ctx.note("It goes on in the server: fuobe storage shows where it is, fuobe storage pause holds it.");
+    else if (!v.wait && moveBusy(s)) ctx.note("It goes on in the server, also after a restart. Follow it with: fuobe storage --wait");
+  }
+  if (end) return end === "timeout" ? EXIT.timeout : EXIT.interrupted;
+  return s.move?.stopped ? EXIT.failed : EXIT.ok;
+}
+
+// ---------------------------------------------------------------------------
 // skills
 
 async function skillsList(ctx) {
@@ -1111,6 +1206,18 @@ export const COMMANDS = {
     usage: "fuobe upload <file>…",
     examples: ["fuobe upload product.png"],
     run: upload,
+  },
+  storage: {
+    summary: "Where the files are kept, and a move between the disk and S3-compatible storage",
+    usage: "fuobe storage [move --to s3|disk | pause | resume | remove-old] [--wait]",
+    options: {
+      to: { type: "string", choices: ["s3", "disk"], value: "place", describe: "move: where the files go" },
+      wait: { type: "boolean", short: "w", describe: "Follow the move until it has switched over, is done or has stopped" },
+      timeout: { type: "number", value: "seconds", describe: "With --wait: stop following after this long (default: no limit; the move goes on)" },
+      interval: { type: "number", value: "seconds", describe: "With --wait: how often to look (default 2)" },
+    },
+    examples: ["fuobe storage", "fuobe storage move --to s3 --wait", "fuobe storage pause", "fuobe storage resume --wait", "fuobe storage remove-old --wait", "fuobe storage move --to disk"],
+    run: storage,
   },
   skills: {
     summary: "List, read, add, switch on or off, and run Assist skills",

@@ -176,6 +176,32 @@ fuobe upload product.png        # prints /api/files/uploads/…/….png
 
 Useful for MCP tools and `fuobe tool`, which take URLs.
 
+### `fuobe storage` — where the files are kept
+
+For the studio's owner (an owner API token, or a studio with no password).
+
+```bash
+fuobe storage                       # where the files are, what is connected, a move's progress
+fuobe storage move --to s3 --wait   # copy every file to S3-compatible storage, check it, switch over
+fuobe storage pause                 # hold a move
+fuobe storage resume --wait         # go on with it
+fuobe storage remove-old --wait     # after the switch: check each old copy again, then remove it
+fuobe storage move --to disk        # the same, back to the server's disk
+```
+
+A move runs in the server, so it goes on when the command ends and after a restart. It copies every
+file to the other place and checks each copy by size and SHA-256. When all of them match, the studio
+switches over in one step: from then on files are read from and written to the new place. Every file
+stays readable the whole time. The old copies stay where they were until you run
+`fuobe storage remove-old`, which reads both copies of each file in full, compares them, and only then
+removes the old one. A copy that differs is kept, and the command says how many.
+
+`--wait` follows the move until it has switched over, is done or has stopped (`--timeout` and
+`--interval` in seconds; Ctrl+C stops following, not the move). The exit code is 1 when the move
+stopped by itself and says why. The storage is connected with the `FUOBE_S3_…` variables in
+[SELF-HOSTING.md](SELF-HOSTING.md); the secret is never printed, only that it is set. The same is in
+Settings → Storage.
+
 ### `fuobe skills` — Assist skills
 
 ```bash
@@ -358,7 +384,8 @@ and apps' routes too), and the admin runs list tells
 all of them apart from `hands-on` runs made on the site),
 `GET /api/generations[/<id>]`,
 `POST /api/generations/<id>/cancel`, `POST /api/uploads` (multipart `file`), `GET /api/files/…`,
-`GET /api/status`, `GET|PATCH /api/assist/skills[/<name>]`, `POST /api/assist/skills/upload`
+`GET /api/status`, `GET|POST /api/storage` (the owner only: `{action: "move", to}`, `"pause"`, `"resume"` or `"remove-old"`),
+`GET|PATCH /api/assist/skills[/<name>]`, `POST /api/assist/skills/upload`
 (`?replace=1`), a skill's `GET …/recipe`, `POST …/estimate`, `…/run` and `…/verify` (`{level: "plan"}`)
 and `GET …/download?format=zip` under `/api/assist/skills/<name>` (estimate and run take `values`, or
 `csv`, and `engine`), and `POST /api/mcp` (JSON-RPC). Every call carries `Authorization: Bearer <token>`
