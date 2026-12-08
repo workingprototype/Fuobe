@@ -1,0 +1,237 @@
+import "server-only";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import { Readable } from "node:stream";
+
+/**
+ * S3-compatible storage over HTTPS with signed requests (Signature Version 4): the few calls the storage layer uses
+ * (put, get with byte ranges, head, delete, list). Path-style addresses (<endpoint>/<bucket>/<key>), so one form works
+ * with every S3-compatible store.
+ */
+
+export interface S3Config {
+  /** The store's address, such as https://storage.example.com (http only for a store on this computer). */
+  endpoint: string;
+  bucket: string;
+  keyId: string;
+  secret: string;
+  region: string;
+}
+
+export class S3Error extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+
+/** Why an endpoint can't be used, or null: https, or http for a store on this computer only. */
+export function endpointProblem(endpoint: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return "FUOBE_S3_ENDPOINT must be an address such as https://storage.example.com";
+  }
+  if (u.protocol === "https:") return null;
+  if (u.protocol === "http:" && LOOPBACK.test(u.hostname)) return null;
+  return "FUOBE_S3_ENDPOINT must start with https://";
+}
+
+/** The connection from the environment: null until the endpoint, the bucket, the key id and the secret are all set. */
+export function s3Config(): S3Config | null {
+  const endpoint = process.env.FUOBE_S3_ENDPOINT?.trim().replace(/\/+$/, "");
+  const bucket = process.env.FUOBE_S3_BUCKET?.trim();
+  const keyId = process.env.FUOBE_S3_KEY_ID?.trim();
+  const secret = process.env.FUOBE_S3_SECRET?.trim();
+  if (!endpoint || !bucket || !keyId || !secret) return null;
+  if (endpointProblem(endpoint)) return null;
+  return { endpoint, bucket, keyId, secret, region: process.env.FUOBE_S3_REGION?.trim() || "us-east-1" };
+}
+
+/** What Settings and the command line show of the connection: never the secret, only that it is set. */
+export function s3Summary(): { ready: boolean; endpoint: string | null; bucket: string | null; keyId: string | null; secretSet: boolean; problem: string | null } {
+  const endpoint = process.env.FUOBE_S3_ENDPOINT?.trim().replace(/\/+$/, "") || null;
+  const bucket = process.env.FUOBE_S3_BUCKET?.trim() || null;
+  const keyId = process.env.FUOBE_S3_KEY_ID?.trim() || null;
+  const secretSet = !!process.env.FUOBE_S3_SECRET?.trim();
+  const problem = endpoint ? endpointProblem(endpoint) : null;
+  return { ready: !!s3Config(), endpoint, bucket, keyId, secretSet, problem };
+}
+
+const sha256 = (data: crypto.BinaryLike) => crypto.createHash("sha256").update(data).digest("hex");
+const hmac = (key: crypto.BinaryLike, data: string) => crypto.createHmac("sha256", key).update(data).digest();
+export const EMPTY_SHA256 = sha256("");
+
+/** RFC 3986 encoding, as the signature wants it. */
+const enc = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+export interface SignInput {
+  method: string;
+  host: string;
+  /** The path as sent, each part already encoded. */
+  path: string;
+  query?: Record<string, string>;
+  /** The headers to sign, besides host: lowercase names. x-amz-date and x-amz-content-sha256 are added. */
+  headers?: Record<string, string>;
+  payloadSha256: string;
+  region: string;
+  keyId: string;
+  secret: string;
+  now?: Date;
+}
+
+/** The headers a signed request is sent with (the given ones, the date, the payload's sha-256 and Authorization). */
+export function signedHeaders(input: SignInput): Record<string, string> {
+  const amzDate = (input.now ?? new Date()).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const day = amzDate.slice(0, 8);
+  const headers: Record<string, string> = { ...input.headers, host: input.host, "x-amz-content-sha256": input.payloadSha256, "x-amz-date": amzDate };
+  const names = Object.keys(headers).sort();
+  const query = Object.entries(input.query ?? {})
+    .map(([k, v]) => [enc(k), enc(v)])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`)
+    .join("&");
+  const canonical = [input.method, input.path, query, ...names.map((n) => `${n}:${headers[n].trim().replace(/\s+/g, " ")}`), "", names.join(";"), input.payloadSha256].join("\n");
+  const scope = `${day}/${input.region}/s3/aws4_request`;
+  const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonical)].join("\n");
+  const key = hmac(hmac(hmac(hmac(`AWS4${input.secret}`, day), input.region), "s3"), "aws4_request");
+  const signature = crypto.createHmac("sha256", key).update(toSign).digest("hex");
+  const { host: _host, ...sent } = headers;
+  void _host;
+  return { ...sent, Authorization: `AWS4-HMAC-SHA256 Credential=${input.keyId}/${scope},SignedHeaders=${names.join(";")},Signature=${signature}` };
+}
+
+export interface PreparedRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+}
+
+/** A signed request for an object (or, with no key, for the bucket), ready to send. */
+export function prepare(cfg: S3Config, method: string, key: string | null, o: { query?: Record<string, string>; headers?: Record<string, string>; payloadSha256?: string } = {}): PreparedRequest {
+  const base = new URL(cfg.endpoint);
+  const path = `${base.pathname.replace(/\/+$/, "")}/${enc(cfg.bucket)}${key === null ? "" : `/${key.split("/").map(enc).join("/")}`}`;
+  const headers = signedHeaders({ method, host: base.host, path, query: o.query, headers: o.headers, payloadSha256: o.payloadSha256 ?? EMPTY_SHA256, region: cfg.region, keyId: cfg.keyId, secret: cfg.secret });
+  const query = Object.entries(o.query ?? {})
+    .map(([k, v]) => `${enc(k)}=${enc(v)}`)
+    .join("&");
+  return { url: `${base.protocol}//${base.host}${path}${query ? `?${query}` : ""}`, method, headers };
+}
+
+const TIMEOUT_MS = 60_000;
+
+interface Answer {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: http.IncomingMessage;
+}
+
+/** Send a prepared request; `body` is a buffer or a file's stream of `length` bytes. Answers once the headers are in. */
+function send(req: PreparedRequest, body?: { data: Buffer } | { stream: Readable; length: number }): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(req.url);
+    const headers: Record<string, string> = { ...req.headers };
+    if (body) headers["Content-Length"] = String("data" in body ? body.data.length : body.length);
+    const out = (u.protocol === "https:" ? https : http).request(u, { method: req.method, headers }, (res) => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res }));
+    out.setTimeout(TIMEOUT_MS, () => out.destroy(new Error("The storage didn't answer in time")));
+    out.on("error", reject);
+    if (!body) out.end();
+    else if ("data" in body) out.end(body.data);
+    else {
+      body.stream.on("error", (e) => out.destroy(e));
+      body.stream.pipe(out);
+    }
+  });
+}
+
+async function drain(body: http.IncomingMessage, max = 64 * 1024): Promise<string> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of body) {
+    if (size < max) parts.push(chunk as Buffer);
+    size += (chunk as Buffer).length;
+  }
+  return Buffer.concat(parts).toString("utf8").slice(0, max);
+}
+
+/** The store's own words for a refusal (its error code), never a header or a key. */
+async function refusal(what: string, a: Answer): Promise<S3Error> {
+  const text = await drain(a.body).catch(() => "");
+  const code = /<Code>([^<]{1,80})<\/Code>/.exec(text)?.[1];
+  return new S3Error(`${what}: the storage answered ${a.status}${code ? ` (${code})` : ""}`, a.status);
+}
+
+export interface ObjectFacts {
+  size: number;
+  mtimeMs: number;
+  /** The sha-256 recorded with the object when Fuobe stored it. */
+  sha256: string | null;
+}
+
+const factsOf = (h: http.IncomingHttpHeaders, size?: number): ObjectFacts => ({
+  size: size ?? Number(h["content-length"] ?? 0),
+  mtimeMs: Date.parse(String(h["last-modified"] ?? "")) || 0,
+  sha256: /^[0-9a-f]{64}$/.test(String(h["x-amz-meta-sha256"] ?? "")) ? String(h["x-amz-meta-sha256"]) : null,
+});
+
+/** Store an object. The store checks the bytes it receives against `sha256` (the signed payload hash). */
+export async function putObject(cfg: S3Config, key: string, body: { data: Buffer } | { file: string; size: number }, sha: string, contentType = "application/octet-stream"): Promise<void> {
+  const req = prepare(cfg, "PUT", key, { payloadSha256: sha, headers: { "content-type": contentType, "x-amz-meta-sha256": sha } });
+  const a = await send(req, "data" in body ? body : { stream: fs.createReadStream(body.file), length: body.size });
+  if (a.status < 200 || a.status >= 300) throw await refusal("Storing a file", a);
+  await drain(a.body);
+}
+
+/** An object's size, time and recorded sha-256, or null when there is none. */
+export async function headObject(cfg: S3Config, key: string): Promise<ObjectFacts | null> {
+  const a = await send(prepare(cfg, "HEAD", key));
+  await drain(a.body);
+  if (a.status === 404) return null;
+  if (a.status < 200 || a.status >= 300) throw new S3Error(`Looking up a file: the storage answered ${a.status}`, a.status);
+  return factsOf(a.headers);
+}
+
+/** An object's bytes (or a range of them) as a stream, with its facts; null when there is none. */
+export async function getObject(cfg: S3Config, key: string, range?: { start: number; end: number }): Promise<{ stream: Readable; facts: ObjectFacts } | null> {
+  const a = await send(prepare(cfg, "GET", key, range ? { headers: { range: `bytes=${range.start}-${range.end}` } } : {}));
+  if (a.status === 404) {
+    await drain(a.body);
+    return null;
+  }
+  if (a.status !== 200 && a.status !== 206) throw await refusal("Reading a file", a);
+  const total = /\/(\d+)$/.exec(String(a.headers["content-range"] ?? ""))?.[1];
+  return { stream: a.body, facts: factsOf(a.headers, total ? Number(total) : undefined) };
+}
+
+/** Delete an object. One that is already gone is fine. */
+export async function deleteObject(cfg: S3Config, key: string): Promise<void> {
+  const a = await send(prepare(cfg, "DELETE", key));
+  if (a.status !== 404 && (a.status < 200 || a.status >= 300)) throw await refusal("Deleting a file", a);
+  await drain(a.body);
+}
+
+const unxml = (s: string) => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (_m, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[e.toLowerCase()] ?? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1))));
+
+/** Every object of the bucket, a page (up to 1000) at a time. */
+export async function* listObjects(cfg: S3Config, prefix = ""): AsyncGenerator<{ key: string; size: number; mtimeMs: number }> {
+  let token: string | undefined;
+  do {
+    const query: Record<string, string> = { "list-type": "2", ...(prefix && { prefix }), ...(token && { "continuation-token": token }) };
+    const a = await send(prepare(cfg, "GET", null, { query }));
+    if (a.status !== 200) throw await refusal("Listing the files", a);
+    const xml = await drain(a.body, 16 * 1024 * 1024);
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const key = /<Key>([\s\S]*?)<\/Key>/.exec(m[1])?.[1];
+      if (key === undefined) continue;
+      yield { key: unxml(key), size: Number(/<Size>(\d+)<\/Size>/.exec(m[1])?.[1] ?? 0), mtimeMs: Date.parse(/<LastModified>([^<]+)<\/LastModified>/.exec(m[1])?.[1] ?? "") || 0 };
+    }
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? unxml(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "") || undefined : undefined;
+  } while (token);
+}
