@@ -9,6 +9,7 @@ import { accountById, accountRequest } from "./auth";
 import { db } from "./db";
 import { cancelGeneration, getGeneration } from "./generations";
 import { poolReady } from "./hosted";
+import { linkRunsFollow } from "./link-runs";
 import { hostedRunsOn } from "./hosted-switch";
 import { withoutStamp } from "./run-stamp";
 import { moveOf, noteMoved, noteRefused } from "./site-fallback";
@@ -36,6 +37,9 @@ export async function sendToSite(id: string, submit: SubmitRun = accountsRun): P
   }
   if (ids?.length) {
     noteMoved(id, ids[0]);
+    // A linked app's run goes on as the run made in its place (link-runs.ts).
+    const accountId = moveOf(id)?.account_id;
+    if (accountId) linkRunsFollow(accountId, [id], ids);
     return { ids };
   }
   noteRefused(id);

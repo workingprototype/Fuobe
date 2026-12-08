@@ -30,7 +30,7 @@ import { runOnPool } from "@/server/hosted";
 import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
 import { withRunStamp, type RunStamp } from "@/server/run-stamp";
 import { runOriginOf } from "@/server/account-app-requests";
-import { linkClaimOf } from "@/server/link-runs";
+import { linkClaimOf, linkRunsFollow } from "@/server/link-runs";
 import { hostedRunsOn } from "@/server/hosted-switch";
 import { endTry, notePressRun, pressPrior, pressRun, pressTries, pressTry, readPressId } from "@/server/run-requests";
 import { limitFields, limitWords } from "@/lib/limit-words";
@@ -485,6 +485,8 @@ export async function POST(request: Request) {
               // The runs this one takes the place of stop in the same step (they were waiting, or it failed): never two of
               // the same, whichever app process a second press reaches.
               if (still) stopReplaced(still.ids);
+              // A linked app's run that this one takes the place of goes on as this one (link-runs.ts).
+              if (still && !linked) linkRunsFollow(account.id, still.ids, run.value.map((g) => g.id));
               if (poolTry !== null) notePressRun(account.id, pressId!, poolTry, run.value.map((g) => g.id), stamp?.hold ?? null);
               return { ...run, held: shape?.reason };
             },

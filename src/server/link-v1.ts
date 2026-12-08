@@ -11,7 +11,7 @@ import { generationAccount } from "./account-library";
 import { accountAppsOn, accountById } from "./auth";
 import { BILLING_HEADER } from "./billing";
 import { getGeneration } from "./generations";
-import type { LinkRun } from "./link-runs";
+import { linkRunById, type LinkRun } from "./link-runs";
 import { holdOf } from "./pool-holds";
 import { onShutdown } from "./shutdown";
 
@@ -239,12 +239,15 @@ export function runRows(link: LinkRun): Generation[] {
 /**
  * A run as this API answers it, or null once its rows are gone (the account deleted them). `origin`: this Fuobe's own
  * address, as the caller reached it. Read at most once a second however often it is asked (`fresh`: read now).
+ * `again`: the run was looked up a while ago (a stream that stays open), so which rows it has is read again too.
  */
-export function readRun(link: LinkRun, origin: string, o: { fresh?: boolean } = {}): V1Run | null {
+export function readRun(asked: LinkRun, origin: string, o: { fresh?: boolean; again?: boolean } = {}): V1Run | null {
   const kept = views();
-  const hit = kept.get(link.id);
+  const hit = kept.get(asked.id);
   const now = Date.now();
   if (!o.fresh && hit && hit.origin === origin && now - hit.at < VIEW_MS) return hit.run;
+  const link = o.again ? linkRunById(asked.accountId, asked.id) : asked;
+  if (!link) return null;
   const rows = runRows(link);
   const run = v1Run({ id: link.id, requestId: link.requestId, createdAt: link.createdAt }, rows, { continueUrl: continueUrlOf(rows, origin) });
   kept.delete(link.id);
@@ -317,7 +320,7 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
             checkedAt = now;
             if (!o.live()) return end();
           }
-          run = readRun(link, origin);
+          run = readRun(link, origin, { again: true });
         } catch {
           // A read that fails (the server is stopping) ends the stream: the app opens it again.
           return end();

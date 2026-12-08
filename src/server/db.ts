@@ -1386,6 +1386,12 @@ function open(): Database.Database {
   db.exec(ACCOUNT_APP_TABLES);
   // The linked apps' API: the runs an app asked for by its request id, and stored files' fingerprints.
   db.exec(LINK_API_TABLES);
+  // An app's check of the files an account already has looks them up by size.
+  try {
+    db.exec("CREATE INDEX IF NOT EXISTS assets_account_size ON assets(account_id, size)");
+  } catch (e) {
+    console.warn(`[fuobe] Couldn't index files by size: ${(e as Error).message}`);
+  }
   // The runs a linked app made are found through this index (only rows that have an origin are in it).
   try {
     db.exec("CREATE INDEX IF NOT EXISTS generations_origin ON generations(json_extract(request_json, '$.origin.kind')) WHERE json_extract(request_json, '$.origin.kind') IS NOT NULL");
@@ -1720,24 +1726,24 @@ const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
   );`;
 
 /**
- * The linked apps' API (link-runs.ts, file-fingerprints.ts). link_runs: one row per run a linked app asked for. An
- * account's request id is there once (the unique key), with the app that asked and the rows this Fuobe made for it
- * (`generation_ids`: a JSON list of their ids, empty until they are made). `seq` is the order the runs were asked for
- * in, which an app's list goes by. file_fingerprints: the SHA-256 and size of a stored file, by its asset, so an app
- * asks which files an account already has before it sends them. Made empty on every install, and written only while
- * linked apps are on. Not a numbered migration.
+ * The linked apps' API (link-runs.ts, file-fingerprints.ts). linked_runs: one row per run a linked app asked for. A
+ * linked app's request id is there once (the unique key: the app's grant and its id), with the account and the rows
+ * this Fuobe made for it (`generation_ids`: a JSON list of their ids, empty until they are made). An app's list goes by
+ * `created_at` and `id`, within its own rows. file_fingerprints: the SHA-256 and size of a stored file, by its asset,
+ * so an app asks which files an account already has before it sends them. Made empty on every install, and written
+ * only while linked apps are on. Not a numbered migration.
  */
-const LINK_API_TABLES = `CREATE TABLE IF NOT EXISTS link_runs (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    id TEXT NOT NULL UNIQUE,
+const LINK_API_TABLES = `CREATE TABLE IF NOT EXISTS linked_runs (
+    id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL,
     grant_id TEXT NOT NULL,
     request_id TEXT NOT NULL,
     generation_ids TEXT,
     created_at INTEGER NOT NULL,
-    UNIQUE (account_id, request_id)
+    UNIQUE (grant_id, request_id)
   );
-  CREATE INDEX IF NOT EXISTS link_runs_grant ON link_runs(grant_id, seq);
+  CREATE INDEX IF NOT EXISTS linked_runs_list ON linked_runs(grant_id, created_at, id);
+  CREATE INDEX IF NOT EXISTS linked_runs_account ON linked_runs(account_id);
   CREATE TABLE IF NOT EXISTS file_fingerprints (
     asset_id TEXT PRIMARY KEY,
     sha256 TEXT NOT NULL,

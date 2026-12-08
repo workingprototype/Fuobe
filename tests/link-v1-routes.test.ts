@@ -464,7 +464,7 @@ describe("runs", () => {
     expect(late.status).toBe(200);
     expect((await json<{ run: Run }>(late)).run.id).toBe(run.id);
     expect(rowsOf(ann.id)).toBe(before + 2);
-    expect((db().prepare("SELECT COUNT(*) AS n FROM link_runs WHERE account_id = ? AND request_id IN (?, ?)").get(ann.id, requestId, twin) as { n: number }).n).toBe(2);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM linked_runs WHERE account_id = ? AND request_id IN (?, ?)").get(ann.id, requestId, twin) as { n: number }).n).toBe(2);
     // Another account's same id is its own run.
     const beas = await call.start({ ...IMAGE, requestId }, asBea());
     expect(beas.status).toBe(201);
@@ -546,7 +546,7 @@ describe("runs", () => {
     const gone = await started({}, o);
     await done(gone.id, o);
     const { deleteForever } = await import("@/server/library");
-    const ids = JSON.parse((db().prepare("SELECT generation_ids FROM link_runs WHERE id = ?").get(gone.id) as { generation_ids: string }).generation_ids) as string[];
+    const ids = JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(gone.id) as { generation_ids: string }).generation_ids) as string[];
     await deleteForever(ids);
     globalThis.__fuobeLinkRunViews?.clear();
     expect((await call.run(gone.id, o)).status).toBe(404);
@@ -556,7 +556,137 @@ describe("runs", () => {
     expect((await json<Refusal>(resent)).code).toBe("not-found");
     // The account deleted: its request ids go with it.
     await purgeAccount(cay.id);
-    expect((db().prepare("SELECT COUNT(*) AS n FROM link_runs WHERE account_id = ?").get(cay.id) as { n: number }).n).toBe(0);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM linked_runs WHERE account_id = ?").get(cay.id) as { n: number }).n).toBe(0);
+  });
+
+  it("an app's cursor names its own last run only: other accounts' runs never show in it", async () => {
+    type Page = { runs: Run[]; cursor: string; more: boolean };
+    const cay = auth.createAccount("cursor-a@example.com", "long enough");
+    const dee = auth.createAccount("cursor-b@example.com", "long enough");
+    const a = { bearer: (await linkApp(cay.id)).accessToken };
+    const b = { bearer: (await linkApp(dee.id)).accessToken };
+    expect(await json<Page>(await call.list("", a))).toEqual({ runs: [], cursor: "", more: false });
+    const one = await started({}, a);
+    const first = await json<Page>(await call.list("", a));
+    expect(first.cursor).toBe(`${one.createdAt.toString(36)}.${one.id}`);
+    // Another account makes runs meanwhile: the app's place in its own list is where it was.
+    await started({}, b);
+    await started({}, b);
+    expect(await json<Page>(await call.list(`?after=${first.cursor}`, a))).toEqual({ runs: [], cursor: first.cursor, more: false });
+    const two = await started({}, a);
+    const next = await json<Page>(await call.list(`?after=${first.cursor}`, a));
+    expect(next.runs.map((r) => r.id)).toEqual([two.id]);
+    expect(next.cursor).toBe(`${two.createdAt.toString(36)}.${two.id}`);
+    // A cursor from somewhere else is only a place in the app's own list; one that isn't a cursor is refused.
+    const other = await json<Page>(await call.list(`?after=${first.cursor}`, b));
+    expect(other.runs.every((r) => r.id !== one.id && r.id !== two.id)).toBe(true);
+    const made = await call.list(`?after=${(0).toString(36)}.${"0".repeat(20)}`, a);
+    expect((await json<Page>(made)).runs.map((r) => r.id)).toEqual([one.id, two.id]);
+    for (const q of ["?after=7", "?after=zz.zz", `?after=${"1".repeat(12)}.${"a".repeat(20)}`]) expect((await call.list(q, a)).status, q).toBe(400);
+  });
+
+  it("a list never walks runs that are gone: full pages, and the ids are free again after a while", async () => {
+    const links = await import("@/server/link-runs");
+    const { deleteForever } = await import("@/server/library");
+    const cay = auth.createAccount("gone@example.com", "long enough");
+    const app = await linkApp(cay.id);
+    const o = { bearer: app.accessToken };
+    const made: Run[] = [];
+    for (let i = 0; i < 5; i++) {
+      made.push(await started({}, o));
+      await done(made[i].id, o);
+    }
+    const rowsOfRun = (id: string) => JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(id) as { generation_ids: string }).generation_ids) as string[];
+    for (const r of made.slice(0, 3)) await deleteForever(rowsOfRun(r.id));
+    globalThis.__fuobeLinkRunViews?.clear();
+    const page = await json<{ runs: Run[]; cursor: string; more: boolean }>(await call.list("?count=1", o));
+    expect(page.runs.map((r) => r.id)).toEqual([made[3].id]);
+    expect(page.more).toBe(true);
+    const rest = await json<{ runs: Run[]; more: boolean }>(await call.list(`?count=1&after=${page.cursor}`, o));
+    expect(rest.runs.map((r) => r.id)).toEqual([made[4].id]);
+    expect(rest.more).toBe(false);
+    // Rows whose runs are gone stay a while (the same id is the same request), then leave.
+    const count = () => (db().prepare("SELECT COUNT(*) AS n FROM linked_runs WHERE grant_id = ?").get(app.grant.id) as { n: number }).n;
+    expect(links.forgetGoneLinkRuns()).toBe(0);
+    expect(count()).toBe(5);
+    expect(links.forgetGoneLinkRuns(Date.now() + links.GONE_KEEP_MS + 1000)).toBe(3);
+    expect(count()).toBe(2);
+    // (This Fuobe's own note of a press lasts a day: long gone by then.)
+    db().prepare("DELETE FROM run_requests WHERE account = ?").run(cay.id);
+    const again = await call.start({ ...IMAGE, requestId: made[0].requestId }, o);
+    expect(again.status).toBe(201);
+  });
+
+  it("a request id is the app's own: the account's browser and its other apps never meet it", async () => {
+    const cay = auth.createAccount("ids@example.com", "long enough");
+    const cookie = `${auth.SESSION_COOKIE}=${auth.createSession(cay.id).value}`;
+    const first = await linkApp(cay.id);
+    const second = await linkApp(cay.id, { installId: "install-b" });
+    const requestId = rid();
+    // The browser presses Run with an id, and an app sends the same one: two runs.
+    const text = JSON.stringify({ ...IMAGE, requestId });
+    const press = await routes.generations.POST(
+      new Request(`${SITE}/api/generations`, { method: "POST", headers: { host: "localhost:3000", cookie, "sec-fetch-site": "same-origin", origin: SITE, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }),
+    );
+    expect(press.status).toBe(201);
+    const pressed = (await json<{ items: { id: string }[] }>(press)).items.map((g) => g.id);
+    const one = await call.start({ ...IMAGE, requestId }, { bearer: first.accessToken });
+    expect(one.status).toBe(201);
+    const mine = (await json<{ run: Run }>(one)).run;
+    const rowsOfRun = (id: string) => JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(id) as { generation_ids: string }).generation_ids) as string[];
+    expect(rowsOfRun(mine.id).some((id) => pressed.includes(id))).toBe(false);
+    // Another app of the same account with the same id: its own run.
+    const two = await call.start({ ...IMAGE, prompt: "another", requestId }, { bearer: second.accessToken });
+    expect(two.status).toBe(201);
+    const theirs = (await json<{ run: Run }>(two)).run;
+    expect(theirs.id).not.toBe(mine.id);
+    expect(rowsOfRun(theirs.id)).not.toEqual(rowsOfRun(mine.id));
+    expect(rowsOf(cay.id)).toBe(3);
+    // Each app's own id still answers with its own run.
+    expect((await json<{ run: Run }>(await call.start({ ...IMAGE, requestId }, { bearer: first.accessToken }))).run.id).toBe(mine.id);
+    expect((await json<{ run: Run }>(await call.start({ ...IMAGE, requestId }, { bearer: second.accessToken }))).run.id).toBe(theirs.id);
+  });
+
+  it("two requests with one id at the same moment on the account's own GPU: the id is taken once, as the run is made", async () => {
+    const cay = auth.createAccount("own-gpu@example.com", "long enough");
+    auth.setAccountGpu(cay.id, { url: comfy.url });
+    const o = { bearer: (await linkApp(cay.id)).accessToken };
+    const requestId = rid();
+    const both = await Promise.all([call.start({ ...IMAGE, place: "own", requestId }, o), call.start({ ...IMAGE, place: "own", requestId }, o)]);
+    expect(both.map((r) => r.status).sort(), JSON.stringify(await Promise.all(both.map((r) => r.clone().json())))).toEqual([200, 201]);
+    const ids = await Promise.all(both.map(async (r) => (await json<{ run: Run }>(r)).run.id));
+    expect(ids[0]).toBe(ids[1]);
+    expect(rowsOf(cay.id)).toBe(1);
+    auth.setAccountGpu(cay.id, null);
+  });
+
+  it("a run this Fuobe makes again by itself goes on as the same run for its app", async () => {
+    const links = await import("@/server/link-runs");
+    const cay = auth.createAccount("follow@example.com", "long enough");
+    const o = { bearer: (await linkApp(cay.id)).accessToken };
+    comfy.opts.delayMs = 20_000;
+    const run = await started({}, o);
+    const rowsOfRun = (id: string) => JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(id) as { generation_ids: string }).generation_ids) as string[];
+    const old = rowsOfRun(run.id);
+    expect((await json<{ run: Run }>(await call.cancel(run.id, o))).run.state).toBe("stopped");
+    // The rows made in its place (here: another run of the account's) join it, and the stopped ones leave it.
+    comfy.opts.delayMs = 0;
+    const other = await started({}, o);
+    const fresh = rowsOfRun(other.id);
+    links.linkRunsFollow(cay.id, old, fresh);
+    globalThis.__fuobeLinkRunViews?.clear();
+    expect(rowsOfRun(run.id)).toEqual(fresh);
+    const now = await done(run.id, o);
+    expect(now).toMatchObject({ id: run.id, requestId: run.requestId, state: "done" });
+    expect(now!.outputs).toHaveLength(1);
+    // Another account's rows are never followed.
+    links.linkRunsFollow(ann.id, fresh, old);
+    expect(rowsOfRun(run.id)).toEqual(fresh);
+    // While a row is being made again in another place, the run hasn't ended.
+    const row = (await import("@/server/generations")).getGeneration(fresh[0])!;
+    const ref = { id: run.id, requestId: run.requestId, createdAt: run.createdAt };
+    expect(v1.v1Run(ref, [{ ...row, status: "failed", moving: true }])).toMatchObject({ state: "working", progress: null });
+    expect(v1.v1Run(ref, [{ ...row, status: "failed" }])!.state).toBe("did-not-finish");
   });
 });
 

@@ -199,10 +199,12 @@ export interface RunExtras {
  *
  * - `working` while any row works, or some are done and others still wait; `waiting` while all wait.
  * - Once all ended: `done` when any made a result, else `did-not-finish` when any didn't finish, else `stopped`.
+ * - A row that is being made again in another place counts as working until the rows made for it take its place.
  */
 export function v1Run(ref: { id: string; requestId: string; createdAt: number }, rows: readonly Generation[], extras: RunExtras = {}): V1Run | null {
   if (!rows.length) return null;
-  const states = rows.map((g) => STATE_OF[g.status] ?? "did-not-finish");
+  // A row this Fuobe is making again in another place hasn't ended: the run goes on with the rows made for it.
+  const states = rows.map((g) => (g.status === "failed" && g.moving ? "working" : (STATE_OF[g.status] ?? "did-not-finish")));
   const going = states.some((s) => !finalState(s));
   const state: V1State = going
     ? states.some((s) => s === "working" || finalState(s))
@@ -215,7 +217,7 @@ export function v1Run(ref: { id: string; requestId: string; createdAt: number },
         : "stopped";
   let progress: number | null = null;
   if (state === "working") {
-    const shares = rows.map((g, i) => (finalState(states[i]) ? 1 : states[i] === "working" ? g.progress : 0));
+    const shares = rows.map((g, i) => (finalState(states[i]) ? 1 : g.status === "running" ? g.progress : states[i] === "working" ? null : 0));
     const known = shares.filter((n): n is number => typeof n === "number" && Number.isFinite(n));
     // One row: its own share (null while it isn't known). Several: the mean of what is known.
     progress = rows.length === 1 ? (typeof shares[0] === "number" ? clamp(shares[0]) : null) : known.length ? clamp(known.reduce((a, b) => a + b, 0) / rows.length) : null;
@@ -247,14 +249,23 @@ const clamp = (n: number) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000
 // ---------------------------------------------------------------------------
 // The list's cursor
 
-/** Where a list of runs goes on from: opaque to an app, which sends back the last one it was given. */
-export const CURSOR = /^[0-9a-z]{1,12}$/;
-export const cursorOf = (seq: number): string => Math.max(0, Math.floor(seq)).toString(36);
-export function readCursor(raw: string | null | undefined): number | null {
-  if (raw === null || raw === undefined || raw === "") return 0;
-  if (!CURSOR.test(raw)) return null;
-  const n = parseInt(raw, 36);
-  return Number.isSafeInteger(n) ? n : null;
+/**
+ * Where a list of runs goes on from: opaque to an app, which sends back the last one it was given. It names the last
+ * run of the app's own that a page ended with, and nothing else. Empty: from the first run.
+ */
+export const CURSOR = /^([0-9a-z]{1,11}).([a-f0-9]{20})$/;
+export interface RunsAfter {
+  createdAt: number;
+  id: string;
+}
+export const cursorOf = (after: RunsAfter | null): string => (after ? `${Math.max(0, Math.floor(after.createdAt)).toString(36)}.${after.id}` : "");
+/** The place a cursor names: null for none (from the first run), undefined when it isn't a cursor. */
+export function readCursor(raw: string | null | undefined): RunsAfter | null | undefined {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const m = CURSOR.exec(raw);
+  if (!m) return undefined;
+  const createdAt = parseInt(m[1], 36);
+  return Number.isSafeInteger(createdAt) ? { createdAt, id: m[2] } : undefined;
 }
 
 // ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ import { getModel } from "@/lib/catalog";
 import { replacedBy } from "@/lib/catalog/replaced";
 import { cursorOf, readCursor, REQUEST_ID, withSiteFiles, type V1Run } from "@/lib/link-v1";
 import { ACCOUNT_LIMITS } from "@/server/account-files";
-import { askLinkRun, linkRunByRequest, linkRunClaimed, linkRunFor, linkRunsOfGrant, type LinkRun } from "@/server/link-runs";
+import { askLinkRun, linkPressId, linkRunByRequest, linkRunClaimed, linkRunFor, linkRunsOfGrant, type LinkRun } from "@/server/link-runs";
 import { readJsonWithin, readRun, siteRefusal, siteRequest, v1Caller, v1Error, v1Json, v1Safe } from "@/server/link-v1";
 import { siteOrigin } from "@/server/oauth";
 
@@ -13,7 +13,8 @@ import { siteOrigin } from "@/server/oauth";
  *
  * `POST`: start a run. The body is the one this Fuobe's own run route takes (`POST /api/generations`), with a
  * `requestId` the app makes up for this run (8 to 64 letters, digits, `-` or `_`). The same id always answers with the
- * same run: sent twice, by two requests at once, or again after the answer was lost, nothing is made twice. Files are
+ * same run: sent twice, by two requests at once, or again after the answer was lost, nothing is made twice. The ids are
+ * the app's own: another app of the account, or its browser, never meets them. Files are
  * named by the `url` an upload answered with. The answer is `{ run }`: 201 when this request made it, 200 when it was
  * there already. A run this Fuobe takes and holds for a step the person takes in a browser answers the same way, with
  * the address to open as the run's `continueUrl`.
@@ -42,11 +43,12 @@ export async function POST(request: Request): Promise<Response> {
       const run = readRun(link, origin, { fresh: true });
       return run ? v1Json({ run }) : v1Error("not-found");
     };
-    const made = linkRunByRequest(ask.accountId, requestId);
+    const made = linkRunByRequest(ask);
     if (made) return same(made);
     // A model this Fuobe doesn't know (one that left, or one a newer Fuobe has): never a run that fails later.
     if (typeof modelId === "string" && !getModel(modelId) && !replacedBy(modelId)) return v1Error("update-app");
-    const text = JSON.stringify(withSiteFiles(body));
+    // This Fuobe's own run route knows the request by an id made from the app's grant and its id (link-runs.ts).
+    const text = JSON.stringify({ ...withSiteFiles(body as Record<string, unknown>), requestId: linkPressId(ask.grantId, requestId) });
     const run = siteRequest(viewer, request, "/api/generations", { method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text });
     // The id is taken in the same step that makes the run's rows (link-runs.ts): a second request finds it taken there.
     askLinkRun(run, ask);
@@ -62,7 +64,7 @@ export async function POST(request: Request): Promise<Response> {
     if (res.status === 409) {
       // Another request with this id made the run in the meantime: that run is the answer.
       const code = ((await res.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
-      const link = code === "made-already" ? linkRunByRequest(ask.accountId, requestId) : null;
+      const link = code === "made-already" ? linkRunByRequest(ask) : null;
       if (link) return same(link);
       if (code === "made-already") return v1Error("try-later");
     }
@@ -79,15 +81,16 @@ export async function GET(request: Request): Promise<Response> {
     const after = readCursor(q.get("after"));
     const asked = q.get("count");
     const count = asked === null ? PAGE : /^\d{1,3}$/.test(asked) ? Number(asked) : 0;
-    if (after === null || count < 1 || count > MAX_PAGE) return v1Error("invalid");
+    if (after === undefined || count < 1 || count > MAX_PAGE) return v1Error("invalid");
     const origin = siteOrigin(request);
     const links = linkRunsOfGrant(viewer.account.id, viewer.grant.id, after, count + 1);
     const page = links.slice(0, count);
-    // A run whose rows the account deleted is left out; the cursor still goes past it.
+    // (A run whose rows the account deleted isn't among them.)
     const runs = page.flatMap((link): V1Run[] => {
       const run = readRun(link, origin);
       return run ? [run] : [];
     });
-    return v1Json({ runs, cursor: cursorOf(page.at(-1)?.seq ?? after), more: links.length > count });
+    const last = page.at(-1);
+    return v1Json({ runs, cursor: cursorOf(last ? { createdAt: last.createdAt, id: last.id } : after), more: links.length > count });
   });
 }

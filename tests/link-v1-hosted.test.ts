@@ -279,7 +279,7 @@ describe("a linked app's run meets the checks the account's own browser meets", 
 describe("a run that is taken and held", () => {
   const RUN_KEYS = ["createdAt", "id", "outputs", "progress", "requestId", "state"];
   const held = (id: string) => {
-    const ids = JSON.parse((db().prepare("SELECT generation_ids FROM link_runs WHERE id = ?").get(id) as { generation_ids: string }).generation_ids) as string[];
+    const ids = JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(id) as { generation_ids: string }).generation_ids) as string[];
     return holds.holdOf(ids[0]);
   };
 
