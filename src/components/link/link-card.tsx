@@ -81,12 +81,27 @@ function Mark() {
   );
 }
 
+/**
+ * A card that took another card's place (the question after a typed code, then its result): its heading takes the
+ * focus, so a keyboard and a screen reader go on from the new card's top.
+ */
+function useHeadingFocus(on: boolean | undefined) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (on) heading.current?.focus();
+  }, [on]);
+  return heading;
+}
+
 /** A page that can't go on, with its way forward. */
-function Notice({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
+function Notice({ title, text, focus, children }: { title: string; text: string; focus?: boolean; children?: React.ReactNode }) {
+  const heading = useHeadingFocus(focus);
   return (
     <div className={CARD}>
       <Mark />
-      <h1 className="font-heading text-[26px] leading-tight text-balance">{title}</h1>
+      <h1 ref={heading} tabIndex={-1} className="font-heading text-[26px] leading-tight text-balance outline-none">
+        {title}
+      </h1>
       <p className="mt-2 text-[14px] leading-relaxed text-pretty text-muted-foreground">{text}</p>
       {children}
     </div>
@@ -125,6 +140,8 @@ interface ChoiceProps {
   token: string;
   subject: () => Subject;
   library: boolean;
+  /** The question took another card's place: its heading takes the focus. */
+  focus?: boolean;
   /** The press was taken: where the browser goes next, or (a typed code) what was chosen. */
   onAnswer: (answer: { to: string } | { allowed: boolean }) => void;
   /** The code has run out: back to typing one. */
@@ -132,7 +149,8 @@ interface ChoiceProps {
 }
 
 /** The question, and its two buttons. Neither is pressed for the visitor. */
-function Choice({ lead, exact, note, email, token, subject, library, onAnswer, onEnded }: ChoiceProps) {
+function Choice({ lead, exact, note, email, token, subject, library, focus, onAnswer, onEnded }: ChoiceProps) {
+  const heading = useHeadingFocus(focus);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState<{ text: string; reload?: boolean } | null>(null);
 
@@ -171,7 +189,7 @@ function Choice({ lead, exact, note, email, token, subject, library, onAnswer, o
   return (
     <div className={CARD}>
       <Mark />
-      <h1 className="font-heading text-[22px] leading-snug">
+      <h1 ref={heading} tabIndex={-1} className="font-heading text-[22px] leading-snug outline-none">
         <span className="block">{lead}</span>
         <span data-link-exact className="my-1.5 block font-mono text-[19px] leading-snug font-semibold break-all sm:text-[21px]">
           {exact}
@@ -304,9 +322,20 @@ export function CodeCard() {
   const { checked } = loaded;
   if (!checked.ok) return <Refused problem={checked.problem} />;
 
+  // A card with the line that is read out when it takes another's place (its heading takes the focus too).
+  const withStatus = (card: React.ReactNode, text: string) => (
+    <>
+      {card}
+      <p role="status" data-link-status className="sr-only">
+        {text}
+      </p>
+    </>
+  );
+
   if (done !== null) {
-    return (
+    return withStatus(
       <Notice
+        focus
         title={done ? "Linked" : "Nothing was linked"}
         text={done ? "Go back to the app: it carries on by itself in a few seconds. You can close this page." : "You chose Not now, so your account is as it was. You can close this page, or type another code."}
       >
@@ -323,14 +352,16 @@ export function CodeCard() {
             Type another code
           </Button>
         )}
-      </Notice>
+      </Notice>,
+      "",
     );
   }
 
   if (found) {
     const named = found.appName !== DEFAULT_APP_NAME;
-    return (
+    return withStatus(
       <Choice
+        focus
         lead={`Allow ${named ? found.appName : "the Fuobe"} with the code`}
         exact={found.code}
         note="You typed this code here. Go on when it came from an app of your own."
@@ -344,7 +375,8 @@ export function CodeCard() {
           setCode("");
           setFresh(true);
         }}
-      />
+      />,
+      "Code found.",
     );
   }
 
@@ -373,7 +405,7 @@ export function CodeCard() {
   };
 
   const words = fresh ? LINK_REFUSALS.code : null;
-  return (
+  return withStatus(
     <form onSubmit={submit} className={CARD}>
       <Mark />
       <h1 className="font-heading text-[26px] leading-tight text-balance">{words?.title ?? "Link an app with a code"}</h1>
@@ -415,6 +447,7 @@ export function CodeCard() {
           Use another account
         </button>
       </p>
-    </form>
+    </form>,
+    words?.title ?? "",
   );
 }
