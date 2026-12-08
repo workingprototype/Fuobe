@@ -1,11 +1,13 @@
 import { ArrowRight, ArrowUpRight, Play, Sparkles, Video } from "lucide-react";
 import { preload } from "react-dom";
 import { BentoClip, BentoMotion, BentoReel, BentoRelease, LiveTyping, NumbersLink, ReleaseTitle } from "@/components/home/bento-islands";
+import { BentoLead } from "@/components/home/bento-lead";
 import { BentoVoice } from "@/components/home/bento-voice";
 import { PausePreviews, ScrollCue } from "@/components/home/home-islands";
 import { IntentLink } from "@/components/intent-link";
 import { CountUp } from "@/components/ui/count-up";
 import type { BentoPicture, BentoTile, HomeBento as Bento } from "@/lib/home-bento";
+import type { LeadSlide } from "@/lib/home-lead";
 import { cn } from "@/lib/utils";
 import { s } from "./home-bento-classes";
 import "./home-bento.css";
@@ -186,20 +188,26 @@ function CanvasBoard({ board }: { board: Bento["canvas"] }) {
  * Home's first screen: the page's headline over a grid of tiles, one per kind of media Fuobe makes, each a real
  * picture, clip or sound from the studio it opens. A server component: the words, numbers, links and stills are all
  * in the HTML; the clips, the typing, the motion switch and the numbers tile's launcher are small islands
- * (bento-islands.tsx), and so is the Audio tile, Clean up voice's demo to play (bento-voice.tsx). Nothing in it depends
- * on who is looking.
+ * (bento-islands.tsx), and so is the Audio tile, Clean up voice's demo to play (bento-voice.tsx). The lead tile is the
+ * day's (`lead`: homeLead in home-showcase.ts): the newest covers and the latest release, one island (bento-lead.tsx)
+ * that starts each visitor on what they haven't seen yet; on a day with no new covers, the release's tile alone. The
+ * HTML is everyone's: nothing in it depends on who is looking.
  */
-export function HomeBento({ bento }: { bento: Bento }) {
+export function HomeBento({ bento, lead }: { bento: Bento; lead: LeadSlide[] }) {
   const { tiles } = bento;
-  // The release tile's first picture is the first screen's biggest: asked for from the head, before the body's HTML.
-  const lead = bento.release.slides[0];
-  preload(lead.avif.at(-1)!.src, {
+  // The lead tile's first picture is the first screen's biggest: asked for from the head, before the body's HTML.
+  const first = lead[0];
+  const pic = first?.kind === "cover" && first.still.avif.length ? first.still.avif : bento.release.slides[0].avif;
+  preload(pic.at(-1)!.src, {
     as: "image",
     type: "image/avif",
     fetchPriority: "high",
-    imageSrcSet: lead.avif.map((a) => `${a.src} ${a.w}w`).join(", "),
+    imageSrcSet: pic.map((a) => `${a.src} ${a.w}w`).join(", "),
     imageSizes: SIZES.release,
   });
+  // The release's words for the day (its pill by the 30-day rule), for its tile on a day with no new covers.
+  const words = lead.find((x) => x.kind === "release");
+  const releaseTile: BentoTile = words ? { ...tiles.release, href: words.href, label: words.label, meta: words.meta, cta: words.cta } : tiles.release;
   return (
     <section id="home-bento" aria-labelledby="home-bento-title" className={s.bento}>
       <div className={s.head}>
@@ -227,16 +235,21 @@ export function HomeBento({ bento }: { bento: Bento }) {
 
       <div className={s.grid}>
         {/*
-          The latest open model, new on Fuobe, leads the grid: its pictures fade one into the next as each closes in
-          slowly, under a badge saying it is new. Its name is over the title; the whole tile opens the Image studio on it.
+          What is new on Fuobe leads the grid: the newest covers, each playing its clip, and the latest open model, its
+          pictures fading one into the next as each closes in slowly, each under a pill saying it is new. The whole tile
+          opens what is on screen. With no new covers, the latest open model's tile alone.
         */}
-        <Tile tile={tiles.release} area={s.release} bigMeta title={<ReleaseTitle released={bento.release.released} />}>
-          <BentoRelease slides={bento.release.slides} sizes={SIZES.release} every={bento.release.every} fade={bento.release.fade} lead />
-          <span aria-hidden className={s.newBadge}>
-            <span className={s.newDot} />
-            {bento.release.badge}
-          </span>
-        </Tile>
+        {lead.some((x) => x.kind === "cover") ? (
+          <BentoLead slides={lead} release={{ slides: bento.release.slides, every: bento.release.every, fade: bento.release.fade, released: bento.release.released }} sizes={SIZES.release} className={s.release} />
+        ) : (
+          <Tile tile={releaseTile} area={s.release} bigMeta title={<ReleaseTitle released={bento.release.released} />}>
+            <BentoRelease slides={bento.release.slides} sizes={SIZES.release} every={bento.release.every} fade={bento.release.fade} lead />
+            <span aria-hidden className={s.newBadge}>
+              <span className={s.newDot} />
+              {words?.chip ?? bento.release.badge}
+            </span>
+          </Tile>
+        )}
 
         <Tile tile={tiles.live} area={s.live}>
           <LiveTyping frames={bento.live.frames} phrases={bento.live.phrases} sizes={SIZES.live} />

@@ -62,15 +62,24 @@ const isVariantStill = (still: string) => VARIANT.exec(still)?.[2] === "jpg";
 /** Whether a still has larger copies (presetStillSources gives them). */
 export const hasHdStill = (still: string) => !!stillOf(still) || isVariantStill(still);
 
+/**
+ * A cover added later's still in each of its copies, by width: AVIF at 320 px and each of VARIANT_WIDTHS; JPEG as its
+ * 320 px `thumb` (thumbOf) when given, itself at PUBLISHED_PX and each of VARIANT_WIDTHS. Undefined for any other still.
+ */
+export function variantStillCopies(still: string, thumb?: string): { avif: Sized[]; jpeg: Sized[] } | undefined {
+  if (!isVariantStill(still)) return undefined;
+  return {
+    avif: [SMALL_PX, ...VARIANT_WIDTHS].map((w) => ({ src: variantCopy(still, w, "avif"), w })),
+    jpeg: [...(thumb ? [{ src: thumb, w: SMALL_PX }] : []), { src: still, w: PUBLISHED_PX }, ...VARIANT_WIDTHS.map((w) => ({ src: variantCopy(still, w, "jpg"), w }))],
+  };
+}
+
+const srcSet = (copies: Sized[]) => copies.map((c) => `${c.src} ${c.w}w`).join(", ");
+
 /** The srcsets of a cover's still with larger copies, or undefined. `thumb` is its 320 px JPEG (thumbOf), when it has one. */
 export function presetStillSources(still: string, thumb?: string): StillSources | undefined {
-  if (isVariantStill(still)) {
-    const small = thumb ? [`${thumb} ${SMALL_PX}w`] : [];
-    return {
-      avif: [SMALL_PX, ...VARIANT_WIDTHS].map((w) => `${variantCopy(still, w, "avif")} ${w}w`).join(", "),
-      jpeg: [...small, `${still} ${PUBLISHED_PX}w`, ...VARIANT_WIDTHS.map((w) => `${variantCopy(still, w, "jpg")} ${w}w`)].join(", "),
-    };
-  }
+  const variant = variantStillCopies(still, thumb);
+  if (variant) return { avif: srcSet(variant.avif), jpeg: srcSet(variant.jpeg) };
   const of = stillOf(still);
   if (!of) return undefined;
   const hd = PRESET_HD[of.id];

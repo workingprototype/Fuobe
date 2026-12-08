@@ -10,6 +10,9 @@ import { FORBIDDEN_WORDS } from "@/lib/examples/catalog";
 import { HUB_MODES } from "@/lib/hubs";
 import { studioCount } from "@/lib/nav-model";
 import { HOME_BENTO_MEDIA } from "@/lib/home-bento.generated";
+import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
+import { RELEASE_CHIP, type LeadSlide } from "@/lib/home-lead";
+import { isoDay } from "@/lib/home-rotation";
 import { contentVersion } from "../scripts/eval/lib/covers.mjs";
 import { WIPES, lineAt } from "../scripts/gen-home-bento.mjs";
 import sharp from "sharp";
@@ -33,7 +36,7 @@ vi.mock("next/navigation", () => ({
 
 const { BENTO_BOARD, BENTO_CLIPS, BENTO_CLIP_WIDTHS, BENTO_GENJUTSU, BENTO_GENJUTSU_WIDTHS, BENTO_HREFS, BENTO_REEL, BENTO_RELEASE, BENTO_REEL_ID, BENTO_VOICE, livePhrases, openModelsOf } =
   await import("@/lib/home-bento");
-const { HOME_BEFORE_AFTER, HOME_EFFECTS, HOME_MOTIONS, HOME_RELEASE, HOME_REVEALS, HOME_STUDIOS, homeShowcase, navLabel, releaseArtSrc, releaseHref } = await import("@/lib/home-showcase");
+const { HOME_BEFORE_AFTER, HOME_EFFECTS, HOME_MOTIONS, HOME_RELEASE, HOME_REVEALS, HOME_STUDIOS, homeLead, homeShowcase, navLabel, releaseArtSrc, releaseHref } = await import("@/lib/home-showcase");
 const { RELEASE_TITLES } = await import("@/lib/release-day");
 const { HomeBento } = await import("@/components/home/home-bento");
 const { voiceButton } = await import("@/components/home/bento-voice");
@@ -45,9 +48,21 @@ const versioned = /^\/[^?]+\?v=[0-9a-f]{8}$/;
 
 const home = await homeShowcase();
 const bento = home.bento;
-const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(HomeBento, { bento })));
+const render = (lead: LeadSlide[]) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(HomeBento, { bento, lead })));
+/**
+ * The first screen on the day of the newest cover added to Home (its lead tile turns through the new covers and the
+ * release; on no such day, the release's tile alone), and on the day after the release with no new covers: the
+ * release's tile as it was, new.
+ */
+const newest = Math.max(...HOME_COVER_VARIANTS.map((v) => isoDay(v.added)));
+const lead = homeLead(Number.isFinite(newest) ? newest : isoDay(HOME_RELEASE.released) + 1);
+const html = render(lead);
+const releaseLead = homeLead(isoDay(HOME_RELEASE.released) + 1, []);
+const releaseHtml = render(releaseLead);
+/** The lead tile in a page's HTML. */
+const leadTile = (page: string) => /<a [^>]*data-tile="release"[\s\S]*?<\/a>/.exec(page)![0];
 /** Every media URL the first screen names. */
-const urls = [...new Set([...JSON.stringify(bento).matchAll(/"(\/(?:previews|examples|samples)\/[^"]*)"/g)].map((m) => m[1]))];
+const urls = [...new Set([...JSON.stringify({ bento, lead }).matchAll(/"(\/(?:previews|examples|samples)\/[^"]*)"/g)].map((m) => m[1]))];
 
 describe("Home's first screen", () => {
   it("shows only published files, each with its content version", () => {
@@ -65,7 +80,7 @@ describe("Home's first screen", () => {
     const folder = path.join(process.cwd(), "public", "previews", "home");
     expect(fs.readdirSync(folder).map((n) => `/previews/home/${n}`).sort()).toEqual(Object.keys(HOME_BENTO_MEDIA).sort());
     // And the page's HTML asks for them as listed (no URL without its version).
-    for (const m of html.matchAll(/(?:src|srcSet)="([^"]+)"/g)) for (const part of m[1].split(", ")) expect(part.split(" ")[0], part).toMatch(versioned);
+    for (const page of [html, releaseHtml]) for (const m of page.matchAll(/(?:src|srcSet)="([^"]+)"/g)) for (const part of m[1].split(", ")) expect(part.split(" ")[0], part).toMatch(versioned);
   });
 
   it("plays the turning gown in four widths, at the length of its published clip", () => {
@@ -284,7 +299,7 @@ describe("Home's first screen", () => {
     expect(f.soundTools).toBe(HUB_MODES.audio.length);
     expect(bento.numbers.map((n) => n.value)).toEqual([f.studios, f.apps, f.effectsAndMotions]);
     // No number in the components' own words: every one comes from the facts.
-    for (const src of ["home-bento.tsx", "bento-islands.tsx"]) {
+    for (const src of ["home-bento.tsx", "bento-islands.tsx", "bento-lead.tsx"]) {
       const text = fs.readFileSync(path.join(root, "src", "components", "home", src), "utf8");
       const words = [...text.matchAll(/>([^<>{}]*[A-Za-z][^<>{}]*)</g)].map((m) => m[1]).filter((w) => !/[(){}=?;|&]/.test(w));
       for (const w of words) expect(w.replace(/RTX 5090|3D/g, ""), `${src}: "${w}"`).not.toMatch(/\d/);
@@ -295,18 +310,20 @@ describe("Home's first screen", () => {
   });
 
   it("reads plainly: no model or maker names but the release tile's own, no status or prompt words", () => {
-    // The release tile names its model, by design (checked on its own below).
-    const release = /<a [^>]*data-tile="release"[\s\S]*?<\/a>/.exec(html)![0];
+    // The release tile names its model, by design (checked on its own below); the lead tile's words are each slide's.
+    const release = leadTile(releaseHtml);
     expect(release).toContain(`>${HOME_RELEASE.name}<`);
-    const others = html.replace(release, "");
+    const others = html.replace(leadTile(html), "");
     const visible = others
       .replace(/<[^>]+>/g, " ")
       .replace(/&#x27;|&quot;|&amp;/g, " ")
       .replace(/\s+/g, " ");
     const labels = [...others.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
     // The release tile's words without its model's name and the site's (its title: "Now on Fuobe"): plain too.
-    const own = release.replace(/<[^>]+>/g, " ").replaceAll(HOME_RELEASE.name, " ").replace(/\bFuobe\b/g, " ").replace(/\s+/g, " ");
-    const texts = [own, bento.tiles.release.label.replace(HOME_RELEASE.name, ""), visible.replace(/Rendered locally on ComfyUI, on one RTX 5090\.|Every preview on this page was rendered locally on ComfyUI, on one RTX 5090\./g, ""), ...labels];
+    const plain = (t: string) => t.replaceAll(HOME_RELEASE.name, " ").replace(/\bFuobe\b/g, " ").replace(/\s+/g, " ");
+    const own = plain(release.replace(/<[^>]+>/g, " "));
+    const slides = lead.map((x) => plain([x.chip, x.meta, x.title, x.line ?? "", x.cta, x.label].join(" ")));
+    const texts = [own, ...slides, bento.tiles.release.label.replace(HOME_RELEASE.name, ""), visible.replace(/Rendered locally on ComfyUI, on one RTX 5090\.|Every preview on this page was rendered locally on ComfyUI, on one RTX 5090\./g, ""), ...labels];
     const WORDS = new Set(["Relight", "Runway", "Canvas", "Image", "Audio", "Video"]);
     const names = [...new Set(MODELS.flatMap((m) => [m.name, m.vendor]).filter((n): n is string => !!n && n.trim().length >= 3 && !WORDS.has(n)))];
     const status = /\b(unverified|not checked|todo|tbd|test|placeholder|demo|preview made with|gpu|comfy|lora|checkpoint)\b/i;
@@ -404,8 +421,9 @@ describe("Home's first screen", () => {
     expect(film.thumb).toMatch(/^\/previews\/home\/board-film\.webp\?v=/);
   });
 
-  it("leads with the latest release: new, by its name, and one link to the Image studio on its model", () => {
-    const tile = /<a [^>]*data-tile="release"[\s\S]*?<\/a>/.exec(html)![0];
+  it("leads with the latest release on a day with no new covers: new, by its name, and one link to the Image studio on its model", () => {
+    expect(releaseLead.map((x) => x.kind)).toEqual(["release"]);
+    const tile = leadTile(releaseHtml);
     const open = /^<a [^>]*>/.exec(tile)![0];
     const decode = (v: string) => v.replace(/&amp;/g, "&");
     expect(BENTO_HREFS.release).toBe(releaseHref("image"));
@@ -414,15 +432,42 @@ describe("Home's first screen", () => {
     expect(bento.tiles.release.label).toBe(`${HOME_RELEASE.name}, new: try it now`);
     // Its words: the badge, the model's name over the title (the later one in the HTML: the page is built once), the link's.
     const words = tile.replace(/<[^>]+>/g, "|").split("|").map((w) => w.trim()).filter(Boolean);
-    expect(words).toEqual([BENTO_RELEASE.badge, HOME_RELEASE.name, RELEASE_TITLES.later, bento.tiles.release.cta]);
-    expect(BENTO_RELEASE.badge).toBe("New · Day 0");
+    expect(words).toEqual([RELEASE_CHIP, HOME_RELEASE.name, RELEASE_TITLES.later, bento.tiles.release.cta]);
+    expect(BENTO_RELEASE.badge).toBe(RELEASE_CHIP);
+    expect(RELEASE_CHIP).toBe("New · Day 0");
+    // Not the lead tile's island: the release's own tile, as it was, with no other slide.
+    expect(tile).not.toContain("hb-lead-slide");
     expect(bento.tiles.release.cta).toBe("Try it now");
     // The tile it took the place of is gone, files and all (the folder test above holds the rest of previews/home).
     expect(Object.keys(bento.tiles)).not.toContain("image");
     expect(html).not.toMatch(/\/previews\/home\/image-4|Portraits and campaigns/);
   });
 
+  it("leads with what is new where there are new covers: the newest one first, the release next, one link that names it", () => {
+    const covers = lead.filter((x) => x.kind === "cover");
+    if (!covers.length) return expect(lead.map((x) => x.kind)).toEqual(["release"]);
+    expect(lead[0]).toBe(covers[0]);
+    expect(lead[1].kind).toBe("release");
+    const tile = leadTile(html);
+    const open = /^<a [^>]*>/.exec(tile)![0];
+    expect(open).toContain(`href="${lead[0].href.replace(/&/g, "&amp;")}"`);
+    expect(/aria-label="([^"]+)"/.exec(open)![1]).toBe(lead[0].label.replace(/&/g, "&amp;"));
+    const words = tile.replace(/<[^>]+>/g, "|").split("|").map((w) => w.trim()).filter(Boolean);
+    expect(words).toEqual([lead[0].chip, lead[0].meta, lead[0].title, lead[0].line, lead[0].cta]);
+    // Only the first cover's still is in the HTML, the first screen's biggest picture; no clip before it plays.
+    const imgs = [...tile.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]).toMatch(/fetchPriority="high"/i);
+    expect(imgs[0]).toContain('decoding="sync"');
+    expect(imgs[0]).not.toContain('loading="lazy"');
+    expect(tile).not.toMatch(/<video\b/);
+    // A layer for every slide, the first one shown.
+    expect([...tile.matchAll(/data-slide="([^"]+)"/g)].map((m) => m[1])).toEqual(lead.map((x) => x.key));
+    expect(tile.match(/data-on="true"/g)).toHaveLength(1);
+  });
+
   it("fades through the release's own pictures, the first one in the HTML and the rest once it plays", () => {
+    const html = releaseHtml;
     const r = bento.release;
     expect(r.released).toBe(HOME_RELEASE.released);
     expect([r.every, r.fade]).toEqual([BENTO_RELEASE.every, BENTO_RELEASE.fade]);

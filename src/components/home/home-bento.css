@@ -797,6 +797,78 @@
   }
 }
 
+/* ---------------------------------------------------------------- the lead: what is new on Fuobe */
+
+/*
+ * The lead tile's slides (BentoLead in bento-lead.tsx): the newest covers and the latest release, each in a layer of
+ * its own, fading in over the one before as the release's pictures do. A cover's clip shows over its still once it
+ * stands on its first frame. The release's pictures close in only while their slide shows, so each starts from its
+ * framing when it comes round.
+ */
+.hb-lead-slide {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0;
+}
+.hb-lead-slide[data-prev] {
+  z-index: 1;
+  opacity: 1;
+}
+.hb-lead-slide[data-on] {
+  z-index: 2;
+  opacity: 1;
+  transition: opacity var(--fade, 900ms) cubic-bezier(0.4, 0, 0.2, 1);
+}
+.hb-bento .hb-lead-slide:not([data-on], [data-prev]) .hb-release-slide .hb-fill {
+  animation: none;
+}
+.hb-lead-clip {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.hb-lead-clip[data-ready] {
+  opacity: 1;
+}
+/* As the slides turn, the words and the pill of the one coming in rise into place over its fade. */
+.hb-copy[data-turned],
+.hb-new-badge[data-turned] {
+  animation: hb-lead-words 0.7s cubic-bezier(0.2, 0.6, 0.3, 1) both;
+}
+@keyframes hb-lead-words {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A cover's line under its title: what it shows, two lines at most; a narrow tile keeps to its title. */
+.hb-line {
+  display: -webkit-box;
+  margin-top: 5px;
+  max-width: 34em;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgb(255 255 255 / 86%);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@container (max-width: 259.98px) {
+  .hb-line {
+    display: none;
+  }
+}
+@container (min-width: 460px) {
+  .hb-line {
+    margin-top: 8px;
+    font-size: 15px;
+  }
+}
+
 /* ---------------------------------------------------------------- audio: Clean up voice's demo, to hear */
 
 /*
@@ -1716,11 +1788,15 @@ html:has([role="dialog"]) .hb-cue-float[data-shown] {
 /* Reduced motion: whatever data-play says, nothing moves by itself, and a hover doesn't lift a tile. */
 @media (prefers-reduced-motion: reduce) {
   .hb-tile,
-  .hb-frame {
+  .hb-frame,
+  .hb-lead-slide[data-on],
+  .hb-lead-clip {
     transition: none;
   }
   .hb-bento .hb-release-slide .hb-fill,
   .hb-bento .hb-new-dot,
+  .hb-bento .hb-copy,
+  .hb-bento .hb-new-badge,
   .hb-bento .hb-caret,
   .hb-bento .hb-edges path {
     animation: none !important;

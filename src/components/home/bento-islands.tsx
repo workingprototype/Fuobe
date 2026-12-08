@@ -43,7 +43,8 @@ const motion = (() => {
   };
 })();
 
-const usePlay = () => useSyncExternalStore(motion.subscribe, motion.play, () => false);
+/** Whether the first screen may move now (BentoMotion): false on the server and before the page has loaded. */
+export const usePlay = () => useSyncExternalStore(motion.subscribe, motion.play, () => false);
 
 /** Runs `cb` once the page has loaded and the browser is idle: the first screen's stills come first. */
 function afterLoad(cb: () => void): () => void {
@@ -693,20 +694,43 @@ export function LiveTyping({ frames, phrases, sizes }: { frames: BentoPicture[];
  * not paused, on screen, not under reduced motion), and it carries on where it stopped. The first picture is in the
  * HTML; the others are asked for once it first plays, and it waits on one that hasn't arrived. `lead`: the tile is the
  * first screen's biggest, so its first picture is asked for first and lands with the first paint. Decorative: the
- * tile's link names it.
+ * tile's link names it. In the lead tile (bento-lead.tsx) it is one of several slides: it turns only while `active`
+ * (on screen there), and once each picture has shown, `onRound` hands the tile on instead of starting again.
  */
-export function BentoRelease({ slides, sizes, every, fade, lead }: { slides: BentoSlide[]; sizes: string; every: number; fade: number; lead?: boolean }) {
-  const play = usePlay();
+export function BentoRelease({
+  slides,
+  sizes,
+  every,
+  fade,
+  lead,
+  active = true,
+  onRound,
+}: {
+  slides: BentoSlide[];
+  sizes: string;
+  every: number;
+  fade: number;
+  lead?: boolean;
+  active?: boolean;
+  onRound?: () => void;
+}) {
+  const run = usePlay() && active;
   const [shown, setShown] = useState(0);
   const [prev, setPrev] = useState<number | null>(null);
   const [fetched, setFetched] = useState(false);
-  if (play && !fetched) setFetched(true);
+  if (run && !fetched) setFetched(true);
   const imgs = useRef<(HTMLImageElement | null)[]>([]);
   const at = useRef(0);
+  const round = useRef(onRound);
   useEffect(() => {
-    if (!play || slides.length < 2) return;
+    round.current = onRound;
+  });
+  useEffect(() => {
+    if (!run || slides.length < 2) return;
     const t = window.setInterval(() => {
       const next = (at.current + 1) % slides.length;
+      // Every picture has shown: the lead tile goes on to its next slide.
+      if (next === 0 && round.current) return round.current();
       const img = imgs.current[next];
       // Not in yet: this one stays a turn longer.
       if (!img?.complete || !img.naturalWidth) return;
@@ -715,7 +739,7 @@ export function BentoRelease({ slides, sizes, every, fade, lead }: { slides: Ben
       at.current = next;
     }, every);
     return () => clearInterval(t);
-  }, [play, every, slides.length]);
+  }, [run, every, slides.length]);
   return (
     <span className={s.pic}>
       {slides.map((p, i) =>

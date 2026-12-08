@@ -37,7 +37,7 @@ function goalTapNames(): Record<string, string> {
 /**
  * The catalog stays on the server: Home gets slim cards, the numbers it quotes (each computed, lib/home-showcase.ts),
  * and what Start and the first-run guide cost. The first screen and the sections under the composer are server components.
- * The preset rows and New this week are the day's (homeToday: the page is made again at each UTC midnight).
+ * The lead tile, the preset rows and New this week are the day's (homeToday: the page is made again at each UTC midnight).
  */
 export default async function Page() {
   const [home, day] = await Promise.all([homeShowcase(), homeToday()]);
@@ -48,7 +48,7 @@ export default async function Page() {
       chips={HOME_TRY}
       assist={{ label: "Plan a perfume ad with Assist", href: `/chat/make?prompt=${encodeURIComponent(ASSIST_SUGGESTIONS[0])}` }}
       goals={<GoalRow names={goalTapNames()} />}
-      bento={<HomeBento bento={home.bento} />}
+      bento={<HomeBento bento={home.bento} lead={today.lead} />}
       prices={starterPriceLine()}
       quotes={startQuotes()}
     >

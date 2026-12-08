@@ -13,7 +13,10 @@ import { CAMERA_MOVES } from "@/lib/catalog/cinema";
 import { TEMPLATES } from "@/lib/catalog/marketing";
 import type { ModelDef } from "@/lib/catalog/types";
 import type { Manifest } from "@/lib/comfy";
-import { homeBento, openModelsOf } from "@/lib/home-bento";
+import { BENTO_HREFS, homeBento, openModelsOf } from "@/lib/home-bento";
+import { coverChip, coverKey, firstOrder, newestCovers, releaseKey, releaseWords, type LeadCover, type LeadRelease, type LeadSlide, type LeadStill } from "@/lib/home-lead";
+import { PUBLISHED_PX, presetClipCopies, variantStillCopies } from "@/lib/preset-hd";
+import { RELEASE_TITLES } from "@/lib/release-day";
 import { NAV_ENTRIES, addedOn, studioCount, visibleTo } from "@/lib/nav-model";
 import { HUB_MODES } from "@/lib/hubs";
 import { modelHref } from "@/lib/palette-index";
@@ -26,7 +29,7 @@ import { HOME_RELEASE } from "@/lib/home-release";
 import { newThisWeek, type NewsItem } from "@/lib/home-news";
 import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
 import { HOME_BEFORE_AFTER_MORE, HOME_EFFECTS_MORE, HOME_LEAD, HOME_MOTIONS_MORE, HOME_TOP, HOME_REVEALS_MORE } from "@/lib/home-pools";
-import { dayLife, dayRow, utcDay, type DayItem, type HomeCover, type RowSpec } from "@/lib/home-rotation";
+import { DAY_MS, dayLife, dayRow, utcDay, type DayItem, type HomeCover, type HomeCoverVariant, type RowSpec } from "@/lib/home-rotation";
 import { featuredBand } from "@/lib/preset-featured";
 import { isStudioCover } from "@/lib/studio-covers";
 
@@ -504,7 +507,60 @@ function readNews(): NewsItem[] {
 /** The lowest band of the featured order (preset-featured.ts) a cover on Home may come from: the last one is never on Home. */
 export const HOME_TOP_BAND = 2;
 
-/** Home's rows for one day (homeToday): each row's leads and the day's pick, and New this week. */
+/** A cover's still for the lead tile: its copies (preset-hd.ts) and the published file itself. */
+function leadStill(still: string): LeadStill {
+  const copies = variantStillCopies(still, thumbOf(still));
+  return copies ? { ...copies, fallback: still } : { avif: [], jpeg: [{ src: still, w: PUBLISHED_PX }], fallback: still };
+}
+
+/**
+ * Home's lead tile on `day` (src/lib/home-lead.ts): the newest covers (newestCovers), each with its preset's name and
+ * page, and the latest release's words by the 30-day rule, in the order everyone gets first (firstOrder). The release's
+ * pictures are the first screen's own (homeBento). No covers that day: the release alone.
+ */
+export function homeLead(day: number, variants: readonly HomeCoverVariant[] = HOME_COVER_VARIANTS): LeadSlide[] {
+  const covers = newestCovers(variants, day).flatMap((v): LeadCover[] => {
+    const p = getPreset(v.id);
+    if (!p) return [];
+    const kind = PRESET_KIND[v.id.split("-")[0]] ?? "Preset";
+    const cta = "Try it now";
+    return [
+      {
+        kind: "cover",
+        key: coverKey(v),
+        href: presetHref(v.id),
+        label: `${p.name}, new ${kind.toLowerCase()}: ${v.caption}. ${cta}`,
+        chip: coverChip(v.added),
+        meta: kind,
+        title: p.name,
+        line: v.caption,
+        cta,
+        still: leadStill(v.cover.rest?.src ?? v.cover.poster),
+        clip: v.cover.video ? presetClipCopies(v.cover.video).at(-1)!.src : undefined,
+        start: v.cover.rest?.from ?? 0,
+      },
+    ];
+  });
+  const model = MODELS.find((m) => m.id === HOME_RELEASE.modelId);
+  const words = releaseWords({ released: HOME_RELEASE.released, name: HOME_RELEASE.name, kind: (model && MODEL_KIND[model.kind]) ?? "Open model" }, day * DAY_MS);
+  const release: LeadRelease = {
+    kind: "release",
+    key: releaseKey(HOME_RELEASE.modelId),
+    href: BENTO_HREFS.release,
+    label: `${HOME_RELEASE.name}${words.isNew ? ", new" : ""}: try it now`,
+    chip: words.chip,
+    meta: words.meta,
+    title: RELEASE_TITLES.later,
+    cta: "Try it now",
+  };
+  const byKey = new Map<string, LeadSlide>([...covers.map((c) => [c.key, c] as const), [release.key, release]]);
+  return firstOrder(
+    covers.map((c) => c.key),
+    release.key,
+  ).map((k) => byKey.get(k)!);
+}
+
+/** Home's rows for one day (homeToday): each row's leads and the day's pick, New this week, and the lead tile's slides. */
 export function homeDay(day: number) {
   const rows = homeRowSpecs();
   return {
@@ -513,6 +569,7 @@ export function homeDay(day: number) {
     reveals: dayRow(rows.reveals, day, alike, featuredBand).map(captioned),
     beforeAfter: dayRow(rows.beforeAfter, day, alike, featuredBand).map(beforeAfterPair),
     news: newThisWeek(newsCandidates(), day),
+    lead: homeLead(day),
   };
 }
 
