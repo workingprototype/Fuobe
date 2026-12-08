@@ -32,8 +32,8 @@ import { currentRequest, getGeneration, unfilledRequest } from "./generations";
 import { declinedByUser, type AssistItem } from "@/lib/assist";
 import { cardTitle, getTool, planFor } from "./assist/tools";
 import { getSkill, SkillError } from "./skills";
-import { readStoredSync, storedStat } from "./file-store";
-import { readRef } from "./storage";
+import { allOnDisk, readStoredSync, storedOnDisk, storedStat } from "./file-store";
+import { readRef, storedMedia } from "./storage";
 import { getCanvas } from "./canvas";
 import { canvasToRecipe } from "@/lib/catalog/canvas-recipe";
 
@@ -675,6 +675,8 @@ function probeStored(url: string): ReturnType<typeof probeMedia> {
     const st = storedStat(rel);
     // A header is near the start (or the end for some MP4s); a very large file is skipped rather than read whole.
     if (!st || st.size > 256 * 1024 * 1024) return null;
+    // A file kept in S3-compatible storage: its header only (and an MP4's index) is fetched, never the whole file.
+    if (!allOnDisk() && !storedOnDisk(rel)) return storedMedia(url)?.info ?? null;
     return probeMedia(new Uint8Array(readStoredSync(rel)));
   } catch {
     return null;

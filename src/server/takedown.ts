@@ -1,9 +1,10 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { OutputFile } from "@/lib/catalog/types";
 import { DATA_DIR, db } from "./db";
-import { readStoredSync, storedOnDisk } from "./file-store";
+import { storedOnDisk, streamStored } from "./file-store";
 import { deleteAsset, getAsset } from "./storage";
 
 /**
@@ -45,7 +46,11 @@ export function unhideOutputs(t: Targets): number {
 /** The locked folder for evidence. */
 export const evidenceDir = () => path.join(DATA_DIR, "evidence");
 
-export function removeOutputs(t: Targets, evidence: boolean): number {
+/**
+ * Delete the files (kept as evidence first, when asked). A file on this disk is moved into the evidence folder, as
+ * ever; one in S3-compatible storage is written there as it arrives, without holding up the server.
+ */
+export async function removeOutputs(t: Targets, evidence: boolean): Promise<number> {
   let n = 0;
   for (const id of targetAssets(t)) {
     const a = getAsset(id);
@@ -55,8 +60,14 @@ export function removeOutputs(t: Targets, evidence: boolean): number {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const dest = path.join(dir, `${id}${path.extname(a.relPath)}`);
       const here = storedOnDisk(a.relPath);
-      if (!here) fs.writeFileSync(dest, readStoredSync(a.relPath));
-      else {
+      if (!here) {
+        try {
+          await pipeline(streamStored(a.relPath), fs.createWriteStream(dest, { mode: 0o600 }));
+        } catch (e) {
+          fs.rmSync(dest, { force: true });
+          throw e;
+        }
+      } else {
         try {
           fs.renameSync(here, dest);
         } catch {

@@ -462,6 +462,20 @@ describe("files in S3-compatible storage", () => {
     expect(await gets()).toBeGreaterThan(fetched);
   });
 
+  it("an output kept as evidence is written from the storage, and the file is gone from it after", async () => {
+    const { removeOutputs, evidenceDir } = await import("@/server/takedown");
+    const data = crypto.randomBytes(300_000);
+    const a = storage.saveFile({ data, contentType: "image/png", source: "generation" });
+    const key = a.relPath.split(path.sep).join("/");
+    expect(await s3place.opsSettled()).toBe(true);
+    expect((await s3.get(key))?.equals(data)).toBe(true);
+    expect(await removeOutputs({ assetIds: [a.id] }, true)).toBe(1);
+    expect(fs.readFileSync(path.join(evidenceDir(), `${a.id}.png`)).equals(data)).toBe(true);
+    expect(storage.getAsset(a.id)).toBeNull();
+    expect(await s3place.opsSettled()).toBe(true);
+    expect(await s3.get(key)).toBeNull();
+  });
+
   it("says plainly when the connection isn't set, and never names the secret", async () => {
     const keep = process.env.FUOBE_S3_SECRET;
     delete process.env.FUOBE_S3_SECRET;

@@ -25,8 +25,8 @@ import { engineMode } from "../settings";
 import { createRestore, estimateRestore, RestoreBodySchema, RestoreEstimateSchema } from "../restore";
 import { createRemoval, estimateRemovalNow, RemovalBodySchema, RemovalEstimateSchema } from "../remove-object";
 import { createSession, estimateWith, sourceInfo, type ShortsBody, type SourceInfo } from "../shorts";
-import { openStored, readStoredSync } from "../file-store";
-import { getAsset } from "../storage";
+import { allOnDisk, openStored, readStoredSync, storedOnDisk } from "../file-store";
+import { filesRel, getAsset, storedMedia } from "../storage";
 import type { ToolContext } from "./define";
 import { planSteps, STUDIO_ROUTES, type RemovePersonToolInput, type AdsToolInput, type CaptionsToolInput, type DubToolInput, type FacelessToolInput, type LayersToolInput, type RestoreToolInput, type RestyleToolInput, type StudioRoute } from "./studio-tools";
 
@@ -64,10 +64,25 @@ function localFile(ref: string, maxBytes?: number): Buffer | null {
 /** Clip headers by URL: a call is checked, priced and run, and a stored file never changes, so it's read once. */
 const clips = new Map<string, SourceInfo | null>();
 
+/**
+ * A clip kept in S3-compatible storage: its header only (and an MP4's index) is fetched, never the whole clip.
+ * Undefined for a clip on this disk, which is read as ever.
+ */
+function awayClipInfo(ref: string): SourceInfo | null | undefined {
+  if (allOnDisk()) return undefined;
+  const rel = filesRel(ref);
+  if (!rel || storedOnDisk(rel)) return undefined;
+  const info = storedMedia(ref, { allContainers: true });
+  if (!info) return null;
+  const i = info.info;
+  return i ? { duration: i.videoDuration ?? i.duration, width: i.width, height: i.height, fps: i.fps, hasAudio: i.hasAudio } : {};
+}
+
 function clipInfo(ref: string): SourceInfo | null {
   if (!clips.has(ref)) {
-    const data = localFile(ref);
-    clips.set(ref, data ? sourceInfo(data) : null);
+    const away = awayClipInfo(ref);
+    const data = away === undefined ? localFile(ref) : null;
+    clips.set(ref, away !== undefined ? away : data ? sourceInfo(data) : null);
     if (clips.size > 32) clips.delete(clips.keys().next().value!);
   }
   return clips.get(ref)!;

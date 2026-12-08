@@ -34,7 +34,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/outpu
   }
   if (action === "remove") {
     const evidence = body?.evidence === true;
-    const removed = removeOutputs(t, evidence);
+    const removed = await removeOutputs(t, evidence);
     audit(access.actor, "outputs.remove", null, { ...asked, changed: removed, evidence }, 200);
     return Response.json({ removed }, { headers: NO_STORE });
   }

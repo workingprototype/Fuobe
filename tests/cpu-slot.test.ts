@@ -662,6 +662,48 @@ describe("finishing jobs and their run", () => {
     finish.stopWorkerFinish(gid);
   });
 
+  it("a model kept in S3-compatible storage is read without holding up the server: queued once, and not at all for a run stopped meanwhile", async () => {
+    const { saveFile } = await import("@/server/storage");
+    const store = await import("@/server/file-store");
+    const s3place = await import("@/server/file-store-s3");
+    const { startS3StandIn } = await import("./helpers/s3-stand-in");
+    const s3 = await startS3StandIn();
+    s3.connect();
+    onTestFinished(async () => {
+      await s3place.opsSettled();
+      store.saveStorageState({ active: "disk", move: null });
+      for (const k of ["FUOBE_S3_ENDPOINT", "FUOBE_S3_BUCKET", "FUOBE_S3_KEY_ID", "FUOBE_S3_SECRET"]) delete process.env[k];
+      await s3.close();
+    });
+    store.saveStorageState({ active: "s3", move: null });
+    const model = crypto.randomBytes(40_000);
+    const run = () => {
+      const gid = generation(accountId, "image-to-3d");
+      const raw = saveFile({ data: model, contentType: "model/gltf-binary", name: "model.glb", source: "generation", generationId: gid, accountId });
+      return { gid, outputs: [{ url: raw.url, kind: "model3d" as const, contentType: "model/gltf-binary", assetId: raw.id }] };
+    };
+    const a = run();
+    const b = run();
+    expect(await s3place.opsSettled()).toBe(true);
+    const o = { op: "image-to-3d", provider: "comfyui", account: accountId, done: () => {} };
+    // Asked twice at once (two looks at the same run): one job.
+    finish.startWorkerModelFinish(a.gid, a.outputs, o);
+    finish.startWorkerModelFinish(a.gid, a.outputs, o);
+    // The bytes are on their way: nothing was waited for, and nothing is queued yet.
+    expect(finish.finishTask(a.gid, "model3d")).toBeNull();
+    // A run stopped before its model is here.
+    finish.startWorkerModelFinish(b.gid, b.outputs, o);
+    finish.stopWorkerFinish(b.gid);
+    const deadline = Date.now() + 10_000;
+    while (!finish.finishTask(a.gid, "model3d") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    const tasksOf = (gid: string) => db().prepare("SELECT id FROM relay_tasks WHERE generation_id = ? AND finish_json IS NOT NULL").all(gid) as { id: string }[];
+    expect(tasksOf(a.gid)).toHaveLength(1);
+    expect(tasks.inputsOf(tasksOf(a.gid)[0].id).map((i) => i.size)).toEqual([model.length]);
+    expect(tasksOf(b.gid)).toEqual([]);
+    finish.stopWorkerFinish(a.gid);
+  });
+
   it("count only a CPU slot heard from lately, on a worker built for this studio's catalog", () => {
     const w = addWorker();
     beat(w, { cpuSlot: { finishes: ["model3d"] }, catalogVersion: "e".repeat(64) });

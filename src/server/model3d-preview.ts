@@ -12,7 +12,7 @@ import { json } from "./computer/tasks";
 import { db } from "./db";
 import { removePreviewDir, renderPreviewHere } from "./model3d-finish";
 import { getSetting } from "./settings";
-import { absolutePath, localFile, readStoredSync } from "./file-store";
+import { absolutePath, allOnDisk, localFile, readStored, readStoredSync, storedOnDisk } from "./file-store";
 import { deleteAsset, getAsset, saveFile, type Asset } from "./storage";
 
 /**
@@ -181,7 +181,7 @@ const accountOf = (r: Pick<Row, "request_json">) => json<GenerationRequest | nul
 
 /** Start one output's preview: queued for a worker, drawn here, or (neither now) left for a later look. */
 /** Start one output's preview. False: nothing could start it now (no worker draws previews yet, and this server doesn't). */
-function start(r: Row, i: number, outputs: OutputFile[], tries: number): boolean {
+function start(r: Row, i: number, outputs: OutputFile[], tries: number, model?: Buffer): boolean {
   const o = outputs[i];
   const asset = getAsset(o.assetId!);
   const s = previewSettings(r, o);
@@ -192,6 +192,28 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number): boolean
     // A run finished in the last hour keeps its place in line; an older result's preview goes after everyone's.
     const fresh = !!r.completed_at && Date.now() - r.completed_at < 60 * 60_000;
     const place = fresh ? undefined : { class: "owner" as const, rankAt: Date.now() };
+    if (!model && !allOnDisk() && !storedOnDisk(asset.relPath)) {
+      // A model kept in S3-compatible storage is read without holding up the server, then this starts again with its
+      // bytes. The preview counts as queued meanwhile (the look after it leaves it alone while it is read here).
+      const key = `${r.id}:${o.assetId}`;
+      const ctl = new AbortController();
+      state().here.set(key, ctl);
+      setPreview(r.id, o.assetId!, { state: "queued", at: Date.now(), tries, where: "worker", step: i });
+      void readStored(asset.relPath)
+        .then(
+          (data) => data,
+          () => null,
+        )
+        .then((data) => {
+          if (state().here.get(key) === ctl) state().here.delete(key);
+          // The run was deleted meanwhile: nothing to queue.
+          if (ctl.signal.aborted) return;
+          if (!data) return void setPreview(r.id, o.assetId!, { state: "failed", at: Date.now(), tries, why: "not queued" });
+          start(r, i, outputs, tries, data);
+        })
+        .catch((e) => console.warn(`[fuobe] 3D preview for ${r.id} wasn't queued: ${(e as Error).message}`));
+      return true;
+    }
     try {
       queueFinish({
         kind: "preview3d",
@@ -201,7 +223,7 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number): boolean
         inputs: [
           {
             slot: "model",
-            data: readStoredSync(asset.relPath),
+            data: model ?? readStoredSync(asset.relPath),
             contentType: o.contentType || "application/octet-stream",
             name: `model.${s.format}`,
           },
@@ -295,6 +317,8 @@ function follow(r: Row, o: OutputFile, p: Preview3d): void {
       });
     return;
   }
+  // Its model is being read here for the worker's job (start): the job comes right after.
+  if (state().here.has(`${r.id}:${o.assetId}`)) return;
   const t = finishTask(r.id, "preview3d", p.step ?? 0);
   if (!t)
     return void setPreview(r.id, o.assetId!, {
