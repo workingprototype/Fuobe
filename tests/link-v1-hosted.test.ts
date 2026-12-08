@@ -8,8 +8,9 @@ import { tempDir } from "./helpers/temp-dir";
 /**
  * A linked app's run on this install's GPUs (hosted runs, with a billing service set): it is the account's own run, so
  * it meets every check the same run meets from the account's browser, and the service is asked the same things for the
- * same account. A run that is taken and held for a step the person takes in a browser gives the app the address to
- * open and nothing else. The service here is a stand-in, and the GPUs are a stand-in worker that takes no job.
+ * same account. What the service says for the person (the lines beside Run, the account menu's lines, the card when a
+ * run isn't started as asked) reaches the app as this Fuobe's own pages show it, in the service's own words. The
+ * service here is a stand-in, and the GPUs are a stand-in worker that takes no job.
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
@@ -46,6 +47,9 @@ const { allLanes } = await import("@/lib/lanes");
 const v1 = await import("@/lib/link-v1");
 const routes = {
   runs: await import("@/app/api/v1/runs/route"),
+  before: await import("@/app/api/v1/runs/check/route"),
+  balance: await import("@/app/api/v1/balance/route"),
+  button: await import("@/app/api/v1/button/route"),
   run: await import("@/app/api/v1/runs/[id]/route"),
   cancel: await import("@/app/api/v1/runs/[id]/cancel/route"),
   events: await import("@/app/api/v1/runs/[id]/events/route"),
@@ -55,7 +59,9 @@ const routes = {
 };
 
 type Run = import("@/lib/link-v1").V1Run;
-type Refusal = { error: string; code: string; label?: string; needs?: unknown };
+type Card = import("@/lib/link-lines").V1Card;
+type Check = import("@/lib/link-lines").V1Check;
+type Refusal = { error: string; code: string; label?: string; needs?: unknown; card?: Card; accountUrl?: string };
 const json = async <T,>(r: Response) => (await r.json()) as T;
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 const rid = () => `r-${crypto.randomUUID()}`;
@@ -72,14 +78,20 @@ async function person() {
   return { id: a.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(a.id).value}`, token: tokens.accessToken, grant: tokens.grant.id };
 }
 
-/** The run as the account's browser sends it. */
-const byCookie = (cookie: string, body: Record<string, unknown>) => {
+const asSite = (cookie: string, path: string, body: Record<string, unknown>) => {
   const text = JSON.stringify(body);
-  return routes.generations.POST(new Request(`${SITE}/api/generations`, { method: "POST", headers: { host: "localhost:3000", cookie, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }));
+  return routes.generations.POST(new Request(`${SITE}${path}`, { method: "POST", headers: { host: "localhost:3000", cookie, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }));
 };
-/** The run as the account's app sends it. */
+/** The run as the account's browser sends it, and its check before Run. */
+const byCookie = (cookie: string, body: Record<string, unknown>) => asSite(cookie, "/api/generations", body);
+const previewByCookie = (cookie: string, body: Record<string, unknown>) => asSite(cookie, "/api/generations?preview=1", body);
+/** The run as the account's app sends it, and its check before Run. */
 const byToken = (token: string, body: Record<string, unknown>) => routes.runs.POST(appRequest("/api/v1/runs", { bearer: token, body }));
+const checkByToken = (token: string, body: Record<string, unknown> = IMAGE) => routes.before.POST(appRequest("/api/v1/runs/check", { bearer: token, body }));
+const checked = async (token: string) => json<Check>(await checkByToken(token));
 const read = async (token: string, id: string) => (await json<{ run: Run }>(await routes.run.GET(appRequest(`/api/v1/runs/${id}`, { bearer: token }), params({ id })))).run;
+const rowsOf = (accountId: string) => (db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ?").get(accountId) as { n: number }).n;
+const waitingOf = (accountId: string) => (db().prepare("SELECT COUNT(*) AS n FROM pool_holds WHERE account_id = ?").get(accountId) as { n: number }).n;
 
 function standInWorker() {
   const w = pool.addWorker(`stand-in-${++n}`);
@@ -111,10 +123,16 @@ function withStandIn() {
   process.env.FUOBE_BILLING_TOKEN = svc.token;
   billing.resetBillingCache();
 }
-/** The service that takes a run and holds it: runs wait instead of being refused. */
-function withHolds() {
+/** The service whose words the tests read ("7 units"), with its usual rules. */
+function withFake() {
   process.env.FUOBE_BILLING_URL = fake.url;
   process.env.FUOBE_BILLING_TOKEN = "test-billing-token";
+  fake.policy = { ...FAKE_POLICY, ttlS: 0 };
+  billing.resetBillingCache();
+}
+/** The service that takes a run and holds it: runs wait instead of being refused. */
+function withHolds() {
+  withFake();
   fake.policy = { ...FAKE_POLICY, limits: { ...FAKE_POLICY.limits, activeRuns: 2, waiting: 0, runsPerHour: 0, outputsPerRun: 4, held: 8 }, ttlS: 0 };
   billing.resetBillingCache();
 }
@@ -130,6 +148,7 @@ beforeEach(async () => {
   svc.policy = { ...FREE_RUNS_POLICY, ttlS: 0 };
   fake.down = false;
   fake.refuse = null;
+  fake.quoteAnswer = null;
   fake.calls.length = 0;
   setSetting("comfyWhere", "workers");
   setSetting("comfyUrl", "");
@@ -161,15 +180,19 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     expect(svc.holdsOf(p.id)).toHaveLength(2);
     // The run waits in line as the account's own: the app reads its place there.
     const run = (await json<{ run: Run }>(app)).run;
-    expect(run).toMatchObject({ state: "waiting", progress: null, outputs: [] });
+    expect(run).toMatchObject({ state: "waiting", outputs: [] });
+    expect("progress" in run).toBe(false);
     expect(run.continueUrl).toBeUndefined();
+    expect(run.card).toBeUndefined();
     const placed = await until(async () => {
       await globalThis.__fuobeRunner?.tick();
       globalThis.__fuobeLinkRunViews?.clear();
       const now = await read(p.token, run.id);
       return now.line ? now : null;
     });
-    expect(placed!.line).toEqual({ place: expect.any(Number), waitSeconds: expect.toSatisfy((v: unknown) => v === null || typeof v === "number") });
+    expect(placed!.line!.place).toEqual(expect.any(Number));
+    // (A wait that isn't known is left out, never null.)
+    if ("waitSeconds" in placed!.line!) expect(placed!.line!.waitSeconds).toEqual(expect.any(Number));
     // Its row says which app asked, and that it runs here.
     const row = db().prepare("SELECT request_json FROM generations WHERE json_extract(request_json, '$.account') = ? ORDER BY rowid DESC LIMIT 1").get(p.id) as { request_json: string };
     expect(JSON.parse(row.request_json)).toMatchObject({ account: p.id, place: "pool", origin: { kind: "app", grant: p.grant } });
@@ -185,7 +208,7 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     expect(new Set(ids).size).toBe(1);
     expect(new Set(reserves().map((r) => r.requestId)).size).toBe(1);
     expect(svc.holdsOf(p.id).filter((h) => !h.released)).toHaveLength(1);
-    expect((db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ?").get(p.id) as { n: number }).n).toBe(1);
+    expect(rowsOf(p.id)).toBe(1);
   });
 
   it("what the service keeps off these GPUs is kept off for the app, with the label the pages show", async () => {
@@ -200,6 +223,10 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     const refusal = await json<Refusal>(app);
     expect(refusal).toMatchObject({ error: v1.V1_ERRORS["not-here"], code: "not-here", label: "Self-hosted", needs: { kind: "gpu" } });
     expect(Object.keys(refusal).sort()).toEqual(["code", "error", "label", "needs"]);
+    // The check before Run says the same: Run is off, with the label and what the run runs on.
+    const before = await checked(p.token);
+    expect(before).toMatchObject({ run: false, lines: [{ text: "Self-hosted" }], needs: { kind: "gpu" } });
+    expect(Object.keys(before).sort()).toEqual(["lines", "needs", "run"]);
     globalThis.__fuobeLinkCatalogs?.clear();
     const catalog = await json<import("@/lib/link-v1").V1Catalog>(await routes.catalog.GET(appRequest("/api/v1/catalog", { bearer: p.token })));
     expect(catalog.models.find((m) => m.id === "oss-z-image-turbo")).toMatchObject({ here: false, label: "Self-hosted", needs: { kind: "gpu" } });
@@ -224,7 +251,7 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     expect(app.status).toBe(429);
     expect(await app.json()).toEqual({ error: v1.V1_ERRORS["too-many"], code: "too-many" });
     expect(Number(app.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect((db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ?").get(p.id) as { n: number }).n).toBe(2);
+    expect(rowsOf(p.id)).toBe(2);
     // And the other way round: two from the app leave no room for the browser's.
     const q = await person();
     expect((await byToken(q.token, { ...IMAGE, requestId: rid() })).status).toBe(201);
@@ -232,52 +259,184 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     expect((await byCookie(q.cookie, { ...IMAGE, requestId: rid() })).status).toBe(429);
   });
 
-  it("while the service doesn't answer, neither makes a run, and the app is told to try later in its own words", async () => {
+  it("while the service doesn't answer, neither makes a run, and the app is told to try later, with when", async () => {
     const p = await person();
     await svc.stop();
     billing.resetBillingCache();
     const web = await byCookie(p.cookie, { ...IMAGE, requestId: rid() });
     const app = await byToken(p.token, { ...IMAGE, requestId: rid() });
     expect(web.status).toBeGreaterThanOrEqual(400);
-    expect([409, 503]).toContain(app.status);
+    expect(app.status).toBe(503);
     const body = await json<Refusal>(app);
-    expect(["not-here", "try-later"]).toContain(body.code);
-    expect(body.error).toBe(v1.V1_ERRORS[body.code as "try-later"]);
+    expect(body.code).toBe("try-later");
+    expect(body.error).toBe(v1.V1_ERRORS["try-later"]);
+    expect(Number(app.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(app.headers.get("x-fuobe-billing")).toBeNull();
-    expect((db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ?").get(p.id) as { n: number }).n).toBe(0);
+    expect(rowsOf(p.id)).toBe(0);
     await svc.start();
   });
 
-  it("a run the service sets something aside for: asked the same way, and refused the same way when the ask doesn't fit", async () => {
+  it("a run the service sets something aside for: asked the same way with what the check gave", async () => {
     const p = await person();
     svc.priced = true;
     billing.resetBillingCache();
-    const shown = { amount: svc.price, priceVersion: "p1" };
-    const web = await byCookie(p.cookie, { ...IMAGE, shown, requestId: rid() });
-    const app = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+    // The check before Run gives the lines the page shows, and the value to send back.
+    const before = await checked(p.token);
+    const page = await json<{ quote: { text: string; amount: number; priceVersion: string } }>(await previewByCookie(p.cookie, { ...IMAGE }));
+    expect(before.run).toBe(true);
+    expect(before.lines).toEqual([{ text: page.quote.text }]);
+    expect(before.shown).toEqual({ amount: page.quote.amount, priceVersion: page.quote.priceVersion });
+    const web = await byCookie(p.cookie, { ...IMAGE, shown: before.shown, requestId: rid() });
+    const app = await byToken(p.token, { ...IMAGE, shown: before.shown, requestId: rid() });
     expect(web.status).toBe(201);
     expect(app.status).toBe(201);
     expect(svc.holdsOf(p.id).map((h) => h.amount)).toEqual([svc.price, svc.price]);
     const [first, second] = reserves();
     expect(second.shown).toEqual(first.shown);
-    // Without what the service expects, the browser's run is refused by it, and so is the app's.
-    const q = await person();
-    const bare = await byCookie(q.cookie, { ...IMAGE, requestId: rid() });
-    expect(bare.status).toBe(409);
-    const refused = await byToken(q.token, { ...IMAGE, requestId: rid() });
-    expect(refused.status).toBe(503);
-    // The service's words stay on this Fuobe's own pages: the app gets the one shape, in the API's own words.
-    expect(await refused.json()).toEqual({ error: v1.V1_ERRORS["try-later"], code: "try-later" });
-    expect(svc.holdsOf(q.id)).toHaveLength(0);
     // The account's page is an address, and nothing the service says of the account goes with it.
     const account = await json<Record<string, unknown>>(await routes.account.GET(appRequest("/api/v1/account", { bearer: p.token })));
     expect(Object.keys(account).sort()).toEqual(["accountUrl", "name"]);
     expect(account.accountUrl).toBe(`${SITE}/settings#account`);
   });
+
+  it("the same run sent with nothing from the check: nothing is made or set aside, and the answer has the lines and the value to send it again", async () => {
+    const q = await person();
+    svc.priced = true;
+    billing.resetBillingCache();
+    const bare = await byCookie(q.cookie, { ...IMAGE, requestId: rid() });
+    expect(bare.status).toBe(409);
+    const page = await json<{ error: string; quote: { text: string } }>(bare);
+    const requestId = rid();
+    const refused = await byToken(q.token, { ...IMAGE, requestId });
+    expect(refused.status).toBe(409);
+    expect(refused.headers.get("x-fuobe-billing")).toBeNull();
+    const body = await json<Refusal>(refused);
+    expect(Object.keys(body).sort()).toEqual(["card", "code", "error"]);
+    expect(body).toMatchObject({ error: v1.V1_ERRORS["action-needed"], code: "action-needed" });
+    // The card is this Fuobe's own: its words, the lines its page would show now, and the value the check gives.
+    expect(Object.keys(body.card!).sort()).toEqual(["lines", "shown", "text"]);
+    expect(body.card!.text).toBe(page.error);
+    expect(body.card!.lines).toEqual([{ text: page.quote.text }]);
+    expect(body.card!.shown).toEqual((await checked(q.token)).shown);
+    expect(svc.holdsOf(q.id)).toHaveLength(0);
+    expect(rowsOf(q.id)).toBe(0);
+    // Sent again as it was, with that value: the run is made, under the same id.
+    const again = await byToken(q.token, { ...IMAGE, requestId, shown: body.card!.shown });
+    expect(again.status, JSON.stringify(await again.clone().json())).toBe(201);
+    expect(svc.holdsOf(q.id)).toHaveLength(1);
+    expect(rowsOf(q.id)).toBe(1);
+  });
+});
+
+describe("what the service says for the person, as this Fuobe's own pages show it", () => {
+  beforeEach(() => withFake());
+
+  it("the check before Run: the page's lines, the place in line, and the value to send back, each for its own account", async () => {
+    const p = await person();
+    const q = await person();
+    const r = await checkByToken(p.token);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const before = await json<Check>(r);
+    const page = await json<{ quote: Record<string, unknown>; line: { place: number } }>(await previewByCookie(p.cookie, { ...IMAGE }));
+    expect(before).toEqual({ run: true, lines: [{ text: page.quote.text, sub: page.quote.sub }], line: { place: page.line.place, waitSeconds: expect.any(Number) }, shown: { amount: page.quote.amount, priceVersion: page.quote.priceVersion } });
+    // Asked of the service as the account, by the one function the page uses: another account's check asks for itself.
+    await checked(q.token);
+    const asked = fake.calls_of("/v1/quote").map((c) => (c.body as { account: { id: string } }).account.id);
+    expect(new Set(asked)).toEqual(new Set([p.id, q.id]));
+    // A run the service says no to before Run: Run is off, with its words, its link and its button.
+    fake.quoteAnswer = { allowed: false, code: "limit", text: "Words for now.", sub: "A smaller line.", action: { label: "Open", url: "/account/somewhere" }, offer: { key: "more.please", label: "Tell me", text: "A line with the button." } };
+    billing.resetBillingCache();
+    const off = await checked(q.token);
+    expect(off).toEqual({
+      run: false,
+      lines: [{ text: "Words for now.", sub: "A smaller line." }],
+      link: { label: "Open", url: `${SITE}/account/somewhere` },
+      button: { key: "more.please", label: "Tell me", text: "A line with the button." },
+    });
+    // A press of that button is passed on as the page's press is, for this account.
+    const pressed = await routes.button.POST(appRequest("/api/v1/button", { bearer: q.token, body: { key: "more.please" } }));
+    expect(pressed.status).toBe(200);
+    expect(await pressed.json()).toEqual({ text: "Thanks, noted." });
+    expect(fake.calls_of("/v1/interest").at(-1)!.body).toEqual({ account: q.id, key: "more.please" });
+    expect(rowsOf(p.id) + rowsOf(q.id)).toBe(0);
+    expect(fake.calls_of("/v1/reserve")).toHaveLength(0);
+  });
+
+  it("the account menu's lines, each account its own", async () => {
+    const p = await person();
+    const q = await person();
+    const r = await routes.balance.GET(appRequest("/api/v1/balance", { bearer: p.token }));
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(await r.json()).toEqual({ chip: "70 units", text: "70 units left", lines: [{ label: "Today", text: "70 units" }] });
+    await routes.balance.GET(appRequest("/api/v1/balance?zone=Asia/Kolkata", { bearer: q.token }));
+    const asked = fake.calls_of("/v1/balance").map((c) => new URLSearchParams(c.path.split("?")[1] ?? "").get("account"));
+    expect(asked).toEqual([p.id, q.id]);
+    // While the service doesn't answer there is nothing to show, in the same shape.
+    fake.down = "error";
+    billing.resetBillingCache();
+    const o = await person();
+    expect(await (await routes.balance.GET(appRequest("/api/v1/balance", { bearer: o.token }))).json()).toEqual({ lines: [] });
+  });
+
+  it("a run the service refuses: the card its page opens, in the service's words, with full addresses", async () => {
+    const p = await person();
+    const { shown } = await checked(p.token);
+    for (const code of ["top-up", "limit", "closed", "blocked"]) {
+      fake.refuse = { code, text: `The service's own words for ${code}.`, title: "A title", tone: "info", action: { label: "Open", url: "/somewhere" }, offer: { key: "more.please", label: "Tell me" } };
+      const r = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+      expect(r.status, code).toBe(409);
+      expect(await r.json(), code).toEqual({
+        error: v1.V1_ERRORS["action-needed"],
+        code: "action-needed",
+        card: { title: "A title", text: `The service's own words for ${code}.`, tone: "info", link: { label: "Open", url: `${SITE}/somewhere` }, button: { key: "more.please", label: "Tell me" } },
+      });
+      expect(r.headers.get("x-fuobe-billing"), code).toBeNull();
+      expect(r.headers.get("retry-after"), code).toBeNull();
+    }
+    // With no link or button of its own, the account's page is where the person goes.
+    fake.refuse = { code: "top-up", text: "The service's own words." };
+    const plain = await json<Refusal>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }));
+    expect(plain).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { text: "The service's own words." }, accountUrl: `${SITE}/settings#account` });
+    // An address that is no page to open is dropped; one on another site stays as it is.
+    fake.refuse = { code: "top-up", text: "Words.", action: { label: "Open", url: "javascript:alert(1)" }, links: [{ label: "One", url: "https://pay.example.com/a?b=1" }, { label: "Two", url: "//elsewhere.example.com/x" }, { label: "Three", url: "http://plain.example.com/" }] };
+    const odd = await json<Refusal>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }));
+    expect(odd.card).toEqual({ text: "Words.", links: [{ label: "One", url: "https://pay.example.com/a?b=1" }] });
+    // A state that passes by itself: try later, with when, and the card.
+    fake.refuse = { code: "busy", text: "The service's own words for busy." };
+    const busy = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+    expect(busy.status).toBe(503);
+    expect(Number(busy.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await busy.json()).toEqual({ error: v1.V1_ERRORS["try-later"], code: "try-later", card: { text: "The service's own words for busy." } });
+    expect(rowsOf(p.id)).toBe(0);
+  });
+
+  it("a price that changed since the check: the card has the new lines and the new value, and the run goes with them", async () => {
+    const p = await person();
+    const { shown } = await checked(p.token);
+    const was = { ...fake.price };
+    try {
+      fake.price = { amount: was.amount + 1, version: "v-next" };
+      billing.resetBillingCache();
+      const requestId = rid();
+      const r = await byToken(p.token, { ...IMAGE, shown, requestId });
+      expect(r.status).toBe(409);
+      const body = await json<Refusal>(r);
+      expect(body.code).toBe("action-needed");
+      expect(body.accountUrl).toBeUndefined();
+      expect(body.card).toEqual({ text: `The price is now ${fake.price.amount} units.`, lines: [{ text: `${fake.price.amount} units`, sub: "from your test balance" }], shown: { amount: fake.price.amount, priceVersion: "v-next" } });
+      expect(rowsOf(p.id)).toBe(0);
+      expect((await byToken(p.token, { ...IMAGE, shown: body.card!.shown, requestId })).status).toBe(201);
+    } finally {
+      fake.price = was;
+    }
+  });
 });
 
 describe("a run that is taken and held", () => {
-  const RUN_KEYS = ["createdAt", "id", "outputs", "progress", "requestId", "state"];
+  const RUN_KEYS = ["createdAt", "id", "outputs", "requestId", "state"];
+  const STEP = { title: "One more step", text: "One more step, then your run starts by itself." };
   const held = (id: string) => {
     const ids = JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(id) as { generation_ids: string }).generation_ids) as string[];
     return holds.holdOf(ids[0]);
@@ -285,52 +444,60 @@ describe("a run that is taken and held", () => {
 
   beforeEach(() => withHolds());
 
-  it("held for a step in a browser: the run carries the address to open, and nothing else about the step", async () => {
+  it("held for a step in a browser: the run carries the card its page opens and the address to open", async () => {
     const p = await person();
-    fake.refuse = { code: "blocked", text: "One more step, then your run starts by itself.", hold: true, title: "One more step", tone: "info", action: { label: "Details", url: "/details?from=app" }, waitFor: { url: "/ready", everyMs: 4000 } };
-    const r = await byToken(p.token, { ...IMAGE, requestId: rid() });
+    const { shown } = await checked(p.token);
+    fake.refuse = { code: "blocked", ...STEP, hold: true, tone: "info", action: { label: "Details", url: "/details?from=app" }, waitFor: { url: "/ready-yet", everyMs: 4000 } };
+    const r = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
     expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
     const body = await json<{ run: Run }>(r);
     expect(Object.keys(body)).toEqual(["run"]);
     expect(held(body.run.id)?.ready_json).toBeTruthy();
-    expect(body.run).toMatchObject({ state: "waiting", progress: null, outputs: [], continueUrl: `${SITE}/details?from=app` });
-    expect(Object.keys(body.run).sort()).toEqual([...RUN_KEYS, "continueUrl"].sort());
-    expect(JSON.stringify(body)).not.toMatch(/One more step|Details|blocked|service|ready/);
+    expect(body.run).toMatchObject({ state: "waiting", outputs: [], continueUrl: `${SITE}/details?from=app`, card: { ...STEP, tone: "info", link: { label: "Details", url: `${SITE}/details?from=app` } } });
+    expect(Object.keys(body.run).sort()).toEqual([...RUN_KEYS, "card", "continueUrl"].sort());
+    expect(Object.keys(body.run.card!).sort()).toEqual(["link", "text", "title", "tone"]);
+    // The part only this Fuobe's own page can use stays there.
+    expect(JSON.stringify(body)).not.toMatch(/ready-yet|waitFor|everyMs|blocked/);
     expect(await read(p.token, body.run.id)).toEqual(body.run);
     // An address on another site is passed on as it is.
     fake.refuse = { ...fake.refuse, action: { label: "Details", url: "https://pay.example.com/step?x=1" } };
-    const other = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, requestId: rid() }))).run;
+    const other = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }))).run;
     expect(other.continueUrl).toBe("https://pay.example.com/step?x=1");
+    expect(other.card!.link).toEqual({ label: "Details", url: "https://pay.example.com/step?x=1" });
     // The stream says the same, and says it again only when the run changes.
     const events = await readEvents(await routes.events.GET(appRequest(`/api/v1/runs/${other.id}/events`, { bearer: p.token }), params({ id: other.id })), { until: () => true });
     expect((events.events[0].data as { run: Run }).run).toEqual(other);
     const quiet = await readEvents(await routes.events.GET(appRequest(`/api/v1/runs/${other.id}/events`, { bearer: p.token, headers: { "last-event-id": events.events[0].id! } }), params({ id: other.id })), { maxMs: 2500 });
     expect(quiet).toEqual({ events: [], ended: false });
-    // Stopped by the app: the address goes, and the stream of a run that has ended says so once and ends.
+    // Stopped by the app: the card and the address go, and the stream of a run that has ended says so once and ends.
     const stopped = (await json<{ run: Run }>(await routes.cancel.POST(appRequest(`/api/v1/runs/${other.id}/cancel`, { bearer: p.token, method: "POST" }), params({ id: other.id })))).run;
     expect(stopped.state).toBe("stopped");
     expect(stopped.continueUrl).toBeUndefined();
+    expect(stopped.card).toBeUndefined();
     const end = await readEvents(await routes.events.GET(appRequest(`/api/v1/runs/${other.id}/events`, { bearer: p.token, headers: { "last-event-id": events.events[0].id! } }), params({ id: other.id })), { maxMs: 5000 });
     expect(end.ended).toBe(true);
     expect(end.events.map((e) => (e.data as { run: Run }).run.state)).toEqual(["stopped"]);
   });
 
-  it("held with no address to offer: the run waits, and says nothing more", async () => {
+  it("held with no address to offer: the run waits with the card's words", async () => {
     const p = await person();
-    fake.refuse = { code: "blocked", text: "One more step, then your run starts by itself.", hold: true, title: "One more step" };
-    const run = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, requestId: rid() }))).run;
+    const { shown } = await checked(p.token);
+    fake.refuse = { code: "blocked", ...STEP, hold: true };
+    const run = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }))).run;
     expect(held(run.id)?.ready_json).toBeTruthy();
     expect(run.state).toBe("waiting");
-    expect(Object.keys(run).sort()).toEqual(RUN_KEYS);
+    expect(Object.keys(run).sort()).toEqual([...RUN_KEYS, "card"].sort());
+    expect(run.card).toEqual(STEP);
     // An address that is no page to open is never passed on.
     fake.refuse = { ...fake.refuse, action: { label: "Details", url: "javascript:alert(1)" } };
-    const odd = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, requestId: rid() }))).run;
-    expect(Object.keys(odd).sort()).toEqual(RUN_KEYS);
+    const odd = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }))).run;
+    expect(Object.keys(odd).sort()).toEqual([...RUN_KEYS, "card"].sort());
+    expect(odd.card).toEqual(STEP);
   });
 
-  it("held behind the account's own runs: it waits with no address, then takes its place in line", async () => {
+  it("held behind the account's own runs: it waits with nothing more to show, then takes its place in line", async () => {
     const p = await person();
-    const shown = { amount: fake.price.amount, priceVersion: fake.price.version };
+    const { shown } = await checked(p.token);
     const first = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }))).run;
     await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
     const third = (await json<{ run: Run }>(await byToken(p.token, { ...IMAGE, shown, requestId: rid() }))).run;
@@ -349,23 +516,74 @@ describe("a run that is taken and held", () => {
     expect(inLine).toMatchObject({ state: "waiting", line: { place: expect.any(Number) } });
   });
 
-  it("a run the service refuses is refused in the API's own words, with nothing of the service's", async () => {
+  it("a run the service would hold, sent with nothing from the check: it isn't taken; sent again with the card's value, it waits and then starts by itself", async () => {
     const p = await person();
-    const calls: AppCall[] = [];
-    for (const code of ["top-up", "limit", "busy", "closed"]) {
-      fake.refuse = { code, text: `The service's own words for ${code}.`, action: { label: "Open", url: "/somewhere" } };
-      const r = await byToken(p.token, { ...IMAGE, requestId: rid() });
-      expect(r.status, code).toBe(503);
-      expect(await r.json(), code).toEqual({ error: v1.V1_ERRORS["try-later"], code: "try-later" });
-      expect(r.headers.get("x-fuobe-billing"), code).toBeNull();
-      expect(r.headers.get("retry-after"), code).toBeNull();
-      calls.push({});
+    fake.refuse = { code: "blocked", ...STEP, hold: true, tone: "info", action: { label: "Details", url: "/details" }, waitFor: { url: "/ready-yet", everyMs: 4000 } };
+    const requestId = rid();
+    const setAside = fake.holds.size;
+    const bare = await byToken(p.token, { ...IMAGE, requestId });
+    expect(bare.status).toBe(409);
+    const body = await json<Refusal>(bare);
+    expect(body).toMatchObject({ error: v1.V1_ERRORS["action-needed"], code: "action-needed" });
+    expect(body.card).toEqual({ ...STEP, tone: "info", link: { label: "Details", url: `${SITE}/details` }, lines: [{ text: "7 units", sub: "from your test balance" }], shown: (await checked(p.token)).shown });
+    expect(JSON.stringify(body)).not.toMatch(/ready-yet|waitFor/);
+    // Nothing was made, nothing waits, and the service set nothing aside.
+    expect(rowsOf(p.id)).toBe(0);
+    expect(waitingOf(p.id)).toBe(0);
+    expect(fake.holds.size).toBe(setAside);
+    // The same run again, with the value the card gave: taken and held, with its card.
+    const again = await byToken(p.token, { ...IMAGE, requestId, shown: body.card!.shown });
+    expect(again.status, JSON.stringify(await again.clone().json())).toBe(201);
+    const run = (await json<{ run: Run }>(again)).run;
+    expect(run).toMatchObject({ state: "waiting", continueUrl: `${SITE}/details`, card: { ...STEP } });
+    expect(held(run.id)?.ready_json).toBeTruthy();
+    // The service says ready: the run takes its place in line, with what the person saw set aside for it.
+    fake.refuse = null;
+    const inLine = await until(async () => {
+      await globalThis.__fuobeRunner?.tick();
+      globalThis.__fuobeLinkRunViews?.clear();
+      const now = await read(p.token, run.id);
+      expect(now.state).toBe("waiting");
+      return now.line ? now : null;
+    }, 800);
+    expect(inLine).toBeTruthy();
+    expect(inLine!.card).toBeUndefined();
+    expect(held(run.id)).toBeUndefined();
+    expect([...fake.holds.values()].slice(setAside).map((h) => h.amount)).toEqual([fake.price.amount]);
+  });
+
+  it("while the service is quiet, a run sent with nothing from the check isn't taken to wait for it; one sent with the check's value is", async () => {
+    const was = { ...billing.RESERVE_INLINE };
+    try {
+      billing.RESERVE_INLINE.ms = 200;
+      const p = await person();
+      const { shown } = await checked(p.token);
+      const setAside = fake.holds.size;
+      fake.down = "error";
+      const bare = await byToken(p.token, { ...IMAGE, requestId: rid() });
+      expect(bare.status).toBe(503);
+      expect(Number(bare.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect((await json<Refusal>(bare)).code).toBe("try-later");
+      expect(rowsOf(p.id)).toBe(0);
+      expect(waitingOf(p.id)).toBe(0);
+      // With the value the check gave before, the run is taken and waits for the service, as the account's own does.
+      const kept = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+      expect(kept.status, JSON.stringify(await kept.clone().json())).toBe(201);
+      const run = (await json<{ run: Run }>(kept)).run;
+      expect(run.state).toBe("waiting");
+      expect(held(run.id)).toBeTruthy();
+      fake.down = false;
+      const inLine = await until(async () => {
+        await globalThis.__fuobeRunner?.tick();
+        globalThis.__fuobeLinkRunViews?.clear();
+        const now = await read(p.token, run.id);
+        expect(now.state).toBe("waiting");
+        return now.line ? now : null;
+      }, 800);
+      expect(inLine).toBeTruthy();
+      expect([...fake.holds.values()].slice(setAside).map((h) => h.amount)).toEqual([fake.price.amount]);
+    } finally {
+      Object.assign(billing.RESERVE_INLINE, was);
     }
-    fake.refuse = { code: "blocked", text: "The service's own words." };
-    const blocked = await byToken(p.token, { ...IMAGE, requestId: rid() });
-    expect(blocked.status).toBe(403);
-    expect(await blocked.json()).toEqual({ error: v1.V1_ERRORS.declined, code: "declined" });
-    expect(calls).toHaveLength(4);
-    expect((db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ?").get(p.id) as { n: number }).n).toBe(0);
   });
 });

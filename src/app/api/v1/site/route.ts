@@ -11,7 +11,8 @@ import { placeName } from "@/server/place-name";
 /**
  * What an app reads of this Fuobe before anyone signs in (no token): the API versions it speaks, whether an app can be
  * linked to an account here now, the ways a person signs in, the name people read for its GPUs, and the newest app
- * version it knows of. The same for every caller, worked out at most twice a minute, and a cache may keep it a minute.
+ * version it knows of (`appVersion`: left out while it knows none). The same for every caller, worked out at most twice
+ * a minute, and a cache may keep it a minute.
  *
  * 404 unless FUOBE_ACCOUNT_APPS=1. With it set and sign-up closed, the answer says `linking: false`.
  */
@@ -36,8 +37,7 @@ async function siteFacts(host: string | null): Promise<V1Site> {
     api: [...API_VERSIONS],
     linking: accountAppsOn(host),
     signIn: open ? ["email", ...oauthProviders()] : [],
-    placeName: guest?.hosted ? placeName(guest) : null,
-    appVersion: null,
+    ...(guest?.hosted && { placeName: placeName(guest) }),
   };
   kept.set(key, { at: Date.now(), site });
   while (kept.size > 50) kept.delete(kept.keys().next().value!);

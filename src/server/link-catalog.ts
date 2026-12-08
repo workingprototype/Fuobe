@@ -6,7 +6,7 @@ import type { ModelDef } from "@/lib/catalog/types";
 import type { V1Catalog, V1CatalogItem, V1CatalogModel } from "@/lib/link-v1";
 import { findModels } from "@/lib/model-list";
 import { OWN_SETUP_IDS, ownSetupLabel, type OwnSetup } from "@/lib/own-setup";
-import { poolOwnSetup, presetOwnSetup } from "@/lib/pool-rules";
+import { poolOwnSetup, presetOwnSetup, type PoolRules } from "@/lib/pool-rules";
 import { poolRulesFor } from "./account-gpu";
 import { accountProviders } from "./account-keys";
 import { accountGpu, type Account } from "./auth";
@@ -48,10 +48,26 @@ function mostOf(m: ModelDef): V1CatalogModel["most"] {
   return Object.keys(out).length ? out : undefined;
 }
 
-async function build(account: Account): Promise<V1Catalog> {
+/**
+ * What an account's catalog is made from: whether this Fuobe's GPUs run for it, their rules and name for it, and the
+ * kinds of file it may send. Accounts with the same answers here read the same catalog.
+ */
+interface CatalogInput {
+  hosted: boolean;
+  rules?: PoolRules;
+  placeName?: string;
+  uploads: V1Catalog["uploads"];
+}
+
+async function inputOf(account: Account): Promise<CatalogInput> {
   const p = poolReady() ? await policy(account.id) : null;
-  const hosted = !!p?.hosted;
-  const rules = p?.hosted ? poolRulesFor(p) : undefined;
+  // The kinds of file the account may send now: any with a GPU or a key of its own, else what a run here may name.
+  const own = !!accountGpu(account.id) || accountProviders(account.id).length > 0;
+  const uploads = own ? { image: true, video: true, audio: true } : p?.hosted ? poolUploads(p) : { image: false, video: false, audio: false };
+  return p?.hosted ? { hosted: true, rules: poolRulesFor(p), placeName: placeName(p), uploads } : { hosted: false, uploads };
+}
+
+function build({ hosted, rules, placeName: name, uploads }: CatalogInput): V1Catalog {
   /** An open item: taken here unless something says where it runs instead. */
   const item = (setup: OwnSetup | null): Pick<V1CatalogItem, "here" | "label" | "needs"> => (hosted && !setup ? { here: true } : { here: false, ...elsewhere(setup ?? ANY_GPU) });
 
@@ -71,11 +87,7 @@ async function build(account: Account): Promise<V1Catalog> {
   // Modes and options with a place of their own (a model's own place is the model's, above).
   const options = OWN_SETUP_IDS.filter((id) => id.includes(":")).map((id): V1CatalogItem => ({ id, ...item(ownSetupHere(id, "open")) }));
 
-  // The kinds of file the account may send now: any with a GPU or a key of its own, else what a run here may name.
-  const own = !!accountGpu(account.id) || accountProviders(account.id).length > 0;
-  const uploads = own ? { image: true, video: true, audio: true } : p?.hosted ? poolUploads(p) : { image: false, video: false, audio: false };
-
-  return { placeName: p?.hosted ? placeName(p) : null, models, apps, options, uploads };
+  return { ...(name && { placeName: name }), models, apps, options, uploads };
 }
 
 /** A catalog as it is sent: its JSON, and the tag that says which catalog it is. */
@@ -89,17 +101,23 @@ declare global {
 }
 
 const KEEP_MS = 5000;
-const MAX_KEPT = 500;
+const MAX_KEPT = 200;
 
-/** The account's catalog now, worked out at most every few seconds however often an app asks. */
+/**
+ * The account's catalog now. One catalog is worked out for all the accounts that read the same one (the same rules,
+ * name and kinds of file), at most every few seconds however many apps ask: an app whose tag still names it is told
+ * so from the kept tag, with nothing worked out.
+ */
 export async function catalogFor(account: Account): Promise<CatalogAnswer> {
+  const input = await inputOf(account);
+  const key = crypto.createHash("sha256").update(JSON.stringify([input.hosted, input.rules ?? null, input.placeName ?? null, input.uploads])).digest("base64url");
   const kept = (globalThis.__fuobeLinkCatalogs ??= new Map());
-  const hit = kept.get(account.id);
+  const hit = kept.get(key);
   if (hit && Date.now() - hit.at < KEEP_MS) return hit.answer;
-  const json = JSON.stringify(await build(account));
+  const json = JSON.stringify(build(input));
   const answer = { json, etag: `"${crypto.createHash("sha256").update(json).digest("base64url").slice(0, 22)}"` };
-  kept.delete(account.id);
-  kept.set(account.id, { at: Date.now(), answer });
+  kept.delete(key);
+  kept.set(key, { at: Date.now(), answer });
   while (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
   return answer;
 }

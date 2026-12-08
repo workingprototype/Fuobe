@@ -2,16 +2,20 @@ import "server-only";
 import crypto from "node:crypto";
 import type { Generation } from "@/lib/catalog/types";
 import { pollDelay } from "@/lib/generation-stream";
-import { finalState, V1_ERRORS, V1_STATUS, v1Run, type V1Code, type V1Needs, type V1Run } from "@/lib/link-v1";
+import { cardOf, fullUrl, type V1Card } from "@/lib/link-lines";
+import { getModel } from "@/lib/catalog";
+import { replacedBy } from "@/lib/catalog/replaced";
+import { finalState, V1_ERRORS, V1_RETRY, V1_STATUS, v1Run, withSiteFiles, type V1Code, type V1Needs, type V1Run } from "@/lib/link-v1";
 import type { OwnSetup } from "@/lib/own-setup";
 import { appViewer, grantLimit, linkedRequest, linkError, type LinkedViewer } from "./account-app-requests";
 import { grantOfAccessToken } from "./account-apps";
-import { ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
+import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
 import { accountAppsOn, accountById } from "./auth";
-import { BILLING_HEADER } from "./billing";
+import { balance, BILLING_HEADER } from "./billing";
 import { getGeneration } from "./generations";
 import { linkRunById, type LinkRun } from "./link-runs";
+import { poolReady } from "./hosted";
 import { holdOf } from "./pool-holds";
 import { onShutdown } from "./shutdown";
 
@@ -32,12 +36,32 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export const v1Json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}): Response =>
   Response.json(body, { status: init.status ?? 200, headers: { ...NO_STORE, ...init.headers } });
 
-/** A refusal: `{ error, code }`, with where the item runs for `not-here` when that is known. */
-export function v1Error(code: V1Code, o: { label?: string; needs?: V1Needs; retryAfterS?: number; status?: number } = {}): Response {
+/** What a refusal carries beside its sentence and code. */
+export interface V1Extra {
+  label?: string;
+  needs?: V1Needs;
+  card?: V1Card;
+  accountUrl?: string;
+  /** `too-many`, `try-later`: how long to wait. */
+  retryAfterS?: number;
+}
+
+const seconds = (n: number | undefined, most: number, none: number): string => String(Math.max(1, Math.min(most, Math.round(Number.isFinite(n) && n! > 0 ? n! : none))));
+
+/**
+ * A refusal: `{ error, code }`, with where the item runs for `not-here` when that is known, the card this Fuobe's own
+ * page would open, and the account's page for a step the person takes there. `too-many` and `try-later` always say
+ * how long to wait (`Retry-After`).
+ */
+export function v1Error(code: V1Code, o: V1Extra = {}): Response {
   const headers: Record<string, string> = {};
-  if (code === "too-many") headers["Retry-After"] = String(Math.max(1, Math.min(3600, Math.round(o.retryAfterS ?? 30))));
+  if (code === "too-many") headers["Retry-After"] = seconds(o.retryAfterS, 3600, 30);
+  if (code === "try-later") headers["Retry-After"] = seconds(o.retryAfterS, V1_RETRY.mostS, V1_RETRY.laterS);
   if (code === "sign-in-again") headers["WWW-Authenticate"] = 'Bearer realm="fuobe-app"';
-  return linkError(o.status ?? V1_STATUS[code], V1_ERRORS[code], code, { headers, body: { ...(o.label && { label: o.label }), ...(o.needs && { needs: o.needs }) } });
+  return linkError(V1_STATUS[code], V1_ERRORS[code], code, {
+    headers,
+    body: { ...(o.label && { label: o.label }), ...(o.needs && { needs: o.needs }), ...(o.card && { card: o.card }), ...(o.accountUrl && { accountUrl: o.accountUrl }) },
+  });
 }
 
 /** A route's work with nothing left to chance: whatever goes wrong inside, the answer is the one shape. */
@@ -60,6 +84,9 @@ export const V1_RATES = {
   check: 120,
   upload: 120,
   run: 120,
+  before: 240,
+  balance: 60,
+  button: 30,
   read: 1200,
   list: 60,
   events: 120,
@@ -68,8 +95,9 @@ export const V1_RATES = {
   file: 1200,
 } as const;
 
-/** Event streams one linked app keeps open at once. */
+/** Event streams one linked app keeps open at once, and all of an account's apps together. */
 export const V1_STREAMS = 32;
+export const V1_ACCOUNT_STREAMS = 96;
 
 /**
  * The account and grant behind a request's access token, within the route's rate; or the answer to send instead (404
@@ -122,6 +150,37 @@ export async function readJsonWithin(request: Request, max: number): Promise<{ v
   }
 }
 
+/**
+ * A run's request as an app sends it (`POST /api/v1/runs`, `POST /api/v1/runs/check`): its body with the files it
+ * names as this Fuobe's own pages name them, or the answer to send instead. A model this Fuobe doesn't know (one that
+ * left, or one a newer Fuobe has) is said now: never a run that fails later.
+ */
+export async function readRunBody(request: Request): Promise<{ body: Record<string, unknown> } | Response> {
+  const read = await readJsonWithin(request, ACCOUNT_LIMITS.runBodyBytes);
+  if (read === "too-big") return v1Error("too-big");
+  const body = read?.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return v1Error("invalid");
+  const { modelId } = body as { modelId?: unknown };
+  if (typeof modelId === "string" && !getModel(modelId) && !replacedBy(modelId)) return v1Error("update-app");
+  return { body: withSiteFiles(body as Record<string, unknown>) };
+}
+
+/** This Fuobe's own run route (`POST /api/generations`), as a route of this API calls it. */
+export type SubmitRun = (request: Request) => Promise<Response>;
+
+/**
+ * This Fuobe's own check of a run before Run, asked as the account: the answer its own pages get for the same run
+ * (`POST /api/generations?preview=1`), from the caches they share. Nothing is made, and nothing is set aside.
+ */
+export function runCheck(submit: SubmitRun, viewer: LinkedViewer, from: Request, body: Record<string, unknown>): Promise<Response> {
+  const { requestId: _requestId, shown: _shown, replaces: _replaces, ...run } = body;
+  void _requestId;
+  void _shown;
+  void _replaces;
+  const text = JSON.stringify(run);
+  return submit(siteRequest(viewer, from, "/api/generations?preview=1", { method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }));
+}
+
 // ---------------------------------------------------------------------------
 // What this Fuobe's own routes refuse, as this API says it
 
@@ -130,6 +189,12 @@ export const needsOf = (s: OwnSetup): V1Needs =>
   s.need === "key"
     ? { kind: "key", provider: s.provider }
     : { kind: "gpu", ...(s.vramGb && { memoryGb: s.vramGb }), ...(s.linux && { linux: true as const }), ...(s.files && { files: true as const }), ...(s.orKey && { orKey: s.orKey }) };
+
+/** What a run runs on, from this Fuobe's own note of it in an answer (anything else: undefined). */
+export const needsFrom = (v: unknown): V1Needs | undefined => {
+  const setup = setupOf(v);
+  return setup ? needsOf(setup) : undefined;
+};
 
 function setupOf(v: unknown): OwnSetup | null {
   if (!v || typeof v !== "object") return null;
@@ -148,42 +213,83 @@ function setupOf(v: unknown): OwnSetup | null {
 /** A label as this API passes it on: one short line. */
 const labelOf = (v: unknown): string | undefined => (typeof v === "string" && v.trim() && v.length <= 80 && !/[\u0000-\u001f\u007f]/.test(v) ? v.trim() : undefined);
 
+/** The account's own page on this Fuobe. */
+const ACCOUNT_PAGE = "/settings#account";
+
+/**
+ * The address of the account's page on this Fuobe, to open in a browser: the one this Fuobe was given for it, else its
+ * own page. `origin`: this Fuobe's own address.
+ */
+export async function accountPage(accountId: string, origin: string): Promise<string> {
+  const given = poolReady() ? (await balance(accountId))?.action?.url : undefined;
+  return fullUrl(origin, given) ?? `${origin}${ACCOUNT_PAGE}`;
+}
+
 /** A file the run names isn't the account's stored file any more. */
 const SEND_AGAIN = new Set(["input-gone", "input-not-yours"]);
 /** It runs somewhere this Fuobe's GPUs aren't: the person's own GPU or key. */
 const ELSEWHERE = new Set(["connect-gpu", "add-key", "own-gpu-tool", "open-only", "not-offered", "gpu-setup", "comfy_missing_model", "isolated-on-computer", "isolated-on-gpu"]);
-/** It can't be taken now, and the same request works later. */
-const LATER = new Set(["top-up", "limit", "busy", "paused", "closed", "price-changed", "own-gpu-offline"]);
+/** It can't be taken now, and that passes by itself. */
+const PASSING = new Set(["busy", "paused", "own-gpu-offline"]);
+
+/** What a refusal of this Fuobe's own routes carries that this API reads. */
+interface SiteRefusal {
+  error?: unknown;
+  code?: unknown;
+  ownSetup?: unknown;
+  limit?: unknown;
+  refreshAt?: unknown;
+  title?: unknown;
+  tone?: unknown;
+  links?: unknown;
+  action?: unknown;
+  offer?: unknown;
+  quote?: unknown;
+}
 
 /**
- * The refusal of one of this Fuobe's own routes, as this API answers it: one of its own sentences and codes, never the
- * route's words. `what`: a run's request, or a file sent.
+ * The refusal of one of this Fuobe's own routes, as this API answers it: one of its own sentences and codes. `what`: a
+ * run's request, or a file sent. `origin`: this Fuobe's own address.
+ *
+ * Where this Fuobe's own page opens a card for the refusal (its service refused the run, the run can be sent again as
+ * it is, a count of runs is full), the card goes with the answer: this Fuobe's words, links and button as they were
+ * given, with full addresses. `quoteNow`: this Fuobe's quote for the run now, asked when a run that can be sent again
+ * came with none.
  */
-export async function siteRefusal(res: Response, what: "run" | "upload", accountId: string): Promise<Response> {
-  const body = ((await res.json().catch(() => null)) ?? {}) as { error?: unknown; code?: unknown; ownSetup?: unknown; limit?: unknown; refreshAt?: unknown };
+export async function siteRefusal(res: Response, what: "run" | "upload", accountId: string, origin: string, o: { quoteNow?: () => Promise<unknown> } = {}): Promise<Response> {
+  const body = ((await res.json().catch(() => null)) ?? {}) as SiteRefusal;
   const code = typeof body.code === "string" ? body.code : "";
   const status = res.status;
   if (status === 401) return v1Error("sign-in-again");
   if (SEND_AGAIN.has(code)) return v1Error("upload-again");
   if (code === "input-not-allowed") return v1Error("invalid");
   if (code === "input-too-big") return v1Error("too-big");
+  const service = res.headers.has(BILLING_HEADER);
+  const again = code === "price-changed";
+  const counted = status === 429 && (body.limit !== undefined || body.refreshAt !== undefined);
+  // The part of a card only a signed-in browser on this Fuobe can use (an address it waits on) is never passed on.
+  const card =
+    service || counted
+      ? cardOf(origin, { text: body.error, title: body.title, tone: body.tone, links: body.links, action: body.action, offer: body.offer, ...(again && { quote: body.quote ?? (await o.quoteNow?.()) }) })
+      : undefined;
+  const retryAfterS = Number(res.headers.get("retry-after")) || undefined;
   if (ELSEWHERE.has(code)) {
-    // Where it runs is said only with the setup that runs it: any other words are this Fuobe's own pages' to say.
+    // Where it runs is said only with the setup that runs it.
     const setup = setupOf(body.ownSetup);
     const label = setup ? labelOf(body.error) : undefined;
-    return v1Error("not-here", { ...(label && { label }), ...(setup && { needs: needsOf(setup) }) });
+    return v1Error("not-here", { ...(label && { label }), ...(setup && { needs: needsOf(setup) }), ...(card && !setup && { card }) });
   }
-  if (LATER.has(code) || res.headers.has(BILLING_HEADER) || status === 402) return v1Error(code === "blocked" ? "declined" : "try-later");
-  if (status === 429) {
-    if (body.limit !== undefined || body.refreshAt !== undefined) return v1Error("try-later");
-    return v1Error("too-many", { retryAfterS: Number(res.headers.get("retry-after")) || 30 });
-  }
+  if (PASSING.has(code)) return v1Error("try-later", { retryAfterS, ...(card && { card }) });
+  // The person has something to do: the card says what, or the account's page is where.
+  const act = async () => v1Error("action-needed", { ...(card && { card }), ...(!card?.link && !card?.links?.length && !card?.button && !card?.shown && { accountUrl: await accountPage(accountId, origin) }) });
+  if (service || again || status === 402) return act();
+  if (status === 429) return counted ? v1Error("try-later", { retryAfterS, ...(card && { card }) }) : v1Error("too-many", { retryAfterS });
   if (status === 413) {
     // No room left for the account's files is not about this file's size.
     const full = body.error === ACCOUNT_MESSAGES.uploadsFull || body.error === filesFullMessage(accountId);
-    return v1Error(full ? "try-later" : "too-big");
+    return full ? act() : v1Error("too-big");
   }
-  if (status === 408 || status >= 500) return v1Error("try-later");
+  if (status === 408 || status >= 500) return v1Error("try-later", { retryAfterS });
   if (status === 411 || status === 415) return v1Error("invalid");
   // A request this Fuobe doesn't read as a run: a field it doesn't know, or one it no longer takes.
   if (status === 400) return v1Error(what === "run" ? "update-app" : "invalid");
@@ -207,24 +313,24 @@ const views = () => (globalThis.__fuobeLinkRunViews ??= new Map());
 export const forgetRunView = (runId: string): void => void views().delete(runId);
 
 /**
- * The address a held run's step opens at, when this Fuobe has one for it: as it was given, made whole with this
- * Fuobe's own address when it is a path here. Nothing else of the step is passed on.
+ * What a held run shows, when this Fuobe has something for it: the card its own page opens for the run (its words,
+ * links and button as they were given, with full addresses), and the address its step opens at.
  */
-function continueUrlOf(rows: readonly Generation[], origin: string): string | undefined {
+function heldOf(rows: readonly Generation[], origin: string): { continueUrl?: string; card?: V1Card } {
   for (const g of rows) {
     if (g.status !== "queued" || !g.queue?.held) continue;
     const raw = holdOf(g.id)?.ready_json;
     if (!raw) continue;
     try {
-      const url = (JSON.parse(raw) as { action?: { url?: unknown } }).action?.url;
-      if (typeof url !== "string" || !url || url.length > 500 || /[\u0000- \u007f]/.test(url)) continue;
-      if (url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\")) return `${origin}${url}`;
-      if (new URL(url).protocol === "https:") return url;
+      const ready = JSON.parse(raw) as { text?: unknown; title?: unknown; tone?: unknown; links?: unknown; action?: { url?: unknown } };
+      const card = cardOf(origin, { text: ready.text, title: ready.title, tone: ready.tone, links: ready.links, action: ready.action });
+      const continueUrl = fullUrl(origin, ready.action?.url);
+      if (card || continueUrl) return { ...(continueUrl && { continueUrl }), ...(card && { card }) };
     } catch {
-      // No address to offer.
+      // Nothing to show.
     }
   }
-  return undefined;
+  return {};
 }
 
 /** The rows of a run that are still there, and the account's own. */
@@ -249,7 +355,7 @@ export function readRun(asked: LinkRun, origin: string, o: { fresh?: boolean; ag
   const link = o.again ? linkRunById(asked.accountId, asked.id) : asked;
   if (!link) return null;
   const rows = runRows(link);
-  const run = v1Run({ id: link.id, requestId: link.requestId, createdAt: link.createdAt }, rows, { continueUrl: continueUrlOf(rows, origin) });
+  const run = v1Run({ id: link.id, requestId: link.requestId, createdAt: link.createdAt }, rows, heldOf(rows, origin));
   kept.delete(link.id);
   kept.set(link.id, { at: now, origin, run });
   while (kept.size > MAX_VIEWS) kept.delete(kept.keys().next().value!);
@@ -262,10 +368,11 @@ export function readRun(asked: LinkRun, origin: string, o: { fresh?: boolean; ag
 /** An event's id: the same for the same answer, so a stream that is opened again sends nothing the app already has. */
 export const runEventId = (run: V1Run): string => crypto.createHash("sha256").update(JSON.stringify(run)).digest("hex").slice(0, 16);
 
-/** A stream lasts no longer than an access token does: the app opens it again with a fresh one. */
-const MAX_STREAM_MS = 65 * 60_000;
-const PING_MS = 15_000;
-const RECHECK_MS = 15_000;
+/**
+ * A stream's pace: it lasts no longer than an access token does (the app opens it again with a fresh one), says it is
+ * there every `pingMs`, and asks whether its token is still live every `recheckMs`. (Tests make them shorter.)
+ */
+export const V1_STREAM = { mostMs: 65 * 60_000, pingMs: 15_000, recheckMs: 15_000 };
 
 /**
  * A run's events as a stream (`text/event-stream`): one `run` event with the whole run each time what an app reads of it
@@ -313,10 +420,10 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
       const look = () => {
         if (closed) return;
         const now = Date.now();
-        if (now - started > MAX_STREAM_MS) return end();
+        if (now - started > V1_STREAM.mostMs) return end();
         let run: V1Run | null = null;
         try {
-          if (now - checkedAt >= RECHECK_MS) {
+          if (now - checkedAt >= V1_STREAM.recheckMs) {
             checkedAt = now;
             if (!o.live()) return end();
           }
@@ -340,7 +447,7 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
       if (request.signal.aborted) return end();
       request.signal.addEventListener("abort", end, { once: true });
       offShutdown = onShutdown(end);
-      ping = setInterval(() => send(": ping\n\n"), PING_MS);
+      ping = setInterval(() => send(": ping\n\n"), V1_STREAM.pingMs);
       look();
     },
     cancel() {

@@ -3,10 +3,13 @@
  * Pure: no DOM and no `node:` modules.
  *
  * The API only ever grows. A field or a route is never removed, renamed or given a new meaning: a new need is a new
- * optional field, or a new route. The recorded shapes under tests/contract/v1 pin every answer
+ * optional field, or a new route. The recorded shapes under tests/contract/v1 pin every request and answer
  * (tests/link-v1-contract.test.ts).
+ *
+ * A field with nothing to say is left out: no answer carries null. Times are milliseconds since 1970 (UTC).
  */
 import type { Generation, MediaKind, OutputFile } from "./catalog/types";
+import type { V1Card } from "./link-lines";
 
 /** The API versions this Fuobe speaks. */
 export const API_VERSIONS = ["v1"] as const;
@@ -18,16 +21,18 @@ export const API_VERSIONS = ["v1"] as const;
  * Every refusal is `{ error, code }`: a plain sentence and one of these codes.
  * - `sign-in-again`: the token isn't live. Refresh it, or link again.
  * - `update-app`: the request names something this Fuobe doesn't know. A newer app sends it right.
- * - `not-here`: this Fuobe doesn't run it (`label` says where it runs, when known), or the API is off here.
+ * - `not-here`: this Fuobe doesn't run it (409; `label` says where it runs, when known), or the API is off here (404).
  * - `too-many`: slow down. `Retry-After` says for how long.
- * - `try-later`: it can't be taken right now. The same request works later.
+ * - `try-later`: it can't be taken right now, and that passes by itself. The same request works after `Retry-After`.
+ * - `action-needed`: the person has something to do on this Fuobe first. `card` says what, as this Fuobe's own page
+ *   would; `accountUrl` is the account's page to open when the card has no link of its own.
  * - `invalid`: the request isn't one the route takes.
  * - `not-found`: no such run or file of this account.
  * - `upload-again`: a file the run names isn't stored here any more. Send it again, then the run.
  * - `too-big`: the file or the request is larger than this Fuobe takes.
  * - `declined`: the request was read and isn't run as it is.
  */
-export const V1_CODES = ["sign-in-again", "update-app", "not-here", "too-many", "try-later", "invalid", "not-found", "upload-again", "too-big", "declined"] as const;
+export const V1_CODES = ["sign-in-again", "update-app", "not-here", "too-many", "try-later", "invalid", "not-found", "upload-again", "too-big", "declined", "action-needed"] as const;
 export type V1Code = (typeof V1_CODES)[number];
 
 export const V1_ERRORS: Record<V1Code, string> = {
@@ -41,6 +46,7 @@ export const V1_ERRORS: Record<V1Code, string> = {
   "upload-again": "Send the file again, then run this once more.",
   "too-big": "Send a smaller file.",
   declined: "Change the request, then try again.",
+  "action-needed": "There's a step for you on this Fuobe first.",
 };
 
 export const V1_STATUS: Record<V1Code, number> = {
@@ -54,7 +60,14 @@ export const V1_STATUS: Record<V1Code, number> = {
   "upload-again": 409,
   "too-big": 413,
   declined: 403,
+  "action-needed": 409,
 };
+
+/** What `not-here` answers with while the API is off here: as if the route weren't there. */
+export const V1_OFF_STATUS = 404;
+
+/** How long `try-later` says to wait when this Fuobe names no time, and the longest it ever says (seconds). */
+export const V1_RETRY = { laterS: 30, mostS: 24 * 3600 } as const;
 
 export interface V1Error {
   error: string;
@@ -63,6 +76,10 @@ export interface V1Error {
   label?: string;
   /** `not-here`: what it runs on. */
   needs?: V1Needs;
+  /** The card this Fuobe's own page would open for this refusal, when it has one. */
+  card?: V1Card;
+  /** `action-needed`: the account's page on this Fuobe, to open in a browser. */
+  accountUrl?: string;
 }
 
 /**
@@ -154,17 +171,19 @@ export interface V1Run {
   state: V1State;
   /** Epoch ms. */
   createdAt: number;
-  /** While it works: how far along, 0 to 1, when known. Null at any other time. */
-  progress: number | null;
-  /** While it waits in line, when known: its place (1 is next) and the wait in seconds, about (null: not known). */
-  line?: { place: number; waitSeconds: number | null };
+  /** While it works, when known: how far along, 0 to 1. */
+  progress?: number;
+  /** While it waits in line, when known: its place (1 is next) and, when known, the wait in seconds, about. */
+  line?: { place: number; waitSeconds?: number };
   /** While it works, when this Fuobe has one: the address on this API of its latest preview picture (a JPEG). */
   preview?: string;
   outputs: V1Output[];
   /** `did-not-finish`: one plain sentence. */
   error?: string;
-  /** It is taken and waits for a step the person takes in a browser: the address to open. Nothing else is said. */
+  /** It is taken and waits for a step the person takes in a browser: the address to open. */
   continueUrl?: string;
+  /** It is taken and waits: the card this Fuobe's own page opens for it, when it has one. */
+  card?: V1Card;
 }
 
 const STATE_OF: Record<Generation["status"], V1State> = { queued: "waiting", running: "working", succeeded: "done", canceled: "stopped", failed: "did-not-finish" };
@@ -191,6 +210,8 @@ const plainError = (e: string | null | undefined): string | undefined => (e ? e.
 export interface RunExtras {
   /** Held for a step the person takes: the address this Fuobe has for it. */
   continueUrl?: string;
+  /** Held: the card this Fuobe's own page opens for it. */
+  card?: V1Card;
 }
 
 /**
@@ -226,7 +247,7 @@ export function v1Run(ref: { id: string; requestId: string; createdAt: number },
   const lines = state === "waiting" ? rows.map((g) => g.queue).filter((q): q is NonNullable<Generation["queue"]> => !!q) : [];
   const held = lines.some((q) => q.held);
   const first = lines.filter((q) => Number.isFinite(q.place) && q.place > 0).sort((a, b) => a.place - b.place)[0];
-  const line = !held && first ? { place: Math.round(first.place), waitSeconds: first.unknown || typeof first.etaSeconds !== "number" ? null : Math.max(0, Math.round(first.etaSeconds)) } : undefined;
+  const line = !held && first ? { place: Math.round(first.place), ...(!first.unknown && typeof first.etaSeconds === "number" && { waitSeconds: Math.max(0, Math.round(first.etaSeconds)) }) } : undefined;
   const at = rows.findIndex((g) => g.status === "running" && !!g.preview);
   const stamp = at >= 0 ? /[?&]at=(\d+)/.exec(rows[at].preview ?? "")?.[1] : undefined;
   const error = state === "did-not-finish" ? plainError(rows.find((g) => g.status === "failed")?.error) : undefined;
@@ -235,12 +256,13 @@ export function v1Run(ref: { id: string; requestId: string; createdAt: number },
     requestId: ref.requestId,
     state,
     createdAt: ref.createdAt,
-    progress,
+    ...(progress !== null && { progress }),
     ...(line && { line }),
     ...(at >= 0 && { preview: `/api/v1/runs/${ref.id}/preview?n=${at}${stamp ? `&at=${stamp}` : ""}` }),
     outputs: rows.flatMap((g) => g.outputs.map(outputOf).filter((o): o is V1Output => !!o)),
     ...(error && { error }),
     ...(state === "waiting" && extras.continueUrl && { continueUrl: extras.continueUrl }),
+    ...(state === "waiting" && extras.card && { card: extras.card }),
   };
 }
 
@@ -279,11 +301,16 @@ export interface V1Site {
   linking: boolean;
   /** The ways a person signs in here. */
   signIn: string[];
-  /** The name people read for this Fuobe's GPUs, or null when it runs nothing for accounts. */
-  placeName: string | null;
-  /** The newest app version this Fuobe knows of, or null. */
-  appVersion: string | null;
+  /** The name people read for this Fuobe's GPUs, when it runs something for accounts. */
+  placeName?: string;
+  /** The newest app version this Fuobe knows of, when it knows one. */
+  appVersion?: string;
 }
+
+/** The ways a person signs in, as `signIn` names them. */
+export const V1_SIGN_IN = ["email", "google", "github"] as const;
+/** The kinds of file and of model. */
+export const V1_KINDS = ["image", "video", "audio", "text", "model3d"] as const satisfies readonly MediaKind[];
 
 /** `GET /api/v1/account`: who the app acts as. */
 export interface V1Account {
@@ -323,8 +350,8 @@ export interface V1CatalogModel extends V1CatalogItem {
 
 /** `GET /api/v1/catalog`: what this Fuobe's GPUs take for the account now. */
 export interface V1Catalog {
-  /** The name people read for this Fuobe's GPUs, or null when they run nothing for the account. */
-  placeName: string | null;
+  /** The name people read for this Fuobe's GPUs, when they run something for the account. */
+  placeName?: string;
   models: V1CatalogModel[];
   /** Apps, camera motions and effects, by id. */
   apps: V1CatalogItem[];

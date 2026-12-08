@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { RUN_ID } from "@/lib/link-v1";
 import { linkRunById } from "@/server/link-runs";
-import { readRun, runEvents, tokenCheck, V1_STREAMS, v1Caller, v1Error, v1Safe } from "@/server/link-v1";
+import { readRun, runEvents, tokenCheck, V1_ACCOUNT_STREAMS, V1_STREAMS, v1Caller, v1Error, v1Safe } from "@/server/link-v1";
 import { siteOrigin } from "@/server/oauth";
 import { enter } from "@/server/rate";
 
@@ -12,7 +12,8 @@ import { enter } from "@/server/rate";
  *
  * Every event has an id. A stream opened again with the last one as `Last-Event-ID` goes on from there: nothing the
  * app already has is sent again. The stream also ends when the app's token stops being live, and after an hour: the
- * app opens it again with a fresh token. A linked app keeps a few dozen streams open at once (429 `too-many` past that).
+ * app opens it again with a fresh token. A linked app keeps a few dozen streams open at once, and an account's apps
+ * together a few dozen more (429 `too-many` past that).
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/v1/runs/[id]/events">): Promise<Response> {
   await connection();
@@ -23,8 +24,16 @@ export async function GET(request: Request, ctx: RouteContext<"/api/v1/runs/[id]
     const link = RUN_ID.test(id) ? linkRunById(viewer.account.id, id) : null;
     const origin = siteOrigin(request);
     if (!link || !readRun(link, origin)) return v1Error("not-found");
-    const release = enter(`v1:events:${viewer.grant.id}`, V1_STREAMS);
-    if (!release) return v1Error("too-many", { retryAfterS: 10 });
+    const own = enter(`v1:events:${viewer.grant.id}`, V1_STREAMS);
+    const all = own && enter(`v1:events:account:${viewer.account.id}`, V1_ACCOUNT_STREAMS);
+    if (!own || !all) {
+      own?.();
+      return v1Error("too-many", { retryAfterS: 10 });
+    }
+    const release = () => {
+      own();
+      all();
+    };
     const last = request.headers.get("last-event-id");
     try {
       return runEvents(request, link, origin, { lastId: last && /^[a-f0-9]{16}$/.test(last) ? last : null, live: tokenCheck(request, viewer.account.id), release });

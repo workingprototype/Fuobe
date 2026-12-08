@@ -45,6 +45,9 @@ const routes = {
   uploads: await import("@/app/api/v1/uploads/route"),
   check: await import("@/app/api/v1/uploads/check/route"),
   runs: await import("@/app/api/v1/runs/route"),
+  before: await import("@/app/api/v1/runs/check/route"),
+  balance: await import("@/app/api/v1/balance/route"),
+  button: await import("@/app/api/v1/button/route"),
   run: await import("@/app/api/v1/runs/[id]/route"),
   cancel: await import("@/app/api/v1/runs/[id]/cancel/route"),
   events: await import("@/app/api/v1/runs/[id]/events/route"),
@@ -83,7 +86,7 @@ beforeEach(() => {
 const IMAGE = { feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse" };
 const rid = () => `r-${crypto.randomUUID()}`;
 const json = async <T,>(r: Response) => (await r.json()) as T;
-type Refusal = { error: string; code: string; label?: string; needs?: unknown };
+type Refusal = { error: string; code: string; label?: string; needs?: unknown; card?: unknown; accountUrl?: string };
 
 const call = {
   site: (o: AppCall = {}) => routes.site.GET(appRequest("/api/v1/site", o)),
@@ -92,6 +95,9 @@ const call = {
   upload: (bytes: Uint8Array, type: string, o: AppCall = {}) => routes.uploads.POST(appRequest("/api/v1/uploads", { ...o, bytes, headers: { "content-type": type, "x-file-name": "picture.png", ...o.headers } })),
   check: (files: unknown, o: AppCall = {}) => routes.check.POST(appRequest("/api/v1/uploads/check", { ...o, body: { files } })),
   start: (body: unknown, o: AppCall = {}) => routes.runs.POST(appRequest("/api/v1/runs", { ...o, body })),
+  before: (body: unknown, o: AppCall = {}) => routes.before.POST(appRequest("/api/v1/runs/check", { ...o, body })),
+  balance: (o: AppCall = {}) => routes.balance.GET(appRequest("/api/v1/balance", o)),
+  button: (key: unknown, o: AppCall = {}) => routes.button.POST(appRequest("/api/v1/button", { ...o, body: { key } })),
   list: (query: string, o: AppCall = {}) => routes.runs.GET(appRequest(`/api/v1/runs${query}`, o)),
   run: (id: string, o: AppCall = {}) => routes.run.GET(appRequest(`/api/v1/runs/${id}`, o), params({ id })),
   cancel: (id: string, o: AppCall = {}) => routes.cancel.POST(appRequest(`/api/v1/runs/${id}/cancel`, { method: "POST", ...o }), params({ id })),
@@ -120,6 +126,8 @@ const withToken = (id: string, file: string): Record<string, (o: AppCall) => Pro
   "POST /api/v1/uploads": (o) => call.upload(new Uint8Array(TINY_PNG), "image/png", o),
   "POST /api/v1/uploads/check": (o) => call.check([{ sha256: "a".repeat(64), size: 10 }], o),
   "POST /api/v1/runs": (o) => call.start({ ...IMAGE, requestId: rid() }, o),
+  "POST /api/v1/runs/check": (o) => call.before({ ...IMAGE }, o),
+  "GET /api/v1/balance": (o) => call.balance(o),
   "GET /api/v1/runs": (o) => call.list("", o),
   "GET /api/v1/runs/<id>": (o) => call.run(id, o),
   "POST /api/v1/runs/<id>/cancel": (o) => call.cancel(id, o),
@@ -146,10 +154,14 @@ describe("who may call", () => {
     const preview = await call.preview(id, asAnn());
     expect(preview.status).toBe(404);
     expect((await json<Refusal>(preview)).code).toBe("not-found");
+    // A button nobody gave: the route answers the app the same way.
+    const press = await call.button("no-such-button", asAnn());
+    expect(press.status).toBe(404);
+    expect((await json<Refusal>(press)).code).toBe("not-found");
   });
 
   it("no token, a token that isn't one, and a session cookie: sign in again", async () => {
-    for (const [name, go] of Object.entries({ ...withToken(id, file), "GET /api/v1/runs/<id>/preview": (o: AppCall) => call.preview(id, o) })) {
+    for (const [name, go] of Object.entries({ ...withToken(id, file), "GET /api/v1/runs/<id>/preview": (o: AppCall) => call.preview(id, o), "POST /api/v1/button": (o: AppCall) => call.button("a-button", o) })) {
       for (const who of [{}, { bearer: "fuobe_app_not-a-real-token" }, { cookie: ann.cookie }, { bearer: annApp.refreshToken }] as AppCall[]) {
         const r = await go(who);
         expect(r.status, `${name} ${JSON.stringify(Object.keys(who))}`).toBe(401);
@@ -178,9 +190,9 @@ describe("who may call", () => {
     expect((await call.start({ ...IMAGE, requestId: rid() }, { bearer: two.accessToken })).status).toBe(401);
   });
 
-  it("with linked apps off, every route answers 404 as if it weren't there", async () => {
+  it("with linked apps off, every route answers 404 not-here, as if it weren't there", async () => {
     delete process.env.FUOBE_ACCOUNT_APPS;
-    for (const [name, go] of Object.entries({ ...withToken(id, file), "GET /api/v1/runs/<id>/preview": (o: AppCall) => call.preview(id, o), "GET /api/v1/site": (o: AppCall) => call.site(o) })) {
+    for (const [name, go] of Object.entries({ ...withToken(id, file), "GET /api/v1/runs/<id>/preview": (o: AppCall) => call.preview(id, o), "POST /api/v1/button": (o: AppCall) => call.button("a-button", o), "GET /api/v1/site": (o: AppCall) => call.site(o) })) {
       for (const who of [asAnn(), {}]) {
         const r = await go(who);
         expect(r.status, name).toBe(404);
@@ -210,14 +222,14 @@ describe("who may call", () => {
   it("the proxy lets the API answer for itself, and keeps an app's token off every other route", async () => {
     const via = (path: string, o: AppCall = {}) => proxy(new NextRequest(`${SITE}${path}`, { method: o.method ?? "GET", headers: { host: "localhost:3000", ...(o.bearer && { authorization: `Bearer ${o.bearer}` }), ...(o.cookie && { cookie: o.cookie }) } }));
     const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
-    for (const path of ["/api/v1/site", "/api/v1/account", "/api/v1/runs", `/api/v1/runs/${id}`, `/api/v1/runs/${id}/events`, file]) {
+    for (const path of ["/api/v1/site", "/api/v1/account", "/api/v1/balance", "/api/v1/button", "/api/v1/runs", "/api/v1/runs/check", `/api/v1/runs/${id}`, `/api/v1/runs/${id}/events`, file]) {
       expect(passed(via(path)), path).toBe(true);
       expect(passed(via(path, asAnn())), path).toBe(true);
       expect(passed(via(path, { cookie: ann.cookie })), path).toBe(true);
     }
     // A token that isn't live stops at the proxy with the same answer the route gives.
     expect(via("/api/v1/account", { bearer: "fuobe_app_nope" }).status).toBe(401);
-    for (const path of ["/api/generations", "/api/uploads", "/api/status", "/api/account/apps", file.replace("/api/v1/files/", "/api/files/")]) {
+    for (const path of ["/api/generations", "/api/generations?preview=1", "/api/billing/interest", "/api/uploads", "/api/status", "/api/account/apps", file.replace("/api/v1/files/", "/api/files/")]) {
       const r = via(path, asAnn());
       expect(r.status, path).toBe(403);
       expect((await json<Refusal>(r)).code, path).toBe("app-token");
@@ -253,7 +265,8 @@ describe("site and account", () => {
     const r = await call.site();
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("public, max-age=60");
-    expect(await r.json()).toEqual({ api: ["v1"], linking: true, signIn: ["email"], placeName: "Our GPUs", appVersion: null });
+    // (The newest app version is left out while this Fuobe knows none.)
+    expect(await r.json()).toEqual({ api: ["v1"], linking: true, signIn: ["email"], placeName: "Our GPUs" });
   });
 
   it("with sign-up closed, the site says linking is off", async () => {
@@ -308,12 +321,36 @@ describe("the catalog", () => {
     expect((await call.catalog({ ...asAnn(), headers: { "if-none-match": '"other"' } })).status).toBe(200);
   });
 
+  it("accounts that read the same catalog share one, and the tag answers without working it out again", async () => {
+    const kept = () => globalThis.__fuobeLinkCatalogs!;
+    kept().clear();
+    const first = await call.catalog(asAnn());
+    expect(kept().size).toBe(1);
+    const [made] = [...kept().values()];
+    const other = await call.catalog(asBea());
+    expect(kept().size).toBe(1);
+    expect([...kept().values()][0].answer).toBe(made.answer);
+    expect(other.headers.get("etag")).toBe(first.headers.get("etag"));
+    expect(await other.text()).toBe(await first.text());
+    // Bea's app, with the tag Ann's answer had: nothing is sent, and nothing is made.
+    const again = await call.catalog({ ...asBea(), headers: { "if-none-match": first.headers.get("etag")! } });
+    expect(again.status).toBe(304);
+    expect([...kept().values()][0].answer).toBe(made.answer);
+    // An account that may send other kinds of file reads its own catalog.
+    const cay = auth.createAccount("catalog-own@example.com", "long enough");
+    auth.setAccountGpu(cay.id, { url: comfy.url });
+    const own = await linkApp(cay.id);
+    const mine = await json<import("@/lib/link-v1").V1Catalog>(await call.catalog({ bearer: own.accessToken }));
+    expect(mine.uploads).toEqual({ image: true, video: true, audio: true });
+    expect(kept().size).toBeGreaterThanOrEqual(1);
+  });
+
   it("with hosted runs off, everything runs on the person's own GPU or key", async () => {
     delete process.env.FUOBE_HOSTED_RUNS;
     globalThis.__fuobeLinkCatalogs?.clear();
     try {
       const c = await json<import("@/lib/link-v1").V1Catalog>(await call.catalog(asAnn()));
-      expect(c.placeName).toBeNull();
+      expect("placeName" in c).toBe(false);
       expect(c.models.some((m) => m.here)).toBe(false);
       expect(c.models.find((m) => m.id === "oss-z-image-turbo")).toMatchObject({ here: false, label: "Self-hosted", needs: { kind: "gpu" } });
       expect(c.uploads).toEqual({ image: false, video: false, audio: false });
@@ -351,6 +388,12 @@ describe("files an app sends", () => {
     expect(part.status).toBe(206);
     expect(part.headers.get("content-range")).toBe(`bytes 1-3/${bytes.byteLength}`);
     expect(Buffer.from(await part.arrayBuffer()).equals(Buffer.from(bytes.subarray(1, 4)))).toBe(true);
+    // A range past the file's end: the one shape, with the file's size.
+    const past = await call.file(file.url, { ...asAnn(), headers: { range: `bytes=${bytes.byteLength + 10}-` } });
+    expect(past.status).toBe(416);
+    expect(past.headers.get("content-range")).toBe(`bytes */${bytes.byteLength}`);
+    expect(past.headers.get("cache-control")).toBe("no-store");
+    expect(await past.json()).toEqual({ error: v1.V1_ERRORS.invalid, code: "invalid" });
     // The account's own browser reads the same file at the site's own address.
     const rel = file.url.slice(v1.V1_FILES.length);
     const own = await routes.siteFiles.GET(new Request(`${SITE}/api/files/${rel}`), params({ path: rel.split("/") }));
@@ -368,6 +411,50 @@ describe("files an app sends", () => {
     const huge = await call.upload(png(), "image/png", { ...asAnn(), headers: { "content-length": String(900 * 1024 * 1024) } });
     expect(huge.status).toBe(413);
     expect((await json<Refusal>(huge)).code).toBe("too-big");
+  });
+
+  it("a file cut short on the way is not kept as the file: the app sends it again", async () => {
+    const bytes = png();
+    const assets = () => (db().prepare("SELECT COUNT(*) AS n FROM assets WHERE account_id = ?").get(ann.id) as { n: number }).n;
+    const before = assets();
+    const send = (body: ReadableStream<Uint8Array>) =>
+      routes.uploads.POST(
+        new Request(`${SITE}/api/v1/uploads`, {
+          method: "POST",
+          headers: { host: "localhost:3000", authorization: `Bearer ${annApp.accessToken}`, "content-type": "image/png", "content-length": String(bytes.byteLength) },
+          body,
+          duplex: "half",
+        } as RequestInit),
+      );
+    // The connection drops half-way.
+    const dropped = await send(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(bytes.subarray(0, 20));
+        },
+        pull(c) {
+          c.error(new Error("connection lost"));
+        },
+      }),
+    );
+    expect(dropped.status).toBeGreaterThanOrEqual(400);
+    expect(Object.keys(await dropped.json()).sort()).toEqual(["code", "error"]);
+    // It ends early, as if whole: fewer bytes than it said.
+    const short = await send(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(bytes.subarray(0, bytes.byteLength - 4));
+          c.close();
+        },
+      }),
+    );
+    expect(short.status, JSON.stringify(await short.clone().json())).toBe(409);
+    expect(await short.json()).toEqual({ error: v1.V1_ERRORS["upload-again"], code: "upload-again" });
+    expect(assets()).toBe(before);
+    expect(await (await call.check([{ sha256: sha(bytes.subarray(0, bytes.byteLength - 4)), size: bytes.byteLength - 4 }], asAnn())).json()).toEqual({ files: [{ sha256: sha(bytes.subarray(0, bytes.byteLength - 4)), size: bytes.byteLength - 4 }] });
+    // Sent again whole, it is kept.
+    expect((await call.upload(bytes, "image/png", asAnn())).status).toBe(201);
+    expect(assets()).toBe(before + 1);
   });
 
   it("a check says which files the account already has, and never names another account's", async () => {
@@ -421,7 +508,8 @@ describe("runs", () => {
     expect(["waiting", "working"]).toContain(run.state);
     expect(rowsOf(ann.id)).toBe(before + 1);
     const end = (await done(run.id))!;
-    expect(end).toMatchObject({ id: run.id, state: "done", progress: null });
+    expect(end).toMatchObject({ id: run.id, state: "done" });
+    expect("progress" in end).toBe(false);
     expect(end.outputs).toHaveLength(1);
     expect(end.outputs[0]).toMatchObject({ kind: "image", contentType: "image/png", url: expect.stringMatching(/^\/api\/v1\/files\//) });
     expect(end.line).toBeUndefined();
@@ -511,7 +599,7 @@ describe("runs", () => {
     expect(["waiting", "working"]).toContain((await read(run.id)).state);
     const r = await call.cancel(run.id, asAnn());
     expect(r.status).toBe(200);
-    expect((await json<{ run: Run }>(r)).run).toMatchObject({ id: run.id, state: "stopped", progress: null, outputs: [] });
+    expect((await json<{ run: Run }>(r)).run).toMatchObject({ id: run.id, state: "stopped", outputs: [] });
     expect((await json<{ run: Run }>(await call.cancel(run.id, asAnn()))).run.state).toBe("stopped");
     expect((await read(run.id)).state).toBe("stopped");
     const none = await call.cancel("0".repeat(20), asAnn());
@@ -685,8 +773,58 @@ describe("runs", () => {
     // While a row is being made again in another place, the run hasn't ended.
     const row = (await import("@/server/generations")).getGeneration(fresh[0])!;
     const ref = { id: run.id, requestId: run.requestId, createdAt: run.createdAt };
-    expect(v1.v1Run(ref, [{ ...row, status: "failed", moving: true }])).toMatchObject({ state: "working", progress: null });
+    expect(v1.v1Run(ref, [{ ...row, status: "failed", moving: true }])).toMatchObject({ state: "working" });
     expect(v1.v1Run(ref, [{ ...row, status: "failed" }])!.state).toBe("did-not-finish");
+  });
+});
+
+describe("what this Fuobe says before a run, and in the account menu, with nothing set up to say it", () => {
+  it("the check before a run answers the one shape with nothing to show, and Run on", async () => {
+    const before = rowsOf(ann.id);
+    const r = await call.before({ ...IMAGE }, asAnn());
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const check = await json<import("@/lib/link-lines").V1Check>(r);
+    expect(check).toEqual({ run: true, lines: [], line: { place: expect.any(Number) } });
+    // An id or a value sent back by mistake changes nothing: nothing is made, and no id is taken.
+    const requestId = rid();
+    expect(await (await call.before({ ...IMAGE, requestId, shown: { any: "thing" } }, asAnn())).json()).toEqual(check);
+    expect(rowsOf(ann.id)).toBe(before);
+    expect((await call.start({ ...IMAGE, requestId }, asAnn())).status).toBe(201);
+    // A run these GPUs don't take: Run is off, with the label its own pages show and what it runs on.
+    const loras = await json<import("@/lib/link-lines").V1Check>(await call.before({ ...IMAGE, loras: [{ file: "x.safetensors", url: "https://huggingface.co/x/x.safetensors" }] }, asAnn()));
+    expect(loras).toMatchObject({ run: false, lines: [{ text: "LoRAs run self-hosted" }], needs: { kind: "gpu" } });
+    expect(loras.shown).toBeUndefined();
+    expect(loras.line).toBeUndefined();
+    // What the run itself would be refused for is refused here the same way.
+    const unknown = await call.before({ ...IMAGE, modelId: "a-model-from-next-year" }, asAnn());
+    expect(unknown.status).toBe(409);
+    expect((await json<Refusal>(unknown)).code).toBe("update-app");
+    for (const body of [[], "text", null]) expect((await json<Refusal>(await call.before(body, asAnn()))).code).toBe("invalid");
+    const big = await call.before({ ...IMAGE, pad: "y".repeat(2 * 1024 * 1024) }, asAnn());
+    expect(big.status).toBe(413);
+  });
+
+  it("with hosted runs off, the check has nothing to show, as this Fuobe's own page; the run and the catalog say where it runs", async () => {
+    delete process.env.FUOBE_HOSTED_RUNS;
+    try {
+      const r = await call.before({ ...IMAGE }, asAnn());
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ run: true, lines: [] });
+      const run = await call.start({ ...IMAGE, requestId: rid() }, asAnn());
+      expect(run.status).toBe(409);
+      expect((await json<Refusal>(run)).code).toBe("not-here");
+    } finally {
+      process.env.FUOBE_HOSTED_RUNS = "1";
+    }
+  });
+
+  it("the account menu has no lines", async () => {
+    const r = await call.balance(asAnn());
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(await r.json()).toEqual({ lines: [] });
+    expect(await (await routes.balance.GET(appRequest("/api/v1/balance?zone=Asia/Kolkata", asAnn()))).json()).toEqual({ lines: [] });
   });
 });
 
@@ -742,6 +880,65 @@ describe("a run's events", () => {
     expect((await json<Refusal>(over)).code).toBe("too-many");
     for (const r of open) await r.body!.cancel();
     expect(await until(() => busy() === 0)).toBe(true);
+    // All of an account's apps together keep a few dozen more open, and no more.
+    const others = [await linkApp(cay.id, { installId: "install-b" }), await linkApp(cay.id, { installId: "install-c" }), await linkApp(cay.id, { installId: "install-d" })];
+    const all = () => globalThis.__fuobeRateBusy?.get(`v1:events:account:${cay.id}`) ?? 0;
+    const kept: Response[] = [];
+    for (const who of [app, others[0], others[1]]) for (let i = 0; i < 32; i++) kept.push(await call.events(run.id, { bearer: who.accessToken }));
+    expect(all()).toBe(96);
+    const fourth = await call.events(run.id, { bearer: others[2].accessToken });
+    expect(fourth.status).toBe(429);
+    expect(globalThis.__fuobeRateBusy?.get(`v1:events:${others[2].grant.id}`) ?? 0).toBe(0);
+    for (const r of kept) await r.body!.cancel();
+    expect(await until(() => all() === 0)).toBe(true);
     await call.cancel(run.id, o);
+  });
+
+  it("a stream ends when its token stops being live, when the server stops, and when the run's rows are deleted", async () => {
+    const { V1_STREAM } = await import("@/server/link-v1");
+    const was = { ...V1_STREAM };
+    V1_STREAM.recheckMs = 50;
+    try {
+      comfy.opts.delayMs = 20_000;
+      const cay = auth.createAccount("stream-ends@example.com", "long enough");
+      const app = await linkApp(cay.id);
+      const o = { bearer: app.accessToken };
+      const run = await started({}, o);
+      const busy = () => globalThis.__fuobeRateBusy?.get(`v1:events:${app.grant.id}`) ?? 0;
+      // The token passes its hour while the stream is open.
+      const first = await call.events(run.id, o);
+      db().prepare("UPDATE account_app_tokens SET expires_at = ? WHERE grant_id = ? AND kind = 'access'").run(Date.now() - 1000, app.grant.id);
+      const ended = await readEvents(first, { maxMs: 15_000 });
+      expect(ended.ended).toBe(true);
+      expect(ended.events.every((e) => !v1.finalState((e.data as { run: Run }).run.state))).toBe(true);
+      expect(busy()).toBe(0);
+      expect((await call.events(run.id, o)).status).toBe(401);
+      // With a fresh token the app opens it again; the server starts stopping, and every stream ends.
+      const fresh = apps.refreshTokens(app.refreshToken, () => true);
+      if (!fresh.ok) throw new Error("no fresh token");
+      const again = { bearer: fresh.tokens.accessToken };
+      const second = await call.events(run.id, again);
+      expect(second.status).toBe(200);
+      const start = await readEvents(second, { until: () => true, maxMs: 5000 });
+      expect(start.events).toHaveLength(1);
+      const open = await call.events(run.id, again);
+      expect(busy()).toBe(1);
+      for (const stop of [...(globalThis.__fuobeShutdown?.stops ?? [])]) stop();
+      expect((await readEvents(open, { maxMs: 5000 })).ended).toBe(true);
+      expect(busy()).toBe(0);
+      // The account deletes the run in its browser while a stream is open: the stream ends, and a read says it is gone.
+      const third = await call.events(run.id, again);
+      await call.cancel(run.id, again);
+      const { deleteForever } = await import("@/server/library");
+      await deleteForever(JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(run.id) as { generation_ids: string }).generation_ids) as string[]);
+      const gone = await readEvents(third, { maxMs: 15_000 });
+      expect(gone.ended).toBe(true);
+      expect(busy()).toBe(0);
+      globalThis.__fuobeLinkRunViews?.clear();
+      expect((await call.run(run.id, again)).status).toBe(404);
+      expect((await call.events(run.id, again)).status).toBe(404);
+    } finally {
+      Object.assign(V1_STREAM, was);
+    }
   });
 });

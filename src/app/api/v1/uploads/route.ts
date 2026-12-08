@@ -4,13 +4,15 @@ import { v1FileUrl, type V1File } from "@/lib/link-v1";
 import { crossSite } from "@/server/auth";
 import { noteFingerprint } from "@/server/file-fingerprints";
 import { siteRefusal, siteRequest, v1Caller, v1Error, v1Json, v1Safe } from "@/server/link-v1";
-import type { Asset } from "@/server/storage";
+import { siteOrigin } from "@/server/oauth";
+import { deleteAsset, type Asset } from "@/server/storage";
 
 /**
  * Send a picture, clip or sound for the account's runs. The body is the file itself, with `Content-Type`,
  * `Content-Length` and, to name it, `X-File-Name` (URI-encoded). It is stored by this Fuobe's own upload route, as the
  * account's own, under every check that route makes of a file its browser sends. The answer is `{ file }`: its `url`
- * is what a run's inputs name.
+ * is what a run's inputs name. A file that arrives with fewer bytes than its `Content-Length` said was cut short on
+ * the way: it isn't kept, and the answer is `upload-again`.
  *
  * The proxy doesn't run on this route (src/proxy.ts config.matcher), so a large file streams here instead of waiting in
  * its memory: where a request comes from is checked here, and who sends it is the app's token as on every route.
@@ -41,11 +43,15 @@ export async function POST(request: Request): Promise<Response> {
     const res = await storeUpload(
       siteRequest(viewer, request, "/api/uploads", { method: "POST", headers: { "content-type": type, "content-length": length, ...(name && { "x-file-name": name }) }, body, duplex: "half" }),
     );
-    if (res.status !== 201) return siteRefusal(res, "upload", viewer.account.id);
+    if (res.status !== 201) return siteRefusal(res, "upload", viewer.account.id, siteOrigin(request));
     const asset = (await res.json()) as Asset;
+    if (bytes !== Number(length) || asset.size !== bytes) {
+      deleteAsset(asset.id);
+      return v1Error("upload-again");
+    }
     const url = v1FileUrl(asset.url);
     if (!url) return v1Error("try-later");
-    if (asset.size === bytes) noteFingerprint(asset.id, hash.digest("hex"), bytes);
+    noteFingerprint(asset.id, hash.digest("hex"), bytes);
     const file: V1File = { url, kind: asset.kind, contentType: asset.contentType, size: asset.size };
     return v1Json({ file }, { status: 201 });
   });
