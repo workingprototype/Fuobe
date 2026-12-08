@@ -21,7 +21,7 @@ import { cacheLife } from "next/cache";
 import { studioCoverCard, toPresetCard } from "@/lib/preset-card-data";
 import { PRESET_BEFORE_AFTER } from "@/lib/preset-before-after.generated";
 import { onPeak, thumbOf, type PresetCardData } from "@/lib/preset-cards";
-import { MODEL_ADDED, PRESET_ADDED } from "@/lib/catalog-added.generated";
+import { PRESET_ADDED } from "@/lib/catalog-added.generated";
 import { HOME_RELEASE } from "@/lib/home-release";
 import { newThisWeek, type NewsItem } from "@/lib/home-news";
 import { HOME_COVER_VARIANTS } from "@/lib/home-cover-variants";
@@ -200,7 +200,7 @@ export const HOME_SKILLS = ["product-photoshoot", "ugc-video", "thumbnail-genera
 
 /**
  * "Just added", newest first: only the ones in the catalog and not hidden show, so a model shows the day its
- * branch merges. Fewer than 6 left, the catalog's other new open models fill in.
+ * branch merges. Fewer than 6 left, the catalog's newest other open models fill in (newOpenModels).
  */
 export const HOME_NEW_OPEN = [
   "oss-minimax-h3",
@@ -295,13 +295,19 @@ export const homePills = () =>
     .filter((i) => !HOME_OWN_SECTIONS.includes(i.href) && !HOME_STUDIOS.some((s) => s.href === i.href))
     .map((i) => ({ href: i.href, label: i.label }));
 
-/** The Just added models: the list's live ones, then other new open models up to 6. */
+/**
+ * The Just added models: the list's live ones, then, while fewer than 6, the newest other open models by the day each went
+ * live (ModelDef.added: the ones still New first, then the next newest), so the row is never empty. No clock: Home's
+ * prerendered page shows the same row whatever day it is.
+ */
 export function newOpenModels(models: ModelDef[] = MODELS) {
   const live = (m: ModelDef | undefined): m is ModelDef => !!m && !m.hidden && isOpen(m);
   const listed = HOME_NEW_OPEN.map((id) => models.find((m) => m.id === id)).filter(live);
   const more =
     listed.length < 6
-      ? models.filter((m) => live(m) && m.badges?.includes("new") && m.vendor !== "Fuobe Original" && !m.name.includes("(") && !listed.includes(m))
+      ? models
+          .filter((m) => live(m) && m.vendor !== "Fuobe Original" && !m.name.includes("(") && !listed.includes(m))
+          .sort((a, b) => (b.added ?? "").localeCompare(a.added ?? ""))
       : [];
   return [...listed, ...more].slice(0, 8).map((m) => ({ id: m.id, name: m.name, vendor: m.vendor, kind: m.kind, tagline: m.tagline, href: modelHref(m) }));
 }
@@ -477,7 +483,7 @@ function readNews(): NewsItem[] {
   });
   const live = (m: ModelDef) => !m.hidden && isOpen(m) && m.vendor !== "Fuobe Original" && !m.name.includes("(") && !!MODEL_KIND[m.kind];
   const models = MODELS.flatMap((m): NewsItem[] => {
-    const added = m.id === HOME_RELEASE.modelId ? HOME_RELEASE.released : MODEL_ADDED[m.id];
+    const added = m.id === HOME_RELEASE.modelId ? HOME_RELEASE.released : m.added;
     return added && live(m) ? [{ href: modelHref(m), name: m.name, kind: MODEL_KIND[m.kind], added, icon: m.kind }] : [];
   });
   const presets = [...APPS, ...MOTIONS, ...EFFECTS].flatMap((p): NewsItem[] => {

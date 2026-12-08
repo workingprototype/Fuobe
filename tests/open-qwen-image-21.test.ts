@@ -60,7 +60,8 @@ describe("Qwen-Image 2.1 in the catalog", () => {
       const m = getModel(id)!;
       expect(m.engine, id).toBe("open");
       expect(m.kind).toBe("image");
-      expect(m.badges).toEqual(expect.arrayContaining(["open", "new", "top"]));
+      expect(m.badges).toEqual(expect.arrayContaining(["open", "top"]));
+      expect(m.pick).toBe(true);
       expect(m.routes.map((r) => [r.op, r.endpoint])).toEqual(routes);
       for (const [op, wid] of routes) {
         expect(byId.get(wid)?.capability, wid).toBe(op);

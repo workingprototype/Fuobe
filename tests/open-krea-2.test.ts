@@ -52,8 +52,9 @@ describe("Krea 2 in the catalog", () => {
     const m = getModel(id)!;
     expect(m, id).toBeDefined();
     expect(m).toMatchObject({ engine: "open", vendor: "Krea", family: "krea", kind: "image" });
-    // Krea 2 Inpaint has no `new`: it stays out of Inpaint's Best list while its add-on isn't on the owner's ComfyUI.
-    expect(m.badges).toEqual(expect.arrayContaining(id === "oss-krea2-inpaint" ? ["open"] : ["open", "new"]));
+    // Krea 2 Inpaint has no `pick`: it stays out of Inpaint's Best list while its add-on isn't on the local ComfyUI.
+    expect(m.badges).toEqual(expect.arrayContaining(["open"]));
+    expect(m.pick).toBe(id === "oss-krea2-inpaint" ? undefined : true);
     // Taglines tell people what the GPU and the licence ask of them.
     expect(m.tagline).toMatch(/20 GB GPU/);
     expect(Object.fromEntries(m.routes.map((r) => [r.op, r.endpoint]))).toEqual(ops);

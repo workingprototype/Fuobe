@@ -1191,7 +1191,7 @@ export function filterModels(models: ModelDef[], opts: { kind?: MediaKind; ops?:
 }
 
 /**
- * "Best for this studio": the studio's default first, then top picks, then what's new — among
+ * "Best for this studio": the studio's default first, then top picks, then the other picks (ModelDef.pick) — among
  * the models that do the studio's main operation (`op`, e.g. text-to-image in the Image studio),
  * so a single-purpose tool (garment try-on) never ranks above a general model.
  */
@@ -1199,7 +1199,7 @@ export function bestForStudio(models: ModelDef[], engine: Engine, defaultId: str
   const pool = models.filter((m) => m.engine === engine && (!op || m.id === defaultId || m.routes.some((r) => r.op === op)));
   // A model ranked by its badges only for some operations (ModelDef.bestOps) isn't ranked in the other studios' lists.
   const ranked = (m: ModelDef) => !op || !m.bestOps || m.bestOps.includes(op);
-  const score = (m: ModelDef) => (m.id === defaultId ? 0 : !ranked(m) ? 9 : m.badges?.includes("top") ? 1 : m.badges?.includes("new") ? 2 : 9);
+  const score = (m: ModelDef) => (m.id === defaultId ? 0 : !ranked(m) ? 9 : m.badges?.includes("top") ? 1 : m.pick ? 2 : 9);
   return pool
     .map((m, i) => [m, score(m), i] as const)
     .filter(([, s]) => s < 9)

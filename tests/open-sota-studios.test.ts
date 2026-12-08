@@ -53,7 +53,7 @@ describe('"Best for this studio" on your GPU', () => {
     expect(best(EDIT_STUDIO, "open")).toEqual(["oss-qwen-image-21", "oss-qwen-image-21-turbo", "oss-fibo2-dev", "oss-fibo2-edit-turbo"]);
   });
 
-  it("Inpaint: Qwen-Image 2.1; Krea 2 Inpaint stays out while its add-on isn't on the owner's ComfyUI", () => {
+  it("Inpaint: Qwen-Image 2.1; Krea 2 Inpaint stays out while its add-on isn't on the local ComfyUI", () => {
     expect(best(INPAINT_STUDIO, "open")).toEqual(["oss-qwen-image-21"]);
     expect(filterModels(MODELS, { kind: "image", ops: INPAINT_STUDIO.ops }).map((m) => m.id)).toContain("oss-krea2-inpaint");
   });

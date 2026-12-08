@@ -44,7 +44,8 @@ describe("FIBO 2 models", () => {
     expect(m.engine).toBe("open");
     expect(m.kind).toBe("image");
     expect(m.family).toBe("bria");
-    expect(m.badges).toEqual(expect.arrayContaining(["open", "new", "top"]));
+    expect(m.badges).toEqual(expect.arrayContaining(["open", "top"]));
+    expect(m.pick).toBe(true);
     expect(m.tagline).toMatch(/GB GPU$/);
     expect(m.options.maxImages).toBe(4);
     for (const [op, wid] of Object.entries(routes)) {

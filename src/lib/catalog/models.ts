@@ -163,6 +163,7 @@ const open: ModelDef[] = [
   // picker, the price and the GPU pre-flight read them; it never runs as itself.
   o({
     id: AUTO_IMAGE,
+    added: "2026-11-06",
     name: AUTO_NAME,
     vendor: "Fuobe",
     family: "auto",
@@ -175,12 +176,14 @@ const open: ModelDef[] = [
   // Ideogram 4: the prompt is a JSON caption the server writes from the words (promptFormat; src/lib/ideogram-caption.ts).
   o({
     id: "oss-ideogram-4",
+    added: "2026-10-31",
     name: "Ideogram 4",
     vendor: "Ideogram",
     family: "ideogram",
     kind: "image",
     tagline: "Typography, posters and photographic stills from structured captions · 24 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("t2i", "ideogram4-t2i", "lean JSON caption; Quality preset")],
     options: {
       aspectRatios: IMG_AR,
@@ -203,12 +206,14 @@ const open: ModelDef[] = [
   // Qwen-Image 2.1: text to image, edits with up to 4 references, inpaint and expand; its Turbo makes 8-step edits.
   o({
     id: "oss-qwen-image-21",
+    added: "2026-10-31",
     name: "Qwen-Image 2.1",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
     kind: "image",
     tagline: "Native 2K images with clean lettering; edits with up to 4 references, inpaint and expand; Draft to Full speed · English prompts only on a 16 GB GPU, any language on a 20 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     // Aspect ratio and size are for text to image: an edit or inpaint follows image 1, an expand the canvas its pads grow.
     // The inpaint and expand graphs read the picture alone.
     routes: [
@@ -223,12 +228,14 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-image-21-turbo",
+    added: "2026-10-31",
     name: "Qwen-Image 2.1 Turbo",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
     kind: "image",
     tagline: "8-step edits with up to 4 references, close to the full model except on big camera turns · 20 GB GPU",
-    badges: ["new", "top", "fast"],
+    pick: true,
+    badges: ["top", "fast"],
     routes: [comfy("edit", "qwen-image-21-turbo-edit", "8 steps, up to 4 references")],
     options: { maxImages: 4, seed: true, controls: [QWEN21_DECODER] },
   }),
@@ -236,6 +243,7 @@ const open: ModelDef[] = [
   // (Small, or Auto under 20 GB when the route is ready: src/server/qwen21-gpu.ts). Listed for its licence, its node pack and its switch, and for the pre-flight board's row; never in a picker.
   o({
     id: "oss-qwen-image-21-small",
+    added: "2026-11-02",
     name: "Qwen-Image 2.1 · Small GPU",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -253,6 +261,7 @@ const open: ModelDef[] = [
   // Models & licences, never in a picker.
   o({
     id: "oss-qwen-image-21-live",
+    added: "2026-11-01",
     name: "Qwen-Image 2.1 Live",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -266,6 +275,7 @@ const open: ModelDef[] = [
   // Qwen-Image 2.1 repaints only that piece in the new colour. Listed for its licence and switch, never in a picker.
   o({
     id: "oss-recolor",
+    added: "2026-11-03",
     name: "Tap to Recolor",
     vendor: "Alibaba Qwen + Meta SAM 3.1",
     family: "qwen-image",
@@ -281,12 +291,14 @@ const open: ModelDef[] = [
   // LoRAs. The cloud halves are flux-3-klein and flux-3-klein-base on fal. Not a default anywhere (the current picks stay).
   o({
     id: "oss-flux3-klein",
+    added: "2026-11-02",
     name: "FLUX 3 Klein",
     vendor: "Black Forest Labs",
     family: "flux",
     kind: "image",
     tagline: "BFL's open 5.6B model: images up to 4K, edits with up to 10 references, layout boxes · 16-24 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     // The Image studio's Best list, as its brief asks; the Edit studio offers it, and its Best list stays as it is.
     bestOps: ["t2i"],
     // The edit follows reference 1's shape (about 1 MP); text to image takes the aspect ratio and size.
@@ -299,12 +311,13 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux3-klein-base",
+    added: "2026-11-02",
     name: "FLUX 3 Klein Base",
     vendor: "Black Forest Labs",
     family: "flux",
     kind: "image",
     tagline: "The undistilled Klein your FLUX 3 Klein LoRAs are trained on: 50 steps with them · 16-24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("t2i", "flux3-klein-base-t2i-lora", "50 steps, CFG 3.5; your LoRAs load after it")],
     options: { aspectRatios: IMG_AR, resolutions: ["1K", "1.5K", "2K", "4K"], seed: true, layout: "flux3", controls: [KLEIN_PROMPT_HELPER] },
     defaults: { aspectRatio: "1:1", resolution: "1K" },
@@ -315,12 +328,13 @@ const open: ModelDef[] = [
   // at about 4 MP. Its Prompt helper is opt-in. Not a default anywhere (the current picks stay).
   o({
     id: "oss-minimax-h3-image",
+    added: "2026-11-10",
     name: "MiniMax H3 Image",
     vendor: "MiniMax",
     family: "minimax-h3",
     kind: "image",
     tagline: "MiniMax's open image model: rich 4 MP pictures, 16 MP at Max, and edits with up to 5 pictures · 32 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [
       comfy("t2i", "minimax-h3-image-t2i", "6 steps; about 4 MP at 2K, 16 MP at 4K"),
       { ...comfy("edit", "minimax-h3-image-edit", "6 steps, up to 5 pictures; <Picture 1> is the one edited"), unsized: true, maxImages: 5 },
@@ -339,12 +353,14 @@ const open: ModelDef[] = [
   // Krea 2 text to image (its edit models come after FIBO 2's, as the owner ranks them).
   o({
     id: "oss-krea2-realism",
+    added: "2026-10-31",
     name: "Krea 2 Realism",
     vendor: "Krea",
     family: "krea",
     kind: "image",
     tagline: "Natural skin, light and faces from detailed prose · 20 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("t2i", "krea2-realism-t2i", "Krea 2 Turbo + the Realism V2 LoRA, 6 steps")],
     options: {
       aspectRatios: IMG_AR,
@@ -357,12 +373,14 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-krea2-turbo",
+    added: "2026-10-31",
     name: "Krea 2 Turbo",
     vendor: "Krea",
     family: "krea",
     kind: "image",
     tagline: "Krea 2 in 8 steps: photos and illustrations from prose · 20 GB GPU",
-    badges: ["new", "fast"],
+    pick: true,
+    badges: ["fast"],
     routes: [comfy("t2i", "krea2-turbo-t2i", "8 steps")],
     options: { aspectRatios: IMG_AR, resolutions: ["1K", "1.5K", "2K"], seed: true },
     defaults: { aspectRatio: "1:1", resolution: "1K" },
@@ -372,12 +390,14 @@ const open: ModelDef[] = [
   // (src/lib/layout-prompt.ts). The cloud half is `moss-image` on fal.
   o({
     id: "oss-moss-image",
+    added: "2026-10-31",
     name: "MOSS-Image",
     vendor: "OpenMOSS",
     family: "moss",
     kind: "image",
     tagline: "Clean Chinese and English text, follows layout boxes · on your GPU, about 15 GB of files",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     // The int8 Qwen3.5-9B, never the template's w4a8 build: that one faulted the NVIDIA driver here (scripts/comfy/library.spec.mjs).
     routes: [comfy("t2i", "moss-image-t2i", "MOSS-Image SFT int8, Qwen3.5-9B int8, FLUX.2 small decoder; core nodes")],
     options: {
@@ -394,12 +414,14 @@ const open: ModelDef[] = [
   // FIBO 2 (Bria FIBO 2.0): text to image from Bria's structured JSON prompt, edits with up to 4 references.
   o({
     id: "oss-fibo2-dev",
+    added: "2026-10-31",
     name: "FIBO 2 Dev",
     vendor: "Bria",
     family: "bria",
     kind: "image",
     tagline: "Structured JSON prompts for exact control; edits with up to 4 references · 24 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [
       comfy("t2i", "fibo2-dev-t2i", "Qwen3.5 writes Bria's structured JSON prompt; 30 steps"),
       // An edit follows image 1's size and shape.
@@ -410,12 +432,14 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-fibo2-edit-turbo",
+    added: "2026-10-31",
     name: "FIBO 2 Edit Turbo",
     vendor: "Bria",
     family: "bria",
     kind: "image",
     tagline: "4-step edits with up to 4 references · 16 GB GPU",
-    badges: ["new", "top", "fast"],
+    pick: true,
+    badges: ["top", "fast"],
     routes: [comfy("edit", "fibo2-edit-turbo-edit", "4 steps, up to 4 references")],
     options: { maxImages: 4, seed: true },
   }),
@@ -423,12 +447,14 @@ const open: ModelDef[] = [
   // Krea 2 edits, image to image, inpaint and expand.
   o({
     id: "oss-krea2-edit",
+    added: "2026-10-31",
     name: "Krea 2 Edit",
     vendor: "Krea",
     family: "krea",
     kind: "image",
     tagline: "Instruction edits that keep the picture: relight, recolour, add, remove, restyle; a second photo puts a person in the scene · 20 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("edit", "krea2-edit-general", "General Edit V2 LoRA, 8 steps; image 2 = a person to put in the scene")],
     options: {
       aspectRatios: ["auto", ...IMG_AR],
@@ -441,12 +467,13 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-krea2-identity-edit",
+    added: "2026-10-31",
     name: "Krea 2 Identity Edit",
     vendor: "Krea",
     family: "krea",
     kind: "image",
     tagline: "Restages a person from one photo: new place, pose or outfit, same face · 20 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("edit", "krea2-edit-identity", "Identity Edit V2 LoRA, 8 steps; image 2 = a second person")],
     options: {
       aspectRatios: ["auto", ...IMG_AR],
@@ -459,33 +486,36 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-krea2-i2i",
+    added: "2026-10-31",
     name: "Krea 2 Turbo · Image to image",
     vendor: "Krea",
     family: "krea",
     kind: "image",
     tagline: "Your picture redrawn in Krea 2's look at the strength you pick · 20 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("edit", "krea2-turbo-i2i", "about 2 MP, keeps the picture's shape")],
     options: { maxImages: 1, seed: true, sliders: [{ param: "strength", label: "Change", min: 0.1, max: 1, step: 0.05, default: 0.6 }] },
   }),
   o({
     id: "oss-krea2-inpaint",
+    added: "2026-10-31",
     name: "Krea 2 Inpaint",
     vendor: "Krea",
     family: "krea",
     kind: "image",
     tagline: "Paints the masked area or extends the canvas · 20 GB GPU · needs the Krea 2 Ostris Edit add-on",
-    // No `new`: it stays out of Inpaint's "Best" list while its add-on isn't on the owner's ComfyUI (a pick there would fail).
+    // No `pick`: it stays out of Inpaint's "Best" list while its add-on isn't on the local ComfyUI (a pick there would fail).
     routes: [
       comfy("inpaint", "krea2-inpaint", "the masked area made black, then the inpaint-edit LoRA paints it"),
       comfy("outpaint", "krea2-outpaint", "the canvas grown on black, then the inpaint-edit LoRA fills it"),
     ],
     options: { maxImages: 1, seed: true },
   }),
-  // MOSS AnyPaint: MOSS-Image Base with the AnyPaint and 8-step DMD2 LoRAs on the moss-anypaint nodes. No `new`: it stays
+  // MOSS AnyPaint: MOSS-Image Base with the AnyPaint and 8-step DMD2 LoRAs on the moss-anypaint nodes. No `pick`: it stays
   // out of Inpaint's Best list until those nodes are on the validation server.
   o({
     id: "oss-moss-anypaint",
+    added: "2026-11-19",
     name: "MOSS AnyPaint",
     vendor: "OpenMOSS",
     family: "moss",
@@ -501,6 +531,7 @@ const open: ModelDef[] = [
   // ---------------- Image
   o({
     id: "oss-z-image-turbo",
+    added: "2026-10-16",
     name: "Z-Image Turbo",
     vendor: "Alibaba Tongyi",
     family: "z-image",
@@ -513,6 +544,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-image",
+    added: "2026-10-16",
     name: "Qwen-Image 2512",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -524,6 +556,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-image-lightning",
+    added: "2026-10-16",
     name: "Qwen-Image Lightning",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -536,6 +569,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux2-dev",
+    added: "2026-10-16",
     name: "FLUX.2 [dev]",
     vendor: "Black Forest Labs",
     family: "flux",
@@ -547,6 +581,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux2-dev-turbo",
+    added: "2026-10-16",
     name: "FLUX.2 [dev] Turbo",
     vendor: "Black Forest Labs",
     family: "flux",
@@ -559,6 +594,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux1-krea",
+    added: "2026-10-16",
     name: "FLUX.1 Krea [dev]",
     vendor: "Black Forest Labs × Krea",
     family: "flux",
@@ -570,6 +606,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux1-dev",
+    added: "2026-10-16",
     name: "FLUX.1 [dev]",
     vendor: "Black Forest Labs",
     family: "flux",
@@ -581,6 +618,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux1-schnell",
+    added: "2026-10-16",
     name: "FLUX.1 [schnell]",
     vendor: "Black Forest Labs",
     family: "flux",
@@ -593,6 +631,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-hidream",
+    added: "2026-10-16",
     name: "HiDream-I1 Dev",
     vendor: "HiDream.ai",
     family: "hidream",
@@ -604,6 +643,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-sdxl",
+    added: "2026-10-16",
     name: "SDXL",
     vendor: "Stability AI",
     family: "sdxl",
@@ -617,6 +657,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-edit",
+    added: "2026-10-16",
     name: "Qwen-Image-Edit 2511",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -629,6 +670,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux-kontext",
+    added: "2026-10-16",
     name: "FLUX.1 Kontext [dev]",
     vendor: "Black Forest Labs",
     family: "flux",
@@ -639,6 +681,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-flux-fill",
+    added: "2026-10-16",
     name: "FLUX.1 Fill [dev]",
     vendor: "Black Forest Labs",
     family: "flux",
@@ -649,6 +692,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-reactor",
+    added: "2026-10-16",
     name: "ReActor face swap",
     vendor: "Open source (inswapper)",
     family: "reactor",
@@ -659,6 +703,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-upscale-image",
+    added: "2026-10-16",
     name: "4x ESRGAN upscale",
     vendor: "Open source",
     family: "esrgan",
@@ -670,6 +715,7 @@ const open: ModelDef[] = [
   o({
     // The Vectorize app's open route (Recraft Vectorize on the cloud): tracing, no model weights.
     id: "oss-vtracer",
+    added: "2026-10-23",
     name: "VTracer",
     vendor: "visioncortex",
     family: "vtracer",
@@ -689,6 +735,7 @@ const open: ModelDef[] = [
   o({
     // Layers' Edit text on the open engine (Florence-2 / Ideogram on the cloud): the lines and their boxes.
     id: "oss-ocr-lines",
+    added: "2026-10-27",
     name: "OvisOCR3",
     vendor: "ATH-MaaS",
     family: "qwen-llm",
@@ -699,6 +746,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-seedvr2-image",
+    added: "2026-10-16",
     name: "SeedVR2 (image)",
     vendor: "ByteDance Seed",
     family: "seedvr",
@@ -709,6 +757,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-rmbg",
+    added: "2026-10-16",
     name: "BiRefNet background removal",
     vendor: "Open source",
     family: "birefnet",
@@ -720,12 +769,13 @@ const open: ModelDef[] = [
   // Image cut-outs, Fine hair (nm10-keying): FeyNoBg's matte for hair, fur, lace and glass, its edges refined.
   o({
     id: "oss-matte-feynobg",
+    added: "2026-11-04",
     name: "FeyNoBg fine hair",
     vendor: "1038lab",
     family: "feynobg",
     kind: "image",
     tagline: "Cut-outs that keep every strand of hair, fur and see-through edges",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("bg-remove", "image-matte-feynobg")],
     options: {},
   }),
@@ -733,6 +783,7 @@ const open: ModelDef[] = [
   // applied to the picture at full size (bg-remove-rmbg3).
   o({
     id: "oss-rmbg3",
+    added: "2026-11-19",
     name: "Bria RMBG-3.0",
     vendor: "Bria",
     family: "bria",
@@ -749,12 +800,14 @@ const open: ModelDef[] = [
   // the canvas and frame count follow H3's grid (the provider). The graphs are not validated yet (validated: false).
   o({
     id: "oss-minimax-h3",
+    added: "2026-11-01",
     name: "MiniMax H3",
     vendor: "MiniMax",
     family: "minimax-h3",
     kind: "video",
     tagline: "Video with its own sound, from words, a start frame, or start and end frames · about 2-3 min for a 5 s clip on a 32 GB GPU",
-    badges: ["new", "audio", "top"],
+    pick: true,
+    badges: ["audio", "top"],
     routes: [
       comfy("t2v", "minimax-h3-t2v", "turbo v4 LoRA, 8 steps"),
       comfy("i2v", "minimax-h3-i2v", "turbo v4 LoRA, 8 steps; the clip takes the start frame's shape"),
@@ -801,18 +854,21 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-ltx25",
+    added: "2026-10-16",
     name: "LTX-2.5",
     vendor: "Lightricks",
     family: "ltx",
     kind: "video",
     tagline: "Open video with native synchronized audio, up to 10s",
-    badges: ["audio", "top", "new"],
+    pick: true,
+    badges: ["audio", "top"],
     routes: [comfy("t2v", "ltx25-t2v"), comfy("i2v", "ltx25-i2v")],
     options: { multiShot: CONCAT_SHOTS, aspectRatios: VID_AR, durations: [5, 8, 10], resolutions: ["720p", "1080p"], seed: true, negativePrompt: true, audio: "always" },
     defaults: { aspectRatio: "16:9", duration: 5, resolution: "720p" },
   }),
   o({
     id: "oss-wan22-14b-fast",
+    added: "2026-10-16",
     name: "Wan 2.2 14B Lightning",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -825,6 +881,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-14b",
+    added: "2026-10-16",
     name: "Wan 2.2 14B",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -839,6 +896,7 @@ const open: ModelDef[] = [
   // and the pre-flight's readiness; never in a picker. The speeds and the 8 GB figure are FastVideo's measurements.
   o({
     id: "oss-minimax-h3-fast",
+    added: "2026-11-02",
     name: "MiniMax H3 · FastH3 V2",
     vendor: "FastVideo",
     family: "minimax-h3",
@@ -855,6 +913,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-minimax-h3-trim",
+    added: "2026-11-02",
     name: "MiniMax H3 · FastH3 Trim",
     vendor: "FastVideo",
     family: "minimax-h3",
@@ -869,6 +928,7 @@ const open: ModelDef[] = [
   // licence, its switch in Models & licences and the pre-flight's readiness; never in a picker.
   o({
     id: "oss-minimax-h3-flash",
+    added: "2026-11-08",
     name: "MiniMax H3 · H3 Flash",
     vendor: "Video Rebirth",
     family: "minimax-h3",
@@ -885,6 +945,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-5b",
+    added: "2026-10-16",
     name: "Wan 2.2 5B",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -897,6 +958,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-ltx2",
+    added: "2026-10-16",
     name: "LTX-2",
     vendor: "Lightricks",
     family: "ltx",
@@ -913,12 +975,14 @@ const open: ModelDef[] = [
   // Kandinsky's Qwen3.5 9B rewrite first. Quoted words are what someone says (promptFormat). The cloud half is kandinsky-6.
   o({
     id: "oss-kandinsky6",
+    added: "2026-11-04",
     name: "Kandinsky 6.0",
     vendor: "Kandinsky Lab",
     family: "kandinsky",
     kind: "video",
     tagline: "Kandinsky 6.0 · both engines: 5 s clips with dialogue, lip sync and sound from words or a first frame · Lite on a 24 GB GPU, Pro about 80 GB · MIT",
-    badges: ["new", "audio"],
+    pick: true,
+    badges: ["audio"],
     routes: [
       comfy("t2v", "kandinsky6-t2av", "10-step distilled model; the sound is made with the picture"),
       comfy("i2v", "kandinsky6-i2av", "10-step distilled model; the image is the first frame"),
@@ -954,6 +1018,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-hunyuan15",
+    added: "2026-10-16",
     name: "HunyuanVideo 1.5",
     vendor: "Tencent",
     family: "hunyuan",
@@ -965,6 +1030,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan-vace",
+    added: "2026-10-16",
     name: "Wan VACE",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -976,6 +1042,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-fun-camera",
+    added: "2026-10-16",
     name: "Wan 2.2 Fun Camera",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -988,6 +1055,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-animate",
+    added: "2026-10-16",
     name: "Wan Animate 2",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -998,6 +1066,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-fun-control",
+    added: "2026-10-16",
     name: "Wan 2.2 Fun Control",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -1008,6 +1077,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-infinitetalk",
+    added: "2026-10-16",
     name: "InfiniteTalk",
     vendor: "MeiGen",
     family: "infinitetalk",
@@ -1020,6 +1090,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-infinitetalk-long",
+    added: "2026-10-16",
     name: "InfiniteTalk Long",
     vendor: "MeiGen",
     family: "infinitetalk",
@@ -1031,6 +1102,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-s2v",
+    added: "2026-10-16",
     name: "Wan 2.2 S2V",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -1044,6 +1116,7 @@ const open: ModelDef[] = [
   // length (the whole-clip graphs held about 38 GB of frames for 30 s at 480p). params.resolution = the shorter edge.
   o({
     id: "oss-seedvr2",
+    added: "2026-10-16",
     name: "SeedVR2 (video)",
     vendor: "ByteDance Seed",
     family: "seedvr",
@@ -1057,12 +1130,14 @@ const open: ModelDef[] = [
   // redraws the clip at 1080p / 2K / 4K from its words (src/lib/catalog/regenerate.ts); GPU-only, nobody hosts it.
   o({
     id: REGEN_MODEL,
+    added: "2026-11-02",
     name: "Open-H3 Regenerate",
     vendor: "NVIDIA",
     family: "minimax-h3",
     kind: "video",
     tagline: "Redraws a soft clip at 1080p, 2K or 4K. Details may change; motion and layout stay.",
-    badges: ["new", "4k", "audio"],
+    pick: true,
+    badges: ["4k", "audio"],
     hidden: !REGEN_OFFERED,
     routes: [comfy("upscale-video", REGEN_WORKFLOW, "Built on MiniMax H3: redraws the clip at 24 fps, up to 15 s a pass, keeping its sound")],
     options: {
@@ -1096,18 +1171,20 @@ const open: ModelDef[] = [
   // 1080p) or 4x by tiled diffusion, keeping the clip's sound; at most 121 frames at 24 fps (about 5 s), as on fal (kandinsky-vsr).
   o({
     id: "oss-kandinsky6-vsr",
+    added: "2026-11-04",
     name: "Kandinsky VSR",
     vendor: "Kandinsky Lab",
     family: "kandinsky",
     kind: "video",
     tagline: "Kandinsky 6.0 · both engines: sharp 2x, 2.25x or 4x video upscale, clips up to 5 s · MIT",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("upscale-video", "video-upscale-kandinsky6-vsr", "2-step distilled upscaler, tiled; keeps the sound")],
     options: { seed: true, resolutions: ["2x", "2.25x", "4x"], maxSourceSeconds: 5 },
     defaults: { resolution: "2.25x" },
   }),
   o({
     id: "oss-upscale-video-esrgan",
+    added: "2026-10-16",
     name: "ESRGAN video upscale",
     vendor: "Open source",
     family: "esrgan",
@@ -1120,6 +1197,7 @@ const open: ModelDef[] = [
   // FPS Boost: interpolate by m and keep every n-th frame (src/lib/av/fps.ts), for an exact target and slow motion.
   o({
     id: "oss-rife",
+    added: "2026-10-16",
     name: "RIFE interpolation",
     vendor: "Open source",
     family: "rife",
@@ -1144,6 +1222,7 @@ const open: ModelDef[] = [
   // SDR to HDR and pro export formats (core ComfyUI and VideoHelperSuite, no model weights).
   o({
     id: "oss-sdr-to-hdr",
+    added: "2026-10-24",
     name: "SDR to HDR",
     vendor: "ComfyUI",
     family: "utility",
@@ -1158,6 +1237,7 @@ const open: ModelDef[] = [
   // them by default; Upscale → Video offers "Quick · RTX" first on a card that runs it. Nobody hosts them: GPU-only.
   o({
     id: RTX_UPSCALE_MODEL,
+    added: "2026-11-04",
     name: "RTX Video Super Resolution",
     vendor: "NVIDIA",
     family: "nvidia-rtx-video",
@@ -1181,6 +1261,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: RTX_FRAMEGEN_MODEL,
+    added: "2026-11-04",
     name: "RTX Frame Generation",
     vendor: "NVIDIA",
     family: "nvidia-rtx-video",
@@ -1205,6 +1286,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: RTX_HDR_MODEL,
+    added: "2026-11-04",
     name: "RTX Video HDR",
     vendor: "NVIDIA",
     family: "nvidia-rtx-video",
@@ -1217,6 +1299,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-export-video",
+    added: "2026-10-24",
     name: "Pro export",
     vendor: "ComfyUI",
     family: "utility",
@@ -1228,6 +1311,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-mmaudio",
+    added: "2026-10-16",
     name: "MMAudio",
     vendor: "hkchengrex",
     family: "mmaudio",
@@ -1240,6 +1324,7 @@ const open: ModelDef[] = [
   // ---------------- Self-test (no weights; verifies a ComfyUI connection end to end)
   o({
     id: "oss-selftest-image",
+    added: "2026-10-16",
     name: "ComfyUI self-test (image)",
     vendor: "Fuobe",
     family: "selftest",
@@ -1251,6 +1336,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-selftest-video",
+    added: "2026-10-16",
     name: "ComfyUI self-test (video)",
     vendor: "Fuobe",
     family: "selftest",
@@ -1262,6 +1348,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-selftest-meta-batch",
+    added: "2026-10-21",
     name: "ComfyUI self-test (meta-batch)",
     vendor: "Fuobe",
     family: "selftest",
@@ -1275,6 +1362,7 @@ const open: ModelDef[] = [
   // ---------------- Video tools (extend, reframe, relight, draw-to-video, mattes, depth)
   o({
     id: "oss-wan22-vace-extend",
+    added: "2026-10-17",
     name: "Wan 2.2 Fun VACE Extend",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -1286,6 +1374,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-vace-reframe",
+    added: "2026-10-17",
     name: "Wan 2.2 Fun VACE Reframe",
     vendor: "Alibaba Wan",
     family: "wan",
@@ -1297,18 +1386,20 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan-move",
+    added: "2026-10-17",
     name: "Wan-Move",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Draw motion paths on the first frame — things move exactly along them",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("i2v", "draw-to-video-wan-move")],
     options: { durations: [3, 4, 5], seed: true, negativePrompt: true, motionPaths: true },
     defaults: { duration: 5 },
   }),
   o({
     id: "oss-bernini-relight",
+    added: "2026-10-17",
     name: "Bernini-R Relight",
     vendor: "Bernini",
     family: "wan",
@@ -1320,6 +1411,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-video-matte-birefnet",
+    added: "2026-10-17",
     name: "BiRefNet video matte",
     vendor: "ZhengPeng7",
     family: "birefnet",
@@ -1331,6 +1423,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-video-matte-sam3",
+    added: "2026-10-17",
     name: "SAM 3 video cutout",
     vendor: "Meta",
     family: "sam",
@@ -1343,12 +1436,13 @@ const open: ModelDef[] = [
   // Its weights are gated (Bria approves access by hand) and placed by hand; the GPU check says so until they are there.
   o({
     id: "oss-video-matte-vrmbg3",
+    added: "2026-11-04",
     name: "Bria VRMBG 3.0",
     vendor: "Bria",
     family: "bria",
     kind: "video",
     tagline: "Steady, flicker-free cut-outs that follow the subject frame to frame — the same model as the cloud's Bria matte · needs Bria's approval for the weights",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("bg-remove-video", "video-matte-vrmbg3", "Bria VRMBG 3.0 (gated weights, placed by hand)")],
     options: { promptless: true, matteOutputs: ["cutout", "matte"], formats: ["webm_alpha", "prores_4444", "exr"] },
     defaults: { format: "webm_alpha" },
@@ -1358,12 +1452,13 @@ const open: ModelDef[] = [
   // the clean foreground; WebM, ProRes 4444 with alpha, or linear EXR frames. NVIDIA RTX 30-series or newer.
   o({
     id: "oss-video-key-corridorkey",
+    added: "2026-11-04",
     name: "CorridorKey 2.0",
     vendor: "Corridor Digital",
     family: "corridorkey",
     kind: "video",
     tagline: "Neural green-screen keying: clean hair, motion blur and see-through edges, with the green spill taken out",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("bg-remove-video", "video-key-corridorkey", "CorridorKey 2.0")],
     options: {
       promptless: true,
@@ -1376,6 +1471,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-video-depth-da3",
+    added: "2026-10-17",
     name: "Depth Anything 3",
     vendor: "ByteDance",
     family: "depth-anything",
@@ -1386,6 +1482,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-video-depth-vda",
+    added: "2026-10-17",
     name: "Video Depth Anything (small)",
     vendor: "ByteDance",
     family: "depth-anything",
@@ -1399,6 +1496,7 @@ const open: ModelDef[] = [
   // information (Settings → Models & licences lists it as Non-commercial, with a switch); the Depth map's default stays Small.
   o({
     id: "oss-video-depth-vda-large",
+    added: "2026-10-30",
     name: "Video Depth Anything (large)",
     vendor: "ByteDance",
     family: "depth-anything",
@@ -1413,34 +1511,37 @@ const open: ModelDef[] = [
   // and joins them; run on its own (a Canvas node) a job does the first window only, which the taglines say.
   o({
     id: "oss-vace-remove",
+    added: "2026-10-24",
     name: "Wan 2.1 VACE Remove",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Name what to remove and it's gone, every other pixel untouched · 81 frames a run (Video tools → Remove object does whole clips) · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("remove-object", "video-inpaint-wan-vace", "SAM 3.1 text track + Wan 2.1 VACE 14B with the lightx2v 4-step LoRA; up to 81 frames per window")],
     options: { seed: true, negativePrompt: true },
   }),
   o({
     id: "oss-vace-remove-painted",
+    added: "2026-10-24",
     name: "Wan 2.1 VACE Remove (painted)",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Paint what to remove on the first frame, and it's gone from the shot · 81 frames a run (Video tools → Remove object does whole clips) · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("remove-object", "video-inpaint-wan-vace-painted", "first-frame mask (white = remove) tracked by SAM 3.1; the last frame's mask starts the next window")],
     options: { seed: true, negativePrompt: true, requires: { mask: true, msg: "Paint what to remove on the first frame" } },
   }),
   o({
     id: "oss-void-remove",
+    added: "2026-10-24",
     name: "VOID Remove",
     vendor: "Netflix",
     family: "void",
     kind: "video",
     tagline: "Removes the object and what it causes — shadows, reflections, things it moves · 197 frames a run (Video tools → Remove object does whole clips) · 24–40 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("remove-object", "video-erase-void", "SAM 3.1 text track + VOID (CogVideoX-5B fine-tune), two passes; up to 197 frames per window")],
     options: { seed: true, negativePrompt: true },
   }),
@@ -1450,23 +1551,25 @@ const open: ModelDef[] = [
   // eraser: src/lib/catalog/genjutsu.ts tiles longer clips and joins them.
   o({
     id: "oss-vace-swap",
+    added: "2026-10-24",
     name: "Wan 2.1 VACE Swap",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Name what to swap and your reference takes its place, every other pixel untouched · 81 frames a run (Genjutsu does whole clips) · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("video-swap", "video-swap-wan-vace", "SAM 3.1 text track + Wan 2.1 VACE 14B with the first reference image; up to 81 frames per window")],
     options: { seed: true, negativePrompt: true, maxImages: 1 },
   }),
   o({
     id: "oss-vace-insert",
+    added: "2026-10-24",
     name: "Wan 2.1 VACE Insert",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Paint where it goes on the first frame, and your reference stays there for the whole shot (a still or slow camera) · 81 frames a run (Genjutsu does whole clips) · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("video-insert", "video-insert-wan-vace", "painted region (white = where it goes) held for every frame + Wan 2.1 VACE 14B with the first reference image")],
     options: { seed: true, negativePrompt: true, maxImages: 1, requires: { mask: true, msg: "Paint where it goes on the first frame" } },
   }),
@@ -1474,12 +1577,13 @@ const open: ModelDef[] = [
   // pack's controller (Genjutsu's Character swap lists it as an alternative). It needs the pack installed (H3_RELAY=1).
   o({
     id: "oss-h3-character-swap-relay",
+    added: "2026-10-28",
     name: "H3 Character Swap · Relay 2.0",
     vendor: "MiniMax × Akatz Labs",
     family: "minimax-h3",
     kind: "video",
     tagline: "Character swap with smoother long takes · 24 GB GPU with offloading, 48 GB+ advised",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("video-swap", "video-character-swap-h3-relay", "H3 Relay toolkit: SAM 3.1 subject, 124-frame windows with 18 frames of history, the clip's sound kept")],
     options: { seed: true, resolutions: ["480p", "768p"], maxImages: 1 },
   }),
@@ -1489,6 +1593,7 @@ const open: ModelDef[] = [
   // composer's lists.
   o({
     id: "oss-h3-group-swap",
+    added: "2026-11-02",
     name: "Group swap",
     vendor: "MiniMax × Openjutsu",
     family: "minimax-h3",
@@ -1500,6 +1605,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-h3-scene-edit",
+    added: "2026-11-02",
     name: "Scene edit",
     vendor: "MiniMax × Openjutsu",
     family: "minimax-h3",
@@ -1512,6 +1618,7 @@ const open: ModelDef[] = [
   // Fuobe Reshoot (Genjutsu; src/lib/catalog/reshoot.ts): Viggle Remake on MiniMax H3, one graph per choice. Your GPU only.
   o({
     id: "oss-h3-reshoot",
+    added: "2026-11-07",
     name: "Fuobe Reshoot",
     vendor: "MiniMax × Viggle",
     family: "minimax-h3",
@@ -1526,6 +1633,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-from-picture-frame",
+    added: "2026-11-02",
     name: "From picture · first frame",
     vendor: "Black Forest Labs × Openjutsu",
     family: "flux",
@@ -1537,6 +1645,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-scene-describe",
+    added: "2026-11-02",
     name: "From picture · what happens",
     vendor: "Qwen × Openjutsu",
     family: "utility",
@@ -1549,6 +1658,7 @@ const open: ModelDef[] = [
   // Genjutsu's "Describe my character" on a GPU: who the character in one picture is and what they wear.
   o({
     id: "oss-character-describe",
+    added: "2026-11-04",
     name: "Describe my character",
     vendor: "Qwen × Openjutsu",
     family: "utility",
@@ -1560,6 +1670,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-from-picture",
+    added: "2026-11-02",
     name: "From picture",
     vendor: "MiniMax × Openjutsu",
     family: "minimax-h3",
@@ -1571,6 +1682,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-h3-motion",
+    added: "2026-11-03",
     name: "MiniMax H3",
     vendor: "MiniMax × Openjutsu",
     family: "minimax-h3",
@@ -1582,6 +1694,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-h3-fix-faces",
+    added: "2026-11-02",
     name: "Fix faces",
     vendor: "MiniMax × Openjutsu",
     family: "minimax-h3",
@@ -1593,6 +1706,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-fix-colours",
+    added: "2026-11-02",
     name: "Fix colours",
     vendor: "Openjutsu",
     family: "utility",
@@ -1606,12 +1720,13 @@ const open: ModelDef[] = [
   // Labs' Person Remover LoRA, from a clean first frame (Remove object makes it, fits the clip to 24 fps, puts the sound back).
   o({
     id: "oss-h3-person-remove",
+    added: "2026-10-28",
     name: "H3 Person Removal · Relay 2.0",
     vendor: "MiniMax × Akatz Labs",
     family: "minimax-h3",
     kind: "video",
     tagline: "Name a person and they're removed, with the scene rebuilt behind them · 24 GB GPU with offloading (Video tools → Remove object makes the clean frame and keeps the sound)",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("remove-object", "video-person-remove-h3-relay", "H3 Relay Person Removal: the person painted green, 22-frame windows with 18 of history from the clean first frame (image), 12 steps, silent")],
     options: { seed: true, maxImages: 1 },
   }),
@@ -1619,6 +1734,7 @@ const open: ModelDef[] = [
   // filled green exactly as H3 will see them. Run by Remove object's "Preview the mask", not the composer.
   o({
     id: "oss-h3-removal-mask",
+    added: "2026-11-02",
     name: "SAM 3.1 green mask · H3 Person Removal",
     vendor: "Meta × Akatz Labs",
     family: "sam",
@@ -1633,6 +1749,7 @@ const open: ModelDef[] = [
   // of a shot, spliced into the version it corrects. Both run through the studio, not the composer.
   o({
     id: "oss-h3-swap-segment",
+    added: "2026-10-29",
     name: "H3 Character Swap · studio segment",
     vendor: "MiniMax × Akatz Labs",
     family: "minimax-h3",
@@ -1644,6 +1761,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-h3-person-mask",
+    added: "2026-10-29",
     name: "SAM 3.1 person mask · H3 Relay",
     vendor: "Meta × Akatz Labs",
     family: "sam",
@@ -1657,6 +1775,7 @@ const open: ModelDef[] = [
   // regenerate, through the person's mask (src/lib/catalog/sharpen.ts). Run by Character Swap Studio and Genjutsu.
   o({
     id: COMPOSITE_MODEL,
+    added: "2026-11-02",
     name: "Character over the footage",
     vendor: "ComfyUI",
     family: "utility",
@@ -1668,6 +1787,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-relight",
+    added: "2026-10-17",
     name: "Qwen-Image-Edit Relight",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -1679,6 +1799,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-relight-ref",
+    added: "2026-10-17",
     name: "Qwen-Image-Edit Relight (reference)",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -1692,6 +1813,7 @@ const open: ModelDef[] = [
   // it; options.loras holds the model to its switch). The 2509 graph below stays the classic choice and the cloud's recipe.
   o({
     id: "oss-qwen-image-21-next-scene",
+    added: "2026-11-02",
     name: "Qwen-Image 2.1 Next Scene",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -1705,6 +1827,7 @@ const open: ModelDef[] = [
   // lights, a picture lit only by those lights that the page blends in. Image 2 is the light-guide picture, when sent.
   o({
     id: "oss-qwen-image-21-relight",
+    added: "2026-11-02",
     // Its runs show this name in the Library: plain, as the tool says it (the engine is in the tagline and the licence).
     name: "Relight",
     vendor: "Alibaba Qwen",
@@ -1719,6 +1842,7 @@ const open: ModelDef[] = [
   // depth-true preview. A helper step: the Library leaves its runs out.
   o({
     id: "oss-relight-scene",
+    added: "2026-11-02",
     name: "Relight scene read",
     vendor: "Open source",
     family: "birefnet",
@@ -1733,12 +1857,13 @@ const open: ModelDef[] = [
   // from it (promptFormat "qma", src/lib/qma.ts). Open engine only: fal's Qwen-Image 2.1 takes no LoRAs.
   o({
     id: QMA_MODEL,
+    added: "2026-11-02",
     name: "QMA · 96 views",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
     kind: "image",
     tagline: "Re-shoot a picture from any of 96 camera angles: 8 sides, 4 heights, 3 distances · on your GPU, 20 GB",
-    badges: ["new"],
+    pick: true,
     routes: [{ ...comfy("edit", "qwen-image-21-qma", "QMA LoRA at 1.0, 30 steps, CFG 3"), unsized: true, maxImages: 1 }],
     options: {
       seed: true,
@@ -1759,6 +1884,7 @@ const open: ModelDef[] = [
   // The Head Swap app's open route: image 1 = the shot to keep, image 2 = the head (hair included).
   o({
     id: "oss-qwen-head-swap",
+    added: "2026-11-03",
     name: "Qwen-Image 2.1 Head Swap",
     vendor: "Alibaba Qwen × Alissonerdx",
     family: "qwen-image",
@@ -1770,6 +1896,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen-next-scene",
+    added: "2026-10-17",
     name: "Qwen-Image-Edit Next Scene",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -1784,6 +1911,7 @@ const open: ModelDef[] = [
   // from the app's choice: 0.5 for a blurry photo, 1.0 otherwise.
   o({
     id: "oss-qwen-image-21-restore",
+    added: "2026-11-03",
     name: "Qwen-Image 2.1 Restore",
     vendor: "Alibaba Qwen × AusBoss",
     family: "qwen-image",
@@ -1797,6 +1925,7 @@ const open: ModelDef[] = [
   // ---------------- Audio
   o({
     id: "oss-chatterbox",
+    added: "2026-10-17",
     name: "Chatterbox Multilingual",
     vendor: "Resemble AI",
     family: "chatterbox",
@@ -1808,6 +1937,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-indextts2",
+    added: "2026-10-17",
     name: "IndexTTS-2",
     vendor: "Bilibili",
     family: "index-tts",
@@ -1820,23 +1950,25 @@ const open: ModelDef[] = [
   // Qwen3-TTS 1.7B runs the same weights on fal (qwen-3-tts); VoxCPM2 is hosted nowhere, so it runs on your GPU only.
   o({
     id: "oss-qwen3-tts",
+    added: "2026-11-02",
     name: "Qwen3-TTS",
     vendor: "Alibaba Qwen",
     family: "qwen-tts",
     kind: "audio",
     tagline: "Design a voice from a description, or clone one from a short sample, in 10 languages",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("voice-design", "tts-qwen3-design"), comfy("tts", "tts-qwen3-clone")],
     options: { voiceClone: true, seed: true },
   }),
   o({
     id: "oss-voxcpm2",
+    added: "2026-11-02",
     name: "VoxCPM2",
     vendor: "OpenBMB",
     family: "voxcpm",
     kind: "audio",
     tagline: "Design or clone a voice in studio-quality 48 kHz, in 30 languages",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("voice-design", "tts-voxcpm2"), comfy("tts", "tts-voxcpm2-clone")],
     options: { voiceClone: true, seed: true },
   }),
@@ -1844,17 +1976,19 @@ const open: ModelDef[] = [
   // speaks a line in a voice. Hosted on neither fal nor Replicate, so it runs on your GPU only (src/lib/speech-edit.ts).
   o({
     id: "oss-auk",
+    added: "2026-11-04",
     name: "AuK",
     vendor: "Tencent",
     family: "auk",
     kind: "audio",
     tagline: "Change what was said in a recording, or how it was said, or speak a line in a voice: English and Chinese",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("speech-edit", "speech-edit-auk", "every edit window in one job"), comfy("tts", "speech-tts-auk")],
     options: { voiceClone: true, seed: true },
   }),
   o({
     id: "oss-chatterbox-dialogue",
+    added: "2026-10-17",
     name: "Chatterbox Dialogue",
     vendor: "Resemble AI",
     family: "chatterbox",
@@ -1873,6 +2007,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-chatterbox-vc",
+    added: "2026-10-17",
     name: "Chatterbox Voice Conversion",
     vendor: "Resemble AI",
     family: "chatterbox",
@@ -1883,6 +2018,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-ace-step",
+    added: "2026-10-16",
     name: "ACE-Step 1.5",
     vendor: "ACE Studio × StepFun",
     family: "ace-step",
@@ -1896,24 +2032,27 @@ const open: ModelDef[] = [
   // minimax-music-3 (fal hosts it); YuE2 is open-engine only (neither fal nor Replicate hosts it), and covers a song you add.
   o({
     id: "oss-minimax-music-3",
+    added: "2026-11-02",
     name: "MiniMax Music 3",
     vendor: "MiniMax",
     family: "minimax-music",
     kind: "audio",
     tagline: "Full songs with expressive vocals up to 5 minutes, from your lyrics and a style",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("music", "music-minimax-3", "int8 DiT and text encoder, 30 steps; songs over 2 minutes decode in tiles")],
     options: { durations: [30, 60, 120, 180, 240, 300], seed: true, lyrics: {} },
     defaults: { duration: 120 },
   }),
   o({
     id: "oss-yue2",
+    added: "2026-11-02",
     name: "YuE2",
     vendor: "Multimodal Art Projection",
     family: "yue",
     kind: "audio",
     tagline: "Songs sung from your lyrics, or a cover of a song you add with a new style and words",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("music", "music-yue2-song", "plans the melody and chords, then sings; with a song added, SheetSage2 reads its melody for the cover")],
     options: { durations: [60, 120, 180, 240, 300], seed: true, lyrics: { required: true }, cover: true },
     defaults: { duration: 120 },
@@ -1921,6 +2060,7 @@ const open: ModelDef[] = [
   // Utilities used by chained jobs (multi-shot, storyboard films, extend) and the Video tools page.
   o({
     id: "oss-join-clips",
+    added: "2026-10-17",
     name: "Join clips",
     vendor: "ComfyUI",
     family: "utility",
@@ -1934,6 +2074,7 @@ const open: ModelDef[] = [
   // a frame at time t: params.startTime = t, endTime = t + 0.5, extra.frameIndex = 0 (see frameRequest in lib/av-frames.ts).
   o({
     id: "oss-extract-frame",
+    added: "2026-10-21",
     name: "Extract frame",
     vendor: "ComfyUI",
     family: "utility",
@@ -1945,6 +2086,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-palette-image",
+    added: "2026-10-17",
     name: "Palette match",
     vendor: "ComfyUI",
     family: "utility",
@@ -1955,6 +2097,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-palette-video",
+    added: "2026-10-17",
     name: "Palette match (video)",
     vendor: "ComfyUI",
     family: "utility",
@@ -1968,65 +2111,74 @@ const open: ModelDef[] = [
   // Layers
   o({
     id: "oss-qwen-layered",
+    added: "2026-10-21",
     name: "Qwen-Image-Layered",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
     kind: "image",
     tagline: "Splits a picture into editable transparent layers, back to front · 24 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("layers", "layers-qwen-image-layered", "full-canvas RGBA layers with name, z and bounding box")],
     options: { seed: true, sliders: [{ param: "numLayers", label: "Layers", min: 2, max: 10, step: 1, default: 4 }] },
   }),
   o({
     id: "oss-qwen-layered-control",
+    added: "2026-10-21",
     name: "Qwen-Image-Layered Control",
     vendor: "DiffSynth-Studio",
     family: "qwen-image",
     kind: "image",
     tagline: "Pulls the element you name (“the guitar”) onto its own layer · 24 GB GPU, 41 GB download",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("layers", "layers-qwen-image-layered-control", "prompt = the element to separate")],
     options: { seed: true, requires: { prompt: true, msg: "Name the element to pull out, e.g. “the guitar”" } },
   }),
   // Moodboards: generate in the look of reference images (op t2i with the references attached)
   o({
     id: "oss-style-qwen-edit",
+    added: "2026-10-21",
     name: "Qwen-Image-Edit Style Reference",
     vendor: "Alibaba Qwen",
     family: "style-reference",
     kind: "image",
     tagline: "A new image in the look of your moodboard (1–2 collages): palette, light, grain, mood · 24 GB GPU",
-    badges: ["new", "top", "fast"],
+    pick: true,
+    badges: ["top", "fast"],
     routes: [comfy("t2i", "style-ref-qwen-edit-2511", "Qwen-Image-Edit-2511 + Lightning, 4 steps")],
     options: { aspectRatios: IMG_AR, resolutions: ["1K", "1.5K"], maxImages: 2, seed: true, requires: { images: 1, msg: "Add 1–2 moodboard images to take the style from" } },
     defaults: { aspectRatio: "1:1", resolution: "1K" },
   }),
   o({
     id: "oss-style-flux2-klein",
+    added: "2026-10-21",
     name: "FLUX.2 [klein] Style Reference",
     vendor: "Black Forest Labs",
     family: "style-reference",
     kind: "image",
     tagline: "Fast style transfer from up to 4 references, 4 steps · 10 GB GPU",
-    badges: ["new", "fast"],
+    pick: true,
+    badges: ["fast"],
     routes: [comfy("t2i", "style-ref-flux2-klein-4b")],
     options: { aspectRatios: IMG_AR, resolutions: ["1K", "1.5K"], maxImages: 4, seed: true, requires: { images: 1, msg: "Add 1–4 style reference images" } },
     defaults: { aspectRatio: "1:1", resolution: "1K" },
   }),
   o({
     id: "oss-style-krea2",
+    added: "2026-10-21",
     name: "Krea 2 Style Reference",
     vendor: "Krea",
     family: "style-reference",
     kind: "image",
     tagline: "Trained for style reference (1–2 images) · 20 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("t2i", "style-ref-krea2", "Krea 2 Turbo + style_reference LoRA")],
     options: { aspectRatios: IMG_AR, resolutions: ["1K", "1.5K"], maxImages: 2, seed: true, requires: { images: 1, msg: "Add 1–2 moodboard images to take the style from" } },
     defaults: { aspectRatio: "1:1", resolution: "1K" },
   }),
   o({
     id: "oss-style-uso",
+    added: "2026-10-21",
     name: "USO Style Reference",
     vendor: "ByteDance",
     family: "style-reference",
@@ -2039,12 +2191,14 @@ const open: ModelDef[] = [
   // Soul HEX: the palette in the prompt + a ColorTransfer lock to a swatch rendered from params.palette
   o({
     id: "oss-zimage-palette",
+    added: "2026-10-21",
     name: "Z-Image Turbo · Palette",
     vendor: "Alibaba Tongyi",
     family: "z-image",
     kind: "image",
     tagline: "Generates in your hex colors and keeps them with a color transfer · 12 GB GPU",
-    badges: ["new", "fast"],
+    pick: true,
+    badges: ["fast"],
     routes: [comfy("t2i", "palette-zimage-hex", "hex list in the prompt + ColorTransfer to a swatch")],
     options: {
       aspectRatios: IMG_AR,
@@ -2059,6 +2213,7 @@ const open: ModelDef[] = [
   // Video: trim, segment, restyle, Mixed Media
   o({
     id: "oss-trim",
+    added: "2026-10-21",
     name: "Trim video",
     vendor: "ComfyUI",
     family: "utility",
@@ -2071,6 +2226,7 @@ const open: ModelDef[] = [
   // streamed pass, so video-concat-encoded can join the clips packet by packet.
   o({
     id: "oss-fit-clip",
+    added: "2026-10-27",
     name: "Fit clip",
     vendor: "ComfyUI",
     family: "utility",
@@ -2082,6 +2238,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-segment",
+    added: "2026-10-21",
     name: "Cut segment (resampled)",
     vendor: "ComfyUI",
     family: "utility",
@@ -2094,12 +2251,13 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-wan22-vace-restyle",
+    added: "2026-10-21",
     name: "Wan 2.2 Fun VACE Restyle",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Re-renders a ≤5 s clip in the look of its restyled first frame, keeping the motion (depth) · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("v2v", "video-restyle-wan22-fun-vace", "image = restyled first frame; Depth Anything 3 control; Lightx2v 4-step")],
     options: { aspectRatios: VID_AR, resolutions: ["480p", "720p"], durations: [3, 4, 5], seed: true, negativePrompt: true },
     defaults: { aspectRatio: "16:9", resolution: "480p", duration: 5 },
@@ -2110,12 +2268,13 @@ const open: ModelDef[] = [
   // film" template hands it the depth clip and the first frame as references.
   o({
     id: "oss-wan22-vace-blockout",
+    added: "2026-11-02",
     name: "Wan 2.2 Fun VACE Blockout",
     vendor: "Alibaba Wan",
     family: "wan",
     kind: "video",
     tagline: "Renders a grey-box blockout from its depth and a first frame: camera, blocking and timing kept · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [
       comfy("v2v", "video-blockout-wan22-fun-vace", "video = the blockout's depth (near = bright); image = the first frame; Lightx2v 4-step"),
       comfy("ref2v", "video-blockout-wan22-fun-vace", "the depth clip and the first frame as references"),
@@ -2126,12 +2285,13 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-mixed-media",
+    added: "2026-10-21",
     name: "Z-Image Mixed Media",
     vendor: "Alibaba Tongyi",
     family: "z-image",
     kind: "video",
     tagline: "Stylises every frame (sketch, comic, paper…) at 4–24 fps, outlines kept · 16 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("v2v", "mixed-media-zimage-frames", "Z-Image Turbo img2img + Fun Union ControlNet (canny), per frame")],
     options: {
       aspectRatios: ["9:16", "16:9", "1:1"],
@@ -2146,18 +2306,21 @@ const open: ModelDef[] = [
   // Sound effects (text to audio)
   o({
     id: "oss-stable-audio-3",
+    added: "2026-10-21",
     name: "Stable Audio 3 Small SFX",
     vendor: "Stability AI",
     family: "stable-audio",
     kind: "audio",
     tagline: "Sound effects from a description in 8 steps · 6 GB GPU",
-    badges: ["new", "top", "fast"],
+    pick: true,
+    badges: ["top", "fast"],
     routes: [comfy("sfx", "sfx-stable-audio-3-small")],
     options: { durations: [3, 5, 10, 20], seed: true, negativePrompt: true },
     defaults: { duration: 5 },
   }),
   o({
     id: "oss-stable-audio-open",
+    added: "2026-10-21",
     name: "Stable Audio Open 1.0",
     vendor: "Stability AI",
     family: "stable-audio",
@@ -2169,6 +2332,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-hunyuan-foley",
+    added: "2026-10-21",
     name: "HunyuanVideo-Foley",
     vendor: "Tencent",
     family: "hunyuan",
@@ -2181,18 +2345,20 @@ const open: ModelDef[] = [
   // Foley that follows the picture: the same HunyuanVideo-Foley weights, fed the clip's frames (Audio → Sound for video).
   o({
     id: "oss-hunyuan-foley-video",
+    added: "2026-10-21",
     name: "HunyuanVideo-Foley (video)",
     vendor: "Tencent",
     family: "hunyuan",
     kind: "video",
     tagline: "48 kHz foley in sync with your whole clip (up to 30 s), laid under the untouched picture · 12 GB GPU",
-    badges: ["new"],
+    pick: true,
     // No length to pick: the sound is as long as the clip (the provider reads it from the MP4 header).
     routes: [comfy("v2a", "v2a-hunyuan-foley", "frames at 8 fps → HunyuanFoleySampler; picture stream-copied; sound as long as the clip")],
     options: { seed: true, negativePrompt: true },
   }),
   o({
     id: "oss-mmaudio-sfx",
+    added: "2026-10-21",
     name: "MMAudio (text to audio)",
     vendor: "hkchengrex",
     family: "mmaudio",
@@ -2204,6 +2370,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-thinksound",
+    added: "2026-10-21",
     name: "ThinkSound",
     vendor: "FunAudioLLM",
     family: "thinksound",
@@ -2217,12 +2384,13 @@ const open: ModelDef[] = [
   // Voice, transcription, captions, translation, lip re-sync, soundtrack
   o({
     id: "oss-voice-separate",
+    added: "2026-10-21",
     name: "MelBand RoFormer + Qwen3-ASR",
     vendor: "Open source",
     family: "melband",
     kind: "audio",
     tagline: "Splits the voice from the music and effects, and transcribes the voice with timings · 8 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("separate-audio", "dub-prepare-separate-transcribe", "voice stem, background stem, timed cues, transcript")],
     options: {},
   }),
@@ -2230,12 +2398,13 @@ const open: ModelDef[] = [
   // background keeps the score, the sound effects and any singing. Translate & dub's "Voice split" picks it.
   o({
     id: "oss-dbs-voice-separate",
+    added: "2026-11-02",
     name: "DBS + Qwen3-ASR",
     vendor: "Open source",
     family: "dbs",
     kind: "audio",
     tagline: "Splits the dialogue from the music and effects (the split runs on a CPU) and transcribes it with timings · 8 GB GPU for the transcript",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("separate-audio", "dub-prepare-dbs-transcribe", "voice stem, background stem (FLAC), timed cues, transcript; ComfyUI-DBS + ComfyUI-QwenASR")],
     options: {},
   }),
@@ -2244,12 +2413,13 @@ const open: ModelDef[] = [
   // a file with more than 2 channels in mono (ComfyUI saves mono or stereo only). Split soundtrack (src/lib/av/split.ts) runs on it.
   o({
     id: "oss-dbs-separate",
+    added: "2026-10-31",
     name: "DBS (dialogue, music, effects)",
     vendor: "Open source",
     family: "dbs",
     kind: "audio",
     tagline: "Splits a soundtrack into dialogue, music and effects · 23 MB · CPU or GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("separate-audio", "separate-soundtrack-dbs", "voice, music, effects and music & effects (FLAC) + a speed report; ComfyUI-DBS")],
     options: {
       promptless: true,
@@ -2265,12 +2435,13 @@ const open: ModelDef[] = [
   // dialogue alone, or with the music and effects quietly under it.
   o({
     id: "oss-dbs-remix",
+    added: "2026-11-02",
     name: "DBS remix (dialogue, music, effects at set levels)",
     vendor: "Open source",
     family: "dbs",
     kind: "audio",
     tagline: "Takes the music and effects out from under the dialogue, or keeps them quietly · 23 MB · CPU or GPU · Apache-2.0",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("separate-audio", "soundtrack-remix-dbs", "one FLAC: the dialogue with the music and effects at the levels asked for + a speed report; ComfyUI-DBS")],
     options: {
       promptless: true,
@@ -2286,12 +2457,13 @@ const open: ModelDef[] = [
   // src/lib/comfy-variants.ts). Clean up voice (src/lib/av/clean-voice.ts) runs on it.
   o({
     id: "oss-reuse-voice",
+    added: "2026-11-01",
     name: "RE-USE (clean up voice)",
     vendor: "NVIDIA",
     family: "reuse",
     kind: "audio",
     tagline: "Removes noise, echo, clipping and codec damage from speech, restores muffled or phone audio to full band · 39 MB · CPU or GPU · OpenMDW-1.1",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("enhance-voice", "voice-clean-reuse", "the clean voice (FLAC) + a speed report; ComfyUI-RE-USE. Keep music & effects: voice-clean-bed-reuse (+ ComfyUI-DBS)")],
     options: {
       promptless: true,
@@ -2319,24 +2491,27 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen3-asr",
+    added: "2026-10-21",
     name: "Qwen3-ASR",
     vendor: "Alibaba Qwen",
     family: "qwen-asr",
     kind: "text",
     tagline: "Timed captions from speech in 30 languages (auto-detect) · 4 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("transcribe", "captions-qwen3-asr", "Qwen3-ASR 0.6B + ForcedAligner; one cue per line")],
     // "tl" is the node's second code for Filipino.
     options: { sliders: [{ param: "maxChars", label: "Characters per caption", min: 12, max: 60, step: 2, default: 32 }], sourceLanguages: Object.keys(ASR_LANGUAGES).filter((c) => c !== "tl") },
   }),
   o({
     id: "oss-captions-burnin",
+    added: "2026-10-21",
     name: "Caption burn-in",
     vendor: "ComfyUI",
     family: "utility",
     kind: "video",
     tagline: "Burns timed captions into the frames chunk by chunk, keeping the sound — any length in steady memory · CPU or GPU, no model",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("captions", "captions-burnin", "prompt = timed lines (“0.00-2.40: Hello”) or SRT, e.g. from Qwen3-ASR")],
     options: {
       sliders: [
@@ -2351,6 +2526,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-captions-whisper",
+    added: "2026-10-21",
     name: "Whisper captions",
     vendor: "OpenAI × yuvraj108c",
     family: "whisper",
@@ -2361,6 +2537,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-qwen35-translate",
+    added: "2026-10-21",
     name: "Qwen3.5 4B translate",
     vendor: "Alibaba Qwen",
     family: "qwen-llm",
@@ -2372,6 +2549,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-gemma4-speech-translate",
+    added: "2026-10-21",
     name: "Gemma 4 speech translate",
     vendor: "Google",
     family: "gemma",
@@ -2384,6 +2562,7 @@ const open: ModelDef[] = [
   // Content Factory "Use as reference": the clip's frames and its sound in one Gemma 4 call → a JSON style brief.
   o({
     id: "oss-reference-brief",
+    added: "2026-10-27",
     name: "Reference brief (Gemma 4)",
     vendor: "Google",
     family: "gemma",
@@ -2395,18 +2574,20 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-infinitetalk-v2v",
+    added: "2026-10-21",
     name: "InfiniteTalk Lip Re-sync",
     vendor: "MeiGen",
     family: "infinitetalk",
     kind: "video",
     tagline: "Re-syncs the lips (and head) of real footage to a new voice, up to 40 s per job; camera and background stay · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("lipsync", "lipsync-v2v-infinitetalk", "video-to-video, 4 steps from step 2; keeps the source's shape")],
     options: { aspectRatios: ["auto", ...VID_AR], resolutions: ["480p", "720p"], seed: true, negativePrompt: true },
     defaults: { aspectRatio: "auto", resolution: "480p" },
   }),
   o({
     id: "oss-latentsync",
+    added: "2026-10-21",
     name: "LatentSync 1.6",
     vendor: "ByteDance",
     family: "latentsync",
@@ -2424,6 +2605,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-mux",
+    added: "2026-10-21",
     name: "Add soundtrack",
     vendor: "ComfyUI",
     family: "utility",
@@ -2434,6 +2616,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-audio-timeline",
+    added: "2026-10-21",
     name: "Voice timeline",
     vendor: "ComfyUI",
     family: "utility",
@@ -2446,6 +2629,7 @@ const open: ModelDef[] = [
   // Faceless / Explainer "Frame by frame" and the Audio hub's Loop / extend and Join (r4/faceless-plus): core nodes, no model.
   o({
     id: "oss-ken-burns",
+    added: "2026-10-24",
     name: "Ken Burns",
     vendor: "ComfyUI",
     family: "utility",
@@ -2458,6 +2642,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-join-encoded",
+    added: "2026-10-24",
     name: "Join clips, fast",
     vendor: "ComfyUI",
     family: "utility",
@@ -2469,6 +2654,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-audio-loop",
+    added: "2026-10-24",
     name: "Crossfade loop",
     vendor: "ComfyUI",
     family: "utility",
@@ -2480,6 +2666,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-audio-join",
+    added: "2026-10-24",
     name: "Crossfade join",
     vendor: "ComfyUI",
     family: "utility",
@@ -2494,28 +2681,32 @@ const open: ModelDef[] = [
   // CPU-rendered turntable video.
   o({
     id: "oss-pixal3d",
+    added: "2026-10-30",
     name: "Pixal3D",
     vendor: "Tencent ARC",
     family: "trellis",
     kind: "model3d",
     tagline: "A textured 3D model (.glb) that stays true to your photo (camera-aware), plus a turntable video · 16 GB GPU",
-    badges: ["new", "top"],
+    pick: true,
+    badges: ["top"],
     routes: [comfy("image-to-3d", "image-to-3d-pixal3d", "MoGe-2 camera → Pixal3D; ~250k triangles; web GLB + turntable made after the job")],
     options: { seed: true, controls: [HI3D_REFINE_CONTROL] },
   }),
   o({
     id: "oss-trellis2",
+    added: "2026-10-21",
     name: "TRELLIS.2",
     vendor: "Microsoft",
     family: "trellis",
     kind: "model3d",
     tagline: "A textured 3D model (.glb) from one product photo, plus a turntable video; the fallback to Pixal3D · 16 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("image-to-3d", "image-to-3d-trellis2", "~250k triangles; web GLB + turntable made after the job")],
     options: { seed: true, controls: [HI3D_REFINE_CONTROL] },
   }),
   o({
     id: "oss-hunyuan3d-21",
+    added: "2026-10-21",
     name: "Hunyuan3D 2.1",
     vendor: "Tencent",
     family: "hunyuan",
@@ -2528,12 +2719,13 @@ const open: ModelDef[] = [
   // Nobody hosts the open model, so it is open-engine only. Geometry only; its results carry "Powered by Hi3D 1.0".
   o({
     id: "oss-hi3d-refine",
+    added: "2026-11-04",
     name: "Hi3D 1.0",
     vendor: "Hi3D (Sparc3D)",
     family: "hi3d",
     kind: "model3d",
     tagline: "Refines a 3D model's geometry at 512, 1024 or 1536 from the photo it was made from; geometry only, no colour · Ampere GPU or newer, CUDA 12 · Powered by Hi3D 1.0",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("refine-3d", "mesh-refine-hi3d", "coarse GLB + photo → BiRefNet mask → Hi3D refine (25 steps a pass) → GLB, recentred at unit radius")],
     options: { seed: true, minImages: 1, maxImages: 1, promptless: true },
     engineNote: "Runs on your GPU only: no cloud service hosts the open Hi3D model.",
@@ -2542,36 +2734,39 @@ const open: ModelDef[] = [
   // Round 4 (r4/3d-plus): Image to 3D's other modes on the open engine.
   o({
     id: "oss-trellis2-multi",
+    added: "2026-10-27",
     name: "TRELLIS.2 Multi-view",
     vendor: "Tencent ARC × Microsoft",
     family: "trellis",
     kind: "model3d",
     tagline: "One textured 3D model (.glb) from photos of 2–4 sides of an object, plus a turntable video · 16 GB GPU",
-    badges: ["new"],
+    pick: true,
     // params.extra.views names each photo's side ("front", "left", "back", "right"); the front is needed.
     routes: [comfy("image-to-3d", "image-to-3d-trellis2-multiview", "Pixal3D multi-view on TRELLIS.2; the front, then any of left, back and right")],
     options: { seed: true, minImages: 2, maxImages: 4, controls: [HI3D_REFINE_CONTROL] },
   }),
   o({
     id: "oss-text-trellis2",
+    added: "2026-10-27",
     name: "Qwen-Image 2.1 → TRELLIS.2",
     vendor: "Alibaba Qwen × Microsoft",
     family: "trellis",
     kind: "model3d",
     tagline: "Describe one object and get a textured 3D model with a turntable · 20 GB GPU",
-    badges: ["new"],
+    pick: true,
     // Built on the server as two steps: a Qwen-Image 2.1 still, then image-to-3d-trellis2 on it (src/server/chains.ts).
     routes: [{ op: "text-to-3d", provider: "comfyui", endpoint: "image-to-3d-trellis2", chained: true, note: "a Qwen-Image 2.1 still → TRELLIS.2" }],
     options: { seed: true },
   }),
   o({
     id: "oss-triposplat",
+    added: "2026-10-27",
     name: "TripoSplat",
     vendor: "Tripo (VAST)",
     family: "tripo",
     kind: "model3d",
     tagline: "A soft, photoreal 3D capture of the subject in one photo, plus an orbit video · 8 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("splat", "image-to-splat-triposplat", "BiRefNet cut-out → TripoSplat → .spz + a 3 s orbit")],
     options: {
       seed: true,
@@ -2583,6 +2778,7 @@ const open: ModelDef[] = [
   // a photo, built once (TripoSplat with the cut-out, fixed seeds, a turntable the front view is measured on, a GLB)…
   o({
     id: ANY_ANGLE.buildModel,
+    added: "2026-11-02",
     name: "Any Angle 3D view",
     vendor: "Tripo (VAST)",
     family: "tripo",
@@ -2596,6 +2792,7 @@ const open: ModelDef[] = [
   // prompt, so no words of the visitor's). No hosted Qwen-Image 2.1 takes the LoRA, so it runs on a GPU only.
   o({
     id: ANY_ANGLE.shotModel,
+    added: "2026-11-02",
     name: "Any Angle",
     vendor: "Qwen (Alibaba) · lilylilith",
     family: "qwen-image",
@@ -2609,12 +2806,13 @@ const open: ModelDef[] = [
   // is "idol-3d" (fal speridlabs/idol, cloud-models.generated.ts).
   o({
     id: "oss-idol",
+    added: "2026-11-02",
     name: "Idol 3D",
     vendor: "Speridlabs",
     family: "idol",
     kind: "model3d",
     tagline: "A Gaussian splat (.spz) of one object from one picture, plus an orbit video · TripoSplat's architecture, retrained · 8 GB GPU · Apache-2.0 · Built with DINOv3",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("splat", "image-to-splat-idol", "Idol on the TripoSplat core nodes → .spz + a 3 s orbit")],
     options: {
       seed: true,
@@ -2629,12 +2827,13 @@ const open: ModelDef[] = [
   // image. Nobody hosts it (fal's speridlabs/idol gives a splat only), so it is open-engine only.
   o({
     id: "oss-idol-mesh",
+    added: "2026-11-04",
     name: "Idol 3D quick mesh",
     vendor: "Speridlabs",
     family: "idol",
     kind: "model3d",
     tagline: "A rough vertex-coloured .glb from one picture, no textures · 8 GB GPU · Apache-2.0 · Built with DINOv3",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("image-to-3d", "image-to-mesh-idol", "Idol splat → core Extract Mesh from Splat → vertex-coloured .glb + a 3 s orbit")],
     options: {
       seed: true,
@@ -2648,12 +2847,13 @@ const open: ModelDef[] = [
   // .spz and an orbit clip of the splat beside it (docs/research/idol-9.md). Not hosted anywhere: open engine only.
   o({
     id: "oss-idol-3d",
+    added: "2026-11-03",
     name: "Idol 3D Mesh",
     vendor: "Speridlabs",
     family: "tripo",
     kind: "model3d",
     tagline: "A quick 3D model (.glb) of a person or product from one photo, plus an orbit clip · 8 GB GPU · Apache-2.0 · Built with DINOv3",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("image-to-3d", "image-to-3d-idol", "BiRefNet cut-out → Idol → mesh from the splat + .spz + a 4 s orbit")],
     options: { seed: true, maxImages: 1 },
   }),
@@ -2661,12 +2861,13 @@ const open: ModelDef[] = [
   // (glTF axes, metres), so the viewer starts where the photo was taken.
   o({
     id: "oss-scene-moge",
+    added: "2026-10-24",
     name: "MoGe 2 scene",
     vendor: "Microsoft",
     family: "moge",
     kind: "model3d",
     tagline: "The whole photo as a textured 3D mesh to fly a camera through, plus its depth map · runs on a CPU too (a minute or two)",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("scene-3d", "scene-mesh-moge", "MoGe 2 point map → textured GLB of the whole frame + a depth PNG")],
     options: {
       sliders: [
@@ -2679,12 +2880,13 @@ const open: ModelDef[] = [
   // Wan 2.1 I2V starts from the still and Uni3C keeps its camera on the render. 81 frames at 16 fps, always.
   o({
     id: "oss-uni3c-path",
+    added: "2026-10-31",
     name: "Wan 2.1 + Uni3C path",
     vendor: "Alibaba (Wan, DAMO Uni3C)",
     family: "wan",
     kind: "video",
     tagline: "A still filmed along the camera path you fly in the 3D scene · 5 s · ~48 GB GPU",
-    badges: ["new"],
+    pick: true,
     hidden: true,
     routes: [comfy("camera-path", "wan21-i2v-uni3c-path", "your browser's render of the path guides Wan 2.1 I2V 720P through core Uni3C")],
     options: {
@@ -2701,12 +2903,13 @@ const open: ModelDef[] = [
   // (src/lib/world.ts); it isn't a model of the Video studio's menu.
   o({
     id: "oss-hy-nomas-world",
+    added: "2026-11-04",
     name: "Hy-Nomas",
     vendor: "Tencent Hunyuan",
     family: "hy-nomas",
     kind: "video",
     tagline: "A world you describe once, then steer turn by turn with words and camera moves · 1280 × 704 at 24 fps · Apache-2.0",
-    badges: ["new"],
+    pick: true,
     hidden: true,
     routes: [comfy("world-turn", "world-hy-nomas-turn", "the opening and every turn before this one, then this turn's clip")],
     options: { seed: true },
@@ -2716,12 +2919,13 @@ const open: ModelDef[] = [
   // then one case; the back and sides follow the views. 81 frames, portrait 480 × 832, 15 fps.
   o({
     id: "oss-worldcast",
+    added: "2026-11-04",
     name: "WorldCast",
     vendor: "PixCtrol (Xiaomi MiLM Plus, Wuhan University)",
     family: "wan",
     kind: "video",
     tagline: "A still filmed along an exact camera path, with the back and sides following your own views · portrait 480 × 832, 5.4 s · 48 GB+ GPU · Apache-2.0",
-    badges: ["new"],
+    pick: true,
     hidden: true,
     routes: [{ op: "camera-path", provider: "worldcast", endpoint: "cases", note: "WorldCast on Wan 2.1 I2V 720P, on your WorldCast worker" }],
     licence: {
@@ -2742,6 +2946,7 @@ const open: ModelDef[] = [
   // N7-9: the paper's own depth models, on the WorldCast worker when it has them (GET /health "depth"): MoGe 2 stays the default.
   o({
     id: "oss-depth-pro",
+    added: "2026-11-04",
     name: "Depth Pro",
     vendor: "Apple",
     family: "depth-pro",
@@ -2759,6 +2964,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-vggt-omega",
+    added: "2026-11-04",
     name: "VGGT-Omega",
     vendor: "Meta FAIR",
     family: "vggt",
@@ -2777,6 +2983,7 @@ const open: ModelDef[] = [
   // N7-9: the person's mask in a picture (SAM 3.1), for WorldCast's still and views.
   o({
     id: "oss-person-mask",
+    added: "2026-11-04",
     name: "SAM 3.1 person mask",
     vendor: "Meta",
     family: "sam",
@@ -2788,12 +2995,14 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-tryon-klein",
+    added: "2026-10-21",
     name: "FLUX.2 [klein] Try-On",
     vendor: "Black Forest Labs × xocialize",
     family: "flux",
     kind: "image",
     tagline: "Dresses the person in image 1 in the garment in image 2 (a top, dress or outfit) and an optional bottom in image 3 · 10 GB GPU",
-    badges: ["new", "fast"],
+    pick: true,
+    badges: ["fast"],
     routes: [comfy("edit", "tryon-flux2-klein-4b", "try-on LoRA; old outfit masked out first")],
     // The graph loads the try-on LoRA itself; carrying it here lets Settings → Models & licences switch it off (as Fuobe Try-On's).
     options: { maxImages: 3, seed: true, requires: { images: 2, msg: "Add a photo of the person, then the garment" }, ...(TRYON_LORA && { loras: [loraRef(TRYON_LORA)] }) },
@@ -2803,12 +3012,13 @@ const open: ModelDef[] = [
   // are the outfit (src/lib/comfy-variants.ts picks the graph by the pictures given).
   o({
     id: "oss-outfit-swap",
+    added: "2026-11-03",
     name: "Qwen-Image 2.1 Outfit Swap",
     vendor: "Alibaba Qwen × AusBoss",
     family: "qwen-image",
     kind: "image",
     tagline: "Only the clothes change: from a photo of the outfit, or from words · 20 GB GPU · non-commercial weights",
-    badges: ["new"],
+    pick: true,
     routes: [{ ...comfy("edit", "outfit-swap-qwen-image-21", "Outfit Swap LoRA, 25 steps; the outfit photo described first"), unsized: true }],
     options: {
       maxImages: 2,
@@ -2821,18 +3031,20 @@ const open: ModelDef[] = [
   // Product shot (the open route of the Product shot app): cut out, on white, relit into the scene you describe.
   o({
     id: "oss-product-shot",
+    added: "2026-10-21",
     name: "Qwen-Image-Edit Product Shot",
     vendor: "Alibaba Qwen × dx8152",
     family: "qwen-image",
     kind: "image",
     tagline: "Cuts your product out and relights it into the scene you describe (White_to_Scene LoRA, 4 steps) · 24 GB GPU",
-    badges: ["new"],
+    pick: true,
     routes: [comfy("edit", "product-shot-qwen-edit-2509", "BiRefNet cut-out on white → Qwen-Image-Edit 2509 + White_to_Scene LoRA")],
     options: { seed: true, negativePrompt: true, maxImages: 1, requires: { prompt: true, msg: "Describe the scene to put the product in, e.g. “on a marble counter, morning light”" } },
   }),
   // Steam It (the open route of the Steam It app): the clothes found and pressed, every other pixel kept.
   o({
     id: "oss-steam-it",
+    added: "2026-11-03",
     name: "Qwen-Image 2.1 Steam It",
     vendor: "Alibaba Qwen",
     family: "qwen-image",
@@ -2845,6 +3057,7 @@ const open: ModelDef[] = [
   // Cinema Studio grid and Soul Cast (used by those studios)
   o({
     id: "oss-zimage-grid",
+    added: "2026-10-21",
     name: "Z-Image Turbo · Grid",
     vendor: "Alibaba Tongyi",
     family: "z-image",
@@ -2865,6 +3078,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: "oss-zimage-soul-cast",
+    added: "2026-10-21",
     name: "Z-Image Turbo · Soul Cast sheet",
     vendor: "Alibaba Tongyi",
     family: "z-image",
@@ -2879,6 +3093,7 @@ const open: ModelDef[] = [
   // nodes draw it in the picked look, render the SCAIL pose and export a skinned GLB. Listed for their licence and switch.
   o({
     id: BODY_DOUBLE.photoModel,
+    added: "2026-11-08",
     name: "Body Double",
     vendor: "Naturalpad InstantHMR + Meta MHR",
     family: "instanthmr",
@@ -2890,6 +3105,7 @@ const open: ModelDef[] = [
   }),
   o({
     id: BODY_DOUBLE.clipModel,
+    added: "2026-11-08",
     name: "Body Double motion capture",
     vendor: "Naturalpad InstantHMR + Meta MHR",
     family: "instanthmr",
@@ -2905,6 +3121,7 @@ const open: ModelDef[] = [
 const cloudTools: ModelDef[] = [
   {
     id: "join-clips",
+    added: "2026-10-17",
     name: "Join clips",
     vendor: "fal",
     family: "utility",
@@ -2917,6 +3134,7 @@ const cloudTools: ModelDef[] = [
   },
   {
     id: "extract-frame",
+    added: "2026-10-17",
     name: "Extract frame",
     vendor: "fal",
     family: "utility",
@@ -2931,6 +3149,7 @@ const cloudTools: ModelDef[] = [
   {
     // Shorts Studio: a clip cropped to 9:16 or 16:9 before a restyle model that keeps its input's shape.
     id: "scale-video",
+    added: "2026-10-21",
     name: "Crop to size",
     vendor: "fal",
     family: "utility",
@@ -2946,6 +3165,7 @@ const cloudTools: ModelDef[] = [
   // Faceless Studio / Explainer (docs/research/paid-model-apis-3.md §12): the voice-over and a music bed on one film.
   {
     id: "ffmpeg-compose",
+    added: "2026-10-21",
     name: "Mix voice and music",
     vendor: "fal",
     family: "utility",
@@ -2959,6 +3179,7 @@ const cloudTools: ModelDef[] = [
   },
   {
     id: "ffmpeg-loudnorm",
+    added: "2026-10-21",
     name: "Level audio",
     vendor: "fal",
     family: "utility",
@@ -2972,6 +3193,7 @@ const cloudTools: ModelDef[] = [
   },
   {
     id: "elevenlabs-align",
+    added: "2026-10-21",
     name: "ElevenLabs Forced Alignment",
     vendor: "ElevenLabs",
     family: "elevenlabs",
@@ -3015,12 +3237,14 @@ const ORIGINAL_HALVES = new Map(ORIGINAL_CLOUD.map((m) => [m.id, m]));
 function original(spec: { id: string; open: ModelRoute[]; options: ModelOptions; tagline?: string }): ModelDef {
   const cloud = ORIGINAL_HALVES.get(spec.id);
   if (!cloud) throw new Error(`${spec.id} has no cloud half in cloud-models.generated.ts (run pnpm gen:catalog)`);
+  // The day it went live (added) is its cloud half's; it shows none of the cloud half's badges and ranks as a pick.
   return {
     ...cloud,
     engine: "open",
     engines: ["open", "cloud"],
     tagline: spec.tagline ?? cloud.tagline,
-    badges: ["new"],
+    pick: true,
+    badges: undefined,
     routes: [...spec.open, ...cloud.routes],
     options: spec.options,
   };
@@ -3415,6 +3639,7 @@ const originals: ModelDef[] = [
  */
 const faceMosaic: ModelDef = o({
   id: "oss-face-mosaic",
+  added: "2026-10-30",
   name: "Pixelate faces",
   vendor: "Meta SAM 3.1 + ComfyUI",
   family: "sam",
@@ -3432,6 +3657,7 @@ const faceMosaic: ModelDef = o({
 const watermark: ModelDef[] = [
   o({
     id: "oss-watermark-scan",
+    added: "2026-11-03",
     name: "Find watermarks",
     vendor: "Qwen3-VL + ComfyUI",
     family: "qwen",
@@ -3443,6 +3669,7 @@ const watermark: ModelDef[] = [
   }),
   o({
     id: "oss-watermark-remover",
+    added: "2026-11-03",
     name: "Watermark Remover",
     vendor: "Qwen-Image 2.1 + ComfyUI",
     family: "qwen",
@@ -3458,6 +3685,7 @@ const watermark: ModelDef[] = [
 const local: ModelDef[] = [
   {
     id: "local-color-grade",
+    added: "2026-10-17",
     name: "Color Grading",
     vendor: "Fuobe",
     family: "local",
@@ -3471,6 +3699,7 @@ const local: ModelDef[] = [
   // Relight: a photo blended with its relit picture at the chosen Intensity, kept from the browser.
   {
     id: "local-relight",
+    added: "2026-11-02",
     name: "Relight blend",
     vendor: "Fuobe",
     family: "local",
@@ -3484,6 +3713,7 @@ const local: ModelDef[] = [
   // Split soundtrack's Export mix: the stems at the levels set in the mixer, written as a WAV in the browser.
   {
     id: "local-mix",
+    added: "2026-11-04",
     name: "Stem mix",
     vendor: "Fuobe",
     family: "local",
@@ -3497,6 +3727,7 @@ const local: ModelDef[] = [
   // Ads Studio: a creative composited over its visual (headline, copy, CTA, logo in the brand fonts), saved from the browser.
   {
     id: "local-ad-compose",
+    added: "2026-10-21",
     name: "Ad compositor",
     vendor: "Fuobe",
     family: "local",
@@ -3511,6 +3742,7 @@ const local: ModelDef[] = [
   // colours, rendered and encoded in the browser, then saved like any result.
   {
     id: "local-motion",
+    added: "2026-11-02",
     name: "Kinetic Motion",
     vendor: "Fuobe",
     family: "local",
@@ -3526,6 +3758,7 @@ const local: ModelDef[] = [
   // and slowed down. These resample every clip to 25 fps and keep one clip's own sound.
   o({
     id: "oss-join-sound1",
+    added: "2026-10-21",
     name: "Join clips (keep the first clip's sound)",
     vendor: "ComfyUI",
     family: "utility",
@@ -3539,6 +3772,7 @@ const local: ModelDef[] = [
   // Click to Ad's logo end card (r4/marketing-mixed): core nodes, no model, CPU.
   o({
     id: "oss-append-endcard",
+    added: "2026-10-27",
     name: "Append end card",
     vendor: "ComfyUI",
     family: "utility",
@@ -3551,6 +3785,7 @@ const local: ModelDef[] = [
   }),
   o({
     id: "oss-still-to-clip",
+    added: "2026-10-27",
     name: "Still to clip",
     vendor: "ComfyUI",
     family: "utility",
@@ -3563,6 +3798,7 @@ const local: ModelDef[] = [
   }),
   o({
     id: "oss-join-sound2",
+    added: "2026-10-21",
     name: "Join clips (keep the second clip's sound)",
     vendor: "ComfyUI",
     family: "utility",

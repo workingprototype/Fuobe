@@ -1,11 +1,13 @@
 // The automatic checks of docs/adding-a-model.md: every model file pinned, every first-run download pinned, a rule for
-// every input that names a path, a download or code, a worker build that matches the catalog, CPU work marked, and
-// results saved without their metadata. Each known gap is listed (the unpinned files in scripts/lib/worker-catalog.mjs,
-// the others here), and each list may only shrink.
+// every input that names a path, a download or code, a worker build that matches the catalog, CPU work marked, results
+// saved without their metadata, and the day each model went live. Each known gap is listed (the unpinned files in
+// scripts/lib/worker-catalog.mjs, the others here), and each list may only shrink.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { MODELS } from "@/lib/catalog";
+import { isNewModel, NEW_DAYS } from "@/lib/new-badge";
 import { buildStamp, distProblem } from "../bin/lib/worker/stamp.mjs";
 import { LOADER_FOLDERS } from "../scripts/comfy/build-library.mjs";
 import { buildIndex, cpuWork, formatIndex, loadInputs } from "../scripts/comfy/build-requirements.mjs";
@@ -485,5 +487,53 @@ describe("saved results carry no metadata", () => {
     expect(metadataKept(one({ format: "video/h264-mp4", save_metadata: false }), formats)).toEqual([]);
     expect(metadataKept(one({ format: "video/ProRes" }), formats)).toEqual([]);
     expect(metadataKept(one({ format: "video/ProRes" }))).toEqual(["a"]);
+  });
+});
+
+/**
+ * What's wrong with a model's `added` (docs/adding-a-model.md section 1): missing, not a YYYY-MM-DD day, after `today` or
+ * before the catalog began. Null when it is right.
+ */
+function addedProblem(added: string | undefined, today: string): string | null {
+  if (!added) return "no added day: set it to the day the entry lands on main (YYYY-MM-DD, UTC)";
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(added) ? Date.parse(`${added}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== added) return `${added} is no day (YYYY-MM-DD)`;
+  if (added > today) return `${added} is after today`;
+  if (added < CATALOG_BEGAN) return `${added} is before the catalog began`;
+  return null;
+}
+const CATALOG_BEGAN = "2026-10-16";
+
+describe("every model has the day it went live", () => {
+  it("as a real YYYY-MM-DD day (UTC), not after today and not before the catalog began", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const problems = MODELS.flatMap((m) => {
+      const p = addedProblem(m.added, today);
+      return p ? [`${m.id}: ${p}`] : [];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("finds a missing, malformed or future day", () => {
+    expect(addedProblem(undefined, "2026-12-08")).toMatch(/no added day/);
+    expect(addedProblem("2026-12-8", "2026-12-08")).toMatch(/is no day/);
+    expect(addedProblem("2026-02-30", "2026-12-08")).toMatch(/is no day/);
+    expect(addedProblem("08-12-2026", "2026-12-08")).toMatch(/is no day/);
+    expect(addedProblem("2026-12-09", "2026-12-08")).toMatch(/after today/);
+    expect(addedProblem("2025-12-08", "2026-12-08")).toMatch(/before the catalog began/);
+    expect(addedProblem("2026-12-08", "2026-12-08")).toBeNull();
+  });
+
+  it("never writes New by hand: a model shows it for 30 days from that day", () => {
+    for (const m of MODELS) expect((m.badges ?? []) as string[], m.id).not.toContain("new");
+    const m = { added: "2026-11-09" };
+    expect(NEW_DAYS).toBe(30);
+    expect(isNewModel(m, Date.parse("2026-11-08T23:59:59Z"))).toBe(false);
+    expect(isNewModel(m, Date.parse("2026-11-09T00:00:00Z"))).toBe(true);
+    expect(isNewModel(m, Date.parse("2026-12-08T23:59:59Z"))).toBe(true);
+    expect(isNewModel(m, Date.parse("2026-12-09T00:00:00Z"))).toBe(false);
+    // No clock (a page prerendering, the browser before it hydrates) and no day: not New.
+    expect(isNewModel(m, null)).toBe(false);
+    expect(isNewModel({}, Date.parse("2026-11-10T00:00:00Z"))).toBe(false);
   });
 });

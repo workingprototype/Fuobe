@@ -6,6 +6,7 @@
 import { modelSearchText, toModelRow, type ModelRow } from "./model-rows";
 import { onEngine, runsOn } from "./catalog/engines";
 import type { Engine, MediaKind, ModelDef, Operation } from "./catalog/types";
+import type { NewClock } from "./new-badge";
 
 export const MODEL_KINDS: MediaKind[] = ["image", "video", "audio", "text", "model3d"];
 
@@ -30,10 +31,11 @@ export interface ModelInfo extends ModelRow {
   hidden?: true;
 }
 
-export function toModelInfo(m: ModelDef): ModelInfo {
+/** A model's info; `now`: the clock for its "New" badge. */
+export function toModelInfo(m: ModelDef, now?: NewClock): ModelInfo {
   const o = m.options;
   return {
-    ...toModelRow(m),
+    ...toModelRow(m, now),
     opIds: [...new Set(m.routes.map((r) => r.op))],
     ...(o.aspectRatios?.length && { aspectRatios: o.aspectRatios }),
     ...(o.resolutions?.length && { resolutions: o.resolutions }),
@@ -67,7 +69,7 @@ export function findModels(models: ModelDef[], query: ModelQuery): ModelDef[] {
     // An Original does on an engine what that engine's routes do (Fuobe DoP films keyframes on the GPU only).
     if (query.op && !(query.engine ? onEngine(m, query.engine) : m).routes.some((r) => r.op === query.op)) return false;
     if (!words.length) return true;
-    const text = `${modelSearchText(toModelRow(m))} ${m.family} ${m.routes.map((r) => r.op).join(" ")}`.toLowerCase();
+    const text = `${modelSearchText(toModelRow(m, null))} ${m.family} ${m.routes.map((r) => r.op).join(" ")}`.toLowerCase();
     return words.every((w) => text.includes(w));
   });
 }

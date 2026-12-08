@@ -8,6 +8,7 @@
 import GPU_TESTED from "../../workflows/comfyui/gpu-tested.json";
 import { HUB_MODES, modeHref, type HubKind } from "./hubs";
 import { navActive, NEW_CREATION_HREF } from "./nav";
+import { NEW_DAYS, newUntil } from "./new-badge";
 
 export type ViewerKind = "guest" | "account" | "owner";
 /** "area": a page that shows everything one of the bar's menus holds (/create, /studios, /motions-and-effects). */
@@ -118,8 +119,7 @@ export const SIGN_OUT_ACTION = "action:sign-out";
  * "New" badges: a studio added after the first ones shows one for 30 days from the day its page was added (its
  * route's first commit). The first studios (the first week) never do.
  */
-const NEW_DAYS = 30;
-const newFor30Days = (added: string) => new Date(Date.parse(added) + NEW_DAYS * 86_400_000).toISOString().slice(0, 10);
+const newFor30Days = newUntil;
 
 /** The day an entry with a "New" badge was added (YYYY-MM-DD), from its badge's last day. */
 export const addedOn = (e: Pick<NavEntry, "newUntil">): string | undefined =>

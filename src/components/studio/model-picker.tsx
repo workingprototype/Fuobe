@@ -15,11 +15,12 @@ import { badgeFor, useGpuBadges } from "@/hooks/use-gpu";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useToday } from "@/hooks/use-today";
 import type { Badge as BadgeT } from "@/lib/gpu/types";
-import { type Engine, type ModelDef, type Operation } from "@/lib/catalog/types";
+import { type Badge as BadgeName, type Engine, type ModelDef, type Operation } from "@/lib/catalog/types";
 import { askToSignUp, useEngineMode, useStatus } from "@/lib/api";
 import { groupModels, studioBest, toggleIn } from "@/lib/composer";
 import { readsBoxes } from "@/lib/layout-prompt";
 import { pickerPrice } from "@/lib/model-rows";
+import { isNewModel, type NewClock } from "@/lib/new-badge";
 import { cn } from "@/lib/utils";
 import { ownSetupDetail, ownSetupLabel } from "@/lib/own-setup";
 import { useHere } from "@/hooks/use-pool-rules";
@@ -48,8 +49,13 @@ const BADGE_LABEL: Record<string, string> = {
   "30s": "30 s",
 };
 
-export function ModelBadges({ model, max }: { model: ModelDef; max?: number }) {
-  const badges = (model.badges ?? []).filter((b) => b !== "open").slice(0, max);
+/**
+ * A model's badges: "New" first for its first 30 days (isNewModel at `now`: the browser's day, null before it hydrates),
+ * then its own, without "open".
+ */
+export function ModelBadges({ model, max, now }: { model: ModelDef; max?: number; now: NewClock }) {
+  const own: BadgeName[] = (model.badges ?? []).filter((b) => b !== "open");
+  const badges = (isNewModel(model, now) ? ["new" as const, ...own] : own).slice(0, max);
   if (!badges.length) return null;
   return (
     <span className="flex shrink-0 flex-wrap gap-1">
@@ -149,10 +155,10 @@ export function ModelRow({
             </Badge>
           ) : needs ? (
             <span className="contents max-sm:hidden">
-              <ModelBadges model={m} max={2} />
+              <ModelBadges model={m} max={2} now={today} />
             </span>
           ) : (
-            <ModelBadges model={m} max={2} />
+            <ModelBadges model={m} max={2} now={today} />
           )}
           {gpu && <RowDot badge={gpu} gpu={gpuName} />}
           {showEngine && (

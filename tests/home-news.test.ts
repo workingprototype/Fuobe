@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { getPreset } from "@/lib/catalog";
-import { MODEL_ADDED, PRESET_ADDED } from "@/lib/catalog-added.generated";
+import { getPreset, MODELS } from "@/lib/catalog";
+import { PRESET_ADDED } from "@/lib/catalog-added.generated";
+import { HOME_RELEASE } from "@/lib/home-release";
+import { modelHref } from "@/lib/palette-index";
 import { NEWS_DAYS, NEWS_MAX, NEWS_MIN, newsColumns, newThisWeek, shortDate, type NewsItem } from "@/lib/home-news";
 import { dayIso, isoDay } from "@/lib/home-rotation";
 import { addedOn, NAV_ENTRIES } from "@/lib/nav-model";
@@ -75,7 +77,13 @@ describe("New this week", () => {
     for (const e of NAV_ENTRIES.filter((x) => x.newUntil && x.kind === "studio" && !x.visibility)) {
       expect(all.find((n) => n.href === e.href)?.added, e.id).toBe(addedOn(e));
     }
-    expect(Object.values(MODEL_ADDED).every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))).toBe(true);
+    // Open models on the day they went live (ModelDef.added), the newest release on its release day.
+    const models = all.filter((x) => x.kind.endsWith(" model"));
+    expect(models.length).toBeGreaterThan(20);
+    for (const n of models) {
+      const m = MODELS.find((x) => modelHref(x) === n.href && x.name === n.name)!;
+      expect(n.added, n.href).toBe(m.id === HOME_RELEASE.modelId ? HOME_RELEASE.released : m.added);
+    }
   });
 
   it("shows on Home only on days with enough news", () => {

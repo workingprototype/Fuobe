@@ -103,13 +103,13 @@ function misses(m: ModelDef, ask: HereAsk): number {
   return n;
 }
 
-/** The catalog's own quality order: its top picks, then what's new, then the rest (in catalog order after). */
-const rank = (m: ModelDef): number => (m.badges?.includes("top") ? 0 : m.badges?.includes("pro") ? 1 : m.badges?.includes("new") ? 2 : 3);
+/** The catalog's own quality order: its top picks, then its other picks (ModelDef.pick), then the rest (in catalog order after). */
+const rank = (m: ModelDef): number => (m.badges?.includes("top") ? 0 : m.badges?.includes("pro") ? 1 : m.pick ? 2 : 3);
 
 /**
  * The closest model that runs here now for one that doesn't (the free alternative): the same kind and operation (the
  * draft's, else the model's first), open, then the one that keeps most of the draft's settings (aspect, length,
- * sound, references, end frame), the catalog's top picks first (then its newest), its own family, and the
+ * sound, references, end frame), the catalog's top picks first (then its other picks), its own family, and the
  * catalog's order.
  * Undefined when none runs here.
  */

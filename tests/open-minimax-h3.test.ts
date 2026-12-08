@@ -54,7 +54,8 @@ const h3 = getModel("oss-minimax-h3")!;
 describe("MiniMax H3 on your GPU: the catalog entry", () => {
   it("is the first open video model, with sound, its routes and no negative prompt", () => {
     expect(h3).toMatchObject({ name: "MiniMax H3", vendor: "MiniMax", family: "minimax-h3", kind: "video", engine: "open" });
-    expect(h3.badges).toEqual(["open", "new", "audio", "top"]);
+    expect(h3.badges).toEqual(["open", "audio", "top"]);
+    expect(h3.pick).toBe(true);
     expect(h3.routes.map((r) => [r.op, r.provider, r.endpoint])).toEqual([
       ["t2v", "comfyui", "minimax-h3-t2v"],
       ["i2v", "comfyui", "minimax-h3-i2v"],
@@ -92,7 +93,8 @@ describe("MiniMax H3 on your GPU: the catalog entry", () => {
     expect(h3.defaults).toEqual({ aspectRatio: "auto", duration: 5, resolution: "768p" });
     const video = MODELS.filter((m) => m.engine === "open" && m.kind === "video" && m.vendor !== "Fuobe Original").map((m) => m.id);
     expect(video.slice(0, 3)).toEqual(["oss-minimax-h3", "oss-ltx25", "oss-wan22-14b-fast"]);
-    expect(getModel("oss-ltx25")!.badges).toEqual(["open", "audio", "top", "new"]);
+    expect(getModel("oss-ltx25")!.badges).toEqual(["open", "audio", "top"]);
+    expect(getModel("oss-ltx25")!.pick).toBe(true);
     expect(getModel("oss-wan22-14b-fast")!.badges).toEqual(["open", "fast", "top"]);
   });
 
@@ -313,7 +315,8 @@ describe("the Video studio and the other studio defaults", () => {
 
   it("hosted MiniMax H3: top pick with sound, 5-15 s, 768P by default, priced per second by resolution", () => {
     const m = getModel("minimax-h3")!;
-    expect(m.badges).toEqual(expect.arrayContaining(["top", "new", "audio"]));
+    expect(m.badges).toEqual(expect.arrayContaining(["top", "audio"]));
+    expect(m.pick).toBe(true);
     expect(m.defaults).toEqual({ aspectRatio: "16:9", duration: 5, resolution: "768P" });
     const durations = m.options.durations!;
     expect(durations).toContain(5);

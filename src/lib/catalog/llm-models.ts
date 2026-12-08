@@ -22,6 +22,7 @@ export const LLM_LANGUAGES = [
 export const LLM_MODELS: ModelDef[] = [
   {
     id: "text-llm",
+    added: "2026-10-21",
     name: "Claude",
     vendor: "Anthropic",
     family: "llm",
@@ -36,6 +37,7 @@ export const LLM_MODELS: ModelDef[] = [
   },
   {
     id: "oss-text-llm",
+    added: "2026-10-21",
     name: "AI writer",
     vendor: "Ollama · LM Studio · Unsloth",
     family: "llm",

@@ -4,6 +4,7 @@ import type { ModelDef } from "./types";
 export const CLOUD_MODELS: ModelDef[] = [
   {
     "id": "nano-banana-pro",
+    "added": "2026-10-16",
     "name": "Nano Banana Pro",
     "vendor": "Google",
     "family": "gemini-image",
@@ -182,6 +183,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "nano-banana-2",
+    "added": "2026-10-16",
     "name": "Nano Banana 2",
     "vendor": "Google",
     "family": "gemini-image",
@@ -245,8 +247,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 10
     },
+    "pick": true,
     "badges": [
-      "new",
       "4k"
     ],
     "defaults": {
@@ -267,6 +269,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "nano-banana-2-1",
+    "added": "2026-10-16",
     "name": "Nano Banana 2.1",
     "vendor": "Google",
     "family": "gemini-image",
@@ -328,9 +331,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 10
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "1:1",
       "resolution": "1K"
@@ -343,6 +344,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "nano-banana",
+    "added": "2026-10-16",
     "name": "Nano Banana",
     "vendor": "Google",
     "family": "gemini-image",
@@ -480,6 +482,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedream-5-pro",
+    "added": "2026-10-16",
     "name": "Seedream 5.0 Pro",
     "vendor": "ByteDance",
     "family": "seedream",
@@ -551,8 +554,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 10
     },
+    "pick": true,
     "badges": [
-      "new",
       "4k"
     ],
     "defaults": {
@@ -565,6 +568,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedream-5-lite",
+    "added": "2026-10-16",
     "name": "Seedream 5.0 Lite",
     "vendor": "ByteDance",
     "family": "seedream",
@@ -649,6 +653,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedream-5-flash",
+    "added": "2026-10-27",
     "name": "Seedream 5.0 Flash",
     "vendor": "ByteDance",
     "family": "seedream",
@@ -733,6 +738,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedream-4-5",
+    "added": "2026-10-16",
     "name": "Seedream 4.5",
     "vendor": "ByteDance",
     "family": "seedream",
@@ -817,6 +823,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "gpt-image-2-5",
+    "added": "2026-10-16",
     "name": "GPT Image 2.5 Flare",
     "vendor": "OpenAI",
     "family": "gpt-image",
@@ -927,15 +934,14 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 16
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "1:1"
     }
   },
   {
     "id": "gpt-image-2-5-sunburst",
+    "added": "2026-10-16",
     "name": "GPT Image 2.5 Sunburst",
     "vendor": "OpenAI",
     "family": "gpt-image",
@@ -1052,6 +1058,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "gpt-image-2",
+    "added": "2026-10-16",
     "name": "GPT Image 2",
     "vendor": "OpenAI",
     "family": "gpt-image",
@@ -1166,6 +1173,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "gpt-image-1-5",
+    "added": "2026-10-16",
     "name": "GPT Image 1.5",
     "vendor": "OpenAI",
     "family": "gpt-image",
@@ -1335,6 +1343,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-3",
+    "added": "2026-10-16",
     "name": "FLUX.3",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -1448,15 +1457,14 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 10,
       "layout": "flux3"
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "1:1"
     }
   },
   {
     "id": "flux-2-pro",
+    "added": "2026-10-16",
     "name": "FLUX.2 [pro]",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -1538,6 +1546,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-kontext-max",
+    "added": "2026-10-16",
     "name": "FLUX.1 Kontext [max]",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -1593,6 +1602,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ideogram-4-5",
+    "added": "2026-10-16",
     "name": "Ideogram 4.5",
     "vendor": "Ideogram",
     "family": "ideogram",
@@ -1725,6 +1735,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-fill-pro",
+    "added": "2026-10-17",
     "name": "FLUX.1 Fill [pro]",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -1756,6 +1767,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "z-image-inpaint",
+    "added": "2026-10-17",
     "name": "Z-Image Turbo Inpaint (hosted)",
     "vendor": "Alibaba Tongyi",
     "family": "z-image",
@@ -1790,6 +1802,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-4-1",
+    "added": "2026-10-16",
     "name": "Recraft V4.1",
     "vendor": "Recraft",
     "family": "recraft",
@@ -1850,6 +1863,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-image-3",
+    "added": "2026-10-16",
     "name": "Qwen Image 3",
     "vendor": "Alibaba Qwen",
     "family": "qwen-image",
@@ -1936,6 +1950,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "moss-image",
+    "added": "2026-10-31",
     "name": "MOSS-Image",
     "vendor": "OpenMOSS",
     "family": "moss",
@@ -2011,9 +2026,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "layout": "moss"
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "licence": {
       "licence": "Apache-2.0",
       "commercial": true,
@@ -2031,6 +2044,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-3-klein",
+    "added": "2026-11-02",
     "name": "FLUX 3 Klein",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -2158,9 +2172,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         }
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "licence": {
       "licence": "FLUX Kommunity License v1.0",
       "commercial": null,
@@ -2186,6 +2198,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-3-klein-base",
+    "added": "2026-11-02",
     "name": "FLUX 3 Klein Base",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -2313,9 +2326,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         }
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "licence": {
       "licence": "FLUX Kommunity License v1.0",
       "commercial": null,
@@ -2341,6 +2352,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-2-7-image",
+    "added": "2026-10-16",
     "name": "Wan 2.7 Image",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -2431,6 +2443,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "z-image-turbo-cloud",
+    "added": "2026-10-16",
     "name": "Z-Image Turbo (hosted)",
     "vendor": "Alibaba Tongyi",
     "family": "z-image",
@@ -2529,6 +2542,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-image-2512-cloud",
+    "added": "2026-10-27",
     "name": "Qwen-Image 2512 (hosted)",
     "vendor": "Alibaba Qwen",
     "family": "qwen-image",
@@ -2607,6 +2621,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-image-edit-2511-cloud",
+    "added": "2026-10-27",
     "name": "Qwen-Image-Edit 2511 (hosted)",
     "vendor": "Alibaba Qwen",
     "family": "qwen-image",
@@ -2727,6 +2742,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-image-edit-2509-cloud",
+    "added": "2026-10-27",
     "name": "Qwen-Image-Edit 2509 (hosted)",
     "vendor": "Alibaba Qwen",
     "family": "qwen-image",
@@ -2802,6 +2818,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-2-klein-4b-cloud",
+    "added": "2026-10-27",
     "name": "FLUX.2 [klein] 4B (hosted)",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -2917,6 +2934,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-2-2-a14b-image-cloud",
+    "added": "2026-10-27",
     "name": "Wan 2.2 A14B Image (hosted \u00b7 Wan 2.7)",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -2980,6 +2998,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-1-dev-lora-cloud",
+    "added": "2026-10-28",
     "name": "FLUX.1 [dev] with LoRAs (hosted)",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -3052,6 +3071,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-1-krea-lora-cloud",
+    "added": "2026-10-28",
     "name": "FLUX.1 Krea [dev] with LoRAs (hosted)",
     "vendor": "Black Forest Labs \u00d7 Krea",
     "family": "flux",
@@ -3124,6 +3144,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-2-dev-lora-cloud",
+    "added": "2026-10-28",
     "name": "FLUX.2 [dev] with LoRAs (hosted)",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -3197,6 +3218,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-2-klein-9b-lora-cloud",
+    "added": "2026-10-28",
     "name": "FLUX.2 [klein] 9B with LoRAs (hosted)",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -3273,6 +3295,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "krea-2-turbo-lora-cloud",
+    "added": "2026-10-28",
     "name": "Krea 2 Turbo with LoRAs (hosted)",
     "vendor": "Krea",
     "family": "krea",
@@ -3350,6 +3373,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "imagen-4",
+    "added": "2026-10-16",
     "name": "Imagen 4",
     "vendor": "Google",
     "family": "imagen",
@@ -3385,6 +3409,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-4-1-pro",
+    "added": "2026-10-21",
     "name": "Recraft V4.1 Pro",
     "vendor": "Recraft",
     "family": "recraft",
@@ -3448,6 +3473,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-4-style",
+    "added": "2026-10-21",
     "name": "Recraft V4 Styles",
     "vendor": "Recraft",
     "family": "recraft",
@@ -3522,6 +3548,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-4-style-pro",
+    "added": "2026-10-21",
     "name": "Recraft V4 Styles Pro",
     "vendor": "Recraft",
     "family": "recraft",
@@ -3599,6 +3626,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-4-style-saved",
+    "added": "2026-10-21",
     "name": "Recraft V4 Styles \u00b7 saved style",
     "vendor": "Recraft",
     "family": "recraft",
@@ -3671,6 +3699,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ideogram-3",
+    "added": "2026-10-21",
     "name": "Ideogram 3.0",
     "vendor": "Ideogram",
     "family": "ideogram",
@@ -3889,6 +3918,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "krea-2-style",
+    "added": "2026-10-21",
     "name": "Krea 2 Style Reference",
     "vendor": "Krea",
     "family": "krea",
@@ -3950,8 +3980,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 3
     },
+    "pick": true,
     "badges": [
-      "new",
       "fast"
     ],
     "defaults": {
@@ -3964,6 +3994,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-redux-ultra",
+    "added": "2026-10-21",
     "name": "FLUX1.1 [pro] Ultra Redux",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -4019,6 +4050,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-redux-pro",
+    "added": "2026-10-21",
     "name": "FLUX1.1 [pro] Redux",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -4079,6 +4111,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "instant-character",
+    "added": "2026-10-21",
     "name": "Instant Character",
     "vendor": "Tencent Hunyuan",
     "family": "instant-character",
@@ -4151,6 +4184,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-multiple-angles",
+    "added": "2026-10-21",
     "name": "Qwen Multiple Angles",
     "vendor": "Alibaba Qwen",
     "family": "qwen-image",
@@ -4231,9 +4265,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 1
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "megapixel",
       "usd": 0.035
@@ -4241,6 +4273,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "fashn-tryon",
+    "added": "2026-10-21",
     "name": "FASHN Try-On 1.6",
     "vendor": "FASHN",
     "family": "fashn",
@@ -4311,6 +4344,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "google-try-on",
+    "added": "2026-10-21",
     "name": "Google Virtual Try-On",
     "vendor": "Google",
     "family": "imagen",
@@ -4347,6 +4381,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "leffa-tryon",
+    "added": "2026-10-21",
     "name": "Leffa Virtual Try-On",
     "vendor": "Leffa",
     "family": "leffa",
@@ -4396,6 +4431,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-product-shot",
+    "added": "2026-10-21",
     "name": "Bria Product Shot",
     "vendor": "Bria",
     "family": "bria",
@@ -4439,6 +4475,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "product-photography",
+    "added": "2026-10-21",
     "name": "Product Photography",
     "vendor": "fal",
     "family": "image-apps",
@@ -4467,6 +4504,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-background-replace",
+    "added": "2026-10-21",
     "name": "Bria Background Replace",
     "vendor": "Bria",
     "family": "bria",
@@ -4504,6 +4542,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-extract-object",
+    "added": "2026-10-21",
     "name": "Bria Extract Object",
     "vendor": "Bria",
     "family": "bria",
@@ -4530,6 +4569,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedance-2-5",
+    "added": "2026-10-16",
     "name": "Seedance 2.5",
     "vendor": "ByteDance",
     "family": "seedance",
@@ -4832,10 +4872,10 @@ export const CLOUD_MODELS: ModelDef[] = [
         "maxShots": 6
       }
     },
+    "pick": true,
     "badges": [
       "top",
-      "audio",
-      "new"
+      "audio"
     ],
     "defaults": {
       "aspectRatio": "16:9",
@@ -4865,6 +4905,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-4",
+    "added": "2026-11-02",
     "name": "Kling 4.0",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -5203,10 +5244,10 @@ export const CLOUD_MODELS: ModelDef[] = [
         ]
       }
     },
+    "pick": true,
     "badges": [
       "top",
-      "30s",
-      "new"
+      "30s"
     ],
     "defaults": {
       "aspectRatio": "16:9",
@@ -5232,6 +5273,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedance-2-0",
+    "added": "2026-10-16",
     "name": "Seedance 2.0",
     "vendor": "ByteDance",
     "family": "seedance",
@@ -5433,6 +5475,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedance-2-0-fast",
+    "added": "2026-10-16",
     "name": "Seedance 2.0 Fast",
     "vendor": "ByteDance",
     "family": "seedance",
@@ -5629,6 +5672,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedance-1-pro",
+    "added": "2026-10-16",
     "name": "Seedance 1.0 Pro",
     "vendor": "ByteDance",
     "family": "seedance",
@@ -5816,6 +5860,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-3",
+    "added": "2026-10-16",
     "name": "Kling 3.0",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -5955,10 +6000,10 @@ export const CLOUD_MODELS: ModelDef[] = [
       "endFrame": true,
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
       "top",
-      "audio",
-      "new"
+      "audio"
     ],
     "defaults": {
       "aspectRatio": "16:9",
@@ -5973,6 +6018,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-3-turbo",
+    "added": "2026-10-16",
     "name": "Kling 3.0 Turbo",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6073,6 +6119,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-3-4k",
+    "added": "2026-10-16",
     "name": "Kling 3.0 4K",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6205,6 +6252,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-o3",
+    "added": "2026-10-16",
     "name": "Kling O3 Omni",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6416,9 +6464,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "endFrame": true,
       "maxImages": 4
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "16:9",
       "duration": 5,
@@ -6427,6 +6473,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-o1",
+    "added": "2026-10-16",
     "name": "Kling O1 Omni",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6545,6 +6592,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-motion-control",
+    "added": "2026-10-16",
     "name": "Kling 3.0 Motion Control",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6587,6 +6635,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-2-6-pro",
+    "added": "2026-10-16",
     "name": "Kling 2.6 Pro",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6685,6 +6734,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-2-5-turbo",
+    "added": "2026-10-16",
     "name": "Kling 2.5 Turbo Pro",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -6822,6 +6872,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "veo-3-1",
+    "added": "2026-10-16",
     "name": "Veo 3.1",
     "vendor": "Google",
     "family": "veo",
@@ -7122,6 +7173,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "veo-3-1-fast",
+    "added": "2026-10-16",
     "name": "Veo 3.1 Fast",
     "vendor": "Google",
     "family": "veo",
@@ -7317,6 +7369,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "veo-3-1-lite",
+    "added": "2026-10-16",
     "name": "Veo 3.1 Lite",
     "vendor": "Google",
     "family": "veo",
@@ -7434,6 +7487,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "gemini-omni-flash",
+    "added": "2026-10-16",
     "name": "Gemini Omni Flash 1.1",
     "vendor": "Google",
     "family": "gemini-omni",
@@ -7519,8 +7573,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 10,
       "maxVideos": 3
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -7541,6 +7595,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-3",
+    "added": "2026-10-16",
     "name": "Wan 3.0",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -7682,8 +7737,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxVideos": 5,
       "maxAudios": 5
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -7695,6 +7750,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-3-prime",
+    "added": "2026-10-16",
     "name": "Wan 3.0 Prime",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -7849,6 +7905,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-2-7",
+    "added": "2026-10-16",
     "name": "Wan 2.7",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -8056,6 +8113,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-2-6",
+    "added": "2026-10-16",
     "name": "Wan 2.6",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -8170,6 +8228,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-2-5",
+    "added": "2026-10-16",
     "name": "Wan 2.5",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -8253,6 +8312,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3",
+    "added": "2026-10-16",
     "name": "MiniMax H3",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8358,10 +8418,10 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxAudios": 3,
       "maxReferences": 12
     },
+    "pick": true,
     "badges": [
       "top",
-      "audio",
-      "new"
+      "audio"
     ],
     "defaults": {
       "aspectRatio": "16:9",
@@ -8382,6 +8442,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max",
+    "added": "2026-10-16",
     "name": "MiniMax H3 Max",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8598,6 +8659,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-camera",
+    "added": "2026-10-31",
     "name": "MiniMax H3 Max camera controls",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8704,6 +8766,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-3d",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max 3D to video",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8754,6 +8817,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-lipsync",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max Lip Sync \u00b7 up to 15 min",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8797,9 +8861,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "768P"
     },
@@ -8821,6 +8883,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-relight",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max Relight",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8874,9 +8937,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "lightSphere": true,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "768P"
     },
@@ -8894,6 +8955,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-insert",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max Insert a moment",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -8969,9 +9031,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 9,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "768p",
       "duration": 5
@@ -8988,6 +9048,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-look-pixel",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max \u00b7 16-bit Pixel look",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9070,8 +9131,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9086,6 +9147,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-look-hand-drawn",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max \u00b7 Hand-drawn look",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9168,8 +9230,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9184,6 +9246,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-look-low-poly",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max \u00b7 Low Poly look",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9266,8 +9329,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9282,6 +9345,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-look-retro-toon",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max \u00b7 Retro Toon 70s look",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9364,8 +9428,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9380,6 +9444,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-look-vhs",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max \u00b7 VHS look",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9476,8 +9541,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9492,6 +9557,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-turbo",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max Turbo",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9617,8 +9683,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "endFrame": true,
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "fast",
       "audio"
     ],
@@ -9649,6 +9715,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-turbo-refs",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max Turbo \u00b7 references",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9725,8 +9792,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 9,
       "maxReferences": 12
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9747,6 +9814,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-turbo-extend",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Max Turbo \u00b7 extend",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -9791,8 +9859,8 @@ export const CLOUD_MODELS: ModelDef[] = [
         15
       ]
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -9813,6 +9881,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-lite",
+    "added": "2026-11-02",
     "name": "MiniMax H3 Lite",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -10055,8 +10124,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxVideos": 3,
       "maxAudios": 3
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -10076,6 +10145,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-highspeed",
+    "added": "2026-11-02",
     "name": "MiniMax H3 HighSpeed",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -10270,8 +10340,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxVideos": 3,
       "maxAudios": 3
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio",
       "fast"
     ],
@@ -10286,6 +10356,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "hailuo-2-3",
+    "added": "2026-10-16",
     "name": "MiniMax Hailuo 2.3",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -10330,6 +10401,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "hailuo-02",
+    "added": "2026-10-16",
     "name": "MiniMax Hailuo 02",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -10424,6 +10496,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-3-video",
+    "added": "2026-10-16",
     "name": "FLUX.3 Video",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -10639,9 +10712,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "endFrame": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "16:9",
       "generateAudio": true
@@ -10649,6 +10720,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-2-2-a14b-cloud",
+    "added": "2026-10-27",
     "name": "Wan 2.2 A14B (hosted)",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -10815,6 +10887,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-2-3-22b-cloud",
+    "added": "2026-10-27",
     "name": "LTX-2.3 22B (hosted)",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -11055,6 +11128,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sam-3-1-face-mask",
+    "added": "2026-10-30",
     "name": "SAM 3.1 face mask",
     "vendor": "Meta",
     "family": "sam",
@@ -11091,6 +11165,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-2-5",
+    "added": "2026-10-16",
     "name": "LTX 2.5 Pro",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -11199,6 +11274,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-2-5-fast",
+    "added": "2026-10-27",
     "name": "LTX 2.5 Fast",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -11285,6 +11361,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "pixverse-v6",
+    "added": "2026-10-16",
     "name": "PixVerse V6",
     "vendor": "PixVerse",
     "family": "pixverse",
@@ -11405,6 +11482,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "vidu-q3",
+    "added": "2026-10-16",
     "name": "Vidu Q3",
     "vendor": "Shengshu",
     "family": "vidu",
@@ -11489,6 +11567,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "vidu-q4",
+    "added": "2026-11-02",
     "name": "Vidu Q4",
     "vendor": "Shengshu",
     "family": "vidu",
@@ -11603,8 +11682,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "referenceAudio": "mp3"
     },
+    "pick": true,
     "badges": [
-      "new",
       "4k",
       "audio"
     ],
@@ -11629,6 +11708,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "luma-ray-3-2",
+    "added": "2026-10-16",
     "name": "Luma Ray 3.2",
     "vendor": "Luma",
     "family": "luma",
@@ -11758,6 +11838,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-reframe",
+    "added": "2026-10-17",
     "name": "LTX Reframe",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -11801,6 +11882,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "happy-horse-video-edit",
+    "added": "2026-10-21",
     "name": "Happy Horse Video Edit",
     "vendor": "Alibaba",
     "family": "happy-horse",
@@ -11838,8 +11920,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 4
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -11857,6 +11939,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "happy-horse-1-1",
+    "added": "2026-10-29",
     "name": "Happy Horse 1.1",
     "vendor": "Alibaba",
     "family": "happy-horse",
@@ -12002,6 +12085,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "lucy-edit-pro",
+    "added": "2026-10-21",
     "name": "Lucy Edit Pro",
     "vendor": "Decart",
     "family": "lucy",
@@ -12041,6 +12125,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "runway-aleph-2",
+    "added": "2026-10-21",
     "name": "Runway Aleph 2",
     "vendor": "Runway",
     "family": "runway",
@@ -12068,6 +12153,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-o3-4k-edit",
+    "added": "2026-10-21",
     "name": "Kling O3 4K Edit",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -12129,6 +12215,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "grok-imagine-video-edit",
+    "added": "2026-10-21",
     "name": "Grok Imagine Video Edit",
     "vendor": "xAI",
     "family": "grok",
@@ -12165,6 +12252,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-2-3-restyle",
+    "added": "2026-10-21",
     "name": "LTX 2.3 Reference Restyle",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -12242,6 +12330,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-avatar-2",
+    "added": "2026-10-16",
     "name": "Kling Avatar 2.0",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -12272,6 +12361,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kling-avatar",
+    "added": "2026-10-16",
     "name": "Kling AI Avatar",
     "vendor": "Kuaishou",
     "family": "kling",
@@ -12299,6 +12389,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "omnihuman-2",
+    "added": "2026-10-16",
     "name": "OmniHuman 2",
     "vendor": "ByteDance",
     "family": "omnihuman",
@@ -12319,9 +12410,7 @@ export const CLOUD_MODELS: ModelDef[] = [
     "options": {
       "maxImages": 1
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "second",
       "usd": 0.105
@@ -12329,6 +12418,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "omnihuman",
+    "added": "2026-10-16",
     "name": "OmniHuman 1.5",
     "vendor": "ByteDance",
     "family": "omnihuman",
@@ -12361,6 +12451,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "infinitetalk-cloud",
+    "added": "2026-10-16",
     "name": "InfiniteTalk (hosted)",
     "vendor": "MeiGen",
     "family": "infinitetalk",
@@ -12408,6 +12499,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sync-lipsync-3",
+    "added": "2026-10-16",
     "name": "Sync Lipsync 3",
     "vendor": "Sync Labs",
     "family": "sync",
@@ -12440,9 +12532,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "minute",
       "usd": 8.0
@@ -12450,6 +12540,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sync-lipsync-2-pro",
+    "added": "2026-10-16",
     "name": "Sync Lipsync 2 Pro",
     "vendor": "Sync Labs",
     "family": "sync",
@@ -12478,6 +12569,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "topaz-image",
+    "added": "2026-10-16",
     "name": "Topaz Upscale",
     "vendor": "Topaz Labs",
     "family": "topaz",
@@ -12519,6 +12611,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedvr-image",
+    "added": "2026-10-16",
     "name": "SeedVR2 Upscale",
     "vendor": "ByteDance Seed",
     "family": "seedvr",
@@ -12556,6 +12649,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-crisp",
+    "added": "2026-10-16",
     "name": "Recraft Crisp Upscale",
     "vendor": "Recraft",
     "family": "recraft",
@@ -12584,6 +12678,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "topaz-video",
+    "added": "2026-10-16",
     "name": "Topaz Video",
     "vendor": "Topaz Labs",
     "family": "topaz",
@@ -12730,6 +12825,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "topaz-starlight",
+    "added": "2026-10-24",
     "name": "Topaz Starlight",
     "vendor": "Topaz Labs",
     "family": "topaz",
@@ -12799,8 +12895,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "promptless": true
     },
+    "pick": true,
     "badges": [
-      "new",
       "4k"
     ],
     "defaults": {
@@ -12832,6 +12928,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "topaz-astra",
+    "added": "2026-11-02",
     "name": "Topaz Astra 2",
     "vendor": "Topaz Labs",
     "family": "topaz",
@@ -12888,8 +12985,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "promptOptional": true
     },
+    "pick": true,
     "badges": [
-      "new",
       "4k"
     ],
     "defaults": {
@@ -12915,6 +13012,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bytedance-video-upscale",
+    "added": "2026-10-24",
     "name": "ByteDance Upscale",
     "vendor": "ByteDance",
     "family": "bytedance-upscaler",
@@ -13004,9 +13102,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "1080p",
       "targetFps": 30
@@ -13040,6 +13136,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-video-upscale",
+    "added": "2026-10-24",
     "name": "FLUX.3 Upscale",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -13089,9 +13186,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "promptOptional": true,
       "maxSourceSeconds": 20
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "1440p"
     },
@@ -13116,6 +13211,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedvr-video",
+    "added": "2026-10-16",
     "name": "SeedVR2 Video Upscale",
     "vendor": "ByteDance Seed",
     "family": "seedvr",
@@ -13168,6 +13264,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "birefnet-cloud",
+    "added": "2026-10-16",
     "name": "BiRefNet background removal",
     "vendor": "ZhengPeng7",
     "family": "birefnet",
@@ -13200,6 +13297,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-tts",
+    "added": "2026-10-16",
     "name": "ElevenLabs v3",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -13351,6 +13449,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-v4",
+    "added": "2026-10-17",
     "name": "ElevenLabs v4",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -13502,9 +13601,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "seed": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "voice": "JBFqnCBsd6RMkjVDRZzb"
     },
@@ -13516,6 +13613,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-v4-turbo",
+    "added": "2026-10-17",
     "name": "ElevenLabs v4 Turbo",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -13681,6 +13779,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-multilingual-v2",
+    "added": "2026-10-17",
     "name": "ElevenLabs Multilingual v2",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -13852,6 +13951,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-dialogue",
+    "added": "2026-10-17",
     "name": "ElevenLabs Dialogue",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -13995,9 +14095,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "seed": true,
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "voice": "JBFqnCBsd6RMkjVDRZzb"
     },
@@ -14009,6 +14107,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "chatterbox-cloud",
+    "added": "2026-10-17",
     "name": "Chatterbox (hosted)",
     "vendor": "Resemble AI",
     "family": "chatterbox",
@@ -14066,6 +14165,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "index-tts-2-cloud",
+    "added": "2026-10-17",
     "name": "IndexTTS-2 (hosted)",
     "vendor": "Bilibili",
     "family": "index-tts",
@@ -14102,6 +14202,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "inworld-tts",
+    "added": "2026-10-21",
     "name": "Inworld TTS 1.5 Max",
     "vendor": "Inworld",
     "family": "inworld",
@@ -14703,6 +14804,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-speech-2-8",
+    "added": "2026-10-21",
     "name": "MiniMax Speech 2.8 HD",
     "vendor": "MiniMax",
     "family": "minimax-speech",
@@ -14874,6 +14976,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-voice-changer",
+    "added": "2026-10-17",
     "name": "ElevenLabs Voice Changer",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -15014,6 +15117,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "chatterbox-vc-cloud",
+    "added": "2026-10-17",
     "name": "Chatterbox Voice Conversion (hosted)",
     "vendor": "Resemble AI",
     "family": "chatterbox",
@@ -15043,6 +15147,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "heygen-translate",
+    "added": "2026-10-17",
     "name": "HeyGen Translate",
     "vendor": "HeyGen",
     "family": "heygen",
@@ -15254,6 +15359,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "heygen-translate-fast",
+    "added": "2026-10-17",
     "name": "HeyGen Translate Speed",
     "vendor": "HeyGen",
     "family": "heygen",
@@ -15465,6 +15571,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-dubbing",
+    "added": "2026-10-17",
     "name": "ElevenLabs Dubbing",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -15563,6 +15670,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mirelo-sfx-2",
+    "added": "2026-10-21",
     "name": "Mirelo SFX 2.0",
     "vendor": "Mirelo",
     "family": "mirelo",
@@ -15598,9 +15706,9 @@ export const CLOUD_MODELS: ModelDef[] = [
         60
       ]
     },
+    "pick": true,
     "badges": [
-      "top",
-      "new"
+      "top"
     ],
     "defaults": {
       "duration": 5
@@ -15613,6 +15721,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sonilo-sfx",
+    "added": "2026-10-21",
     "name": "Sonilo SFX 1.1",
     "vendor": "Sonilo",
     "family": "sonilo",
@@ -15657,6 +15766,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "stable-audio-3-sfx",
+    "added": "2026-10-21",
     "name": "Stable Audio 3 SFX",
     "vendor": "Stability AI",
     "family": "stable-audio",
@@ -15698,6 +15808,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "cassette-sfx",
+    "added": "2026-10-21",
     "name": "CassetteAI Sound Effects",
     "vendor": "CassetteAI",
     "family": "cassette",
@@ -15738,6 +15849,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seed-audio",
+    "added": "2026-10-21",
     "name": "Seed Audio 1.0",
     "vendor": "ByteDance",
     "family": "seed-audio",
@@ -15800,9 +15912,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "pictureOrSounds": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "minute",
       "usd": 0.1875
@@ -15810,6 +15920,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sonilo-music",
+    "added": "2026-10-21",
     "name": "Sonilo Music 1.1",
     "vendor": "Sonilo",
     "family": "sonilo",
@@ -15840,9 +15951,9 @@ export const CLOUD_MODELS: ModelDef[] = [
         240
       ]
     },
+    "pick": true,
     "badges": [
-      "top",
-      "new"
+      "top"
     ],
     "defaults": {
       "duration": 30
@@ -15854,6 +15965,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "lyria-3",
+    "added": "2026-10-21",
     "name": "Lyria 3",
     "vendor": "Google",
     "family": "lyria",
@@ -15890,6 +16002,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "lyria-3-pro",
+    "added": "2026-10-21",
     "name": "Lyria 3 Pro",
     "vendor": "Google",
     "family": "lyria",
@@ -15929,6 +16042,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-music-2-5",
+    "added": "2026-10-21",
     "name": "MiniMax Music 2.5",
     "vendor": "MiniMax",
     "family": "minimax-music",
@@ -15966,6 +16080,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "stable-audio-3-music",
+    "added": "2026-10-21",
     "name": "Stable Audio 3 Music",
     "vendor": "Stability AI",
     "family": "stable-audio",
@@ -16010,6 +16125,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-song",
+    "added": "2026-10-21",
     "name": "Mureka 9.5",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16069,6 +16185,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-9",
+    "added": "2026-11-02",
     "name": "Mureka 9",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16096,9 +16213,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         "instrumentalModel": "mureka-9-instrumental"
       }
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.3,
@@ -16108,6 +16223,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-9-5-instrumental",
+    "added": "2026-11-02",
     "name": "Mureka 9.5 Instrumental",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16125,9 +16241,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       }
     ],
     "options": {},
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.15
@@ -16135,6 +16249,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-9-instrumental",
+    "added": "2026-11-02",
     "name": "Mureka 9 Instrumental",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16152,9 +16267,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       }
     ],
     "options": {},
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.045
@@ -16162,6 +16275,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-8",
+    "added": "2026-11-02",
     "name": "Mureka 8",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16218,6 +16332,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-music-3",
+    "added": "2026-11-02",
     "name": "MiniMax Music 3 \u00b7 both engines",
     "vendor": "MiniMax",
     "family": "minimax-music",
@@ -16262,8 +16377,8 @@ export const CLOUD_MODELS: ModelDef[] = [
         300
       ]
     },
+    "pick": true,
     "badges": [
-      "new",
       "top"
     ],
     "licence": {
@@ -16282,6 +16397,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-music-2-5",
+    "added": "2026-11-02",
     "name": "ElevenLabs Music v2.5",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -16321,9 +16437,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         600
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "duration": 60
     },
@@ -16336,6 +16450,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-extend",
+    "added": "2026-11-02",
     "name": "Mureka Extend",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16391,9 +16506,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       },
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.004,
@@ -16403,6 +16516,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-remix",
+    "added": "2026-11-02",
     "name": "Mureka Remix",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16437,9 +16551,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         "required": true
       }
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.2,
@@ -16449,6 +16561,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mureka-stems",
+    "added": "2026-11-02",
     "name": "Mureka Stems",
     "vendor": "Mureka",
     "family": "mureka",
@@ -16469,9 +16582,7 @@ export const CLOUD_MODELS: ModelDef[] = [
     "options": {
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.2,
@@ -16480,6 +16591,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "lyria-3-5",
+    "added": "2026-11-02",
     "name": "Lyria 3.5",
     "vendor": "Google",
     "family": "lyria",
@@ -16508,9 +16620,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       },
       "maxImages": 1
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.1
@@ -16518,6 +16628,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "stable-audio-2-5",
+    "added": "2026-10-21",
     "name": "Stable Audio 2.5",
     "vendor": "Stability AI",
     "family": "stable-audio",
@@ -16608,6 +16719,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-sfx",
+    "added": "2026-10-16",
     "name": "ElevenLabs Sound Effects",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -16647,6 +16759,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-music",
+    "added": "2026-10-16",
     "name": "ElevenLabs Music",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -16686,6 +16799,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "birefnet-video",
+    "added": "2026-10-17",
     "name": "BiRefNet video (hosted)",
     "vendor": "ZhengPeng7",
     "family": "birefnet",
@@ -16728,6 +16842,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-video-bg",
+    "added": "2026-10-17",
     "name": "Bria video background removal",
     "vendor": "Bria",
     "family": "bria",
@@ -16762,6 +16877,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-green-screen",
+    "added": "2026-11-04",
     "name": "Bria green screen",
     "vendor": "Bria",
     "family": "bria",
@@ -16799,9 +16915,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "greenScreen": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "second",
       "usd": 0.05
@@ -16809,6 +16923,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "depth-anything-video-cloud",
+    "added": "2026-10-17",
     "name": "Video Depth Anything (hosted)",
     "vendor": "ByteDance",
     "family": "depth-anything",
@@ -16860,6 +16975,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "lightx-relight",
+    "added": "2026-10-17",
     "name": "LightX Relight",
     "vendor": "LightX",
     "family": "lightx",
@@ -16905,6 +17021,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mmaudio-cloud",
+    "added": "2026-10-16",
     "name": "MMAudio",
     "vendor": "hkchengrex",
     "family": "mmaudio",
@@ -16942,6 +17059,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "mirelo-sfx-2-video",
+    "added": "2026-10-21",
     "name": "Mirelo SFX 2.0 for video",
     "vendor": "Mirelo",
     "family": "mirelo",
@@ -16975,9 +17093,9 @@ export const CLOUD_MODELS: ModelDef[] = [
       "seed": true,
       "maxOutputs": 4
     },
+    "pick": true,
     "badges": [
-      "top",
-      "new"
+      "top"
     ],
     "pricing": {
       "unit": "second",
@@ -16987,6 +17105,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedream-5-layers",
+    "added": "2026-10-21",
     "name": "Seedream 5.0 Layers",
     "vendor": "ByteDance",
     "family": "seedream",
@@ -17014,9 +17133,9 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "top",
-      "new"
+      "top"
     ],
     "defaults": {
       "resolution": "auto"
@@ -17029,6 +17148,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "seedream-5-flash-layers",
+    "added": "2026-10-21",
     "name": "Seedream 5.0 Flash Layers",
     "vendor": "ByteDance",
     "family": "seedream",
@@ -17070,6 +17190,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-image-layered-cloud",
+    "added": "2026-10-21",
     "name": "Qwen-Image Layered (hosted)",
     "vendor": "Alibaba Qwen",
     "family": "qwen-image",
@@ -17128,6 +17249,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ideogram-3-text-layers",
+    "added": "2026-10-21",
     "name": "Ideogram 3.0 Text Layers",
     "vendor": "Ideogram",
     "family": "ideogram",
@@ -17149,9 +17271,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "seed": true,
       "maxImages": 1
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "image",
       "usd": 0.09
@@ -17159,6 +17279,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ideogram-remove-bg",
+    "added": "2026-10-21",
     "name": "Ideogram Remove Background",
     "vendor": "Ideogram",
     "family": "ideogram",
@@ -17190,6 +17311,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-guided-cutout",
+    "added": "2026-11-04",
     "name": "Bria guided cut-out",
     "vendor": "Bria",
     "family": "bria",
@@ -17213,9 +17335,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "guided": true,
       "promptPlaceholder": "What to keep or drop, e.g. \u201ckeep the shadow\u201d or \u201cwithout the hand\u201d"
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "image",
       "usd": 0.03
@@ -17223,6 +17343,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "recraft-vectorize",
+    "added": "2026-10-21",
     "name": "Recraft Vectorize",
     "vendor": "Recraft",
     "family": "recraft",
@@ -17263,6 +17384,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "image2svg",
+    "added": "2026-10-21",
     "name": "Image to SVG (VTracer)",
     "vendor": "VTracer",
     "family": "vtracer",
@@ -17314,6 +17436,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "trim-video",
+    "added": "2026-10-21",
     "name": "Trim video",
     "vendor": "fal",
     "family": "utility",
@@ -17351,6 +17474,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "merge-audio-video",
+    "added": "2026-10-21",
     "name": "Add soundtrack",
     "vendor": "fal",
     "family": "utility",
@@ -17384,6 +17508,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "auto-subtitle",
+    "added": "2026-10-21",
     "name": "Auto Subtitle",
     "vendor": "fal",
     "family": "captions",
@@ -17529,6 +17654,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "veed-subtitles",
+    "added": "2026-10-21",
     "name": "VEED Subtitles",
     "vendor": "VEED",
     "family": "veed",
@@ -18105,6 +18231,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "scribe-v2",
+    "added": "2026-10-21",
     "name": "ElevenLabs Scribe v2",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -18186,6 +18313,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wizper",
+    "added": "2026-10-21",
     "name": "Wizper (Whisper v3)",
     "vendor": "fal",
     "family": "whisper",
@@ -18421,6 +18549,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "whisper",
+    "added": "2026-10-21",
     "name": "Whisper large-v3",
     "vendor": "OpenAI",
     "family": "whisper",
@@ -18653,6 +18782,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "demucs",
+    "added": "2026-10-21",
     "name": "Demucs stem split",
     "vendor": "Meta",
     "family": "demucs",
@@ -18683,6 +18813,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "compose-timeline",
+    "added": "2026-10-21",
     "name": "Voice timeline",
     "vendor": "fal",
     "family": "utility",
@@ -18711,6 +18842,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "extract-soundtrack",
+    "added": "2026-10-21",
     "name": "Extract soundtrack",
     "vendor": "fal",
     "family": "utility",
@@ -18740,6 +18872,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "elevenlabs-voice-isolation",
+    "added": "2026-10-21",
     "name": "ElevenLabs Voice Isolation",
     "vendor": "ElevenLabs",
     "family": "elevenlabs",
@@ -18768,6 +18901,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "veed-clean-audio",
+    "added": "2026-11-02",
     "name": "VEED Clean Audio",
     "vendor": "VEED",
     "family": "veed",
@@ -18811,6 +18945,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "deepfilternet3",
+    "added": "2026-11-02",
     "name": "DeepFilterNet 3",
     "vendor": "DeepFilterNet",
     "family": "deepfilternet",
@@ -18848,6 +18983,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "hunyuan-3d-3-1-pro",
+    "added": "2026-10-21",
     "name": "Hunyuan3D 3.1 Pro",
     "vendor": "Tencent Hunyuan",
     "family": "hunyuan-3d",
@@ -18880,9 +19016,9 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptless": true
     },
+    "pick": true,
     "badges": [
-      "top",
-      "new"
+      "top"
     ],
     "pricing": {
       "unit": "request",
@@ -18892,6 +19028,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "hunyuan-3d-3-1-rapid",
+    "added": "2026-10-21",
     "name": "Hunyuan3D 3.1 Rapid",
     "vendor": "Tencent Hunyuan",
     "family": "hunyuan-3d",
@@ -18924,6 +19061,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "trellis-2",
+    "added": "2026-10-21",
     "name": "TRELLIS.2",
     "vendor": "Microsoft",
     "family": "trellis",
@@ -18969,6 +19107,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "tripo-h3-1",
+    "added": "2026-10-21",
     "name": "Tripo H3.1",
     "vendor": "Tripo",
     "family": "tripo",
@@ -19020,6 +19159,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "meshy-7-1",
+    "added": "2026-10-21",
     "name": "Meshy 7.1",
     "vendor": "Meshy",
     "family": "meshy",
@@ -19070,6 +19210,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-video-erase",
+    "added": "2026-10-23",
     "name": "Bria Video Eraser",
     "vendor": "Bria",
     "family": "bria",
@@ -19087,9 +19228,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       }
     ],
     "options": {},
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "second",
       "usd": 0.14,
@@ -19098,6 +19237,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-video-erase-points",
+    "added": "2026-10-23",
     "name": "Bria Video Eraser \u00b7 points",
     "vendor": "Bria",
     "family": "bria",
@@ -19135,6 +19275,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-video-erase-mask",
+    "added": "2026-10-23",
     "name": "Bria Video Eraser \u00b7 mask video",
     "vendor": "Bria",
     "family": "bria",
@@ -19182,6 +19323,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "void-video-inpainting",
+    "added": "2026-10-23",
     "name": "VOID Video Eraser",
     "vendor": "Netflix",
     "family": "void",
@@ -19225,9 +19367,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "negativePrompt": true,
       "seed": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.1,
@@ -19236,6 +19376,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-2-3-clean-plate",
+    "added": "2026-10-23",
     "name": "LTX 2.3 Clean Plate",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -19293,6 +19434,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-22-vace-inpaint",
+    "added": "2026-10-23",
     "name": "Wan 2.2 VACE Fun Inpaint (hosted)",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -19419,6 +19561,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sam-3-1-video-mask",
+    "added": "2026-10-23",
     "name": "SAM 3.1 video mask",
     "vendor": "Meta",
     "family": "sam",
@@ -19456,6 +19599,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "p-video-replace",
+    "added": "2026-10-23",
     "name": "P-Video Replace",
     "vendor": "Pruna AI",
     "family": "p-video",
@@ -19486,9 +19630,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 3
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "720p"
     },
@@ -19504,6 +19646,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "scail-2",
+    "added": "2026-10-28",
     "name": "SCAIL-2 (hosted)",
     "vendor": "SCAIL",
     "family": "scail",
@@ -19586,6 +19729,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "wan-motion",
+    "added": "2026-10-28",
     "name": "Wan Motion (hosted)",
     "vendor": "Alibaba Wan",
     "family": "wan",
@@ -19616,6 +19760,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "h3-max-recast",
+    "added": "2026-10-28",
     "name": "MiniMax H3 Max Recast",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -19652,8 +19797,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 4
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -19671,6 +19816,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "topaz-fps-boost",
+    "added": "2026-10-23",
     "name": "Topaz FPS Boost",
     "vendor": "Topaz Labs",
     "family": "topaz",
@@ -19733,9 +19879,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         8
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "targetFps": 60
     },
@@ -19755,6 +19899,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "rife-video-cloud",
+    "added": "2026-10-23",
     "name": "RIFE (hosted)",
     "vendor": "Open source",
     "family": "rife",
@@ -19786,6 +19931,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "topaz-sdr-to-hdr",
+    "added": "2026-10-23",
     "name": "Topaz SDR to HDR",
     "vendor": "Topaz Labs",
     "family": "topaz",
@@ -19817,9 +19963,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "second",
       "usd": 0.24,
@@ -19828,6 +19972,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ltx-2-3-hdr",
+    "added": "2026-10-23",
     "name": "LTX 2.3 HDR (EXR frames)",
     "vendor": "Lightricks",
     "family": "ltx",
@@ -19902,6 +20047,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ken-burns",
+    "added": "2026-10-23",
     "name": "Ken Burns",
     "vendor": "fal",
     "family": "utility",
@@ -19975,6 +20121,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "overlay-image",
+    "added": "2026-10-23",
     "name": "Overlay image",
     "vendor": "fal",
     "family": "utility",
@@ -20034,6 +20181,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "extract-frames",
+    "added": "2026-10-23",
     "name": "Extract frames",
     "vendor": "fal",
     "family": "utility",
@@ -20074,6 +20222,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "images-to-video",
+    "added": "2026-10-23",
     "name": "Images to video",
     "vendor": "fal",
     "family": "utility",
@@ -20115,6 +20264,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "join-audio",
+    "added": "2026-10-23",
     "name": "Join audio",
     "vendor": "fal",
     "family": "utility",
@@ -20157,6 +20307,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "florence-2-ocr",
+    "added": "2026-10-23",
     "name": "Florence-2 OCR",
     "vendor": "Microsoft",
     "family": "florence",
@@ -20186,6 +20337,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "triposplat",
+    "added": "2026-10-23",
     "name": "TripoSplat",
     "vendor": "Tripo",
     "family": "tripo",
@@ -20222,9 +20374,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.05
@@ -20232,6 +20382,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "idol-3d",
+    "added": "2026-11-02",
     "name": "Idol 3D",
     "vendor": "Speridlabs",
     "family": "idol",
@@ -20288,9 +20439,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "licence": {
       "licence": "Apache-2.0",
       "commercial": true,
@@ -20304,6 +20453,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "sam-3d-objects",
+    "added": "2026-10-23",
     "name": "SAM 3D Objects",
     "vendor": "Meta",
     "family": "sam",
@@ -20336,9 +20486,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         "msg": "Name the objects to rebuild, e.g. \u201cchair, lamp\u201d"
       }
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.02,
@@ -20347,6 +20495,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "tripo-h3-1-text",
+    "added": "2026-10-23",
     "name": "Tripo H3.1 Text to 3D",
     "vendor": "Tripo",
     "family": "tripo",
@@ -20397,6 +20546,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "meshy-7-1-multi",
+    "added": "2026-10-23",
     "name": "Meshy 7.1 Multi-view",
     "vendor": "Meshy",
     "family": "meshy",
@@ -20438,6 +20588,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "meshy-rigging",
+    "added": "2026-10-23",
     "name": "Meshy Rigging",
     "vendor": "Meshy",
     "family": "meshy",
@@ -20469,9 +20620,7 @@ export const CLOUD_MODELS: ModelDef[] = [
     "options": {
       "promptless": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.2,
@@ -20481,6 +20630,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "meshy-7-retexture",
+    "added": "2026-11-02",
     "name": "Meshy 7 Retexture",
     "vendor": "Meshy",
     "family": "meshy",
@@ -20520,9 +20670,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.3,
@@ -20539,6 +20687,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "meshy-6-retexture",
+    "added": "2026-11-02",
     "name": "Meshy 6 Retexture",
     "vendor": "Meshy",
     "family": "meshy",
@@ -20578,9 +20727,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.3,
@@ -20597,6 +20744,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "tripo-p2",
+    "added": "2026-11-02",
     "name": "Tripo P2",
     "vendor": "Tripo",
     "family": "tripo",
@@ -20636,8 +20784,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptless": true
     },
+    "pick": true,
     "badges": [
-      "new",
       "pro"
     ],
     "pricing": {
@@ -20657,6 +20805,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "marigold-depth",
+    "added": "2026-10-24",
     "name": "Marigold V2 Depth",
     "vendor": "Marigold",
     "family": "marigold",
@@ -20691,6 +20840,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "flux-3-max",
+    "added": "2026-10-23",
     "name": "FLUX 3 Max",
     "vendor": "Black Forest Labs",
     "family": "flux",
@@ -20905,8 +21055,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "endFrame": true,
       "maxImages": 10
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -20935,6 +21085,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "heygen-video",
+    "added": "2026-10-23",
     "name": "HeyGen Video",
     "vendor": "HeyGen",
     "family": "heygen",
@@ -21044,8 +21195,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxVideos": 3,
       "maxAudios": 3
     },
+    "pick": true,
     "badges": [
-      "new",
       "fast"
     ],
     "defaults": {
@@ -21067,6 +21218,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kandinsky-6",
+    "added": "2026-11-04",
     "name": "Kandinsky 6.0",
     "vendor": "Kandinsky Lab",
     "family": "kandinsky",
@@ -21276,8 +21428,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       "promptFormat": "kandinsky6",
       "promptPlaceholder": "Describe the shot. Put what someone says in quotes: she smiles and says \u201cLook over there!\u201d \u00b7 end with Sound: \u2026 for ambience or music"
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "licence": {
@@ -21330,6 +21482,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "kandinsky-vsr",
+    "added": "2026-11-04",
     "name": "Kandinsky VSR",
     "vendor": "Kandinsky Lab",
     "family": "kandinsky",
@@ -21368,8 +21521,8 @@ export const CLOUD_MODELS: ModelDef[] = [
         ]
       }
     },
+    "pick": true,
     "badges": [
-      "new",
       "fast"
     ],
     "licence": {
@@ -21398,6 +21551,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "grok-imagine-video-1-5",
+    "added": "2026-10-23",
     "name": "Grok Imagine Video 1.5",
     "vendor": "xAI",
     "family": "grok",
@@ -21536,6 +21690,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "grok-imagine-video-1-5-lite",
+    "added": "2026-10-23",
     "name": "Grok Imagine Video 1.5 Lite",
     "vendor": "xAI",
     "family": "grok",
@@ -21599,8 +21754,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "fast"
     ],
     "defaults": {
@@ -21621,6 +21776,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "pixverse-v6-max",
+    "added": "2026-10-23",
     "name": "PixVerse V6 Max",
     "vendor": "PixVerse",
     "family": "pixverse",
@@ -21707,8 +21863,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio"
     ],
     "defaults": {
@@ -21731,6 +21887,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "p-video-2-pro-reference",
+    "added": "2026-10-23",
     "name": "P-Video 2 Pro Reference",
     "vendor": "Pruna AI",
     "family": "p-video",
@@ -21796,9 +21953,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 4
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "16:9",
       "duration": 5,
@@ -21816,6 +21971,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "creatify-boreal",
+    "added": "2026-10-23",
     "name": "Creatify Boreal",
     "vendor": "Creatify",
     "family": "creatify",
@@ -21896,8 +22052,8 @@ export const CLOUD_MODELS: ModelDef[] = [
       ],
       "maxImages": 1
     },
+    "pick": true,
     "badges": [
-      "new",
       "audio",
       "fast"
     ],
@@ -21919,6 +22075,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "pixelcut-looping-video",
+    "added": "2026-10-23",
     "name": "Pixelcut Looping Video",
     "vendor": "Pixelcut",
     "family": "pixelcut",
@@ -21972,9 +22129,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "duration": 5,
       "resolution": "768p",
@@ -21993,6 +22148,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "minimax-h3-max-reframe",
+    "added": "2026-10-23",
     "name": "MiniMax H3 Max Reframe",
     "vendor": "MiniMax",
     "family": "hailuo",
@@ -22034,9 +22190,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         "1080p"
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "9:16",
       "resolution": "768p"
@@ -22053,6 +22207,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "p-video-2-pro-avatar",
+    "added": "2026-10-23",
     "name": "P-Video 2 Pro Avatar",
     "vendor": "Pruna AI",
     "family": "p-video",
@@ -22082,9 +22237,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "resolution": "768p"
     },
@@ -22100,6 +22253,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "krea-3",
+    "added": "2026-10-23",
     "name": "Krea 3",
     "vendor": "Krea",
     "family": "krea",
@@ -22208,9 +22362,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         "2k"
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "1:1"
     },
@@ -22222,6 +22374,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "grok-imagine-image-2",
+    "added": "2026-10-23",
     "name": "Grok Imagine Image 2.0",
     "vendor": "xAI",
     "family": "grok",
@@ -22352,6 +22505,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-fibo-2",
+    "added": "2026-10-23",
     "name": "Bria FIBO 2",
     "vendor": "Bria",
     "family": "bria",
@@ -22433,9 +22587,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 4,
       "layout": "vgl"
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "1:1"
     },
@@ -22446,6 +22598,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "ideogram-vector",
+    "added": "2026-10-23",
     "name": "Ideogram Vector",
     "vendor": "Ideogram",
     "family": "ideogram",
@@ -22519,9 +22672,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxOutputs": 4,
       "maxImages": 5
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "1:1"
     },
@@ -22533,6 +22684,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "bria-expand",
+    "added": "2026-10-23",
     "name": "Bria Expand",
     "vendor": "Bria",
     "family": "bria",
@@ -22572,9 +22724,7 @@ export const CLOUD_MODELS: ModelDef[] = [
       "maxImages": 1,
       "promptOptional": true
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "aspectRatio": "16:9"
     },
@@ -22585,6 +22735,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "heygen-voice-turbo",
+    "added": "2026-10-23",
     "name": "HeyGen Voice Turbo",
     "vendor": "HeyGen",
     "family": "heygen",
@@ -22705,8 +22856,8 @@ export const CLOUD_MODELS: ModelDef[] = [
         }
       ]
     },
+    "pick": true,
     "badges": [
-      "new",
       "fast"
     ],
     "pricing": {
@@ -22717,6 +22868,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "qwen-3-tts",
+    "added": "2026-11-02",
     "name": "Qwen3-TTS (hosted)",
     "vendor": "Alibaba Qwen",
     "family": "qwen-tts",
@@ -22816,9 +22968,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         }
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "defaults": {
       "voice": "Vivian"
     },
@@ -22830,6 +22980,7 @@ export const CLOUD_MODELS: ModelDef[] = [
   },
   {
     "id": "gemini-3-8-flash-tts",
+    "added": "2026-10-23",
     "name": "Gemini 3.8 Flash TTS",
     "vendor": "Google",
     "family": "gemini-tts",
@@ -22970,9 +23121,7 @@ export const CLOUD_MODELS: ModelDef[] = [
         }
       ]
     },
-    "badges": [
-      "new"
-    ],
+    "pick": true,
     "pricing": {
       "unit": "request",
       "usd": 0.045,
@@ -22985,6 +23134,7 @@ export const CLOUD_MODELS: ModelDef[] = [
 export const ORIGINAL_CLOUD: ModelDef[] = [
   {
     "id": "fuobe-soul",
+    "added": "2026-10-27",
     "name": "Fuobe Soul",
     "vendor": "Fuobe Original",
     "family": "fuobe-soul",
@@ -23232,6 +23382,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-soul-hd",
+    "added": "2026-10-27",
     "name": "Fuobe Soul HD",
     "vendor": "Fuobe Original",
     "family": "fuobe-soul",
@@ -23367,6 +23518,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-soul-cinema",
+    "added": "2026-10-27",
     "name": "Fuobe Soul Cinema",
     "vendor": "Fuobe Original",
     "family": "fuobe-soul",
@@ -23589,6 +23741,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-marketing-image",
+    "added": "2026-10-30",
     "name": "Fuobe Marketing Image",
     "vendor": "Fuobe Original",
     "family": "fuobe-marketing",
@@ -23732,6 +23885,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-tryon",
+    "added": "2026-10-30",
     "name": "Fuobe Try-On",
     "vendor": "Fuobe Original",
     "family": "fuobe-tryon",
@@ -23807,6 +23961,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-dop",
+    "added": "2026-10-27",
     "name": "Fuobe DoP",
     "vendor": "Fuobe Original",
     "family": "fuobe-dop",
@@ -23927,6 +24082,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-dop-ltx",
+    "added": "2026-10-27",
     "name": "Fuobe DoP \u00b7 LTX",
     "vendor": "Fuobe Original",
     "family": "fuobe-dop",
@@ -24079,6 +24235,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-animation",
+    "added": "2026-11-02",
     "name": "Fuobe Animation",
     "vendor": "Fuobe Original",
     "family": "fuobe-animation",
@@ -24200,6 +24357,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-cinema",
+    "added": "2026-10-28",
     "name": "Fuobe Cinema",
     "vendor": "Fuobe Original",
     "family": "fuobe-cinema",
@@ -24697,6 +24855,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-genjutsu-motion",
+    "added": "2026-10-28",
     "name": "Fuobe Genjutsu \u00b7 Motion",
     "vendor": "Fuobe Original",
     "family": "fuobe-genjutsu",
@@ -24748,6 +24907,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-genjutsu-motion-lite",
+    "added": "2026-10-28",
     "name": "Fuobe Genjutsu Lite \u00b7 Motion",
     "vendor": "Fuobe Original",
     "family": "fuobe-genjutsu",
@@ -24791,6 +24951,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-genjutsu-swap",
+    "added": "2026-10-28",
     "name": "Fuobe Genjutsu \u00b7 Swap",
     "vendor": "Fuobe Original",
     "family": "fuobe-genjutsu",
@@ -24879,6 +25040,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-genjutsu-swap-lite",
+    "added": "2026-10-28",
     "name": "Fuobe Genjutsu Lite \u00b7 Swap",
     "vendor": "Fuobe Original",
     "family": "fuobe-genjutsu",
@@ -24943,6 +25105,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-genjutsu-restyle",
+    "added": "2026-10-28",
     "name": "Fuobe Genjutsu \u00b7 Restyle",
     "vendor": "Fuobe Original",
     "family": "fuobe-genjutsu",
@@ -25032,6 +25195,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-character-swap",
+    "added": "2026-10-28",
     "name": "Fuobe Character swap",
     "vendor": "Fuobe Original",
     "family": "fuobe-character-swap",
@@ -25120,6 +25284,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-mixed-media",
+    "added": "2026-10-30",
     "name": "Fuobe Mixed Media",
     "vendor": "Fuobe Original",
     "family": "fuobe-mixed-media",
@@ -25174,6 +25339,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-shorts",
+    "added": "2026-10-30",
     "name": "Fuobe Shorts",
     "vendor": "Fuobe Original",
     "family": "fuobe-shorts",
@@ -25247,6 +25413,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-evolution",
+    "added": "2026-10-30",
     "name": "Fuobe Evolution",
     "vendor": "Fuobe Original",
     "family": "fuobe-evolution",
@@ -25317,6 +25484,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-restore",
+    "added": "2026-11-02",
     "name": "Fuobe Restore",
     "vendor": "Fuobe Original",
     "family": "fuobe-restore",
@@ -25479,6 +25647,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-angles",
+    "added": "2026-10-30",
     "name": "Fuobe Angles",
     "vendor": "Fuobe Original",
     "family": "fuobe-angles",
@@ -25544,6 +25713,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-speak",
+    "added": "2026-10-30",
     "name": "Fuobe Speak",
     "vendor": "Fuobe Original",
     "family": "fuobe-speak",
@@ -25592,6 +25762,7 @@ export const ORIGINAL_CLOUD: ModelDef[] = [
   },
   {
     "id": "fuobe-speak-motion",
+    "added": "2026-10-30",
     "name": "Fuobe Speak \u00b7 Motion",
     "vendor": "Fuobe Original",
     "family": "fuobe-speak",

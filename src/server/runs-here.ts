@@ -70,12 +70,12 @@ const rank = (m: ModelDef, op: Operation): number => {
   if (m.bestOps && !m.bestOps.includes(op)) return 9;
   // A Fuobe Original keeps its own recipe and words: last of its engine, never first.
   if (dualEngine(m)) return 8;
-  return m.badges?.includes("top") ? 1 : m.badges?.includes("new") ? 2 : 5;
+  return m.badges?.includes("top") ? 1 : m.pick ? 2 : 5;
 };
 
 /**
  * Other models that do the same job as `model` (its kind and this operation), best first: on its own engine first (the
- * studios' defaults, then top picks, then what's new, then the rest), then on the other engine. Only models Settings
+ * studios' defaults, then top picks, then the other picks (ModelDef.pick), then the rest), then on the other engine. Only models Settings
  * offers, never hidden ones, and none that runs without a prompt when it takes one. `multiShot`: those that cut a clip
  * into shots first. The caller plans each one as it would run (its route, a key, the GPUs here) and keeps the first
  * that runs.

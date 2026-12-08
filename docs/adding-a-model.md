@@ -28,6 +28,12 @@ required rule is missing.
   [`scripts/comfy/README.md`](../scripts/comfy/README.md).
 - Give the model its entry in `src/lib/catalog/models.ts`: its id, name, vendor, kind (image, video, audio, 3D or
   text) and a route to the workflow (`comfy(op, "<workflow id>")`).
+- Set the entry's `added` to the day it lands on main (`"YYYY-MM-DD"`, UTC). The model shows "New" for 30 days from
+  that day, then the badge drops by itself. Never write `"new"` in `badges`. A cloud model gets its day in
+  `scripts/gen-cloud-models.py` (`added=`). The test fails when the day is missing, isn't a real day, or is in the
+  future.
+- To rank the model after the top picks in the studios' "Best" lists and stand-ins, set `pick: true` (`pick=True` in
+  the generator). It is never shown.
 - Record its licence as information: the entry's `license` (read by Settings → Models & licences and `CREDITS.md`). A
   licence is never a gate.
 
@@ -238,8 +244,8 @@ version, so the workers update to it.
 
 - `pnpm test` runs every workflow through the worker's checks, as the catalog has it and as the studio prepares it for
   a run (`tests/worker-input-rules.test.ts`). A new workflow must pass both.
-- `tests/adding-a-model.test.ts` checks the pins, the first-run files, the rules, the worker build, the CPU marker and
-  the save nodes, as these steps describe.
+- `tests/adding-a-model.test.ts` checks the pins, the first-run files, the rules, the worker build, the CPU marker,
+  the save nodes and each model's `added` day, as these steps describe.
 - When a new node can read or write a path, add an attack case: a graph that tries to read or write outside the job
   is refused.
 - Tests use stand-ins, such as a fake ComfyUI on a random port (`tests/helpers/fake-local-comfy.ts`). They never reach

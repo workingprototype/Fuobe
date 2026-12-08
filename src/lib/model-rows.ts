@@ -2,6 +2,7 @@
 import { formatCost } from "./format";
 import { enginesOf, providerEngine } from "./catalog/engines";
 import { launchHolds, pricingOn, type PriceClock } from "./catalog/promo";
+import { isNewModel, type NewClock } from "./new-badge";
 import { OPERATION_LABELS, type Engine, type MediaKind, type ModelDef } from "./catalog/types";
 
 export interface ModelRow {
@@ -14,7 +15,7 @@ export interface ModelRow {
   /** Every engine it runs on: a Fuobe Original runs on both (ComfyUI on your GPU, hosted open weights in the cloud). */
   engines: Engine[];
   kind: MediaKind;
-  /** Display badges ("New", "Top"…), without the redundant "open". */
+  /** Display badges ("New" for its first 30 days, "Top"…), without the redundant "open". */
   badges: string[];
   /** What it can do, as labels ("Text to image", "Edit"…). */
   ops: string[];
@@ -48,7 +49,8 @@ const BADGE_LABEL: Record<string, string> = {
   beta: "Beta",
 };
 
-export function toModelRow(m: ModelDef): ModelRow {
+/** A model's row; `now`: the clock for its "New" badge (isNewModel). */
+export function toModelRow(m: ModelDef, now?: NewClock): ModelRow {
   // A Fuobe Original's view on one engine (onEngine) keeps only that engine's routes: it lists that engine alone.
   const engines = enginesOf(m).filter((e) => e === m.engine || m.routes.some((r) => providerEngine(r.provider) === e));
   // A Fuobe Original is free on your GPU and priced on the cloud.
@@ -62,7 +64,7 @@ export function toModelRow(m: ModelDef): ModelRow {
     engine: m.engine,
     engines,
     kind: m.kind,
-    badges: (m.badges ?? []).filter((b) => b !== "open").map((b) => BADGE_LABEL[b] ?? b),
+    badges: [...(isNewModel(m, now) ? ["new" as const] : []), ...(m.badges ?? []).filter((b) => b !== "open")].map((b) => BADGE_LABEL[b] ?? b),
     ops: [...new Set(m.routes.map((r) => OPERATION_LABELS[r.op] ?? r.op))],
     routes: [...new Set(m.routes.map((r) => `${r.provider}: ${r.endpoint}`))],
     price: shown(p ? `${formatCost(p.usd)} / ${p.unit}` : "—"),

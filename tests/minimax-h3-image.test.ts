@@ -244,9 +244,11 @@ describe("MiniMax H3 Image's canvas and pictures", () => {
 describe("MiniMax H3 Image in the catalog", () => {
   const model = getModel(MODEL)!;
 
-  it("is an open image model with both routes, badged new, 2K by default and 4K as Max, its helper off", () => {
+  it("is an open image model with both routes, ranked as a pick and New from the day it went live, 2K by default and 4K as Max, its helper off", () => {
     expect(model).toMatchObject({ name: "MiniMax H3 Image", vendor: "MiniMax", family: "minimax-h3", kind: "image", engine: "open" });
-    expect(model.badges).toEqual(["open", "new"]);
+    expect(model.badges).toEqual(["open"]);
+    expect(model.pick).toBe(true);
+    expect(model.added).toBe("2026-11-10");
     expect(model.routes.map((r) => [r.op, r.endpoint])).toEqual([["t2i", T2I], ["edit", EDIT]]);
     expect(model.routes.find((r) => r.op === "edit")).toMatchObject({ unsized: true, maxImages: 5 });
     expect(model.options).toMatchObject({ resolutions: ["2K", "4K"], resolutionLabels: { "4K": "4K · Max" }, maxImages: 5, seed: true });

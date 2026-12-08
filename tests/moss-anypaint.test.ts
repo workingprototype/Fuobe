@@ -59,8 +59,9 @@ describe("MOSS AnyPaint in the catalog", () => {
       ["outpaint", "comfyui", OUTPAINT],
     ]);
     for (const r of m.routes) expect(entry(r.endpoint!).capability).toBe(r.op);
-    // No `new`: it stays out of Inpaint's Best list while its nodes aren't on the validation server.
+    // No `pick`: it stays out of Inpaint's Best list while its nodes aren't on the validation server.
     expect(m.badges).toEqual(["open"]);
+    expect(m.pick).toBeUndefined();
     expect(m.tagline).toMatch(/16 GB GPU/);
     expect(m.tagline).toMatch(/needs the MOSS AnyPaint add-on/);
     expect(m.options).toMatchObject({ maxImages: 1, seed: true });

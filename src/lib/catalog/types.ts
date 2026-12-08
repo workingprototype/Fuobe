@@ -741,6 +741,9 @@ export interface ModelRoute {
 /** "30s": takes of up to 30 s in one call (Kling 4.0). */
 export type Badge = "new" | "top" | "fast" | "audio" | "4k" | "hd" | "pro" | "open" | "uncensored" | "beta" | "30s";
 
+/** A model's own badges: "New" is never written by hand, it comes from the day the model went live (ModelDef.added). */
+export type ModelBadge = Exclude<Badge, "new">;
+
 export interface ModelOptions {
   /**
    * Keyframe animation (Fuobe Animation): its keyframes run with per-gap timing (params.extra.inbetween: frames, every Nth
@@ -1009,13 +1012,24 @@ export interface ModelLicence {
 
 export interface ModelDef {
   id: string;
+  /**
+   * The day it went live on Fuobe (YYYY-MM-DD, UTC): the day its entry reached main. It shows "New" for 30 days from
+   * then (src/lib/new-badge.ts isNewModel). Every catalog model has one (tests/adding-a-model.test.ts).
+   */
+  added?: string;
   name: string;
   vendor: string;
   family: string;
   engine: Engine;
   kind: MediaKind;
   tagline: string;
-  badges?: Badge[];
+  badges?: ModelBadge[];
+  /**
+   * Ranked as a pick, after the top picks: in "Best for this studio" (bestForStudio), the stand-in for a model that doesn't
+   * run here (closestHere) and the same-job fallbacks (src/server/runs-here.ts sameJobModels). Never shown: the "New"
+   * badge comes from `added` alone.
+   */
+  pick?: true;
   /**
    * The operations whose studios rank it in "Best for this studio" by its badges (bestForStudio), when not all of them: FLUX 3
    * Klein is a top pick for text to image, and the Edit studio offers it without changing its Best list. A studio's default

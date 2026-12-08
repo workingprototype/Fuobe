@@ -85,10 +85,11 @@ export async function GET(request: Request) {
       Object.entries(DEFAULTS).map(([k, ids]) => [k, { ...(mode !== "open" && ids.cloud && { cloud: pick(ids.cloud, "cloud") }), ...(mode !== "cloud" && ids.open && { open: pick(ids.open, "open") }) }]),
     );
     const demoMode = visitor ? "off" : getSetting("demoMode");
-    // The price of the day asked (a launch price while it lasts); the row keeps the launch price and its last day too.
+    // The price of the day asked (a launch price while it lasts); the row keeps the launch price and its last day too. "New"
+    // as of now too.
     const now = Date.now();
     const items = found.map((m) => {
-      const info = toModelInfo(m);
+      const info = toModelInfo(m, now);
       const reach = account ? connected(m) : visitor || connected(m);
       return { ...info, price: rowPrice(info, now), connected: reach, runs: account ? (reach ? ("real" as const) : ("refused" as const)) : visitor ? ("real" as const) : runsAs(m, demoMode) };
     });
