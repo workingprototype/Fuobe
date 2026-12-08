@@ -97,6 +97,67 @@ describe("which address may ask", () => {
     }
   });
 
+  it("reads every form of an address as the browser does, and takes plain http only where it leads to this computer or its network", () => {
+    const P = "/api/link/callback";
+    // Taken, and shown as the plain address the browser goes to.
+    for (const [raw, address] of [
+      ["http://2130706433", "http://127.0.0.1"],
+      ["http://0x7f.1", "http://127.0.0.1"],
+      ["http://017700000001", "http://127.0.0.1"],
+      ["http://127.1:8080", "http://127.0.0.1:8080"],
+      ["http://0.0.0.0:3000", "http://0.0.0.0:3000"],
+      ["http://localhost.", "http://localhost."],
+      ["http://app.localhost:3000", "http://app.localhost:3000"],
+      ["http://evil.example.localhost", "http://evil.example.localhost"],
+      ["http://intranet", "http://intranet"],
+      ["http://100.64.0.1", "http://100.64.0.1"],
+      ["http://100.127.255.254", "http://100.127.255.254"],
+      ["http://169.254.10.10", "http://169.254.10.10"],
+      ["http://[fd00::1]:3000", "http://[fd00::1]:3000"],
+      ["http://[fe80::1]", "http://[fe80::1]"],
+      ["http://[::ffff:10.0.0.1]", "http://[::ffff:a00:1]"],
+      ["http://box.internal", "http://box.internal"],
+      ["http://box.home.arpa", "http://box.home.arpa"],
+      ["http://\uFF4C\uFF4F\uFF43\uFF41\uFF4C\uFF48\uFF4F\uFF53\uFF54:3000", "http://localhost:3000"],
+    ] as const) {
+      const r = lib.checkRedirect(raw + P);
+      expect(r, raw).toEqual({ ok: true, redirectUri: address + P, address });
+    }
+    // A public address in any form: that app uses a typed code.
+    for (const raw of [
+      "http://134744072",
+      "http://0x08.0x08.0x08.0x08",
+      "http://100.128.0.1",
+      "http://100.63.255.255",
+      "http://[2001:db8::1]",
+      "http://[::ffff:8.8.8.8]",
+      "http://evil.example.",
+      "http://localhost.evil.example",
+      "http://127.0.0.1.evil.example",
+      "http://localhost\u3002evil.example",
+    ]) {
+      expect(lib.checkRedirect(raw + P), raw).toEqual({ ok: false, why: "plain-http" });
+    }
+    // Not an address: a sign-in part, a name with an empty part, a dot written as %2e.
+    for (const raw of [
+      "http://localhost@evil.example",
+      "http://localhost:3000@evil.example",
+      "https://studio.example.com:pw@evil.example",
+      "http://.",
+      "http://..",
+      "http://a..b",
+      "https://a..b",
+      "https://.example.com",
+      "http://127.0.0.1%2eevil.example",
+      "http://localhost:99999",
+    ]) {
+      expect(lib.checkRedirect(raw + P).ok, raw).toBe(false);
+    }
+    for (const raw of ["http://.", "http://..", "http://a..b", "https://a..b", "https://.example.com", "http://localhost@evil.example"]) {
+      expect(lib.checkRedirect(raw + P), raw).toEqual({ ok: false, why: "not-an-address" });
+    }
+  });
+
   it("shows the address exactly as the browser will go to it", () => {
     const r = lib.checkRedirect("HTTPS://Studio.Example.COM:443/api/link/callback");
     expect(r).toEqual({ ok: true, redirectUri: "https://studio.example.com/api/link/callback", address: "https://studio.example.com" });

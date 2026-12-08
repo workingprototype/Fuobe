@@ -53,6 +53,8 @@ export function checkRedirect(raw: string | null | undefined): { ok: true; redir
     return { ok: false, why: "not-an-address" };
   }
   if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname || u.username || u.password) return { ok: false, why: "not-an-address" };
+  // A name is whole: no empty part ("." alone, "a..b"). One dot at its end is fine.
+  if (!u.hostname.startsWith("[") && u.hostname.replace(/\.$/, "").split(".").some((label) => !label)) return { ok: false, why: "not-an-address" };
   if (u.pathname !== CALLBACK_PATH || u.search || u.hash || raw.includes("#") || raw.includes("?")) return { ok: false, why: "path" };
   if (u.protocol === "http:" && hostKind(u.hostname) === "public") return { ok: false, why: "plain-http" };
   return { ok: true, redirectUri: `${u.origin}${CALLBACK_PATH}`, address: u.origin };
