@@ -6,7 +6,8 @@ import { v1Caller, v1Error, v1Safe } from "@/server/link-v1";
 /**
  * A stored file of the account's own: a run's result, or a file the account sent. The address is the `url` a run's
  * output or an upload gave. Byte ranges work (`Range`), so a large result is fetched in parts or picked up where a
- * download stopped. Served as this Fuobe's own pages get it. 404 `not-found` for a file that isn't the account's, one held back, and one that was deleted.
+ * download stopped. Served as this Fuobe's own pages get it. 404 `not-found` for a file that isn't the account's, one
+ * held back, and one that was deleted.
  */
 
 export async function GET(request: Request, ctx: RouteContext<"/api/v1/files/[...ref]">): Promise<Response> {

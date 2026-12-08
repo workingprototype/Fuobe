@@ -319,6 +319,15 @@ describe("the catalog", () => {
       expect(c.models.some((m) => m.here)).toBe(false);
       expect(c.models.find((m) => m.id === "oss-z-image-turbo")).toMatchObject({ here: false, label: "Self-hosted", needs: { kind: "gpu" } });
       expect(c.uploads).toEqual({ image: false, video: false, audio: false });
+      // And a run says so, with nothing made: an account with no GPU or key of its own has nowhere to run it.
+      const before = rowsOf(ann.id);
+      const r = await call.start({ ...IMAGE, requestId: rid() }, asAnn());
+      expect(r.status).toBe(409);
+      expect((await json<Refusal>(r)).code).toBe("not-here");
+      const sent = await call.upload(new Uint8Array(TINY_PNG), "image/png", asAnn());
+      expect(sent.status).toBe(409);
+      expect((await json<Refusal>(sent)).code).toBe("not-here");
+      expect(rowsOf(ann.id)).toBe(before);
     } finally {
       process.env.FUOBE_HOSTED_RUNS = "1";
       globalThis.__fuobeLinkCatalogs?.clear();
@@ -390,7 +399,9 @@ describe("files an app sends", () => {
     const { deleteAsset } = await import("@/server/storage");
     const rel = file.url.slice(v1.V1_FILES.length);
     const asset = db().prepare("SELECT id FROM assets WHERE rel_path IN (?, ?)").get(rel, rel.split("/").join("\\")) as { id: string };
+    expect(db().prepare("SELECT 1 FROM file_fingerprints WHERE asset_id = ?").get(asset.id)).toBeTruthy();
     deleteAsset(asset.id);
+    expect(db().prepare("SELECT 1 FROM file_fingerprints WHERE asset_id = ?").get(asset.id)).toBeUndefined();
     const gone = await call.file(file.url, asAnn());
     expect(gone.status).toBe(404);
     expect((await json<Refusal>(gone)).code).toBe("not-found");

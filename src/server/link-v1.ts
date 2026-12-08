@@ -311,14 +311,15 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
         if (closed) return;
         const now = Date.now();
         if (now - started > MAX_STREAM_MS) return end();
-        if (now - checkedAt >= RECHECK_MS) {
-          checkedAt = now;
-          if (!o.live()) return end();
-        }
         let run: V1Run | null = null;
         try {
+          if (now - checkedAt >= RECHECK_MS) {
+            checkedAt = now;
+            if (!o.live()) return end();
+          }
           run = readRun(link, origin);
         } catch {
+          // A read that fails (the server is stopping) ends the stream: the app opens it again.
           return end();
         }
         // Its rows are gone: the stream ends, and a read of the run says so.

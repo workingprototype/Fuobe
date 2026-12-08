@@ -262,6 +262,8 @@ export function deleteAsset(id: string): void {
   if (!a) return;
   removeStored(a.relPath);
   db().prepare("DELETE FROM assets WHERE id = ?").run(id);
+  // What was kept of its bytes for the linked apps' API (file-fingerprints.ts) goes with it.
+  db().prepare("DELETE FROM file_fingerprints WHERE asset_id = ?").run(id);
 }
 
 /**
