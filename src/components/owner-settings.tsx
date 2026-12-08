@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { GitHubMark } from "@/components/github-mark";
+import { ConnectedApps } from "@/components/link/connected-apps";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -189,6 +190,7 @@ function AccountSection({ account }: { account: NonNullable<ViewerInfo["account"
             <LogOut /> Sign out
           </Button>
         </div>
+        {account.apps && <ConnectedApps />}
         <div className="space-y-2">
           <p className="max-w-xl text-[13px] text-pretty text-muted-foreground">
             Deleting your account removes your uploads, your runs and their files, your GPU connection and your saved fal.ai and Replicate keys, and signs you out. It can&apos;t

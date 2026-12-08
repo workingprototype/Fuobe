@@ -1530,6 +1530,8 @@ export interface ViewerInfo {
     providers?: OAuthProviderId[];
     /** Made with a provider and no password set yet: Settings offers to set one. */
     noPassword?: true;
+    /** This studio links apps to accounts: Settings shows the account's Connected apps. */
+    apps?: true;
   };
   /** Runs go to the ComfyUI on the person's own computer, which a Fuobe tab of theirs runs (components/gpu/computer-runner.tsx). */
   computer?: boolean;

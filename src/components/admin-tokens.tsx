@@ -67,6 +67,8 @@ const ACTION_WORDS: Record<string, string> = {
   "account.password": "Set an account's password",
   "account.email": "Changed an account's email",
   "account.delete": "Deleted an account",
+  "account.app.revoke": "Removed an account's linked app",
+  "account.app.revoke_all": "Removed every linked app",
   "run.delete": "Deleted a run",
   "outputs.hide": "Hid results",
   "outputs.unhide": "Showed results again",

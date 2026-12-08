@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import {
   AccountError,
+  accountAppsOn,
   accountGpu,
   accountHasPassword,
   accountProviders,
@@ -53,6 +54,7 @@ export async function GET(request: Request) {
           email: account.email,
           ...(linked.length && { providers: linked }),
           ...(!accountHasPassword(account) && { noPassword: true }),
+          ...(accountAppsOn(request.headers.get("host")) && { apps: true }),
         },
       }),
       ...(computer && { computer: true, ...(comfyPort && { comfyPort }) }),
