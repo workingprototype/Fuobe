@@ -1090,6 +1090,7 @@ export const ASSET_FREE: Record<string, string> = {
   "billing_policies.policy_json": "the service's last policy answer: limits and words",
   "account_canvases.summary_json": "an account board's list line: node and page counts, and its outline (node types, places and short labels)",
   "account_chat_shares.snapshot_json": "a shared chat's words and its character's name and colours; its portrait is the row's portrait_url",
+  "account_app_grants.scopes_json": "what a linked app may do: a list of fixed words (account-apps.ts APP_SCOPES)",
 };
 
 /** The query that finds the rows of one ASSET_REFS table naming a file (@id), except the purged generation's own (@g). */
