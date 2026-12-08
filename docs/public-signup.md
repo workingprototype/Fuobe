@@ -1092,9 +1092,11 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
 - **Settings → Account → Connected apps** lists each app with its address, its version, when it was
   added and when it was last used. **Remove** removes that app at once. An account that is switched
   off stops its apps at once, and deleting an account removes them.
-- A linked app lasts as long as the sign-ins of its account. A new password, a new sign-in email,
-  the owner signing the account out, and **Sign everyone out** each remove the account's linked
-  apps; the app is then linked again.
+- A linked app lasts as long as the sign-ins of its account. The account's new password, its new
+  sign-in email, the owner signing the account out, and **Sign everyone out** each remove the
+  account's linked apps; the app is then linked again. A new owner password in Settings leaves
+  accounts signed in and their apps linked; with **Also sign everyone out** ticked in the password
+  form, it removes every account's linked apps as **Sign everyone out** does.
 
 Only a hash of each token and code is stored. The owner's tools read an account's linked apps and
 remove one through the admin API ([admin-api.md](admin-api.md)).

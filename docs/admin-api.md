@@ -144,7 +144,7 @@ Times are epoch milliseconds and sizes are bytes. Every answer is `Cache-Control
 
 A log row is `{ id, at, actor: "owner" | "token" | "system", token: { id, name } | null, action, target, detail, status }`.
 `token.name` is the name the token had at the time. Actions: `account.disable`, `account.enable`, `account.signout`, `account.password`, `account.email`,
-`account.delete`, `account.app.revoke` (an account's linked app removed, the account as its target), `account.app.revoke_all` (Sign everyone out), `run.delete`, `outputs.hide`, `outputs.unhide`, `outputs.remove`, `worker.add`, `worker.change`,
+`account.delete`, `account.app.revoke` (an account's linked app removed, the account as its target), `account.app.revoke_all` (Sign everyone out, or a Settings password change with Also sign everyone out), `run.delete`, `outputs.hide`, `outputs.unhide`, `outputs.remove`, `worker.add`, `worker.change`,
 `worker.rotate`, `worker.revoke`, `worker.revoke_all` (Sign everyone out with every API token), `queue.settings` (with
 the values before and after), `queue.mode`, `queue.override`, `queue.override.end`, `queue.cancel`, `run.rerun` (the run as its target, with the account, the new run's `ids` and the `reason`), `queue.mode.end`
 (actor `system` when a mode, a hold or a boost ended by itself), `site.uploads` (the upload switches, with the values before and after), `site.runs` (what people read when a run fails, with the values before and after), `site.accounts` (the space for each account, with the values before and after; `settings.account_space` when it is changed in Settings), `token.create`, `token.revoke`,
