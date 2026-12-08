@@ -103,6 +103,17 @@ describe("each section's line", () => {
     expect(s.demo.text).toBe("Off");
     expect(s["failed-runs"].text).toBe("Full details");
   });
+
+  it("Storage says where the files are kept, and a move's step", () => {
+    const line = (storage: Parameters<typeof facts>[0]["storage"]) => settingsSummaries(facts({ storage })).storage;
+    expect(line(undefined)).toEqual({ text: "" });
+    expect(line({ active: "disk" })).toEqual({ text: "On this server's disk" });
+    expect(line({ active: "s3" })).toEqual({ text: "In S3-compatible storage" });
+    expect(line({ active: "disk", move: "copying" }).text).toBe("On this server's disk · Moving");
+    expect(line({ active: "disk", move: "copying", paused: true }).text).toBe("On this server's disk · A move is paused");
+    expect(line({ active: "s3", move: "switched" }).text).toBe("In S3-compatible storage · Old copies kept");
+    expect(line({ active: "s3", move: "removing" }).text).toBe("In S3-compatible storage · Removing the old copies");
+  });
 });
 
 describe("Preferences' line", () => {

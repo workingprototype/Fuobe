@@ -5,6 +5,7 @@ import { Download, Images, Info, Loader2, Trash2, UserX, UserCheck } from "lucid
 import Link from "next/link";
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { AccountSpace } from "@/components/account-space";
 import { Button } from "@/components/ui/button";
 import { useHydrated, useViewer } from "@/lib/api";
 import { storageSize, timeAgo } from "@/lib/format";
@@ -211,6 +212,7 @@ export function AccountsAdmin() {
       ) : (
         <div className="min-w-0 space-y-3">
           {q.data.signInNotices?.map((n) => <SignInNotice key={n.file} notice={n} />)}
+          <AccountSpace />
           {total > 0 && (
             <dl className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
               <Stat label="Runs in 24 hours">{q.data.totals.runsDay}</Stat>

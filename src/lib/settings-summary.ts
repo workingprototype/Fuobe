@@ -33,6 +33,8 @@ export interface SettingsFacts {
   security?: { password: boolean; tokens: number };
   /** Upload steps switched off, of how many; unknown while loading. */
   uploads?: { off: number; total: number };
+  /** Where the stored files are kept, and a move's step; unknown while loading. */
+  storage?: { active: "disk" | "s3"; move?: "copying" | "switched" | "removing"; paused?: boolean };
   placeholders: boolean;
   /** "full" or "friendly". */
   failureDetail: string;
@@ -77,6 +79,14 @@ export function settingsSummaries(f: SettingsFacts): Record<string, SectionSumma
       text: f.security ? join([f.security.password ? "Password on" : "Password off", f.security.tokens ? plural(f.security.tokens, "API token") : "No API tokens"]) : "",
     },
     uploads: { text: !f.uploads ? "" : f.uploads.off ? `${plural(f.uploads.off, "step")} off` : `All ${f.uploads.total} steps on` },
+    storage: {
+      text: !f.storage
+        ? ""
+        : join([
+            f.storage.active === "s3" ? "In S3-compatible storage" : "On this server's disk",
+            f.storage.move === "copying" ? (f.storage.paused ? "A move is paused" : "Moving") : f.storage.move === "removing" ? "Removing the old copies" : f.storage.move === "switched" && "Old copies kept",
+          ]),
+    },
     demo: { text: f.placeholders ? "On: every run makes a placeholder" : "Off" },
     "failed-runs": { text: f.failureDetail === "friendly" ? "Friendly only" : "Full details" },
     "auto-image": f.mode === "cloud" ? { text: NOT_USED_CLOUD } : { text: f.autoImageOwn ? "Your own lists" : "The built-in lists" },

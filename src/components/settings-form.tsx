@@ -32,6 +32,7 @@ import { PreferencesSection } from "@/components/preferences-section";
 import { SecuritySettings, useAuthStatus } from "@/components/security-settings";
 import { radioKeys, radioTab } from "@/components/studio/radio-keys";
 import { AutoPatternsSetting, AutoTriggerModelsSetting } from "@/components/auto-patterns-setting";
+import { StorageSettings, useStorageStatus } from "@/components/storage-settings";
 import { UploadSwitchesSettings, useSavedUploadSwitches } from "@/components/upload-switches-settings";
 import { SettingsSection as Section } from "@/components/settings-section";
 import { settingsSummaries, type EngineMode } from "@/lib/settings-summary";
@@ -50,6 +51,7 @@ export const SETTINGS_JUMPS = [
   ["preferences", "Preferences"],
   ["security", "Security"],
   ["uploads", "Uploads"],
+  ["storage", "Storage"],
   ["demo", "Placeholder results"],
   ["failed-runs", "Failed runs"],
   ["auto-image", "Auto image model"],
@@ -554,6 +556,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
   // What the folded sections say they are set to (each also loads its own, so these are shared answers).
   const auth = useAuthStatus();
   const uploads = useSavedUploadSwitches();
+  const stored = useStorageStatus();
   const connectors = useConnectors();
   useEffect(() => {
     const el = loaded ? document.getElementById(hashId(window.location.hash)) : null;
@@ -596,6 +599,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
     connectors: connectors.data?.length,
     security: auth.data && { password: auth.data.enabled, tokens: auth.data.tokens.length },
     uploads: uploads.data && { off: UPLOAD_SWITCH_KEYS.filter((k) => !uploads.data[k]).length, total: UPLOAD_SWITCH_KEYS.length },
+    storage: stored.data && { active: stored.data.active, move: stored.data.move?.phase, paused: stored.data.move?.paused },
     placeholders: placeholdersOn(get("demoMode")?.value),
     failureDetail: get("runFailureDetail")?.value ?? "full",
     autoImageOwn: !!get("autoImagePatterns")?.isSet || !!get("autoTriggerModels")?.isSet,
@@ -808,6 +812,15 @@ export function SettingsForm({ prices }: { prices?: string }) {
         description="When a file doesn't fit a tool, the visitor's browser can fix it before it is uploaded. Switch a step off if it causes trouble: that kind of file is then refused with the reason, as before, and the server's own checks still apply."
       >
         <UploadSwitchesSettings />
+      </Section>
+
+      <Section
+        id="storage"
+        summary={sum["storage"]}
+        title="Storage"
+        description="Where the files people upload and make are kept: on this server's disk, or in S3-compatible storage. A move copies every file to the other place and checks each copy by its size and SHA-256, then switches over in one step. Every file stays readable while it runs, it goes on after a restart, and the old copies stay until you remove them."
+      >
+        <StorageSettings />
       </Section>
 
       <Section
