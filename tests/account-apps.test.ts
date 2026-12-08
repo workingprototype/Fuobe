@@ -122,7 +122,7 @@ describe("a link request", () => {
   it("keeps a plain app name and falls back to Fuobe for anything else", () => {
     expect(lib.cleanAppName("My Studio (home)")).toBe("My Studio (home)");
     expect(lib.cleanAppName("  Fuobe   Desk ")).toBe("Fuobe Desk");
-    for (const odd of ["", null, "<b>x</b>", "https://bank.example", "a".repeat(60), "Fuobe‮cod", "x@y", "✓ Official"]) expect(lib.cleanAppName(odd), String(odd)).toBe("Fuobe");
+    for (const odd of ["", null, "<b>x</b>", "https://bank.example", "a".repeat(60), "Fuobe\u202Ecod", "x@y", "\u2713 Official"]) expect(lib.cleanAppName(odd), String(odd)).toBe("Fuobe");
     expect(lib.cleanToken("0.1.0+abc123", 40)).toBe("0.1.0+abc123");
     expect(lib.cleanToken("has space", 40)).toBeNull();
     expect(lib.cleanToken("x".repeat(41), 40)).toBeNull();
