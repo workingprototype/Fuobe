@@ -1382,6 +1382,14 @@ function open(): Database.Database {
   // Where stored files live and a move between places (file-store.ts): not a numbered migration either. Empty while
   // files stay on this disk.
   db.exec(STORAGE_TABLES);
+  // Linked apps (account-apps.ts): empty unless FUOBE_ACCOUNT_APPS is on. Not a numbered migration either.
+  db.exec(ACCOUNT_APP_TABLES);
+  // The runs a linked app made are found through this index (only rows that have an origin are in it).
+  try {
+    db.exec("CREATE INDEX IF NOT EXISTS generations_origin ON generations(json_extract(request_json, '$.origin.kind')) WHERE json_extract(request_json, '$.origin.kind') IS NOT NULL");
+  } catch (e) {
+    console.warn(`[fuobe] Couldn't index runs by origin: ${(e as Error).message}`);
+  }
   keepPrivate(file);
   return db;
 }
@@ -1646,6 +1654,68 @@ const HELPER_TABLES = `CREATE TABLE IF NOT EXISTS helper_jobs (
     away TEXT,
     away_at INTEGER,
     tools INTEGER NOT NULL DEFAULT 0
+  );`;
+
+/**
+ * Linked apps (src/server/account-apps.ts): the apps an account allowed to act as it. account_app_grants: one row per
+ * app, with its name, its address (none: linked with a typed code), its version, its install id and its scopes; a
+ * removed one keeps its row for a while. account_app_tokens: a grant's access and refresh tokens by their SHA-256,
+ * never a token. account_app_codes and account_app_devices: codes that wait a short time, by their SHA-256. No foreign
+ * keys, as auth_oauth_links has none. Made empty on every install, and written only while linked apps are on. Not a
+ * numbered migration.
+ */
+const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    app_name TEXT NOT NULL,
+    app_address TEXT,
+    app_version TEXT,
+    install_id TEXT,
+    scopes_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS account_app_grants_account ON account_app_grants(account_id, created_at);
+  CREATE TABLE IF NOT EXISTS account_app_tokens (
+    hash TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS account_app_tokens_grant ON account_app_tokens(grant_id);
+  CREATE INDEX IF NOT EXISTS account_app_tokens_expires ON account_app_tokens(expires_at);
+  CREATE TABLE IF NOT EXISTS account_app_codes (
+    hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge TEXT NOT NULL,
+    app_name TEXT NOT NULL,
+    app_address TEXT NOT NULL,
+    app_version TEXT,
+    install_id TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    grant_id TEXT
+  );
+  CREATE INDEX IF NOT EXISTS account_app_codes_account ON account_app_codes(account_id);
+  CREATE TABLE IF NOT EXISTS account_app_devices (
+    id TEXT PRIMARY KEY,
+    device_hash TEXT NOT NULL UNIQUE,
+    user_hash TEXT NOT NULL UNIQUE,
+    app_name TEXT NOT NULL,
+    app_version TEXT,
+    install_id TEXT,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'approved', 'denied', 'done')),
+    account_id TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    polled_at INTEGER,
+    interval_s INTEGER NOT NULL DEFAULT 5,
+    grant_id TEXT
   );`;
 
 export function db(): Database.Database {

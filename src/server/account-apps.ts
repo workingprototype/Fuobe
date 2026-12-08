@@ -1,0 +1,530 @@
+import "server-only";
+import crypto from "node:crypto";
+import {
+  ACCESS_PREFIX,
+  ACCESS_TOKEN_S,
+  APP_SCOPES,
+  CHALLENGE,
+  checkRedirect,
+  CODE_S,
+  DEVICE_INTERVAL_S,
+  DEVICE_S,
+  normalizeUserCode,
+  REFRESH_PREFIX,
+  REFRESH_TOKEN_S,
+  USER_CODE_ALPHABET,
+  USER_CODE_LENGTH,
+  VERIFIER,
+  type AppScope,
+  type LinkRequest,
+} from "@/lib/account-apps";
+import { db } from "./db";
+
+/**
+ * Linked apps, as stored (ACCOUNT_APP_TABLES in src/server/db.ts; docs/public-signup.md "Linked apps").
+ *
+ * - A grant: one app an account allowed, with its name, its address (none when it was linked with a typed code), its
+ *   version, its install id and its scopes. Removing it ends its tokens at once.
+ * - Its tokens, by their SHA-256 only: an access token (an hour) and a refresh token. A refresh gives a new pair and
+ *   ends the old refresh token; a refresh token sent a second time ends the whole grant.
+ * - Codes that wait: the code an Allow answers with (a minute, once), and a typed code with the code its app asks by
+ *   (ten minutes). Rows go when their time has passed.
+ *
+ * No token or code is ever stored or logged: what is kept and looked up is its hash.
+ */
+
+const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+const random = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
+const newId = () => crypto.randomBytes(9).toString("hex");
+
+const ACCESS_SHAPE = /^fuobe_app_[A-Za-z0-9_-]{43}$/;
+const REFRESH_SHAPE = /^fuobe_apr_[A-Za-z0-9_-]{43}$/;
+const SECRET_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+/** Live grants an account keeps: past it, the ones used longest ago are removed. */
+export const MAX_GRANTS = 50;
+/** Codes an account's Allow presses may have waiting at once. */
+const MAX_CODES = 20;
+/** Typed codes that may wait at once on an install. */
+export const MAX_DEVICES = 5000;
+/** A removed grant's row stays this long (its runs still name it), then goes. */
+const REMOVED_KEEP_MS = 90 * 86_400_000;
+/** How often a grant's use is written down. */
+const TOUCH_MS = 10 * 60_000;
+const SWEEP_MS = 60_000;
+
+export interface AppGrant {
+  id: string;
+  accountId: string;
+  appName: string;
+  /** The app's origin; null for an app linked with a typed code. */
+  appAddress: string | null;
+  appVersion: string | null;
+  installId: string | null;
+  scopes: AppScope[];
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+}
+
+interface GrantRow {
+  id: string;
+  account_id: string;
+  app_name: string;
+  app_address: string | null;
+  app_version: string | null;
+  install_id: string | null;
+  scopes_json: string;
+  created_at: number;
+  last_used_at: number | null;
+  revoked_at: number | null;
+}
+
+function scopesOf(json: string): AppScope[] {
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) ? APP_SCOPES.filter((s) => v.includes(s)) : [];
+  } catch {
+    return [];
+  }
+}
+
+const grantFrom = (r: GrantRow): AppGrant => ({
+  id: r.id,
+  accountId: r.account_id,
+  appName: r.app_name,
+  appAddress: r.app_address,
+  appVersion: r.app_version,
+  installId: r.install_id,
+  scopes: scopesOf(r.scopes_json),
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+  revokedAt: r.revoked_at,
+});
+
+/** The tokens an app is given: the only time either is seen. */
+export interface AppTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  refreshExpiresIn: number;
+  grant: AppGrant;
+}
+
+declare global {
+  var __fuobeAppsSwept: number | undefined;
+  var __fuobeAppsTouched: Map<string, number> | undefined;
+}
+
+/** Inside a transaction: rows whose time has passed go. At most once a minute. */
+function sweep(now: number): void {
+  if (now - (globalThis.__fuobeAppsSwept ?? 0) < SWEEP_MS) return;
+  globalThis.__fuobeAppsSwept = now;
+  const d = db();
+  d.prepare("DELETE FROM account_app_tokens WHERE expires_at <= ?").run(now);
+  d.prepare("DELETE FROM account_app_codes WHERE expires_at <= ?").run(now - 10 * 60_000);
+  d.prepare("DELETE FROM account_app_devices WHERE expires_at <= ?").run(now - 10 * 60_000);
+  d.prepare("DELETE FROM account_app_grants WHERE revoked_at IS NOT NULL AND revoked_at <= ?").run(now - REMOVED_KEEP_MS);
+}
+
+/** One change, with the write lock held from its first read (a second server on the same database waits its turn). */
+const write = <T,>(fn: () => T): T => db().transaction(fn).immediate();
+
+// ---------------------------------------------------------------------------
+// PKCE
+
+/** The verifier is the one whose SHA-256 the app sent as its challenge (RFC 7636, S256). */
+export function pkceMatches(verifier: string | null | undefined, challenge: string): boolean {
+  if (!verifier || !VERIFIER.test(verifier) || !CHALLENGE.test(challenge)) return false;
+  const made = Buffer.from(crypto.createHash("sha256").update(verifier).digest("base64url"));
+  const want = Buffer.from(challenge);
+  return made.length === want.length && crypto.timingSafeEqual(made, want);
+}
+
+// ---------------------------------------------------------------------------
+// Grants and tokens
+
+/** Inside a transaction: end a grant and its tokens. */
+function endGrant(id: string, now: number): boolean {
+  const d = db();
+  d.prepare("DELETE FROM account_app_tokens WHERE grant_id = ?").run(id);
+  return d.prepare("UPDATE account_app_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id).changes > 0;
+}
+
+/** Inside a transaction: a new pair of tokens for a grant. */
+function issueTokens(grant: AppGrant, now: number): AppTokens {
+  const accessToken = `${ACCESS_PREFIX}${random()}`;
+  const refreshToken = `${REFRESH_PREFIX}${random()}`;
+  const add = db().prepare("INSERT INTO account_app_tokens (hash, grant_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)");
+  add.run(sha256(accessToken), grant.id, "access", now, now + ACCESS_TOKEN_S * 1000);
+  add.run(sha256(refreshToken), grant.id, "refresh", now, now + REFRESH_TOKEN_S * 1000);
+  return { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_S, refreshExpiresIn: REFRESH_TOKEN_S, grant };
+}
+
+interface AppFacts {
+  appName: string;
+  appAddress: string | null;
+  appVersion: string | null;
+  installId: string | null;
+}
+
+/**
+ * Inside a transaction: a new grant with its first tokens. The same install of the same app linked to this account
+ * before takes its place (the earlier one ends), and past MAX_GRANTS the ones used longest ago end.
+ */
+function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
+  const d = db();
+  if (app.installId) {
+    const earlier = d
+      .prepare("SELECT id FROM account_app_grants WHERE account_id = ? AND revoked_at IS NULL AND install_id = ? AND COALESCE(app_address, '') = ?")
+      .pluck()
+      .all(accountId, app.installId, app.appAddress ?? "") as string[];
+    for (const id of earlier) endGrant(id, now);
+  }
+  const row: GrantRow = {
+    id: newId(),
+    account_id: accountId,
+    app_name: app.appName,
+    app_address: app.appAddress,
+    app_version: app.appVersion,
+    install_id: app.installId,
+    scopes_json: JSON.stringify(APP_SCOPES),
+    created_at: now,
+    last_used_at: null,
+    revoked_at: null,
+  };
+  d.prepare(
+    "INSERT INTO account_app_grants (id, account_id, app_name, app_address, app_version, install_id, scopes_json, created_at) VALUES (@id, @account_id, @app_name, @app_address, @app_version, @install_id, @scopes_json, @created_at)",
+  ).run(row);
+  const extra = d
+    .prepare("SELECT id FROM account_app_grants WHERE account_id = ? AND revoked_at IS NULL ORDER BY COALESCE(last_used_at, created_at) DESC, rowid DESC LIMIT -1 OFFSET ?")
+    .pluck()
+    .all(accountId, MAX_GRANTS) as string[];
+  for (const id of extra) endGrant(id, now);
+  return issueTokens(grantFrom(row), now);
+}
+
+/** An account's linked apps, newest first; `all`: the removed ones too. */
+export function listGrants(accountId: string, opts: { all?: boolean } = {}): AppGrant[] {
+  const rows = db()
+    .prepare(`SELECT * FROM account_app_grants WHERE account_id = ?${opts.all ? "" : " AND revoked_at IS NULL"} ORDER BY created_at DESC, rowid DESC`)
+    .all(accountId) as GrantRow[];
+  return rows.map(grantFrom);
+}
+
+/** Remove one of an account's linked apps: its tokens stop at once. Null when it isn't this account's, or was removed already. */
+export function revokeGrant(accountId: string, grantId: string, now = Date.now()): AppGrant | null {
+  return write(() => {
+    const row = db().prepare("SELECT * FROM account_app_grants WHERE id = ? AND account_id = ? AND revoked_at IS NULL").get(grantId, accountId) as GrantRow | undefined;
+    if (!row) return null;
+    endGrant(row.id, now);
+    return grantFrom({ ...row, revoked_at: now });
+  });
+}
+
+/** Every linked app of every account ends (Sign everyone out, with every API token). How many ended. */
+export function revokeAllGrants(now = Date.now()): number {
+  return write(() => {
+    db().prepare("DELETE FROM account_app_tokens").run();
+    db().prepare("DELETE FROM account_app_codes").run();
+    db().prepare("DELETE FROM account_app_devices").run();
+    return db().prepare("UPDATE account_app_grants SET revoked_at = ? WHERE revoked_at IS NULL").run(now).changes;
+  });
+}
+
+/** A deleted account's linked apps, tokens and waiting codes go with it. */
+export function deleteAccountApps(accountId: string): void {
+  write(() => {
+    const d = db();
+    d.prepare("DELETE FROM account_app_tokens WHERE grant_id IN (SELECT id FROM account_app_grants WHERE account_id = ?)").run(accountId);
+    d.prepare("DELETE FROM account_app_grants WHERE account_id = ?").run(accountId);
+    d.prepare("DELETE FROM account_app_codes WHERE account_id = ?").run(accountId);
+    d.prepare("DELETE FROM account_app_devices WHERE account_id = ?").run(accountId);
+  });
+}
+
+/** The live grant an access token belongs to, or null (unknown, past its hour, or its grant was removed). */
+export function grantOfAccessToken(token: string, now = Date.now()): AppGrant | null {
+  if (!ACCESS_SHAPE.test(token)) return null;
+  // Found by its SHA-256 (the primary key): what is looked up is a hash, never the token.
+  const row = db()
+    .prepare(
+      "SELECT g.* FROM account_app_tokens t JOIN account_app_grants g ON g.id = t.grant_id WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at > ? AND g.revoked_at IS NULL",
+    )
+    .get(sha256(token), now) as GrantRow | undefined;
+  return row ? grantFrom(row) : null;
+}
+
+/**
+ * Note that a grant was used (at most every 10 minutes), and the version and install id its app sent with the request
+ * when they changed. Returns the grant as it is now.
+ */
+export function noteGrantSeen(grant: AppGrant, seen: { appVersion?: string | null; installId?: string | null } = {}, now = Date.now()): AppGrant {
+  const version = seen.appVersion && seen.appVersion !== grant.appVersion ? seen.appVersion : null;
+  const install = seen.installId && seen.installId !== grant.installId ? seen.installId : null;
+  const touched = (globalThis.__fuobeAppsTouched ??= new Map());
+  const due = now - (touched.get(grant.id) ?? grant.lastUsedAt ?? 0) > TOUCH_MS;
+  if (!version && !install && !due) return grant;
+  touched.delete(grant.id);
+  touched.set(grant.id, now);
+  while (touched.size > 10_000) touched.delete(touched.keys().next().value!);
+  try {
+    db()
+      .prepare("UPDATE account_app_grants SET last_used_at = ?, app_version = COALESCE(?, app_version), install_id = COALESCE(?, install_id) WHERE id = ? AND revoked_at IS NULL")
+      .run(now, version, install, grant.id);
+  } catch (e) {
+    console.warn(`[fuobe] Couldn't note a linked app's use: ${(e as Error).message}`);
+    return grant;
+  }
+  return { ...grant, lastUsedAt: now, ...(version && { appVersion: version }), ...(install && { installId: install }) };
+}
+
+// ---------------------------------------------------------------------------
+// With a browser: the code an Allow answers with
+
+/** Allow: a code for the app, good for a minute and for one trade. Null when the account has too many waiting. */
+export function issueCode(accountId: string, request: LinkRequest, now = Date.now()): string | null {
+  return write(() => {
+    sweep(now);
+    const d = db();
+    const waiting = (d.prepare("SELECT COUNT(*) AS n FROM account_app_codes WHERE account_id = ? AND used_at IS NULL AND expires_at > ?").get(accountId, now) as { n: number }).n;
+    if (waiting >= MAX_CODES) return null;
+    const code = random();
+    d.prepare(
+      "INSERT INTO account_app_codes (hash, account_id, redirect_uri, challenge, app_name, app_address, app_version, install_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(sha256(code), accountId, request.redirectUri, request.challenge, request.appName, request.address, request.appVersion, request.installId, now, now + CODE_S * 1000);
+    return code;
+  });
+}
+
+interface CodeRow {
+  hash: string;
+  account_id: string;
+  redirect_uri: string;
+  challenge: string;
+  app_name: string;
+  app_address: string;
+  app_version: string | null;
+  install_id: string | null;
+  expires_at: number;
+  used_at: number | null;
+  grant_id: string | null;
+}
+
+export type TradeRefusal = "invalid" | "expired" | "used" | "verifier" | "redirect" | "account";
+
+/**
+ * Trade an Allow's code for tokens: once, within its minute, with the verifier whose challenge the request carried and
+ * the same address. `accountLive` says whether the account may still be acted for. A code sent a second time ends the
+ * grant its first trade made.
+ */
+export function tradeCode(
+  input: { code: string | null | undefined; verifier: string | null | undefined; redirectUri: string | null | undefined },
+  accountLive: (accountId: string) => boolean,
+  now = Date.now(),
+): { ok: true; tokens: AppTokens } | { ok: false; why: TradeRefusal } {
+  const code = input.code ?? "";
+  if (!SECRET_SHAPE.test(code)) return { ok: false, why: "invalid" };
+  return write(() => {
+    sweep(now);
+    const d = db();
+    const row = d.prepare("SELECT * FROM account_app_codes WHERE hash = ?").get(sha256(code)) as CodeRow | undefined;
+    if (!row) return { ok: false, why: "invalid" } as const;
+    if (row.used_at !== null) {
+      if (row.grant_id) endGrant(row.grant_id, now);
+      return { ok: false, why: "used" } as const;
+    }
+    if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
+    const redirect = checkRedirect(input.redirectUri);
+    if (!redirect.ok || redirect.redirectUri !== row.redirect_uri) return { ok: false, why: "redirect" } as const;
+    if (!pkceMatches(input.verifier, row.challenge)) return { ok: false, why: "verifier" } as const;
+    if (!accountLive(row.account_id)) return { ok: false, why: "account" } as const;
+    const tokens = createGrant(row.account_id, { appName: row.app_name, appAddress: row.app_address, appVersion: row.app_version, installId: row.install_id }, now);
+    // Marked used only while it still isn't (a second server trading the same code at this moment waits for this write).
+    if (!d.prepare("UPDATE account_app_codes SET used_at = ?, grant_id = ? WHERE hash = ? AND used_at IS NULL").run(now, tokens.grant.id, row.hash).changes) {
+      throw new Error("A link code was traded twice at once");
+    }
+    return { ok: true, tokens } as const;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Refresh
+
+export type RefreshRefusal = "invalid" | "expired" | "reused" | "account";
+
+/**
+ * A new pair of tokens for a refresh token, which ends with this use. One sent a second time ends its whole grant.
+ * An account that is switched off gets nothing, and its refresh token is left as it is.
+ */
+export function refreshTokens(
+  token: string | null | undefined,
+  accountLive: (accountId: string) => boolean,
+  now = Date.now(),
+): { ok: true; tokens: AppTokens } | { ok: false; why: RefreshRefusal; grantId?: string } {
+  if (!token || !REFRESH_SHAPE.test(token)) return { ok: false, why: "invalid" };
+  return write(() => {
+    sweep(now);
+    const d = db();
+    const hash = sha256(token);
+    const row = d.prepare("SELECT grant_id, expires_at, used_at FROM account_app_tokens WHERE hash = ? AND kind = 'refresh'").get(hash) as
+      | { grant_id: string; expires_at: number; used_at: number | null }
+      | undefined;
+    if (!row) return { ok: false, why: "invalid" } as const;
+    const grant = d.prepare("SELECT * FROM account_app_grants WHERE id = ? AND revoked_at IS NULL").get(row.grant_id) as GrantRow | undefined;
+    if (!grant) return { ok: false, why: "invalid" } as const;
+    if (row.used_at !== null) {
+      endGrant(grant.id, now);
+      return { ok: false, why: "reused", grantId: grant.id } as const;
+    }
+    if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
+    if (!accountLive(grant.account_id)) return { ok: false, why: "account" } as const;
+    if (!d.prepare("UPDATE account_app_tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL").run(now, hash).changes) throw new Error("A refresh token was used twice at once");
+    d.prepare("UPDATE account_app_grants SET last_used_at = ? WHERE id = ?").run(now, grant.id);
+    return { ok: true, tokens: issueTokens(grantFrom({ ...grant, last_used_at: now }), now) } as const;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Without a browser: a typed code
+
+export interface DeviceStart {
+  deviceCode: string;
+  /** As typed: 8 letters, shown "BCDF-GHJK". */
+  userCode: string;
+  expiresIn: number;
+  interval: number;
+}
+
+function newUserCode(): string {
+  let s = "";
+  for (let i = 0; i < USER_CODE_LENGTH; i++) s += USER_CODE_ALPHABET[crypto.randomInt(USER_CODE_ALPHABET.length)];
+  return s;
+}
+
+/** An app with no browser asks for a code to show. Null when too many wait on this install. */
+export function startDevice(app: { appName: string; appVersion: string | null; installId: string | null }, now = Date.now()): DeviceStart | null {
+  return write(() => {
+    sweep(now);
+    const d = db();
+    const waiting = (d.prepare("SELECT COUNT(*) AS n FROM account_app_devices WHERE expires_at > ?").get(now) as { n: number }).n;
+    if (waiting >= MAX_DEVICES) return null;
+    const deviceCode = random();
+    for (let attempt = 0; ; attempt++) {
+      const userCode = newUserCode();
+      // A typed code that waits is never given out twice (one past its time may be).
+      d.prepare("DELETE FROM account_app_devices WHERE user_hash = ? AND expires_at <= ?").run(sha256(userCode), now);
+      try {
+        d.prepare(
+          "INSERT INTO account_app_devices (id, device_hash, user_hash, app_name, app_version, install_id, state, created_at, expires_at, interval_s) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+        ).run(newId(), sha256(deviceCode), sha256(userCode), app.appName, app.appVersion, app.installId, now, now + DEVICE_S * 1000, DEVICE_INTERVAL_S);
+        return { deviceCode, userCode, expiresIn: DEVICE_S, interval: DEVICE_INTERVAL_S };
+      } catch (e) {
+        if ((e as { code?: string }).code !== "SQLITE_CONSTRAINT_UNIQUE" || attempt >= 5) throw e;
+      }
+    }
+  });
+}
+
+interface DeviceRow {
+  id: string;
+  app_name: string;
+  app_version: string | null;
+  install_id: string | null;
+  state: "pending" | "approved" | "denied" | "done";
+  account_id: string | null;
+  expires_at: number;
+  polled_at: number | null;
+  interval_s: number;
+  grant_id: string | null;
+}
+
+/** The waiting request a typed code belongs to: its id (for the Allow press) and the app's name. Null for any other code. */
+export function deviceForUserCode(raw: string | null | undefined, now = Date.now()): { id: string; appName: string } | null {
+  const code = normalizeUserCode(raw);
+  if (!code) return null;
+  const row = db().prepare("SELECT id, app_name FROM account_app_devices WHERE user_hash = ? AND state = 'pending' AND expires_at > ?").get(sha256(code), now) as
+    | { id: string; app_name: string }
+    | undefined;
+  return row ? { id: row.id, appName: row.app_name } : null;
+}
+
+/** The waiting request with this id (the one a typed code led to), or null. */
+export function pendingDevice(id: string, now = Date.now()): { id: string; appName: string } | null {
+  const row = db().prepare("SELECT id, app_name FROM account_app_devices WHERE id = ? AND state = 'pending' AND expires_at > ?").get(id, now) as
+    | { id: string; app_name: string }
+    | undefined;
+  return row ? { id: row.id, appName: row.app_name } : null;
+}
+
+/** The person's answer to a typed code: Allow (for this account) or Not now. False when the request no longer waits. */
+export function decideDevice(id: string, accountId: string, allow: boolean, now = Date.now()): boolean {
+  return write(
+    () =>
+      db()
+        .prepare("UPDATE account_app_devices SET state = ?, account_id = ? WHERE id = ? AND state = 'pending' AND expires_at > ?")
+        .run(allow ? "approved" : "denied", allow ? accountId : null, id, now).changes > 0,
+  );
+}
+
+export type DevicePoll = { state: "tokens"; tokens: AppTokens } | { state: "pending" | "denied" | "expired" | "invalid" } | { state: "slow_down"; interval: number };
+
+/**
+ * The app asks whether its code was allowed yet: waiting, asked too soon (it then waits 5 s longer between asks),
+ * Not now, past its time, or the tokens (once).
+ */
+export function pollDevice(deviceCode: string | null | undefined, accountLive: (accountId: string) => boolean, now = Date.now()): DevicePoll {
+  const code = deviceCode ?? "";
+  if (!SECRET_SHAPE.test(code)) return { state: "invalid" };
+  return write((): DevicePoll => {
+    sweep(now);
+    const d = db();
+    const row = d.prepare("SELECT * FROM account_app_devices WHERE device_hash = ?").get(sha256(code)) as DeviceRow | undefined;
+    if (!row) return { state: "invalid" };
+    if (row.state === "done") {
+      // Its tokens were given already: a second ask ends the grant they belong to.
+      if (row.grant_id) endGrant(row.grant_id, now);
+      return { state: "invalid" };
+    }
+    if (row.state === "denied") return { state: "denied" };
+    if (row.expires_at <= now) return { state: "expired" };
+    if (row.state === "pending") {
+      const soon = row.polled_at !== null && now - row.polled_at < row.interval_s * 1000 - 500;
+      const interval = soon ? Math.min(60, row.interval_s + 5) : row.interval_s;
+      d.prepare("UPDATE account_app_devices SET polled_at = ?, interval_s = ? WHERE id = ?").run(now, interval, row.id);
+      return soon ? { state: "slow_down", interval } : { state: "pending" };
+    }
+    if (!row.account_id || !accountLive(row.account_id)) return { state: "denied" };
+    const tokens = createGrant(row.account_id, { appName: row.app_name, appAddress: null, appVersion: row.app_version, installId: row.install_id }, now);
+    d.prepare("UPDATE account_app_devices SET state = 'done', grant_id = ? WHERE id = ?").run(tokens.grant.id, row.id);
+    return { state: "tokens", tokens };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// As shown
+
+/** A linked app as its account sees it (Settings → Account → Connected apps): never a token. */
+export interface ConnectedApp {
+  id: string;
+  name: string;
+  /** The app's address; null for an app linked with a typed code. */
+  address: string | null;
+  version: string | null;
+  scopes: AppScope[];
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+export const connectedApp = (g: AppGrant): ConnectedApp => ({
+  id: g.id,
+  name: g.appName,
+  address: g.appAddress,
+  version: g.appVersion,
+  scopes: g.scopes,
+  createdAt: g.createdAt,
+  lastUsedAt: g.lastUsedAt,
+});
+
+/** The same for the admin API, with the app's install id and when it was removed (null: still linked). */
+export const adminApp = (g: AppGrant): ConnectedApp & { installId: string | null; revokedAt: number | null } => ({ ...connectedApp(g), installId: g.installId, revokedAt: g.revokedAt });
