@@ -18,6 +18,7 @@ import { forgetKeyNotes } from "./key-notes";
 import { deleteForever } from "./library";
 import { deleteAsset, scratchDir } from "./storage";
 import { forgetAccountPresses } from "./run-requests";
+import { forgetLinkRuns } from "./link-runs";
 
 /**
  * Public sign-up: what an account keeps on this server goes in time. Its uploads after 14 days (even when a run still
@@ -60,6 +61,7 @@ export async function purgeAccount(id: string): Promise<{ runs: number; files: n
   deleteAccountProjects(id);
   deleteAccountChat(id);
   forgetAccountPresses(id);
+  forgetLinkRuns(id);
   await runAccountDeletedHooks(id);
   return { runs, files: files.length };
 }

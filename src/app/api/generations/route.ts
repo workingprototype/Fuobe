@@ -30,6 +30,7 @@ import { runOnPool } from "@/server/hosted";
 import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
 import { withRunStamp, type RunStamp } from "@/server/run-stamp";
 import { runOriginOf } from "@/server/account-app-requests";
+import { linkClaimOf } from "@/server/link-runs";
 import { hostedRunsOn } from "@/server/hosted-switch";
 import { endTry, notePressRun, pressPrior, pressRun, pressTries, pressTry, readPressId } from "@/server/run-requests";
 import { limitFields, limitWords } from "@/lib/limit-words";
@@ -57,6 +58,9 @@ interface Replaced {
   /** The outputs the stopped rows were to make (none: the request's own count stays). */
   outputs?: number;
 }
+
+/** A linked app's request id that has its run already (link-runs.ts): the app's API answers with that run. */
+const MADE_ALREADY = "This request has its run already, so nothing new was run.";
 
 /** A `replaces` for a run that can't be taken over any more: started on its GPU meanwhile, or stopped already. */
 const NOT_REPLACEABLE = "This run has already started or stopped, so nothing new was run.";
@@ -468,9 +472,14 @@ export async function POST(request: Request) {
               const still = replaces ? replacedRun(body, account.id) : undefined;
               if (still === null) throw new AdmitRefused({ status: 409, error: NOT_REPLACEABLE, code: "not-replaceable" });
               if (still && "blocked" in still) throw new AdmitRefused({ status: 409, ...BLOCKED[still.blocked] });
+              // A linked app's run is made once per request id (link-runs.ts): the id is taken in this same step, and a
+              // request that finds it taken makes nothing.
+              const linked = linkClaimOf(request);
+              if (linked && !linked.claim()) throw new AdmitRefused({ status: 409, error: MADE_ALREADY, code: "made-already" });
               const run = captureRun(make);
               const problem = pool && stepsProblem(pool.policy, stepsOf(run.ids));
               if (problem) throw new AdmitRefused({ status: 403, error: problem, code: "not-offered" });
+              linked?.keep(run.value.map((g) => g.id));
               const shape = pool && !pool.light ? holdShape({ limit: admit.hold, wait, unchecked }) : null;
               if (shape) holdRun({ accountId: account.id, rows: run.rows, pressedAt, ...shape, ...(facts && { facts }) });
               // The runs this one takes the place of stop in the same step (they were waiting, or it failed): never two of

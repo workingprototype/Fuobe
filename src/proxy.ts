@@ -475,6 +475,9 @@ export function proxy(request: NextRequest) {
   }
   if (!authEnabled()) return pass(request);
   if (OPEN.has(pathname) || (read && OAUTH_ROUTE.test(pathname))) return NextResponse.next();
+  // The linked apps' API answers for itself without a token too: each route says who is asking (a session cookie is
+  // never one of them), in its own one shape, and all of it is a 404 while linked apps are off.
+  if (appRoute(pathname)) return NextResponse.next();
   const open = publicSignup(request.headers.get("host") ?? request.nextUrl.host);
   const viewer = viewerOf(request, open);
   if (viewer?.kind === "owner") return pass(request);
@@ -501,7 +504,8 @@ export const config = {
   // soundtrack's mix export (a WAV in parts of 16 MB), make the same checks themselves (src/server/direct-gate.ts): the
   // proxy would hold the whole file in memory first. So do a computer's report of a finished job and its results
   // (src/app/api/gpu/computer/tasks), and live edit's kept master from a tab on its own computer (src/app/api/live/masters).
+  // A linked app's file (/api/v1/uploads) streams to its route the same way, which checks the app's token itself.
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico$|apple-icon\\.png$|robots\\.txt$|sitemap\\.xml$|manifest\\.webmanifest$|brand/|samples/|previews/|examples/|vendor/|fonts/|api/uploads$|api/generations/[^/]+/finish$|api/layers/renders$|api/assist/skills/upload$|api/assist/projects/[^/]+/sources$|api/explainer/document$|api/audio-tools/export$|api/gpu/computer/tasks/[^/]+/(?:report|outputs/[^/]+)$|api/live/masters$|[^/]+\\.svg$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico$|apple-icon\\.png$|robots\\.txt$|sitemap\\.xml$|manifest\\.webmanifest$|brand/|samples/|previews/|examples/|vendor/|fonts/|api/uploads$|api/v1/uploads$|api/generations/[^/]+/finish$|api/layers/renders$|api/assist/skills/upload$|api/assist/projects/[^/]+/sources$|api/explainer/document$|api/audio-tools/export$|api/gpu/computer/tasks/[^/]+/(?:report|outputs/[^/]+)$|api/live/masters$|[^/]+\\.svg$).*)",
   ],
 };
