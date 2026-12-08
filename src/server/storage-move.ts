@@ -6,8 +6,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { nanoid } from "nanoid";
 import { db } from "./db";
-import { absolutePath, diskList, FILES_DIR, saveStorageState, storageState, type MoveState, type Place } from "./file-store";
-import { hashFile, hashStream, kickOps, NOT_CONNECTED, opsSettled, opsWaiting, recordObject, s3Facts, s3List, s3RemoveNow, s3Stream, s3Upload, sweepOutbox } from "./file-store-s3";
+import { absolutePath, diskList, dropCopyOfGone, FILES_DIR, saveStorageState, storageState, type MoveState, type Place } from "./file-store";
+import { hashFile, hashStream, isStoredKey, kickOps, NOT_CONNECTED, opsSettled, opsWaiting, recordObject, s3Facts, s3List, s3RemoveNow, s3Stream, s3Upload, sweepOutbox } from "./file-store-s3";
 import { deleteObject, getObject, headObject, putObject, s3Config, S3Error, s3Summary } from "./s3";
 
 /**
@@ -22,16 +22,22 @@ import { deleteObject, getObject, headObject, putObject, s3Config, S3Error, s3Su
  *
  * Its state is in the database, so it goes on after a restart; one process works at it at a time (a lease). It can be
  * paused and resumed, and a move back the other way works the same way.
+ *
+ * Only stored files are moved: the files under the top folders (outputs, uploads). Anything else found in a place is
+ * left where it is.
  */
 
 export class MoveError extends Error {}
 
 class CheckFailed extends Error {}
 
+/** This process no longer has the move, or the move is no longer what it was when this piece of work began. */
+class Lost extends Error {}
+
 const ALREADY: Record<Place, string> = { disk: "Your files are on this disk already.", s3: "Your files are in S3-compatible storage already." };
 
 declare global {
-  var __fuobeStorageMove: { id: string; running: Promise<void> | null; timer: ReturnType<typeof setTimeout> | null; stop: boolean } | undefined;
+  var __fuobeStorageMove: { id: string; running: Promise<void> | null; timer: ReturnType<typeof setTimeout> | null; stop: boolean; lost?: boolean } | undefined;
   /** Tests only: called before each file of a move is carried. */
   var __fuobeStorageMoveStep: ((key: string) => void | Promise<void>) | undefined;
   /** Tests only: how long a process keeps the move before another may take it over. */
@@ -99,15 +105,15 @@ async function* listAt(place: Place): AsyncGenerator<{ key: string; size: number
   if (place === "disk") {
     let n = 0;
     for (const f of diskList()) {
-      yield f;
+      if (isStoredKey(f.key)) yield f;
       // Let requests through while a large folder is read.
       if (++n % 200 === 0) await new Promise((r) => setImmediate(r));
     }
     return;
   }
   for await (const f of s3List()) {
-    // The connection's test file, and a key that names a folder, are no stored files.
-    if (f.key.startsWith(CHECK_PREFIX) || f.key.endsWith("/")) continue;
+    // Only what is under the top folders is a stored file (not the connection's test file, nor a key that names a folder).
+    if (!isStoredKey(f.key)) continue;
     try {
       absolutePath(f.key);
     } catch {
@@ -117,8 +123,11 @@ async function* listAt(place: Place): AsyncGenerator<{ key: string; size: number
   }
 }
 
-/** Copy one file to the other place and check it there by size and sha-256. Null: it changed meanwhile, to do again. */
-async function copy(from: Place, to: Place, key: string, src: Facts): Promise<{ size: number; sha256: string } | null> {
+/**
+ * Copy one file to the other place and check it there by size and sha-256. Null: it changed meanwhile, to do again.
+ * `sure` is asked right before anything is written (it throws when the move is no longer this process's to work at).
+ */
+async function copy(to: Place, key: string, src: Facts, sure: () => void): Promise<{ size: number; sha256: string } | null> {
   if (to === "s3") {
     const file = absolutePath(key);
     // Anything of this key still on its way to the storage goes first, so nothing older lands after the copy.
@@ -127,9 +136,14 @@ async function copy(from: Place, to: Place, key: string, src: Facts): Promise<{ 
     if (!cfg) throw new MoveError(NOT_CONNECTED);
     const local = await hashFile(file);
     const there = await headObject(cfg, key);
-    const sent = there && there.size === local.size && there.sha256 === local.sha256 ? local : await s3Upload(key, file).catch(mismatch);
+    let sent = local;
+    if (!there || there.size !== local.size || there.sha256 !== local.sha256) {
+      sure();
+      sent = await s3Upload(key, file).catch(mismatch);
+    }
     const after = await fs.promises.stat(file).catch(() => null);
     if (!after || after.size !== src.size || after.mtimeMs !== src.mtimeMs) return null;
+    sure();
     recordObject(key, sent.size, sent.sha256);
     return sent;
   }
@@ -156,6 +170,7 @@ async function copy(from: Place, to: Place, key: string, src: Facts): Promise<{ 
     // What reached the disk, read back.
     const back = await hashFile(part);
     if (back.size !== size || back.sha256 !== sha256) throw new CheckFailed("The copy on the disk doesn't match the stored file");
+    sure();
     await fs.promises.rename(part, dest);
     return { size, sha256 };
   } finally {
@@ -202,17 +217,29 @@ async function carry(move: MoveState, row: MoveRow): Promise<Carried> {
     if (!src) {
       // Deleted since it was listed: gone from the new place too. After the switch the place in use is left alone: a
       // delete cleared both places itself, and what is there now is the file in use.
-      if (move.phase === "copying") await removeAt(move.to, row.rel);
+      if (move.phase === "copying") {
+        sure(move);
+        await removeAt(move.to, row.rel);
+      }
+      sure(move);
       db().prepare(`DELETE FROM storage_move_files WHERE ${mine}`).run(row.rel, row.seq);
       return "done";
     }
-    const copied = await copy(move.from, move.to, row.rel, src);
-    // Deleted while its copy was on the way: the copy that landed after the delete goes too.
-    if (move.phase === "copying" && !(await factsAt(move.from, row.rel))) {
-      await removeAt(move.to, row.rel);
-      return "again";
+    let copied: Awaited<ReturnType<typeof copy>> = null;
+    let trouble: unknown = null;
+    try {
+      copied = await copy(move.to, row.rel, src, () => sure(move));
+    } catch (e) {
+      trouble = e;
     }
-    if (!copied) return "again";
+    // Deleted while its copy was on the way: a copy that landed after the delete goes too (whatever became of the
+    // move meanwhile; the place in use is never touched by this).
+    const gone = move.phase === "copying" && (await factsAt(move.from, row.rel).then((f) => !f, () => false));
+    if (gone) dropCopyOfGone(move.to, row.rel);
+    // (A copy that stopped because its file went is no trouble of the place's.)
+    if (trouble && !(gone && (trouble as NodeJS.ErrnoException).code === "ENOENT")) throw trouble;
+    if (gone || !copied) return "again";
+    sure(move);
     db().prepare(`UPDATE storage_move_files SET state = 'done', size = ?, sha256 = ?, tries = 0, note = NULL WHERE ${mine}`).run(copied.size, copied.sha256, row.rel, row.seq);
     return "done";
   } catch (e) {
@@ -221,7 +248,8 @@ async function carry(move: MoveState, row: MoveRow): Promise<Carried> {
     // the caller's to count.
     const err = e as NodeJS.ErrnoException;
     const itsOwn = e instanceof CheckFailed || (typeof err.path === "string" && err.code !== "ENOENT");
-    if (!itsOwn) throw e;
+    if (!itsOwn || e instanceof Lost) throw e;
+    sure(move);
     const failed = row.tries + 1 >= 3;
     db().prepare(`UPDATE storage_move_files SET tries = tries + 1, state = ?, note = ? WHERE ${mine}`).run(failed ? "failed" : "pending", (e as Error).message.slice(0, 200), row.rel, row.seq);
     return failed ? "check-failed" : "again";
@@ -230,7 +258,7 @@ async function carry(move: MoveState, row: MoveRow): Promise<Carried> {
 
 /** Whether this process should stop working at the move: paused, ended, changed, or the server is stopping. */
 function halted(move: MoveState): boolean {
-  if (runner().stop) return true;
+  if (runner().stop || runner().lost) return true;
   const now = storageState().move;
   return !now || now.paused || now.phase !== move.phase || now.startedAt !== move.startedAt || now.from !== move.from;
 }
@@ -240,7 +268,7 @@ function stopWith(move: MoveState, stopped: string): void {
   db()
     .transaction(() => {
       const s = storageState();
-      if (!s.move || s.move.startedAt !== move.startedAt || s.move.phase !== move.phase) return;
+      if (!s.move || s.move.startedAt !== move.startedAt || s.move.phase !== move.phase || !takeLease()) return;
       saveStorageState({ active: s.active, move: { ...s.move, paused: true, stopped } });
     })
     .immediate();
@@ -259,7 +287,7 @@ async function carryAll(move: MoveState): Promise<boolean> {
       await carry(move, row);
       troubles = 0;
     } catch (e) {
-      if (runner().stop) return false;
+      if (runner().stop || e instanceof Lost) return false;
       if (e instanceof MoveError || ++troubles >= 3) {
         console.warn(`[fuobe] The move of stored files stopped: ${(e as Error).message}`);
         stopWith(move, e instanceof MoveError ? e.message : UNREACHABLE);
@@ -286,7 +314,7 @@ async function copying(move: MoveState): Promise<void> {
     const switched = db()
       .transaction(() => {
         const s = storageState();
-        if (!s.move || s.move.phase !== "copying" || s.move.paused || s.move.startedAt !== move.startedAt) return true;
+        if (!s.move || s.move.phase !== "copying" || s.move.paused || s.move.startedAt !== move.startedAt || !takeLease()) return true;
         if (db().prepare("SELECT 1 FROM storage_move_files WHERE state != 'done' LIMIT 1").get()) return false;
         saveStorageState({ active: move.to, move: { ...s.move, phase: "switched", switchedAt: Date.now() } });
         return true;
@@ -300,12 +328,20 @@ async function removing(move: MoveState): Promise<void> {
   // Files that reached the old place as reads switched go over first.
   if (!(await carryAll(move))) return;
   // Copies a cancelled move made of files that changed since: none is a file in use.
-  for (const r of db().prepare("SELECT rel FROM storage_move_files WHERE state = 'stale'").all() as { rel: string }[]) {
-    if (halted(move)) return;
-    await removeAt(move.from, r.rel);
-    db().prepare("DELETE FROM storage_move_files WHERE rel = ? AND state = 'stale'").run(r.rel);
+  try {
+    for (const r of db().prepare("SELECT rel FROM storage_move_files WHERE state = 'stale'").all() as { rel: string }[]) {
+      if (halted(move)) return;
+      sure(move);
+      await removeAt(move.from, r.rel);
+      db().prepare("DELETE FROM storage_move_files WHERE rel = ? AND state = 'stale'").run(r.rel);
+    }
+  } catch (e) {
+    if (e instanceof Lost) return;
+    throw e;
   }
   let kept = 0;
+  /** Old copies with no file in use, of the kept ones. */
+  let alone = 0;
   let troubles = 0;
   for await (const f of listAt(move.from)) {
     if (halted(move)) return;
@@ -313,8 +349,18 @@ async function removing(move: MoveState): Promise<void> {
     try {
       let inUse = await factsAt(move.to, f.key);
       if (!inUse) {
-        db().prepare("INSERT INTO storage_move_files (rel, state, seq, size) VALUES (?, 'pending', 0, ?) ON CONFLICT(rel) DO UPDATE SET state = 'pending', seq = seq + 1, tries = 0").run(f.key, f.size);
-        const row = db().prepare("SELECT rel, seq, tries FROM storage_move_files WHERE rel = ?").get(f.key) as MoveRow;
+        // Only the old place has it. A file that belongs in the place in use is one the layer noted (a write that
+        // landed here as reads switched): that one is carried over. Anything else stays where it is, and is counted:
+        // it is never made a file in use from here.
+        const row = db().prepare("SELECT rel, seq, tries FROM storage_move_files WHERE rel = ? AND state = 'pending'").get(f.key) as MoveRow | undefined;
+        if (!row) {
+          // (Unless it went from here too, just now.)
+          if (await factsAt(move.from, f.key)) {
+            kept++;
+            alone++;
+          }
+          continue;
+        }
         if ((await carry(move, row)) !== "done") {
           kept++;
           continue;
@@ -330,10 +376,11 @@ async function removing(move: MoveState): Promise<void> {
         db().prepare("INSERT INTO storage_move_files (rel, state, seq, size, note) VALUES (?, 'failed', 0, ?, 'differs') ON CONFLICT(rel) DO UPDATE SET state = 'failed', note = 'differs'").run(f.key, f.size);
         continue;
       }
+      sure(move);
       await removeAt(move.from, f.key);
       troubles = 0;
     } catch (e) {
-      if (runner().stop) return;
+      if (runner().stop || e instanceof Lost) return;
       if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
       if (++troubles >= 3) {
         console.warn(`[fuobe] Removing the old copies stopped: ${(e as Error).message}`);
@@ -346,9 +393,9 @@ async function removing(move: MoveState): Promise<void> {
   db()
     .transaction(() => {
       const s = storageState();
-      if (!s.move || s.move.phase !== "removing" || s.move.startedAt !== move.startedAt) return;
+      if (!s.move || s.move.phase !== "removing" || s.move.startedAt !== move.startedAt || !takeLease()) return;
       if (kept) {
-        saveStorageState({ active: s.active, move: { ...s.move, phase: "switched", paused: false, stopped: `${kept} old ${kept === 1 ? "copy is" : "copies are"} kept: ${kept === 1 ? "it differs" : "they differ"} from the ${kept === 1 ? "file" : "files"} in use.` } });
+        saveStorageState({ active: s.active, move: { ...s.move, phase: "switched", paused: false, stopped: keptWords(kept, alone) } });
         return;
       }
       db().prepare("DELETE FROM storage_move_files").run();
@@ -357,12 +404,34 @@ async function removing(move: MoveState): Promise<void> {
     .immediate();
 }
 
+/** Why old copies are kept, in the owner's words. */
+function keptWords(kept: number, alone: number): string {
+  const one = kept === 1;
+  const why = alone === 0 ? `${one ? "it differs" : "they differ"} from the ${one ? "file" : "files"} in use` : alone === kept ? `${one ? "it has" : "they have"} no file in use` : "they differ from the files in use, or have no file in use";
+  return `${kept} old ${one ? "copy is" : "copies are"} kept: ${why}.`;
+}
+
 // ---------------------------------------------------------------------------
 // The runner
 
 function takeLease(): boolean {
   const now = Date.now();
   return db().prepare("UPDATE storage_state SET runner = ?, runner_until = ? WHERE id = 1 AND (runner IS NULL OR runner = ? OR runner_until < ?)").run(runner().id, now + leaseMs(), runner().id, now).changes > 0;
+}
+
+/**
+ * Asked right before anything is written to a place or removed from one: in one step, the move is read again and this
+ * process's hold on it is renewed. Throws when the move ended, changed its phase or went to another process meanwhile
+ * (this process was held up past its lease), so work begun on what the move was never lands on what it is now.
+ */
+function sure(move: MoveState): void {
+  const mine = db()
+    .transaction(() => {
+      const now = storageState().move;
+      return !!now && now.startedAt === move.startedAt && now.phase === move.phase && now.from === move.from && takeLease();
+    })
+    .immediate();
+  if (!mine) throw new Lost("The move of stored files went on elsewhere");
 }
 
 function hasWork(): boolean {
@@ -379,13 +448,20 @@ async function work(): Promise<void> {
     later(leaseMs());
     return;
   }
+  r.lost = false;
+  // Another process took the move over (this one was held up past its lease): the work in hand stops at its next step.
   const beat = setInterval(() => {
     try {
-      takeLease();
+      if (!takeLease()) r.lost = true;
     } catch {}
   }, Math.max(50, leaseMs() / 3));
   try {
     while (!r.stop) {
+      if (!takeLease()) {
+        later(leaseMs());
+        break;
+      }
+      r.lost = false;
       const move = storageState().move;
       if (!move || move.paused) break;
       if (move.phase === "copying") await copying(move);

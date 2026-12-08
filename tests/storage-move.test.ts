@@ -62,6 +62,18 @@ async function startAgain(): Promise<void> {
   globalThis.__fuobeStorageMoveStep = undefined;
   move.ensureStorageRunner();
 }
+/** The server is up again after a stop by force; nothing of the move goes on by itself yet. */
+async function restarted(): Promise<void> {
+  await globalThis.__fuobeStorageMove?.running;
+  db().prepare("UPDATE storage_state SET runner = NULL, runner_until = NULL WHERE id = 1").run();
+  globalThis.__fuobeStorageMove = undefined;
+  globalThis.__fuobeStorageMoveStep = undefined;
+}
+/** Waits until the stand-in holds `n` requests. */
+async function held(n: number): Promise<void> {
+  for (let i = 0; i < 600 && (await s3.holding()) !== n; i++) await new Promise((r) => setTimeout(r, 5));
+  expect(await s3.holding()).toBe(n);
+}
 
 beforeAll(async () => {
   s3 = await startS3StandIn({ pageSize: 4 });
@@ -82,6 +94,7 @@ beforeEach(async () => {
   }
   globalThis.__fuobeStorageMove = undefined;
   await s3.clearFails();
+  await s3.release();
   await s3.clearRequests();
   for (const k of await s3.keys()) {
     await s3.damage(k, false);
@@ -446,5 +459,274 @@ describe("moving the stored files", () => {
     await move.startMove("s3");
     await move.moveSettled();
     expect(() => move.removeOldCopies()).toThrow(/once the move has switched over/);
+  });
+  it("a copy that reached the storage just before a restart is deleted with its file, and removing the old copies doesn't bring it back", async () => {
+    const files = seed(4);
+    let k = "";
+    onStep({
+      2: async (keys) => {
+        // The second file's copy reaches the storage, and the server stops by force before it has noted that.
+        k = keys[1];
+        await s3.set(k, fs.readFileSync(path.join(dir, "files", k)));
+        killRunner();
+      },
+    });
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(k)).toBeUndefined();
+    expect(await s3.get(k)).not.toBeNull();
+    await restarted();
+    // The owner goes back to the disk, and the file's owner deletes it.
+    expect(await move.startMove("disk")).toMatchObject({ active: "disk", move: { from: "s3", to: "disk", phase: "switched" } });
+    const gone = files.find((a) => key(a) === k)!;
+    storage.deleteAsset(gone.id);
+    want.delete(gone.id);
+    expect(await s3place.opsSettled()).toBe(true);
+    expect(await s3.get(k)).toBeNull();
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: null });
+    expect(onDisk(k)).toBe(false);
+    expect(await s3.keys()).toEqual([]);
+    await everyFileReads();
+  });
+
+  it("an old copy with no file in use is never made a file in use: it stays where it is and is counted", async () => {
+    const files = seed(3);
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched" } });
+    // A file only the old place has, that nothing here noted.
+    const only = "outputs/2026-01-02/only-here.txt";
+    fs.mkdirSync(path.dirname(store.absolutePath(only)), { recursive: true });
+    fs.writeFileSync(store.absolutePath(only), "only in the old place");
+    move.removeOldCopies();
+    await move.moveSettled();
+    let status = move.storageStatus();
+    expect(status).toMatchObject({ active: "s3", move: { phase: "switched", paused: false } });
+    expect(status.move!.stopped).toBe("1 old copy is kept: it has no file in use.");
+    expect(fs.readFileSync(store.absolutePath(only), "utf8")).toBe("only in the old place");
+    expect(await s3.get(only)).toBeNull();
+    expect(store.storedExists(only)).toBe(true);
+    expect(files.some((a) => onDisk(a))).toBe(false);
+    expect(await s3.keys()).toHaveLength(3);
+    // Asked again, with an old copy that differs beside it: both are kept, and the sentence says why.
+    fs.mkdirSync(path.dirname(path.join(dir, "files", key(files[0]))), { recursive: true });
+    fs.writeFileSync(path.join(dir, "files", key(files[0])), "an old copy that differs");
+    move.removeOldCopies();
+    await move.moveSettled();
+    status = move.storageStatus();
+    expect(status.move!.stopped).toBe("2 old copies are kept: they differ from the files in use, or have no file in use.");
+    expect(await s3.get(only)).toBeNull();
+    expect((await s3.get(key(files[0])))?.equals(want.get(files[0].id)!)).toBe(true);
+    // Taken away by hand, the rest goes.
+    fs.rmSync(store.absolutePath(only));
+    fs.rmSync(path.join(dir, "files", key(files[0])));
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+    await everyFileReads();
+  });
+
+  it.each(["rewritten", "deleted", "left with an old copy that differs"] as const)(
+    "a server held up past its hold on the move, while another took it over and switched, writes and removes nothing (the file was %s)",
+    async (what) => {
+      const files = seed(4);
+      const fresh = crypto.randomBytes(2500);
+      let k = "";
+      onStep({
+        2: async (keys) => {
+          k = keys[1];
+          // Held up here, past its hold. Another server takes the move over, copies every file, and switches.
+          db().prepare("UPDATE storage_state SET runner = 'another-server', runner_until = ? WHERE id = 1").run(Date.now() + 600_000);
+          for (const a of files) {
+            const sent = await s3place.s3Upload(key(a), store.absolutePath(a.relPath));
+            s3place.recordObject(key(a), sent.size, sent.sha256);
+            db().prepare("UPDATE storage_move_files SET state = 'done', size = ?, sha256 = ? WHERE rel = ?").run(sent.size, sent.sha256, key(a));
+          }
+          const s = store.storageState();
+          store.saveStorageState({ active: "s3", move: { ...s.move!, phase: "switched", switchedAt: Date.now() } });
+          // Then the file this server was about to carry changes through the app.
+          const a = files.find((f) => key(f) === k)!;
+          if (what === "deleted") {
+            storage.deleteAsset(a.id);
+            want.delete(a.id);
+          } else {
+            const old = fs.readFileSync(store.absolutePath(a.relPath));
+            storage.rewriteAsset(a.id, fresh);
+            want.set(a.id, fresh);
+            expect(onDisk(a)).toBe(false);
+            if (what !== "rewritten") fs.writeFileSync(store.absolutePath(a.relPath), old);
+          }
+          expect(await s3place.opsSettled()).toBe(true);
+          await s3.clearRequests();
+        },
+      });
+      await move.startMove("s3");
+      await globalThis.__fuobeStorageMove!.running;
+      await new Promise((r) => setTimeout(r, 400));
+      await globalThis.__fuobeStorageMove!.running;
+      // It woke, saw the move in other hands, and stopped.
+      expect((await s3.requests()).filter((r) => r.method === "PUT" || r.method === "DELETE")).toEqual([]);
+      expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched", paused: false } });
+      expect(db().prepare("SELECT runner FROM storage_state WHERE id = 1").get()).toEqual({ runner: "another-server" });
+      const a = files.find((f) => key(f) === k)!;
+      if (what === "deleted") expect(await s3.get(k)).toBeNull();
+      else expect((await s3.get(k))?.equals(fresh)).toBe(true);
+      if (what === "left with an old copy that differs") expect(onDisk(a)).toBe(true);
+      expect(await s3.keys()).toHaveLength(what === "deleted" ? 3 : 4);
+      await everyFileReads();
+    },
+  );
+
+  it("only the stored files' own folders are the move's: anything else in the bucket or the files folder is left where it is", async () => {
+    seed(3);
+    // On the disk, beside the stored files' folders.
+    fs.mkdirSync(path.join(dir, "files", "elsewhere"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "files", "elsewhere", "kept.txt"), "not a stored file");
+    await move.startMove("s3");
+    await move.moveSettled();
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+    expect(onDisk("elsewhere/kept.txt")).toBe(true);
+    expect(await s3.keys()).toHaveLength(3);
+    // In the bucket, things that are not stored files.
+    const strays = ["backups/site.tar", "notes.txt", "outputs-old/x.png", "outputs/../escape.txt", "uploads/./dot.txt"];
+    for (const k of strays) await s3.set(k, Buffer.from("not a stored file"));
+    await move.startMove("disk");
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: { phase: "switched", files: 3, filesDone: 3 } });
+    expect([...store.diskList()].map((f) => f.key).filter((k) => !k.startsWith("outputs/") && !k.startsWith("uploads/"))).toEqual(["elsewhere/kept.txt"]);
+    expect(onDisk("backups/site.tar")).toBe(false);
+    expect(onDisk("escape.txt")).toBe(false);
+    expect(onDisk("uploads/dot.txt")).toBe(false);
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: null });
+    expect(await s3.keys()).toEqual([...strays].sort());
+    await everyFileReads();
+  });
+
+  it.each([false, true])("a file deleted while its copy is on its way to the storage is in neither place after (the move cancelled meanwhile: %s)", async (cancelled) => {
+    const files = seed(4);
+    let k = "";
+    onStep({ 2: (keys) => s3.hold({ method: "PUT", key: (k = keys[1]) }) });
+    await move.startMove("s3");
+    await held(1);
+    const gone = files.find((a) => key(a) === k)!;
+    if (cancelled) expect(await move.startMove("disk")).toMatchObject({ active: "disk", move: { from: "s3", to: "disk", phase: "switched" } });
+    storage.deleteAsset(gone.id);
+    want.delete(gone.id);
+    // The delete has reached the storage before the copy does.
+    expect(await s3place.opsSettled()).toBe(true);
+    expect((await s3.requests()).filter((r) => r.key === k).map((r) => r.method)).toContain("DELETE");
+    await s3.release();
+    await move.moveSettled();
+    expect(await s3place.opsSettled()).toBe(true);
+    // The copy did land, after the delete; it went all the same.
+    expect((await s3.requests()).filter((r) => r.key === k && r.method === "PUT" && r.status === 200)).toHaveLength(1);
+    expect(await s3.get(k)).toBeNull();
+    expect(onDisk(k)).toBe(false);
+    expect(store.storedExists(gone.relPath)).toBe(false);
+    if (!cancelled) {
+      expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched", files: 3, filesDone: 3 } });
+      expect(await s3.keys()).toHaveLength(3);
+    } else {
+      expect(move.storageStatus()).toMatchObject({ active: "disk", move: { phase: "switched" } });
+      move.removeOldCopies();
+      await move.moveSettled();
+      expect(move.storageStatus()).toMatchObject({ active: "disk", move: null });
+      expect(await s3.keys()).toEqual([]);
+    }
+    await everyFileReads();
+  });
+
+  it.each([false, true])("a file deleted while its copy is on its way to the disk is in neither place after (the move cancelled meanwhile: %s)", async (cancelled) => {
+    const files = seed(4);
+    await move.startMove("s3");
+    await move.moveSettled();
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+    let k = "";
+    // The storage has given the file's bytes; they are on their way here.
+    onStep({ 2: (keys) => s3.hold({ method: "GET", key: (k = keys[1]), answer: true }) });
+    await move.startMove("disk");
+    await held(1);
+    const gone = files.find((a) => key(a) === k)!;
+    if (cancelled) expect(await move.startMove("s3")).toMatchObject({ active: "s3", move: { from: "disk", to: "s3", phase: "switched" } });
+    storage.deleteAsset(gone.id);
+    want.delete(gone.id);
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.release();
+    await move.moveSettled();
+    expect(await s3place.opsSettled()).toBe(true);
+    expect(onDisk(k)).toBe(false);
+    expect(await s3.get(k)).toBeNull();
+    expect(store.storedExists(gone.relPath)).toBe(false);
+    if (!cancelled) {
+      expect(move.storageStatus()).toMatchObject({ active: "disk", move: { phase: "switched", files: 3, filesDone: 3 } });
+    } else {
+      expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched" } });
+      move.removeOldCopies();
+      await move.moveSettled();
+      expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+      expect([...store.diskList()]).toEqual([]);
+    }
+    await everyFileReads();
+  });
+
+  it("goes on after a restart while the old copies are being removed", async () => {
+    const files = seed(6);
+    await move.startMove("s3");
+    await move.moveSettled();
+    onStep({ 3: killRunner });
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "removing", paused: false } });
+    expect(files.filter((a) => onDisk(a))).toHaveLength(4);
+    await everyFileReads();
+    await startAgain();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+    expect(files.some((a) => onDisk(a))).toBe(false);
+    expect(await s3.keys()).toHaveLength(6);
+    await everyFileReads();
+  });
+
+  it("a restart right after the switch: the new place stays in use, and what was left to do is done", async () => {
+    const files = seed(5);
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched" } });
+    // The server stops by force here, still holding the move. A write that began before the switch has landed on the
+    // disk, as its writer noted.
+    const late = "uploads/2026-01-02/late.txt";
+    fs.mkdirSync(path.dirname(store.absolutePath(late)), { recursive: true });
+    fs.writeFileSync(store.absolutePath(late), "landed late");
+    db().prepare("INSERT INTO storage_move_files (rel, state, seq) VALUES (?, 'pending', 1)").run(late);
+    await startAgain();
+    // At once, before the stopped server's hold has ended: every file reads, a new one goes to the new place only, and
+    // a delete reaches both places.
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched", paused: false } });
+    await everyFileReads();
+    expect((await store.readStored(late)).toString()).toBe("landed late");
+    const [fresh] = seed(1);
+    expect(onDisk(fresh)).toBe(false);
+    storage.deleteAsset(files[0].id);
+    want.delete(files[0].id);
+    expect(onDisk(files[0])).toBe(false);
+    await move.moveSettled();
+    expect(await s3place.opsSettled()).toBe(true);
+    expect((await s3.get(late))?.toString()).toBe("landed late");
+    expect(await s3.get(key(files[0]))).toBeNull();
+    expect((await s3.get(key(fresh)))?.equals(want.get(fresh.id)!)).toBe(true);
+    move.removeOldCopies();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+    expect([...store.diskList()]).toEqual([]);
+    expect((await store.readStored(late)).toString()).toBe("landed late");
+    await everyFileReads();
   });
 });

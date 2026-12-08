@@ -160,9 +160,13 @@ function diskReplace(rel: string, data: Buffer): void {
 
 const statAt = (place: Place, rel: string): StoredStat | null => (place === "disk" ? diskStat(rel) : s3StatSync(storedKey(rel)));
 
-function removeAt(place: Place, rel: string): void {
+/**
+ * `unknownToo`: while files move between places, a copy can be in the storage before anything here knows of it, so
+ * the delete is sent there all the same.
+ */
+function removeAt(place: Place, rel: string, unknownToo = false): void {
   if (place === "disk") fs.rmSync(absolutePath(rel), { force: true });
-  else s3RemoveSync(storedKey(rel));
+  else s3RemoveSync(storedKey(rel), unknownToo && !!storageState().move);
 }
 
 /** The first place that has the file now. */
@@ -258,8 +262,9 @@ function noteChange(rel: string, wroteTo: Place, removed: boolean): void {
       const now = storageState();
       if (!now.move) return;
       if (now.active === wroteTo && now.move.phase !== "copying") {
-        // The new place has the newest bytes: the old copy of this file is done with.
-        if (!removed) removeAt(otherPlace(wroteTo), rel);
+        // The new place has the newest bytes: the old copy of this file is done with (one the move's list names may
+        // be there unknown to anything else here).
+        if (!removed) removeAt(otherPlace(wroteTo), rel, !!db().prepare("SELECT 1 FROM storage_move_files WHERE rel = ?").get(key));
         db().prepare("DELETE FROM storage_move_files WHERE rel = ?").run(key);
         return;
       }
@@ -275,7 +280,7 @@ function change(rel: string, apply: (place: Place) => void, removed = false): vo
   apply(s.active);
   if (!s.move) return;
   // A delete reaches both places at once.
-  if (removed) removeAt(otherPlace(s.active), rel);
+  if (removed) removeAt(otherPlace(s.active), rel, true);
   noteChange(rel, s.active, removed);
 }
 
@@ -296,11 +301,27 @@ export function replaceStored(rel: string, data: Buffer): void {
 
 /** Delete a stored file. One that is already gone is fine. */
 export function removeStored(rel: string): void {
-  change(rel, (p) => removeAt(p, rel), true);
+  change(rel, (p) => removeAt(p, rel, true), true);
 }
 
 // ---------------------------------------------------------------------------
 // For a move (storage-move.ts)
+
+/**
+ * A copy that reached `place` after its file was deleted is removed there, as the delete would have done. In one step:
+ * nothing happens when `place` is the place in use, or when the place in use has the file. True when it was removed.
+ */
+export function dropCopyOfGone(place: Place, rel: string): boolean {
+  return db()
+    .transaction(() => {
+      const now = storageState();
+      if (now.active === place || statAt(now.active, rel)) return false;
+      if (place === "disk") fs.rmSync(absolutePath(rel), { force: true });
+      else s3RemoveSync(storedKey(rel), true);
+      return true;
+    })
+    .immediate();
+}
 
 /** Every file under the files folder, by key. Files being written (.part) are left out. */
 export function* diskList(dir = FILES_DIR, prefix = "", depth = 0): Generator<{ key: string; size: number }> {
