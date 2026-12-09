@@ -200,7 +200,7 @@ export function ShowcaseWall({
 
 export function EffectsSection({ facts, effects }: Pick<HomeShowcase, "facts" | "effects">) {
   return (
-    <section aria-labelledby="home-effects" data-reveal className={cn(SECTION, "[--cv:336px] sm:[--cv:951px] md:[--cv:1014px] lg:[--cv:1023px] xl:[--cv:930px]")}>
+    <section aria-labelledby="home-effects" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:336px] sm:[--cv:951px] md:[--cv:1014px] lg:[--cv:1023px] xl:[--cv:930px]")}>
       <SectionHead
         id="home-effects"
         title="Effects"
@@ -215,7 +215,7 @@ export function EffectsSection({ facts, effects }: Pick<HomeShowcase, "facts" | 
 
 export function MotionsSection({ facts, motions }: Pick<HomeShowcase, "facts" | "motions">) {
   return (
-    <section aria-labelledby="home-motions" data-reveal className={cn(SECTION, "[--cv:336px] sm:[--cv:935px] md:[--cv:1014px] lg:[--cv:1039px] xl:[--cv:930px]")}>
+    <section aria-labelledby="home-motions" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:336px] sm:[--cv:935px] md:[--cv:1014px] lg:[--cv:1039px] xl:[--cv:930px]")}>
       <SectionHead
         id="home-motions"
         title="Camera motions"
@@ -241,7 +241,7 @@ export function MotionsSection({ facts, motions }: Pick<HomeShowcase, "facts" | 
 export function AppsSection({ facts, beforeAfter, reveals, start }: Pick<HomeShowcase, "facts" | "beforeAfter" | "reveals"> & { start?: { title: string; line: string } }) {
   const id = start ? "apps-start" : "home-apps";
   return (
-    <section aria-labelledby={id} data-reveal className={cn(SECTION, "[--cv:676px] sm:[--cv:1384px] md:[--cv:1496px] lg:[--cv:1198px] xl:[--cv:719px]")}>
+    <section aria-labelledby={id} data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:676px] sm:[--cv:1384px] md:[--cv:1496px] lg:[--cv:1198px] xl:[--cv:719px]")}>
       {start ? (
         <SectionHead id={id} title={start.title} line={start.line} />
       ) : (
@@ -293,7 +293,7 @@ export function ReleaseSection() {
   const r = HOME_RELEASE;
   const rows = [r.art.filter((_, i) => i % 2 === 0), r.art.filter((_, i) => i % 2 === 1)];
   return (
-    <section aria-labelledby="home-release" data-reveal className={cn(SECTION, "[--cv:581px] sm:[--cv:651px] md:[--cv:643px] lg:[--cv:639px] xl:[--cv:639px]")}>
+    <section aria-labelledby="home-release" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:581px] sm:[--cv:651px] md:[--cv:643px] lg:[--cv:639px] xl:[--cv:639px]")}>
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
         <div className="min-w-0 max-w-[60ch]">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-highlight px-2 py-0.5 text-[11px] font-semibold text-highlight-foreground">{releasePill(r.released)}</span>
@@ -351,7 +351,7 @@ export function LiveEditSection() {
     [Undo2, "Undo a change, or start fresh from the picture"],
   ];
   return (
-    <section aria-labelledby="home-live" data-reveal className={cn(SECTION, "[--cv:720px] sm:[--cv:860px] md:[--cv:820px] lg:[--cv:470px] xl:[--cv:500px]")}>
+    <section aria-labelledby="home-live" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:720px] sm:[--cv:860px] md:[--cv:820px] lg:[--cv:470px] xl:[--cv:500px]")}>
       <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
         <LiveDemo className="aspect-[4/3] w-full shadow-strong lg:col-span-7" />
         <div className="min-w-0 lg:col-span-5">
@@ -385,7 +385,7 @@ export function BodyDoubleSection() {
     [Camera, "Live from your camera, in the browser"],
   ];
   return (
-    <section aria-labelledby="home-body-double" data-reveal className={cn(SECTION, "[--cv:860px] sm:[--cv:980px] md:[--cv:940px] lg:[--cv:540px] xl:[--cv:570px]")}>
+    <section aria-labelledby="home-body-double" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:860px] sm:[--cv:980px] md:[--cv:940px] lg:[--cv:540px] xl:[--cv:570px]")}>
       <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
         <div className="min-w-0 lg:order-1 lg:col-span-5">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-highlight px-2 py-0.5 text-[11px] font-semibold text-highlight-foreground">New · Body Double</span>
@@ -631,7 +631,7 @@ export function AssistSection({ facts, skills }: Pick<HomeShowcase, "facts" | "s
     [Plug, "Works with your other tools"],
   ];
   return (
-    <section aria-labelledby="home-assist" data-reveal className={cn(SECTION, "[--cv:912px] sm:[--cv:831px] md:[--cv:911px] lg:[--cv:562px] xl:[--cv:480px]")}>
+    <section aria-labelledby="home-assist" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:912px] sm:[--cv:831px] md:[--cv:911px] lg:[--cv:562px] xl:[--cv:480px]")}>
       <div className="grid gap-8 rounded-2xl border bg-card p-5 sm:p-7 lg:grid-cols-2">
         <div className="min-w-0">
           <AssistTag />
@@ -719,7 +719,7 @@ export function OpenSourceSection({ facts, newModels }: Pick<HomeShowcase, "fact
     { value: facts.presets, label: "presets: apps, camera motions and effects", href: "/effects" },
   ];
   return (
-    <section aria-labelledby="home-open" data-reveal className={cn(SECTION, "[--cv:528px] sm:[--cv:494px] md:[--cv:571px] lg:[--cv:494px] xl:[--cv:363px]")}>
+    <section aria-labelledby="home-open" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:528px] sm:[--cv:494px] md:[--cv:571px] lg:[--cv:494px] xl:[--cv:363px]")}>
       <h2 id="home-open" className={H2}>
         Open source, all the way down
       </h2>
@@ -784,7 +784,7 @@ const COMMANDS = ["git clone https://github.com/workingprototype/fuobe.git && cd
 
 export function StartSection() {
   return (
-    <section aria-labelledby="home-start" data-reveal className={cn(SECTION, "[--cv:843px] sm:[--cv:726px] md:[--cv:748px] lg:[--cv:430px] xl:[--cv:427px]")}>
+    <section aria-labelledby="home-start" data-reveal suppressHydrationWarning className={cn(SECTION, "[--cv:843px] sm:[--cv:726px] md:[--cv:748px] lg:[--cv:430px] xl:[--cv:427px]")}>
       <h2 id="home-start" className={H2}>
         Your GPU. Your models. Your files.
       </h2>

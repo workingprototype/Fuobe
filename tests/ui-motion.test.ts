@@ -223,4 +223,12 @@ describe("motion helper", () => {
     fadeInOnLoad(c, { may: () => true });
     expect(c.dataset.fade).toBe("wait");
   });
+
+  it("an element with data-reveal takes suppressHydrationWarning (the page may mark it before it hydrates)", () => {
+    const files = (dir: string): string[] =>
+      fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : e.name.endsWith(".tsx") ? [`${dir}/${e.name}`] : []));
+    const tags = files("src").flatMap((f) => [...read(f).matchAll(/<[a-z][a-z0-9]*\s[^<>]*\bdata-reveal[\s>][^<>]*/g)].map((m) => ({ f, tag: m[0] })));
+    expect(tags.length).toBeGreaterThan(10);
+    for (const { f, tag } of tags) expect(tag, f).toContain("suppressHydrationWarning");
+  });
 });

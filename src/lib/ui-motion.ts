@@ -209,6 +209,8 @@ const REVEAL_SAFETY = 3000;
  * link, a hash change, REVEAL_EVENT, find in page) shows its target and every section above it at once, with no
  * transition, so the scroll lands on them ready. If the browser never reports where sections are within 3 s, they
  * all show. Returns a cancel that shows all.
+ *
+ * A section may be marked before React hydrates it: an element with data-reveal also takes suppressHydrationWarning.
  */
 export function revealOnScroll(root: ParentNode, { reduce = reducedMotion() }: { reduce?: boolean } = {}): () => void {
   if (reduce || typeof document === "undefined" || location.hash) return () => {};
