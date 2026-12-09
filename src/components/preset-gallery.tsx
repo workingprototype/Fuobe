@@ -250,7 +250,8 @@ function LeadingCard({ card }: { card: LinkCard }) {
   return (
     <Link href={card.href} className="group/card card-motion card-fill flex min-w-0 flex-col gap-2 rounded-xl p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" data-leading-card data-grid-card>
       <div className="card-cover relative aspect-[4/3] overflow-hidden rounded-lg bg-muted">
-        {card.cover}
+        {/* In a fragment of its own: a cover that a server page hands over has no key, and here it is one of a list. */}
+        <>{card.cover}</>
         {card.badge && <span className="pointer-events-none absolute top-1.5 right-1.5 rounded-full bg-highlight px-1.5 py-0.5 text-[10.5px] font-semibold text-highlight-foreground">{card.badge}</span>}
       </div>
       <div className="min-w-0 px-0.5 pb-0.5">
