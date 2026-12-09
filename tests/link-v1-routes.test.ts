@@ -38,6 +38,7 @@ const { proxy, config } = await import("@/proxy");
 const { NextRequest } = await import("next/server");
 const { purgeAccount } = await import("@/server/account-sweep");
 const v1 = await import("@/lib/link-v1");
+const v1Server = await import("@/server/link-v1");
 const routes = {
   site: await import("@/app/api/v1/site/route"),
   account: await import("@/app/api/v1/account/route"),
@@ -248,6 +249,22 @@ describe("who may call", () => {
     const grant = apps.listGrants(ann.id).find((g) => g.id === annApp.grant.id)!;
     expect(grant.appVersion).toBe("0.9.1");
     expect(grant.installId).toBe("install-z");
+  });
+
+  it("a request that is told to come back changes nothing on the grant, and writes nothing", async () => {
+    const said = (i: number) => ({ ...asAnn(), headers: { "x-fuobe-app-version": `2.0.${i}`, "x-fuobe-install": `install-over-${i}` } });
+    for (let i = 0; i < v1Server.V1_RATES.account; i++) expect((await call.account(asAnn())).status).toBe(200);
+    const grantNow = () => apps.listGrants(ann.id).find((g) => g.id === annApp.grant.id)!;
+    const was = grantNow();
+    const writes = () => (db().prepare("SELECT total_changes() AS n").get() as { n: number }).n;
+    const before = writes();
+    for (let i = 0; i < 50; i++) expect((await call.account(said(i))).status).toBe(429);
+    expect(writes()).toBe(before);
+    expect(grantNow()).toEqual(was);
+    // Within its rate again, what it says is kept.
+    resetRates();
+    expect((await call.account(said(7))).status).toBe(200);
+    expect(grantNow()).toMatchObject({ appVersion: "2.0.7", installId: "install-over-7" });
   });
 
   it("an app that calls too often is told when to come back, and another app isn't slowed by it", async () => {
