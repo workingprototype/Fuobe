@@ -172,6 +172,13 @@ export const SETTINGS = {
    * (src/server/account-files.ts accountSpaceGb). Read on every use, so a change applies at once without a restart.
    */
   accountSpaceGb: { key: "accounts.spaceGb", default: "10" },
+  /**
+   * Settings → Updates: what this Fuobe answers a Fuobe that asks it for the newest version (src/server/update-offers.ts).
+   * updatesTell "off": each one is told the version it already has. updatesShare: the share of them, 0 to 100, that are
+   * told about the newest version; each one stays in or out by its install id as the share grows.
+   */
+  updatesTell: { key: "updates.tell", default: "on", options: ["on", "off"] },
+  updatesShare: { key: "updates.share", default: "100" },
   /** "1" once the first-run guide was put away, or /api/status first saw something the engine mode generates with connected: Home stops offering it. */
   onboarded: { key: "onboarding.done", default: "0", options: ["0", "1"] },
 } satisfies Record<string, SettingDef>;
@@ -282,6 +289,10 @@ export function validateSetting(name: SettingName, value: string, from: "api" | 
   if (name === "accountSpaceGb" && value !== "" && !(/^\d{1,6}$/.test(value) && Number(value) >= 1)) {
     throw new Error("accountSpaceGb must be a whole number of GB, 1 or more");
   }
+  // A whole number of percent, as the page's box and the admin API send it.
+  if (name === "updatesShare" && value !== "" && !(/^\d{1,3}$/.test(value) && Number(value) <= 100)) {
+    throw new Error("updatesShare must be a whole number from 0 to 100");
+  }
   if (name === "smartPlan" && value !== "" && value !== "auto" && !/^[a-z0-9-]{2,32}\|[\w.:/@+-]{1,200}$/.test(value)) {
     throw new Error("smartPlan must be auto, or a provider and model as provider|model");
   }
@@ -289,9 +300,9 @@ export function validateSetting(name: SettingName, value: string, from: "api" | 
 
 /**
  * Settings whose every change is in the admin log, with the value before and after: where ComfyUI runs (it decides whose
- * GPUs run every job), what people read when a run fails, and the space each account may keep.
+ * GPUs run every job), what people read when a run fails, the space each account may keep, and the update settings.
  */
-const AUDITED: Partial<Record<SettingName, string>> = { comfyWhere: "settings.comfy_where", runFailureDetail: "settings.run_failure_detail", accountSpaceGb: "settings.account_space" };
+const AUDITED: Partial<Record<SettingName, string>> = { comfyWhere: "settings.comfy_where", runFailureDetail: "settings.run_failure_detail", accountSpaceGb: "settings.account_space", updatesTell: "settings.updates_tell", updatesShare: "settings.updates_share" };
 
 /** Save a setting. `o.audited`: the caller writes its own admin log row (the admin API, with its actor). */
 export function setSetting(name: SettingName, value: string, o: { audited?: boolean } = {}): void {

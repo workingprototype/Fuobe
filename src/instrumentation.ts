@@ -53,4 +53,11 @@ export async function register() {
   // Character Swap Studio: takes queued behind the segments they continue from launch (or stop) when those finish.
   const { ensureSwapStudioRunner } = await import("./server/swap-studio");
   ensureSwapStudioRunner();
+  // Updates: an install with a linked Fuobe asks it for the newest version a few seconds from now, then daily; the
+  // rows of installs that asked this one and weren't seen for 90 days are cleared (then daily).
+  const { ensureUpdateCheck, stopUpdateCheck } = await import("./server/update-check");
+  ensureUpdateCheck();
+  onShutdown(stopUpdateCheck);
+  const { ensureInstallSweep } = await import("./server/update-offers");
+  ensureInstallSweep();
 }

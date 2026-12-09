@@ -16,6 +16,22 @@
       }
     },
     {
+      "name": "site: a Fuobe that asks for the newest version, with its version, its install id and whether its files were changed",
+      "route": "GET /api/v1/site",
+      "path": "/api/v1/site?v=0.1.0&install=install-0123456789abcdef&changed=0",
+      "token": false,
+      "means": {
+        "status": 200,
+        "record": "site",
+        "answer": {
+          "api": [
+            "v1"
+          ],
+          "linking": true
+        }
+      }
+    },
+    {
       "name": "account: who the app acts as",
       "route": "GET /api/v1/account",
       "means": {

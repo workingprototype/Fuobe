@@ -333,6 +333,9 @@ describe("every answer is as recorded", () => {
     for (const way of said.signIn) expect(values().signIn).toContain(way);
     // The newest app version is said when this Fuobe knows one: held against the record all the same.
     holds({ ...said, appVersion: "1.2.0" }, "site");
+    // A Fuobe that asks for the newest version gets the release and its signature, and the signed changes of the
+    // trusted keys when there are any: held against the record all the same.
+    holds({ ...said, appVersion: "1.2.0", newest: { release: "{}", signature: "c2lnbmF0dXJl", keys: [{ keys: ["a2V5"], signature: "c2lnbmF0dXJl" }] } }, "site");
     const account = await routes.account.GET(appRequest("/api/v1/account", app()));
     expect(account.status).toBe(200);
     holds(await account.json(), "account");

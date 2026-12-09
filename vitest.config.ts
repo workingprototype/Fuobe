@@ -23,6 +23,8 @@ export default defineConfig({
       // No 3D previews drawn in the background of other tests (tests/preview3d.test.ts turns them on for its own).
       FUOBE_PREVIEWS_3D: "0",
       UNSLOTH_URL: "http://127.0.0.1:9",
+      // No linked Fuobe unless a test names one: no test asks another server for anything.
+      FUOBE_REMOTE_URL: "",
       ...Object.fromEntries(
         [
           "OPENAI_API_KEY",

@@ -305,6 +305,11 @@ export interface V1Site {
   placeName?: string;
   /** The newest app version this Fuobe knows of, when it knows one. */
   appVersion?: string;
+  /**
+   * For a Fuobe that asked with its version (`v`): the newest release as its release.json's text, the signature of
+   * that text, and the signed changes of the trusted keys when there are any.
+   */
+  newest?: { release: string; signature: string; keys?: { keys: string[]; signature: string }[] };
 }
 
 /** The ways a person signs in, as `signIn` names them. */

@@ -7,6 +7,7 @@ import { poolReady } from "@/server/hosted";
 import { v1Safe } from "@/server/link-v1";
 import { oauthProviders } from "@/server/oauth";
 import { placeName } from "@/server/place-name";
+import { noteInstall, offerFor, readCheck } from "@/server/update-offers";
 
 /**
  * What an app reads of this Fuobe before anyone signs in (no token): the API versions it speaks, whether an app can be
@@ -14,11 +15,18 @@ import { placeName } from "@/server/place-name";
  * version it knows of (`appVersion`: left out while it knows none). The same for every caller, worked out at most twice
  * a minute, and a cache may keep it a minute.
  *
+ * A Fuobe that asks for the newest version adds three optional parameters: `v` (its version), `install` (its install
+ * id) and `changed` (1 when its files differ from its commit). Its answer then also holds `appVersion` and, for an
+ * install that is told, `newest`: this Fuobe's release.json with its signature (src/server/update-offers.ts). That
+ * answer is the asker's own and no cache keeps it. A request with no `v` gets the answer above.
+ *
  * 404 unless FUOBE_ACCOUNT_APPS=1. With it set and sign-up closed, the answer says `linking: false`.
  */
 
 /** Reads a visitor may make a minute. */
 const PER_MINUTE = 120;
+/** Asks for the newest version a visitor may make a minute. */
+const CHECKS_PER_MINUTE = 30;
 const KEEP_MS = 30_000;
 
 declare global {
@@ -50,6 +58,12 @@ export async function GET(request: Request): Promise<Response> {
     if (process.env.FUOBE_ACCOUNT_APPS?.trim() !== "1") return linkOff();
     const limited = visitorLimit(request, "v1:site", PER_MINUTE, 60_000);
     if (limited) return limited;
-    return Response.json(await siteFacts(request.headers.get("host")), { headers: { "Cache-Control": "public, max-age=60" } });
+    const facts = await siteFacts(request.headers.get("host"));
+    const check = readCheck(new URL(request.url));
+    if (!check) return Response.json(facts, { headers: { "Cache-Control": "public, max-age=60" } });
+    const tooMany = visitorLimit(request, "v1:site:check", CHECKS_PER_MINUTE, 60_000);
+    if (tooMany) return tooMany;
+    noteInstall(check);
+    return Response.json({ ...facts, ...offerFor(check) }, { headers: { "Cache-Control": "no-store" } });
   });
 }

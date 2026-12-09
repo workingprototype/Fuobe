@@ -12,6 +12,18 @@
       "string"
     ],
     "placeName?": "string",
-    "appVersion?": "string"
+    "appVersion?": "string",
+    "newest?": {
+      "release": "string",
+      "signature": "string",
+      "keys?": [
+        {
+          "keys": [
+            "string"
+          ],
+          "signature": "string"
+        }
+      ]
+    }
   }
 }
