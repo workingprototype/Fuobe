@@ -200,6 +200,10 @@ describe("who may call", () => {
         expect((await json<Refusal>(r)).code, name).toBe("not-here");
       }
     }
+    // Before any other check: a file sent from another site's page is told the same.
+    const elsewhere = await call.upload(new Uint8Array(TINY_PNG), "image/png", { ...asAnn(), headers: { origin: "http://evil.example" } });
+    expect(elsewhere.status).toBe(404);
+    expect(await elsewhere.json()).toEqual({ error: expect.any(String), code: "not-here" });
   });
 
   it("another account's token reads none of this account's runs or files", async () => {
@@ -241,6 +245,14 @@ describe("who may call", () => {
     const elsewhere = await call.upload(new Uint8Array(TINY_PNG), "image/png", { ...asAnn(), headers: { origin: "http://evil.example" } });
     expect(elsewhere.status).toBe(403);
     expect((await json<Refusal>(elsewhere)).code).toBe("declined");
+    // A request from another site's page is stopped at the proxy: under the API, in the API's one shape.
+    const from = (path: string) => proxy(new NextRequest(`${SITE}${path}`, { method: "POST", headers: { host: "localhost:3000", authorization: `Bearer ${annApp.accessToken}`, origin: "http://evil.example" } }));
+    for (const path of ["/api/v1/runs", "/api/v1/runs/check", "/api/v1/uploads/check", "/api/v1/button"]) {
+      const r = from(path);
+      expect(r.status, path).toBe(v1.V1_STATUS.declined);
+      expect(await r.json(), path).toEqual({ error: expect.any(String), code: "declined" });
+    }
+    expect(Object.keys(await json<Record<string, unknown>>(from("/api/generations")))).toEqual(["error"]);
   });
 
   it("the app's version and install id are kept on its grant", async () => {

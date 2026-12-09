@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { POST as storeUpload } from "@/app/api/uploads/route";
 import { v1FileUrl, type V1File } from "@/lib/link-v1";
-import { crossSite } from "@/server/auth";
+import { linkOff } from "@/server/account-app-requests";
+import { accountAppsOn, crossSite } from "@/server/auth";
 import { noteFingerprint } from "@/server/file-fingerprints";
 import { siteRefusal, siteRequest, v1Caller, v1Error, v1Json, v1Safe } from "@/server/link-v1";
 import { siteOrigin } from "@/server/oauth";
@@ -15,10 +16,12 @@ import { deleteAsset, type Asset } from "@/server/storage";
  * the way: it isn't kept, and the answer is `upload-again`.
  *
  * The proxy doesn't run on this route (src/proxy.ts config.matcher), so a large file streams here instead of waiting in
- * its memory: where a request comes from is checked here, and who sends it is the app's token as on every route.
+ * its memory: where a request comes from is checked here, and who sends it is the app's token as on every route. With
+ * linked apps off the route answers as every other does, before any other check.
  */
 export async function POST(request: Request): Promise<Response> {
   return v1Safe(async () => {
+    if (!accountAppsOn(request.headers.get("host"))) return linkOff();
     if (crossSite(request, new URL(request.url).host)) return v1Error("declined");
     const viewer = v1Caller(request, "upload");
     if (viewer instanceof Response) return viewer;

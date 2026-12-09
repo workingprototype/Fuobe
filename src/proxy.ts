@@ -423,6 +423,12 @@ function safeDecode(s: string): string {
   }
 }
 
+/**
+ * What a request stopped before anything else is told. Under the linked apps' API every refusal is a sentence and a
+ * code (lib/link-v1.ts), so an app reads this one as it reads the rest.
+ */
+const blocked = (request: NextRequest, error: string) => (request.nextUrl.pathname.startsWith("/api/v1/") ? { error, code: "declined" } : { error });
+
 export function proxy(request: NextRequest) {
   // Sign-in data that can't be used (the database, or an auth.json that couldn't be moved into it): nothing is served,
   // not even /login, so a new release in this state is never switched to and the studio is never open by mistake.
@@ -434,13 +440,13 @@ export function proxy(request: NextRequest) {
   if (!authEnabled() && !hostAllowed(request.headers.get("host") ?? request.nextUrl.host)) {
     const host = request.headers.get("host") ?? request.nextUrl.host;
     return NextResponse.json(
-      { error: `Blocked a request for ${host}, which isn't a local address. If that's how you reach Fuobe, add it to FUOBE_ALLOWED_ORIGINS (or set a password).` },
+      blocked(request, `Blocked a request for ${host}, which isn't a local address. If that's how you reach Fuobe, add it to FUOBE_ALLOWED_ORIGINS (or set a password).`),
       { status: 403 },
     );
   }
   // Before the sign-in check: a password-less install needs this most.
   if (crossSite(request, request.nextUrl.host)) {
-    return NextResponse.json({ error: "Blocked a request from another website. Use Fuobe from its own address (or add it to FUOBE_ALLOWED_ORIGINS)." }, { status: 403 });
+    return NextResponse.json(blocked(request, "Blocked a request from another website. Use Fuobe from its own address (or add it to FUOBE_ALLOWED_ORIGINS)."), { status: 403 });
   }
   const { pathname, search } = request.nextUrl;
   if (ADMIN_BEARER.test(request.headers.get("authorization") ?? "")) {
