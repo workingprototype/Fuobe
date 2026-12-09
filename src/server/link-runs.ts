@@ -11,7 +11,8 @@ import { db } from "./db";
  *
  * The row is written in the step that makes the run's rows (POST /api/generations, inside its one transaction): `claim`
  * before they are made, `keep` with their ids after. A second request with the same id finds the key taken there, and
- * nothing is made for it.
+ * nothing is made for it. That step reads and writes single rows by their keys only: nothing in it grows with the
+ * table. `linked_run_rows` says which run a row belongs to, so a run that is made again is found by its row.
  */
 
 export interface LinkRun {
@@ -55,28 +56,94 @@ const newId = () => crypto.randomBytes(10).toString("hex");
  */
 export const linkPressId = (grantId: string, requestId: string): string => `app_${crypto.createHash("sha256").update(`${grantId}\n${requestId}`).digest("hex").slice(0, 40)}`;
 
-declare global {
-  var __fuobeLinkRunsSwept: number | undefined;
+/** Where a list, or the walk that forgets gone runs, goes on from: the last run before (none: from the first). */
+export interface LinkRunsAfter {
+  createdAt: number;
+  id: string;
 }
 
+/** The reads here that go through many rows, each along an index from where the last one stopped (tests hold their plans). */
+export const LINK_RUN_SQL = {
+  /** One app's runs, oldest first, after a run (grant, account, after: created_at and id, how many). */
+  list: `SELECT * FROM linked_runs
+     WHERE grant_id = ? AND (created_at, id) > (?, ?) AND account_id = ?
+       AND EXISTS (
+         SELECT 1 FROM json_each(COALESCE(linked_runs.generation_ids, '[]')) j JOIN generations g ON g.id = j.value
+         WHERE NOT EXISTS (SELECT 1 FROM generation_trash t WHERE t.generation_id = g.id AND t.deleted_at IS NOT NULL)
+       )
+     ORDER BY created_at, id LIMIT ?`,
+  /** A part of every app's runs asked for before a time, oldest first, each with whether all its rows are gone (after: created_at and id, before, how many). */
+  part: `SELECT l.id, l.created_at, NOT EXISTS (SELECT 1 FROM json_each(COALESCE(l.generation_ids, '[]')) j JOIN generations g ON g.id = j.value) AS gone
+     FROM linked_runs l WHERE (l.created_at, l.id) > (?, ?) AND l.created_at <= ? ORDER BY l.created_at, l.id LIMIT ?`,
+  /**
+   * The runs of an account that hold one of these rows (account, then the rows). CROSS JOIN: the rows are looked up
+   * first and each one's run after, whatever the database would choose (it may read all the account's runs instead).
+   */
+  holders: (rows: number) =>
+    `SELECT DISTINCT l.id, l.generation_ids FROM linked_run_rows r CROSS JOIN linked_runs l ON l.id = r.run_id WHERE l.account_id = ? AND r.generation_id IN (${Array.from({ length: rows }, () => "?").join(",")})`,
+};
+
+declare global {
+  /** The walk that forgets gone runs: when its last part ran, where the next part goes on from, and when a walk last reached the end. */
+  var __fuobeLinkRunsSweep: { at: number; after: LinkRunsAfter | null; doneAt: number } | undefined;
+}
+
+/** A walk starts an hour after the last one ended, and goes on a part at a time. */
 const SWEEP_MS = 60 * 60_000;
+const SWEEP_PART = 500;
+const SWEEP_PART_MS = 5000;
 /** A request id whose run is gone is the same request for this long; then the id is free again. */
 export const GONE_KEEP_MS = 30 * 24 * 3_600_000;
 
-/** Rows whose runs are gone leave with the next run asked for, once an hour. */
-function sweepGone(now: number): void {
-  if (now - (globalThis.__fuobeLinkRunsSwept ?? 0) < SWEEP_MS) return;
-  globalThis.__fuobeLinkRunsSwept = now;
-  forgetGoneLinkRuns(now);
+/** Which run a row belongs to. */
+function noteRows(runId: string, generationIds: readonly string[]): void {
+  const note = db().prepare("INSERT INTO linked_run_rows (generation_id, run_id) VALUES (?, ?) ON CONFLICT DO NOTHING");
+  for (const id of generationIds) note.run(id, runId);
 }
 
-/** Forget the runs none of whose rows are stored any more, asked for more than GONE_KEEP_MS ago. How many went. */
-export function forgetGoneLinkRuns(now = Date.now()): number {
-  return db()
-    .prepare(
-      "DELETE FROM linked_runs WHERE created_at <= ? AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(linked_runs.generation_ids, '[]')) j JOIN generations g ON g.id = j.value)",
-    )
-    .run(now - GONE_KEEP_MS).changes;
+/** One part of the walk: the runs in it none of whose rows are stored any more are forgotten. Where the next part goes on from (null: the walk is at its end). */
+function sweepPart(now: number, after: LinkRunsAfter | null, limit: number): { forgotten: number; next: LinkRunsAfter | null } {
+  return db().transaction(() => {
+    const rows = db().prepare(LINK_RUN_SQL.part).all(after?.createdAt ?? -1, after?.id ?? "", now - GONE_KEEP_MS, limit) as { id: string; created_at: number; gone: number }[];
+    const gone = rows.filter((r) => r.gone);
+    const forgetRows = db().prepare("DELETE FROM linked_run_rows WHERE run_id = ?");
+    const forget = db().prepare("DELETE FROM linked_runs WHERE id = ?");
+    for (const r of gone) {
+      forgetRows.run(r.id);
+      forget.run(r.id);
+    }
+    const last = rows.at(-1);
+    return { forgotten: gone.length, next: last && rows.length >= limit ? { createdAt: last.created_at, id: last.id } : null };
+  })();
+}
+
+/**
+ * Rows whose runs are gone leave a part at a time, as apps ask for runs: never in the step that makes a run, and never
+ * the whole table at once.
+ */
+function sweepGone(now: number): void {
+  const s = (globalThis.__fuobeLinkRunsSweep ??= { at: 0, after: null, doneAt: 0 });
+  if (s.after ? now - s.at < SWEEP_PART_MS : now - s.doneAt < SWEEP_MS) return;
+  s.at = now;
+  try {
+    s.after = sweepPart(now, s.after, SWEEP_PART).next;
+  } catch (e) {
+    s.after = null;
+    console.warn(`[fuobe] Couldn't forget linked apps' runs that are gone: ${(e as Error).message}`);
+  }
+  if (!s.after) s.doneAt = now;
+}
+
+/** Forget the runs none of whose rows are stored any more, asked for more than GONE_KEEP_MS ago: all of them, part by part. How many went. */
+export function forgetGoneLinkRuns(now = Date.now(), part = SWEEP_PART): number {
+  let forgotten = 0;
+  let after: LinkRunsAfter | null = null;
+  do {
+    const p = sweepPart(now, after, Math.max(1, part));
+    forgotten += p.forgotten;
+    after = p.next;
+  } while (after);
+  return forgotten;
 }
 
 /** Who asks for a run, and by which id. */
@@ -94,11 +161,12 @@ export interface LinkClaim {
   keep(generationIds: string[]): void;
 }
 
-const ASKS = new WeakMap<Request, LinkAsk & { claimed?: boolean }>();
+const ASKS = new WeakMap<Request, LinkAsk & { claimed?: boolean; runId?: string }>();
 
 /** Note on a request this server makes for a linked app which run it asks for (the request id is the app's). */
 export function askLinkRun(request: Request, ask: LinkAsk): void {
   ASKS.set(request, { ...ask });
+  sweepGone(Date.now());
 }
 
 /** Whether this request's own claim made the run (false: it was there already, or nothing was made). */
@@ -113,16 +181,18 @@ export function linkClaimOf(request: Request): LinkClaim | undefined {
   if (!ask) return undefined;
   return {
     claim() {
-      const now = Date.now();
-      sweepGone(now);
+      const id = newId();
       const made = db()
         .prepare("INSERT INTO linked_runs (id, account_id, grant_id, request_id, generation_ids, created_at) VALUES (?, ?, ?, ?, NULL, ?) ON CONFLICT (grant_id, request_id) DO NOTHING")
-        .run(newId(), ask.accountId, ask.grantId, ask.requestId, now);
+        .run(id, ask.accountId, ask.grantId, ask.requestId, Date.now());
       ask.claimed = made.changes === 1;
+      if (ask.claimed) ask.runId = id;
       return ask.claimed;
     },
     keep(generationIds) {
       db().prepare("UPDATE linked_runs SET generation_ids = ? WHERE grant_id = ? AND request_id = ?").run(JSON.stringify(generationIds), ask.grantId, ask.requestId);
+      const runId = ask.runId ?? (db().prepare("SELECT id FROM linked_runs WHERE grant_id = ? AND request_id = ?").pluck().get(ask.grantId, ask.requestId) as string | undefined);
+      if (runId) noteRows(runId, generationIds);
     },
   };
 }
@@ -132,9 +202,13 @@ export function linkClaimOf(request: Request): LinkClaim | undefined {
  * came from rows made before, which the claim above never saw), else the one it has is the answer.
  */
 export function linkRunFor(ask: LinkAsk, generationIds: string[], now = Date.now()): LinkRun | null {
-  db()
-    .prepare("INSERT INTO linked_runs (id, account_id, grant_id, request_id, generation_ids, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (grant_id, request_id) DO NOTHING")
-    .run(newId(), ask.accountId, ask.grantId, ask.requestId, JSON.stringify(generationIds), now);
+  const id = newId();
+  db().transaction(() => {
+    const made = db()
+      .prepare("INSERT INTO linked_runs (id, account_id, grant_id, request_id, generation_ids, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (grant_id, request_id) DO NOTHING")
+      .run(id, ask.accountId, ask.grantId, ask.requestId, JSON.stringify(generationIds), now);
+    if (made.changes === 1) noteRows(id, generationIds);
+  })();
   return linkRunByRequest(ask);
 }
 
@@ -150,28 +224,14 @@ export function linkRunById(accountId: string, id: string): LinkRun | null {
   return r ? toRun(r) : null;
 }
 
-/** Where a list goes on from: the last run an earlier page ended with (none: from the first). */
-export interface LinkRunsAfter {
-  createdAt: number;
-  id: string;
-}
-
 /**
- * The runs one linked app asked for, oldest first, after `after`: at most `limit`. Only the app's own rows are walked,
- * and a run none of whose rows are in the account's library any more is left out.
+ * The runs one linked app asked for, oldest first, after `after`: at most `limit`. The app's own rows are read from
+ * where the last page stopped, and a run none of whose rows are in the account's library any more is left out.
  */
 export function linkRunsOfGrant(accountId: string, grantId: string, after: LinkRunsAfter | null, limit: number): LinkRun[] {
   const rows = db()
-    .prepare(
-      `SELECT * FROM linked_runs
-       WHERE grant_id = ? AND account_id = ? AND (created_at > ? OR (created_at = ? AND id > ?))
-         AND EXISTS (
-           SELECT 1 FROM json_each(COALESCE(linked_runs.generation_ids, '[]')) j JOIN generations g ON g.id = j.value
-           WHERE NOT EXISTS (SELECT 1 FROM generation_trash t WHERE t.generation_id = g.id AND t.deleted_at IS NOT NULL)
-         )
-       ORDER BY created_at, id LIMIT ?`,
-    )
-    .all(grantId, accountId, after?.createdAt ?? -1, after?.createdAt ?? -1, after?.id ?? "", Math.max(1, Math.min(500, Math.floor(limit)))) as Row[];
+    .prepare(LINK_RUN_SQL.list)
+    .all(grantId, after?.createdAt ?? -1, after?.id ?? "", accountId, Math.max(1, Math.min(500, Math.floor(limit)))) as Row[];
   return rows.map(toRun);
 }
 
@@ -182,17 +242,22 @@ export function linkRunsOfGrant(accountId: string, grantId: string, after: LinkR
  */
 export function linkRunsFollow(accountId: string, from: readonly string[], to: readonly string[]): void {
   if (!from.length || !to.length) return;
-  const rows = db()
-    .prepare(`SELECT DISTINCT l.id, l.generation_ids FROM linked_runs l, json_each(COALESCE(l.generation_ids, '[]')) j WHERE l.account_id = ? AND j.value IN (${from.map(() => "?").join(",")})`)
-    .all(accountId, ...from) as Pick<Row, "id" | "generation_ids">[];
+  // Found by the rows themselves: only the runs that hold one of them are read.
+  const rows = db().prepare(LINK_RUN_SQL.holders(from.length)).all(accountId, ...from) as Pick<Row, "id" | "generation_ids">[];
   const set = db().prepare("UPDATE linked_runs SET generation_ids = ? WHERE id = ?");
+  const leave = db().prepare("DELETE FROM linked_run_rows WHERE run_id = ? AND generation_id = ?");
   for (const r of rows) {
     const kept = idsOf(r.generation_ids).filter((id) => !from.includes(id));
     set.run(JSON.stringify([...kept, ...to.filter((id) => !kept.includes(id))]), r.id);
+    for (const id of from) leave.run(r.id, id);
+    noteRows(r.id, to);
   }
 }
 
 /** An account that is deleted takes its runs' request ids with it. */
 export function forgetLinkRuns(accountId: string): void {
-  db().prepare("DELETE FROM linked_runs WHERE account_id = ?").run(accountId);
+  db().transaction(() => {
+    db().prepare("DELETE FROM linked_run_rows WHERE run_id IN (SELECT id FROM linked_runs WHERE account_id = ?)").run(accountId);
+    db().prepare("DELETE FROM linked_runs WHERE account_id = ?").run(accountId);
+  })();
 }

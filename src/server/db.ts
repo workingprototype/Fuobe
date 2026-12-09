@@ -1386,6 +1386,14 @@ function open(): Database.Database {
   db.exec(ACCOUNT_APP_TABLES);
   // The linked apps' API: the runs an app asked for by its request id, and stored files' fingerprints.
   db.exec(LINK_API_TABLES);
+  // Runs kept before each row said which run it belongs to: said now, once.
+  try {
+    if (!db.prepare("SELECT 1 FROM linked_run_rows LIMIT 1").get() && db.prepare("SELECT 1 FROM linked_runs LIMIT 1").get()) {
+      db.exec("INSERT OR IGNORE INTO linked_run_rows (generation_id, run_id) SELECT j.value, l.id FROM linked_runs l, json_each(COALESCE(l.generation_ids, '[]')) j WHERE typeof(j.value) = 'text'");
+    }
+  } catch (e) {
+    console.warn(`[fuobe] Couldn't note which run a linked app's rows belong to: ${(e as Error).message}`);
+  }
   // An app's check of the files an account already has reads the account's files of one size, newest first, from
   // this index alone (file-fingerprints.ts names it). Size comes first, so no other read of an account's files
   // takes it instead of its own index.
@@ -1732,7 +1740,8 @@ const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
  * The linked apps' API (link-runs.ts, file-fingerprints.ts). linked_runs: one row per run a linked app asked for. A
  * linked app's request id is there once (the unique key: the app's grant and its id), with the account and the rows
  * this Fuobe made for it (`generation_ids`: a JSON list of their ids, empty until they are made). An app's list goes by
- * `created_at` and `id`, within its own rows. file_fingerprints: the SHA-256 and size of a stored file, by its asset,
+ * `created_at` and `id`, within its own rows; the walk that forgets runs that are gone goes by them over every app's.
+ * linked_run_rows: which run each of those rows belongs to, so a run is found by one of its rows. file_fingerprints: the SHA-256 and size of a stored file, by its asset,
  * so an app asks which files an account already has before it sends them. Made empty on every install, and written
  * only while linked apps are on. Not a numbered migration.
  */
@@ -1747,6 +1756,13 @@ const LINK_API_TABLES = `CREATE TABLE IF NOT EXISTS linked_runs (
   );
   CREATE INDEX IF NOT EXISTS linked_runs_list ON linked_runs(grant_id, created_at, id);
   CREATE INDEX IF NOT EXISTS linked_runs_account ON linked_runs(account_id);
+  CREATE INDEX IF NOT EXISTS linked_runs_at ON linked_runs(created_at, id);
+  CREATE TABLE IF NOT EXISTS linked_run_rows (
+    generation_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    PRIMARY KEY (generation_id, run_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS linked_run_rows_run ON linked_run_rows(run_id);
   CREATE TABLE IF NOT EXISTS file_fingerprints (
     asset_id TEXT PRIMARY KEY,
     sha256 TEXT NOT NULL,

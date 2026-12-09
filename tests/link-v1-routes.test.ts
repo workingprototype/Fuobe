@@ -734,6 +734,86 @@ describe("runs", () => {
     expect(again.status).toBe(201);
   });
 
+  it("an app's runs are read along their indexes, from where the last read stopped", async () => {
+    const links = await import("@/server/link-runs");
+    const plan = (sql: string, ...args: unknown[]) => (db().prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail);
+    // A page of the list starts at its cursor, within the app's own rows.
+    const list = plan(links.LINK_RUN_SQL.list, "g", 1, "x", "a", 51);
+    expect(list[0]).toMatch(/^SEARCH linked_runs USING INDEX linked_runs_list \(grant_id=\? AND \(created_at,id\)>\(\?,\?\)\)$/);
+    expect(list.join("\n")).not.toMatch(/TEMP B-TREE|SCAN (linked_runs|g|t)\b/);
+    // A part of the walk that forgets gone runs starts where the last part stopped.
+    const part = plan(links.LINK_RUN_SQL.part, 1, "x", 2, 500);
+    expect(part[0]).toMatch(/^SEARCH l USING INDEX linked_runs_at \(\(created_at,id\)>\(\?,\?\) AND created_at<\?\)$/);
+    expect(part.join("\n")).not.toMatch(/TEMP B-TREE|SCAN (l|g)\b/);
+    // A run that is made again is found by its row, not by reading the account's runs.
+    const holders = plan(links.LINK_RUN_SQL.holders(2), "a", "x", "y").join("\n");
+    expect(holders).toMatch(/SEARCH r USING PRIMARY KEY \(generation_id=\?\)/);
+    expect(holders).toMatch(/SEARCH l USING INDEX sqlite_autoindex_linked_runs_1 \(id=\?\)/);
+    expect(holders).not.toMatch(/SCAN|json_each/);
+  });
+
+  it("runs that are gone leave a part at a time as apps ask for runs, never in the step that makes one", async () => {
+    const links = await import("@/server/link-runs");
+    const cay = auth.createAccount("gone-parts@example.com", "long enough");
+    const app = await linkApp(cay.id);
+    const o = { bearer: app.accessToken };
+    const kept = await done((await started({}, o)).id, o);
+    const long = Date.now() - links.GONE_KEEP_MS - 60_000;
+    db().prepare("UPDATE linked_runs SET created_at = ? WHERE id = ?").run(long + 700, kept!.id);
+    // Many runs asked for long ago, none of whose rows are stored any more; and the run above, as old, still there.
+    const add = db().prepare("INSERT INTO linked_runs (id, account_id, grant_id, request_id, generation_ids, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+    const rowOf = db().prepare("INSERT INTO linked_run_rows (generation_id, run_id) VALUES (?, ?)");
+    db().transaction(() => {
+      for (let i = 0; i < 1200; i++) {
+        add.run(`gone${i}`, cay.id, app.grant.id, `old-${i}`, JSON.stringify([`row-gone-${i}`]), long + i);
+        rowOf.run(`row-gone-${i}`, `gone${i}`);
+      }
+    })();
+    const left = () => (db().prepare("SELECT COUNT(*) AS n FROM linked_runs WHERE id LIKE 'gone%'").get() as { n: number }).n;
+    const sweep = () => globalThis.__fuobeLinkRunsSweep!;
+    // The step that makes a run (the claim and the rows kept with it) forgets nothing, whenever a walk last ran.
+    globalThis.__fuobeLinkRunsSweep = undefined;
+    const ask = { accountId: cay.id, grantId: app.grant.id, requestId: rid() };
+    const asked = new Request(`${SITE}/api/generations`, { method: "POST" });
+    links.askLinkRun(asked, ask);
+    const first = left();
+    expect(first).toBeLessThan(1200);
+    expect(first).toBeGreaterThan(0);
+    globalThis.__fuobeLinkRunsSweep = undefined;
+    const claim = links.linkClaimOf(asked)!;
+    expect(claim.claim()).toBe(true);
+    claim.keep([]);
+    expect(left()).toBe(first);
+    expect(globalThis.__fuobeLinkRunsSweep).toBeUndefined();
+    db().prepare("DELETE FROM linked_runs WHERE grant_id = ? AND request_id = ?").run(app.grant.id, ask.requestId);
+    // Each ask for a run, a few seconds apart, takes the next part from where the last one stopped.
+    globalThis.__fuobeLinkRunsSweep = { at: 0, after: null, doneAt: 0 };
+    const parts: number[] = [];
+    for (let i = 0; i < 6 && left() > 0; i++) {
+      const before = left();
+      links.askLinkRun(new Request(`${SITE}/api/generations`, { method: "POST" }), { ...ask, requestId: rid() });
+      parts.push(before - left());
+      // Asked again at once: nothing more leaves yet.
+      links.askLinkRun(new Request(`${SITE}/api/generations`, { method: "POST" }), { ...ask, requestId: rid() });
+      expect(left()).toBe(before - parts.at(-1)!);
+      if (sweep().after) sweep().at -= 6000;
+    }
+    expect(left()).toBe(0);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(Math.max(...parts)).toBeLessThanOrEqual(500);
+    // The walk is over: it starts again an hour later, not before. The run whose rows are stored stays, with its rows.
+    expect(sweep().after).toBeNull();
+    add.run("gone-late", cay.id, app.grant.id, "old-late", "[]", long);
+    links.askLinkRun(new Request(`${SITE}/api/generations`, { method: "POST" }), { ...ask, requestId: rid() });
+    expect(left()).toBe(1);
+    sweep().doneAt -= 61 * 60_000;
+    links.askLinkRun(new Request(`${SITE}/api/generations`, { method: "POST" }), { ...ask, requestId: rid() });
+    expect(left()).toBe(0);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM linked_run_rows WHERE generation_id LIKE 'row-gone-%'").get() as { n: number }).n).toBe(0);
+    expect((await call.run(kept!.id, o)).status).toBe(200);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM linked_run_rows WHERE run_id = ?").get(kept!.id) as { n: number }).n).toBe(1);
+  });
+
   it("a request id is the app's own: the account's browser and its other apps never meet it", async () => {
     const cay = auth.createAccount("ids@example.com", "long enough");
     const cookie = `${auth.SESSION_COOKIE}=${auth.createSession(cay.id).value}`;
