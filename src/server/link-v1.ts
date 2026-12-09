@@ -390,9 +390,11 @@ export const runEventId = (run: V1Run): string => crypto.createHash("sha256").up
 
 /**
  * A stream's pace: it lasts no longer than an access token does (the app opens it again with a fresh one), says it is
- * there every `pingMs`, and asks whether its token is still live every `recheckMs`. (Tests make them shorter.)
+ * there every `pingMs`, and asks whether its token is still live every `recheckMs`. It keeps at most `queued` pieces
+ * for an app that isn't reading: past that it ends, and the app opens it again from the last event it has. `lookMs`: how
+ * often it looks at the run (0: as often as this Fuobe's own lists ask). (Tests make them shorter.)
  */
-export const V1_STREAM = { mostMs: 65 * 60_000, pingMs: 15_000, recheckMs: 15_000 };
+export const V1_STREAM = { mostMs: 65 * 60_000, pingMs: 15_000, recheckMs: 15_000, queued: 8, lookMs: 0 };
 
 /**
  * A run's events as a stream (`text/event-stream`): one `run` event with the whole run each time what an app reads of it
@@ -411,7 +413,8 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
   let ping: ReturnType<typeof setInterval> | undefined;
   let offShutdown = () => {};
   let end = () => {};
-  const stream = new ReadableStream<Uint8Array>({
+  const queued = Math.max(2, V1_STREAM.queued);
+  const source: UnderlyingDefaultSource<Uint8Array> = {
     start(controller) {
       end = () => {
         if (closed) return;
@@ -427,8 +430,12 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
           // Closed by the reader already.
         }
       };
+      /** How many more pieces the stream keeps for its reader now (null: it is closed). */
+      const room = () => controller.desiredSize;
       const send = (text: string) => {
         if (closed) return;
+        // The app isn't reading: nothing more is kept for it, and the stream ends.
+        if ((room() ?? 0) <= 0) return end();
         try {
           controller.enqueue(encoder.encode(text));
         } catch {
@@ -461,19 +468,23 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
           last = id;
         }
         if (done) return end();
-        timer = setTimeout(look, pollDelay([{ status: "queued", createdAt: link.createdAt }], false, now) ?? 3000);
+        timer = setTimeout(look, V1_STREAM.lookMs || (pollDelay([{ status: "queued", createdAt: link.createdAt }], false, now) ?? 3000));
       };
       send("retry: 3000\n\n");
       if (request.signal.aborted) return end();
       request.signal.addEventListener("abort", end, { once: true });
       offShutdown = onShutdown(end);
-      ping = setInterval(() => send(": ping\n\n"), V1_STREAM.pingMs);
+      // A ping says the stream is there to an app that reads: with something waiting to be read, none is added.
+      ping = setInterval(() => {
+        if (room() === queued) send(": ping\n\n");
+      }, V1_STREAM.pingMs);
       look();
     },
     cancel() {
       end();
     },
-  });
+  };
+  const stream = new ReadableStream<Uint8Array>(source, new CountQueuingStrategy({ highWaterMark: queued }));
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",

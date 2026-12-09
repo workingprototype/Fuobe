@@ -958,4 +958,64 @@ describe("a run's events", () => {
       Object.assign(V1_STREAM, was);
     }
   });
+
+  it("a stream its app doesn't read keeps only a few events, then ends and holds no place", async () => {
+    comfy.opts.delayMs = 20_000;
+    const cay = auth.createAccount("stream-unread@example.com", "long enough");
+    const app = await linkApp(cay.id);
+    const o = { bearer: app.accessToken };
+    const run = await started({}, o);
+    const row = (JSON.parse((db().prepare("SELECT generation_ids FROM linked_runs WHERE id = ?").get(run.id) as { generation_ids: string }).generation_ids) as string[])[0];
+    const busy = () => globalThis.__fuobeRateBusy?.get(`v1:events:${app.grant.id}`) ?? 0;
+    const { V1_STREAM } = await import("@/server/link-v1");
+    const was = { ...V1_STREAM };
+    Object.assign(V1_STREAM, { lookMs: 10, pingMs: 5 });
+    try {
+      const unread = await call.events(run.id, o);
+      expect(unread.status).toBe(200);
+      expect(busy()).toBe(1);
+      // Nobody reads. The run changes many times, and the stream looks at it each time.
+      let changes = 0;
+      for (; changes < 300 && busy() === 1; changes++) {
+        db().prepare("UPDATE generations SET status = 'running', progress = ? WHERE id = ?").run((changes % 100) / 100, row);
+        globalThis.__fuobeLinkRunViews?.clear();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(busy()).toBe(0);
+      expect(changes).toBeLessThan(300);
+      // What was kept for the app: no more pieces than the stream's cap, none of them a ping, and the stream is over.
+      const reader = unread.body!.getReader();
+      const pieces: string[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        pieces.push(new TextDecoder().decode(value));
+      }
+      expect(pieces.length).toBeLessThanOrEqual(was.queued);
+      expect(pieces.length).toBeGreaterThan(2);
+      expect(pieces.some((p) => p.startsWith(": ping"))).toBe(false);
+      const ids = pieces.map((p) => /^id: ([a-f0-9]{16})$/m.exec(p)?.[1]).filter(Boolean) as string[];
+      expect(ids.length).toBe(pieces.length - 1);
+      // The app opens it again from the last event it has, reads, and is sent the run as it is now.
+      db().prepare("UPDATE generations SET progress = 0.995 WHERE id = ?").run(row);
+      globalThis.__fuobeLinkRunViews?.clear();
+      const again = await readEvents(await call.events(run.id, { ...o, headers: { "last-event-id": ids.at(-1)! } }), { until: () => true, maxMs: 5000 });
+      expect(again.events).toHaveLength(1);
+      expect((again.events[0].data as { run: Run }).run.id).toBe(run.id);
+      expect(await until(() => busy() === 0)).toBe(true);
+      // An app that reads is sent pings while nothing changes, and its stream goes on.
+      Object.assign(V1_STREAM, { lookMs: 0, pingMs: 5 });
+      const read = await call.events(run.id, o);
+      const live = read.body!.getReader();
+      let text = "";
+      for (let i = 0; i < 40 && (text.match(/: ping/g) ?? []).length < 20; i++) text += new TextDecoder().decode((await live.read()).value);
+      expect((text.match(/: ping/g) ?? []).length).toBeGreaterThanOrEqual(20);
+      expect(busy()).toBe(1);
+      await live.cancel();
+      expect(await until(() => busy() === 0)).toBe(true);
+    } finally {
+      Object.assign(V1_STREAM, was);
+      await call.cancel(run.id, o);
+    }
+  });
 });
