@@ -1,3 +1,8 @@
 *.bat text eol=crlf
 # Patches for upstream node packs keep their bytes (some upstream files use CRLF).
 scripts/comfy/patches/*.patch -text
+# The release files keep LF line ends (their signature and fingerprints are made over them).
+release.json text eol=lf
+release.json.sig text eol=lf
+release-keys.pub text eol=lf
+release-keys.changes.json text eol=lf

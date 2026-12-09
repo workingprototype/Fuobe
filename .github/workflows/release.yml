@@ -1,0 +1,140 @@
+# Makes a release of Fuobe from the newest commit of main (Actions → Release → Run workflow, with the version).
+#
+# The steps are scripts/release.mjs (plain Node, no packages installed): it sets package.json's version, writes
+# release.json and its Ed25519 signature (release.json.sig), commits the three files to main, tags the commit
+# v<version> and makes the GitHub release with the same "what's new" lines. It stops with a plain sentence when the
+# commit's checks (the "Build and deploy" workflow: build, test, old-apps) aren't green, when the commit isn't the
+# newest of main, when release-keys.pub holds no key, or when the signing key isn't set or isn't one of those keys.
+#
+# - dry-run: no secrets. Everything except the commit, the tag and the release, on any branch; it signs with a key it
+#   makes for that run and forgets, and lists what a real run would stop on.
+# - release: the "release" environment, whose secret only it can read: FUOBE_RELEASE_KEY, the working key's private
+#   half as scripts/release-keys.mjs writes it. It is never printed. Only for main.
+#
+# On a timer too (Tuesdays), only while the repository variable FUOBE_WEEKLY_RELEASE is 1: the version is the last
+# one's with its last number one higher, the lines come from release-notes.txt, and the run ends quietly when that
+# file says nothing new.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version, such as 1.2.0"
+        required: true
+        type: string
+      notes:
+        description: "What's new: three to six lines, separated by |. Empty: the lines of release-notes.txt"
+        required: false
+        type: string
+      database:
+        description: "Does it change the database?"
+        required: false
+        type: choice
+        options: [auto, "yes", "no"]
+        default: auto
+      min_from:
+        description: "The oldest version that may update straight to it. Empty: as the last release"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry run: everything except the commit, the tag and the release"
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 9 * * 2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dry-run:
+    if: github.repository == 'workingprototype/Fuobe' && github.event_name == 'workflow_dispatch' && inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+
+      # What was typed reaches the script as values, never as part of a command.
+      - name: Dry run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+          DATABASE: ${{ inputs.database }}
+          MIN_FROM: ${{ inputs.min_from }}
+        run: node scripts/release.mjs --version "$VERSION" --notes "$NOTES" --database "${DATABASE:-auto}" --min-from "$MIN_FROM" --dry-run
+
+  not-main:
+    if: github.repository == 'workingprototype/Fuobe' && github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: A release is made from main
+        run: |
+          echo "::error::A release is made from main. Run it there, or tick Dry run to try it on this branch."
+          exit 1
+
+  release:
+    if: >-
+      github.repository == 'workingprototype/Fuobe' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && !inputs.dry_run) ||
+       (github.event_name == 'schedule' && vars.FUOBE_WEEKLY_RELEASE == '1'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FUOBE_RELEASE_KEY: ${{ secrets.FUOBE_RELEASE_KEY }}
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+          DATABASE: ${{ inputs.database }}
+          MIN_FROM: ${{ inputs.min_from }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$SCHEDULED" = "true" ]; then
+            node scripts/release.mjs --scheduled
+          else
+            node scripts/release.mjs --version "$VERSION" --notes "$NOTES" --database "${DATABASE:-auto}" --min-from "$MIN_FROM"
+          fi
