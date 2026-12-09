@@ -1388,7 +1388,7 @@ function open(): Database.Database {
   db.exec(LINK_API_TABLES);
   // An app's check of the files an account already has looks them up by size.
   try {
-    db.exec("CREATE INDEX IF NOT EXISTS assets_account_size ON assets(account_id, size)");
+    db.exec("CREATE INDEX IF NOT EXISTS assets_size_account ON assets(size, account_id)");
   } catch (e) {
     console.warn(`[fuobe] Couldn't index files by size: ${(e as Error).message}`);
   }
