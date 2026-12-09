@@ -2,6 +2,7 @@
 
 import { memo, useMemo } from "react";
 import { PresetPreview, usePreviewPlayback } from "@/components/preset-preview";
+import { thumbOf } from "@/lib/preset-cards";
 import type { AutoPlay } from "@/lib/preview-playback";
 import { NO_COVER, templatePreview, type CoverFrame, type TemplateCover } from "@/lib/template-covers";
 import { cn } from "@/lib/utils";
@@ -19,11 +20,13 @@ export function useCoverPlayback<T extends HTMLElement>(key: string, cover: Temp
 
 /**
  * A tile's real cover, filling the tile (which is `relative` and sized): its poster, lazy, its 320 px copy where the
- * tile is small (`sizes`), and its clip over it while it plays.
+ * tile is small (`sizes`), and its clip over it while it plays. A cover with no 320 px copy in thumbs/ (one borrowed
+ * from an example's files) shows its poster at every width.
  */
 export const CoverArt = memo(function CoverArt({ cover, sizes, playing = false, asked = false }: { cover: TemplateCover; sizes: string; playing?: boolean; asked?: boolean }) {
   const preview = useMemo(() => templatePreview(cover), [cover]);
-  return <PresetPreview preview={preview} hue={0} playing={playing} asked={asked} sizes={sizes} />;
+  const small = cover.thumb === thumbOf(cover.poster);
+  return <PresetPreview preview={preview} hue={0} playing={playing} asked={asked} sizes={small ? sizes : undefined} />;
 });
 
 /** One still of a cover (a slide, a contact sheet's cell): lazy, its 320 px copy where it shows small. */

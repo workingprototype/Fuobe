@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { createElement, type FC } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -217,5 +219,22 @@ describe("a starter's card", () => {
     const owner = tile({ s: bare, owner: true, busy: false, onUse: () => {} });
     expect(owner).toContain("No cover yet");
     expect(owner).toContain("<svg");
+  });
+
+  it("asks only for pictures that are published, at every width", () => {
+    const published = (url: string) => fs.existsSync(path.join(process.cwd(), "public", url.split("?")[0]));
+    let seen = 0;
+    for (const surface of SURFACES) {
+      for (const s of starterCards(surface)) {
+        const html = tile({ s, owner: false, busy: false, onUse: () => {} });
+        const urls = [...html.matchAll(/ (?:src|srcSet)="([^"]+)"/g)].flatMap((m) => m[1].split(",").map((part) => part.trim().split(/\s+/)[0]));
+        expect(urls.length, s.id).toBeGreaterThan(0);
+        for (const url of urls) expect(published(url), `${s.id} ${url}`).toBe(true);
+        seen += urls.length;
+      }
+    }
+    // A cover borrowed from an example's files has no copy in thumbs/: the card names the example's own file.
+    expect(tile({ s: starterOn("library", "library.namib-gown")!, owner: false, busy: false, onUse: () => {} })).not.toContain("/thumbs/");
+    expect(seen).toBeGreaterThan(20);
   });
 });
