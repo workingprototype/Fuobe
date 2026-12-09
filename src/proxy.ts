@@ -24,6 +24,7 @@ import {
   isAssistChange,
   isLibraryChange,
   isPriceCheck,
+  PRICE_CHECKS_PER_MINUTE,
   LIBRARY_MESSAGE,
   ownGpuToolMessage,
   ownerOnly,
@@ -204,9 +205,6 @@ function viewerOf(request: NextRequest, open: boolean): Viewer | null {
 }
 
 const guestHeaders = { [GUEST_HEADER]: "1", "Cache-Control": "no-store" };
-
-/** Price checks a guest (per address) or an account may send a minute: free, but each one plans a run. A page sends far fewer. */
-const PRICE_CHECKS_PER_MINUTE = 120;
 
 /**
  * Without a trusted proxy (FUOBE_TRUST_PROXY) every guest is one shared key: they share a budget ten times larger, so

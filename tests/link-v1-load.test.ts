@@ -28,7 +28,12 @@ const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
 const fingerprints = await import("@/server/file-fingerprints");
 const accountGpu = await import("@/server/account-gpu");
+const { proxy } = await import("@/proxy");
+const { NextRequest } = await import("next/server");
+const sv1 = await import("@/server/link-v1");
 const routes = {
+  account: await import("@/app/api/v1/account/route"),
+  before: await import("@/app/api/v1/runs/check/route"),
   catalog: await import("@/app/api/v1/catalog/route"),
   check: await import("@/app/api/v1/uploads/check/route"),
   siteUploads: await import("@/app/api/uploads/route"),
@@ -198,5 +203,48 @@ describe("the catalog read again and again", () => {
     } finally {
       rules.mockRestore();
     }
+  });
+});
+
+describe("what is counted for an account, whatever number of apps it linked", () => {
+  const account = (o: AppCall) => routes.account.GET(appRequest("/api/v1/account", o));
+  const before = (o: AppCall) => routes.before.POST(appRequest("/api/v1/runs/check", { ...o, body: { feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse" } }));
+  /** The same check as the account's own browser sends it, at the proxy (where this Fuobe counts it). */
+  const browserCheck = () => proxy(new NextRequest(`${SITE}/api/generations?preview=1`, { method: "POST", headers: { host: "localhost:3000", cookie: ann.cookie, origin: SITE } }));
+
+  it("every route has an allowance for all of the account's apps together", async () => {
+    const one = sv1.V1_RATES.account;
+    const all = one * sv1.V1_ACCOUNT_TIMES;
+    const apps = [annApp];
+    for (let i = 0; i < 4; i++) apps.push(await linkApp(ann.id, { installId: `install-many-${i}` }));
+    // Five apps, each well inside its own allowance.
+    let ok = 0;
+    for (let i = 0; i < all; i++) {
+      const r = await account({ bearer: apps[i % apps.length].accessToken });
+      if (r.status === 200) ok++;
+    }
+    expect(ok).toBe(all);
+    expect(all / apps.length).toBeLessThan(one);
+    const over = await account({ bearer: apps[0].accessToken });
+    expect(over.status).toBe(429);
+    expect(await over.json()).toMatchObject({ code: "too-many" });
+    expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
+    // Another account's app isn't slowed by it.
+    expect((await account(asBea())).status).toBe(200);
+  });
+
+  it("the check before a run shares one allowance with the account's own browser", async () => {
+    const most = sv1.V1_RATES.before;
+    // Half from the browser, half from an app: together they use the allowance up.
+    for (let i = 0; i < most / 2; i++) expect(browserCheck().status).toBe(200);
+    for (let i = 0; i < most / 2; i++) expect((await before(asAnn())).status).not.toBe(429);
+    const over = await before(asAnn());
+    expect(over.status).toBe(429);
+    expect(await over.json()).toMatchObject({ code: "too-many" });
+    expect(browserCheck().status).toBe(429);
+    // A second app of the account has none left either; another account has all of its own.
+    const second = await linkApp(ann.id, { installId: "install-second" });
+    expect((await before({ bearer: second.accessToken })).status).toBe(429);
+    expect((await before(asBea())).status).not.toBe(429);
   });
 });

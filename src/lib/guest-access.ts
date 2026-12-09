@@ -130,6 +130,12 @@ const HOSTED_PREVIEWS = [/^\/api\/cinema\/projects\/[^/]+\/generate$/];
 const ESTIMATES =
   /^\/api\/(ads|ads\/multiplier|assist\/skills\/[^/]+|content-factory|evolution|faceless|genjutsu|influencer|marketing|marketing\/click-to-ad|mixed-media|remove-object|restore|shorts|storyboards|turnaround)\/estimate$/;
 
+/** Price checks a guest (per address) or an account may send a minute: free, but each one plans a run. A page sends far fewer. */
+export const PRICE_CHECKS_PER_MINUTE = 120;
+
+/** The key an account's price checks are counted under, wherever they come from (its browser, an app it linked). */
+export const accountPriceCheckKey = (accountId: string) => `price:account:${accountId}`;
+
 /**
  * A POST that only plans and prices a run (an estimate route, or ?preview=1 where PREVIEWS honours it): free, and open to
  * guests. `hosted`: hosted runs are on, so HOSTED_PREVIEWS count too.

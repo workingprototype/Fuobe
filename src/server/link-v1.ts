@@ -4,10 +4,11 @@ import type { Generation } from "@/lib/catalog/types";
 import { pollDelay } from "@/lib/generation-stream";
 import { cardOf, fullUrl, type V1Card } from "@/lib/link-lines";
 import { getModel } from "@/lib/catalog";
+import { accountPriceCheckKey, PRICE_CHECKS_PER_MINUTE } from "@/lib/guest-access";
 import { replacedBy } from "@/lib/catalog/replaced";
 import { finalState, V1_ERRORS, V1_RETRY, V1_STATUS, v1Run, withSiteFiles, type V1Code, type V1Needs, type V1Run } from "@/lib/link-v1";
 import type { OwnSetup } from "@/lib/own-setup";
-import { appViewer, grantLimit, linkedRequest, linkError, type LinkedViewer } from "./account-app-requests";
+import { appViewer, grantLimit, linkedRequest, linkError, tooMany, type LinkedViewer } from "./account-app-requests";
 import { grantOfAccessToken } from "./account-apps";
 import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
@@ -16,6 +17,7 @@ import { balance, BILLING_HEADER } from "./billing";
 import { getGeneration } from "./generations";
 import { linkRunById, type LinkRun } from "./link-runs";
 import { poolReady } from "./hosted";
+import { hit } from "./rate";
 import { holdOf } from "./pool-holds";
 import { onShutdown } from "./shutdown";
 
@@ -77,14 +79,17 @@ export async function v1Safe(work: () => Promise<Response> | Response): Promise<
 // ---------------------------------------------------------------------------
 // The caller
 
-/** How often one linked app may call each route, a minute (the caller's address beside it: four times that). */
+/**
+ * How often one linked app may call each route, a minute (the caller's address beside it: four times that). The check
+ * before a run is counted as this Fuobe's own pages' checks are.
+ */
 export const V1_RATES = {
   account: 60,
   catalog: 60,
   check: 120,
   upload: 120,
   run: 120,
-  before: 240,
+  before: PRICE_CHECKS_PER_MINUTE,
   balance: 60,
   button: 30,
   read: 1200,
@@ -99,15 +104,28 @@ export const V1_RATES = {
 export const V1_STREAMS = 32;
 export const V1_ACCOUNT_STREAMS = 96;
 
+/** All the apps an account linked may together call a route this many times as often as one of them. */
+export const V1_ACCOUNT_TIMES = 3;
+
 /**
- * The account and grant behind a request's access token, within the route's rate; or the answer to send instead (404
- * while linked apps are off, 401 `sign-in-again`, 429 `too-many` with Retry-After).
+ * A route's limit for all of an account's linked apps together, however many it linked. The check before a run is
+ * counted where this Fuobe's own pages' checks are counted for the account, so its apps and its browser share one
+ * allowance.
+ */
+function accountLimit(accountId: string, route: keyof typeof V1_RATES): Response | null {
+  const r = route === "before" ? hit(accountPriceCheckKey(accountId), PRICE_CHECKS_PER_MINUTE, 60_000) : hit(`v1:${route}:account:${accountId}`, V1_RATES[route] * V1_ACCOUNT_TIMES, 60_000);
+  return r.ok ? null : tooMany(r.retryAfterS);
+}
+
+/**
+ * The account and grant behind a request's access token, within the route's rate for the app and for the account; or
+ * the answer to send instead (404 while linked apps are off, 401 `sign-in-again`, 429 `too-many` with Retry-After).
  */
 export function v1Caller(request: Request, route: keyof typeof V1_RATES): LinkedViewer | Response {
   const viewer = appViewer(request);
   if (viewer instanceof Response) return viewer;
   const per = V1_RATES[route];
-  return grantLimit(request, `v1:${route}`, viewer.grant.id, per, per * 4, 60_000) ?? viewer;
+  return grantLimit(request, `v1:${route}`, viewer.grant.id, per, per * 4, 60_000) ?? accountLimit(viewer.account.id, route) ?? viewer;
 }
 
 /** What a request this server makes for a linked app keeps of the app's own: where it came from, never who it says it is. */
