@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TINY_PNG } from "./helpers/fake-comfy-runner";
 import { appRequest, linkApp, SITE, type AppCall } from "./helpers/link-v1";
@@ -67,6 +68,24 @@ async function browserFile(extra: number): Promise<{ sha256: string; size: numbe
   return { sha256: sha(bytes), size: bytes.byteLength };
 }
 
+/** Count the files opened to be read, and the most open at one moment, while `fn` runs. */
+async function reading<T>(fn: () => Promise<T>): Promise<{ value: T; reads: number; most: number }> {
+  const real = fs.createReadStream;
+  let reads = 0;
+  let open = 0;
+  let most = 0;
+  const spy = vi.spyOn(fs, "createReadStream").mockImplementation(((...args: Parameters<typeof real>) => {
+    reads++;
+    most = Math.max(most, ++open);
+    return real(...args).once("close", () => open--);
+  }) as typeof real);
+  try {
+    return { value: await fn(), reads, most };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 describe("the check of files an account already has", () => {
   it("reads the account's files of one size from the index by size, then account, newest first", () => {
     const own = plan(fingerprints.knownFilesSql(), ann.id, 5, 20);
@@ -105,5 +124,46 @@ describe("the check of files an account already has", () => {
     } finally {
       db().exec("CREATE INDEX IF NOT EXISTS assets_size_account_at ON assets(size, account_id, created_at DESC)");
     }
+  });
+
+  it("checks at the same moment read each file once, not once for each check", async () => {
+    const files = [];
+    for (let i = 0; i < 5; i++) files.push(await browserFile(64));
+    const N = 40;
+    const { value, reads } = await reading(() => Promise.all(Array.from({ length: N }, (_, i) => check([files[i % 5]]))));
+    expect(value.every((r) => r.status === 200)).toBe(true);
+    for (const r of value) expect((await json<{ files: { url?: string }[] }>(r)).files[0].url).toMatch(/^\/api\/v1\/files\//);
+    expect(reads).toBe(5);
+    // Each is kept: the next check reads no file at all.
+    const again = await reading(() => check(files));
+    expect(again.reads).toBe(0);
+    expect((await json<{ files: { url?: string }[] }>(again.value)).files.every((f) => f.url)).toBe(true);
+  });
+
+  it("one account's files are read one at a time, however many checks ask", async () => {
+    const files = [];
+    for (let i = 0; i < 6; i++) files.push(await browserFile(100 + i));
+    const { value, reads, most } = await reading(() => Promise.all(files.map((f) => check([{ sha256: "f".repeat(64), size: f.size }]))));
+    expect(value.every((r) => r.status === 200)).toBe(true);
+    expect(reads).toBe(6);
+    expect(most).toBe(1);
+  });
+
+  it("one check still reads only so many files, and an account with many reads waiting gets no more", async () => {
+    const size = 300;
+    const files = [];
+    for (let i = 0; i < 20; i++) files.push(await browserFile(size - TINY_PNG.byteLength));
+    expect(new Set(files.map((f) => f.size))).toEqual(new Set([size]));
+    const one = await reading(() => check([{ sha256: "f".repeat(64), size }]));
+    expect(one.reads).toBe(16);
+    // Sixty sizes asked by sixty checks at once: the account's line of reads never grows past its cap.
+    const sizes = [];
+    for (let i = 0; i < 40; i++) sizes.push((await browserFile(400 + i)).size);
+    const many = await reading(() => Promise.all(sizes.map((s) => check([{ sha256: "f".repeat(64), size: s }]))));
+    expect(many.value.every((r) => r.status === 200)).toBe(true);
+    expect(many.reads).toBe(32);
+    expect(many.most).toBe(1);
+    expect(globalThis.__fuobeFingerprintLines?.size ?? 0).toBe(0);
+    expect(globalThis.__fuobeFingerprintReads?.size ?? 0).toBe(0);
   });
 });
