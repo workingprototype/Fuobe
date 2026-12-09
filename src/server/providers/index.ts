@@ -35,7 +35,7 @@ const localProvider: ProviderAdapter = {
   poll: async () => ({ state: "failed", error: "Runs in the browser" }),
 };
 
-export const PROVIDERS: Record<ProviderId, ProviderAdapter> = {
+export const PROVIDERS: Record<Exclude<ProviderId, "remote">, ProviderAdapter> = {
   fal: falProvider,
   replicate: replicateProvider,
   comfyui: comfyProvider,
@@ -69,6 +69,24 @@ const retiredProvider = (id: string): ProviderAdapter => ({
 });
 
 /** The adapter for a provider id; one read from storage that Fuobe no longer has gets the retired stand-in. */
+/**
+ * A run asked of the linked Fuobe (src/server/remote-runs.ts follows it): never sent, polled or stopped through an
+ * adapter. Not one of PROVIDERS, so nothing lists it as a provider of this install.
+ */
+const linkedProvider: ProviderAdapter = {
+  id: "remote",
+  label: "A linked Fuobe",
+  isConfigured: () => false,
+  prepareFile: async () => {
+    throw new Error("Runs on the linked Fuobe");
+  },
+  submit: async () => {
+    throw new Error("Runs on the linked Fuobe");
+  },
+  poll: async () => ({ state: "queued" }),
+};
+
 export function provider(id: ProviderId): ProviderAdapter {
-  return Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : retiredProvider(id);
+  if (id === "remote") return linkedProvider;
+  return Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id as Exclude<ProviderId, "remote">] : retiredProvider(id);
 }

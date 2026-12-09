@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { connection } from "next/server";
 import { previewShown, runPreview } from "@/server/computer/tasks";
 import { getGeneration } from "@/server/generations";
+import { remotePreview } from "@/server/remote-runs";
 
 /** Never kept by a browser or a cache in between: the picture changes while the run works, and it is the account's own. */
 const HEADERS = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -16,6 +17,12 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/generations/[id
   await connection();
   const { id } = await ctx.params;
   const g = getGeneration(id);
+  // A run on a linked Fuobe: its picture is fetched from there, for the run's own person only.
+  if (g && g.status === "running" && g.provider === "remote") {
+    const picture = await remotePreview(id);
+    if (!picture) return Response.json({ error: "Not found" }, { status: 404, headers: HEADERS });
+    return new Response(new Uint8Array(picture), { headers: { ...HEADERS, "Content-Type": "image/jpeg", "Content-Length": String(picture.length) } });
+  }
   const p = g && g.status === "running" && g.preview && previewShown(id) ? runPreview(id) : null;
   let data: Buffer | null = null;
   try {

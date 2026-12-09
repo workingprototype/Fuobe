@@ -2,7 +2,8 @@ import { connection } from "next/server";
 import { ACTIVE_RUNS_CODE, CONNECT_GPU_HEADER, CONNECT_NEEDS_HEADER, GUEST_RUN_MESSAGE } from "@/lib/guest-access";
 import { missingFilesMessage } from "@/lib/missing-files";
 import { ADD_KEY_HEADER } from "@/lib/your-keys";
-import { requestViewer, validToken } from "@/server/auth";
+import { accountGpu, requestViewer, validToken } from "@/server/auth";
+import { probeComfy } from "@/server/providers/comfyui";
 import { accountEngineMode } from "@/server/account-keys";
 import { computerScope, ISOLATED_ON_COMPUTER, workerFor } from "@/server/providers/comfyui";
 import { ISOLATED_ON_GPU } from "@/lib/diagnose";
@@ -27,6 +28,7 @@ import { connectNeeds } from "@/server/connect-refusal";
 import { BILLING_HEADER, BILLING_WAIT, holdsOn } from "@/server/billing";
 import { queueRelease } from "@/server/billing-outbox";
 import { runOnPool } from "@/server/hosted";
+import { remoteTurn } from "@/server/remote-turn";
 import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, unshownRun, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
 import { withRunStamp, type RunStamp } from "@/server/run-stamp";
 import { runOriginOf } from "@/server/account-app-requests";
@@ -287,6 +289,12 @@ export async function POST(request: Request) {
     }
   }
   try {
+    // A linked Fuobe (remote-url.ts): a run that goes there is checked, and started, by it. Null: it is the person's own.
+    const linkedAnswer = viewer.kind === "guest" ? null : await remoteTurn({ request, viewer, req, body, wish, preview, own: () => (account ? !!accountGpu(account.id) : probeComfy()), planned: priced });
+    if (linkedAnswer) {
+      if (linkedAnswer.status !== 201) unhitRun();
+      return linkedAnswer;
+    }
     if (preview) {
       // Hosted runs: a visitor's run that would go to this install's GPUs is priced there, with the billing service's
       // quote (its words for Run) and where it would stand in line. Off, or a run on its own GPU or key: priced as before.

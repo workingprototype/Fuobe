@@ -1,4 +1,5 @@
 import "server-only";
+import { remoteRunView } from "./remote-run-view";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -242,6 +243,8 @@ export function toGeneration(r: Row): Generation {
   // A run on this install's GPUs shows the account only where it is (in line, working) and its result, or one plain
   // sentence when it can't finish: never the technical reason, which the owner reads in the accounts' runs.
   const pool = stored.place === "pool";
+  // Asked of the linked Fuobe (remote-runs.ts): its tile reads as a run away from this computer does.
+  const linked = stored.place === "remote" ? remoteRunView(r.id, r.status) : null;
   const checking = r.stage === "checking";
   // Working on the workers with its model still loading (taken by a worker that had another model loaded): "Loading the
   // model", with the small share that grows while it loads.
@@ -278,7 +281,7 @@ export function toGeneration(r: Row): Generation {
     kind: r.kind,
     status: held ? held.status : again ? "running" : r.status,
     // In line on this install's GPUs (before it started): no progress.
-    progress: held ? held.progress : pool && r.status === "queued" ? null : r.progress,
+    progress: held ? held.progress : (pool || linked) && r.status === "queued" ? null : r.progress,
     message: again ?? (held ? held.message : pool ? poolMessage(r, ready) : r.message),
     prompt: r.prompt,
     request,
@@ -313,6 +316,8 @@ export function toGeneration(r: Row): Generation {
     ...((r.status === "failed" || r.status === "canceled") && !r.external_id && (r.provider === "fal" || r.provider === "replicate") && !maybeSent(r) && { notBilled: true as const }),
     // On this install's GPUs (hosted runs): what it cost, or that it cost nothing.
     ...(stored.place === "pool" && { place: "pool" as const }),
+    // On the linked Fuobe: a run away from this computer too, with its place in line there and its preview picture.
+    ...(linked && { place: "pool" as const, ...linked }),
     // Asked for by a linked app: which one (run-stamp.ts).
     ...(origin && { origin }),
     ...(stored.charge && r.status === "succeeded" && { charge: stored.charge }),
@@ -4161,6 +4166,8 @@ interface RunnerState {
 
 declare global {
   var __fuobeRunner: RunnerState | undefined;
+  /** Wakes the follower of runs on the linked Fuobe (remote-runs.ts), once it is loaded. */
+  var __fuobeRemoteKick: (() => void) | undefined;
 }
 
 /**
@@ -4458,7 +4465,7 @@ export function rowsToPoll(limit = 100): Row[] {
     .prepare(
       `SELECT g.* FROM generations g
        JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY json_extract(request_json, '$.account') ORDER BY created_at) AS turn
-             FROM generations WHERE status IN ('queued','running') AND external_id IS NOT NULL AND stage IS NULL) t ON t.id = g.id
+             FROM generations WHERE status IN ('queued','running') AND external_id IS NOT NULL AND stage IS NULL AND provider != 'remote') t ON t.id = g.id
        ORDER BY ${ACCOUNT_LAST.replace("request_json", "g.request_json")}, t.turn, g.created_at ASC LIMIT ?`,
     )
     .all(limit) as Row[];
@@ -4513,7 +4520,7 @@ async function fastTick(): Promise<void> {
   try {
     const rows = db()
       .prepare(
-        `SELECT g.*, r.started_at AS run_started_at FROM generations g LEFT JOIN generation_runs r ON r.id = g.id WHERE g.status = 'running' AND g.external_id IS NOT NULL AND g.progress IS NOT NULL AND g.stage IS NULL ORDER BY ${ACCOUNT_LAST.replace("request_json", "g.request_json")}, g.created_at ASC LIMIT 50`,
+        `SELECT g.*, r.started_at AS run_started_at FROM generations g LEFT JOIN generation_runs r ON r.id = g.id WHERE g.status = 'running' AND g.external_id IS NOT NULL AND g.progress IS NOT NULL AND g.stage IS NULL AND g.provider != 'remote' ORDER BY ${ACCOUNT_LAST.replace("request_json", "g.request_json")}, g.created_at ASC LIMIT 50`,
       )
       .all() as (Row & { run_started_at: number | null })[];
     const now = Date.now();
@@ -5536,6 +5543,12 @@ export async function cancelGeneration(id: string): Promise<void> {
     return;
   }
   if (!r || (r.status !== "queued" && r.status !== "running")) return;
+  // Asked of the linked Fuobe: stopped here at once, and remote-runs.ts stops it there.
+  if (r.provider === "remote") {
+    markCanceled(id);
+    globalThis.__fuobeRemoteKick?.();
+    return;
+  }
   // Its outputs are in and the 3D finish runs: the provider's job is over. Stop the finish before anything
   // awaits, so it can't mark the job done in between.
   if ((JSON.parse(r.external_meta_json ?? "{}") as Record<string, unknown>).finishing) {
@@ -5700,6 +5713,47 @@ export function recordLiveEdit(input: { master: string; original?: string; steps
     created_at: now,
     updated_at: now,
     completed_at: now,
+    depends_on: null,
+  };
+  db()
+    .prepare(`INSERT INTO generations (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map((k) => `@${k}`).join(", ")})`)
+    .run(row);
+  return toGeneration(row);
+}
+
+/**
+ * A run asked of the linked Fuobe (src/server/remote-runs.ts), made here first as a row that follows it: waiting, with
+ * the request the page sent and the id that Fuobe knows it by. This install's runner never sends or polls it.
+ */
+export function recordRemoteRun(input: { request: GenerationRequest; requestId: string; op: Generation["op"]; kind: Generation["kind"]; engine: Generation["engine"] }): Generation {
+  const now = Date.now();
+  const account = tenantAccount();
+  const req: GenerationRequest = { ...withoutStamp(input.request), place: "remote", ...(account ? { account } : ownerApiSource()) };
+  const row: Row = {
+    id: nanoid(12),
+    batch_id: null,
+    feature: req.feature,
+    preset_id: req.presetId ?? null,
+    model_id: req.modelId,
+    engine: input.engine,
+    provider: "remote",
+    op: input.op,
+    kind: input.kind,
+    status: "queued",
+    progress: null,
+    message: null,
+    prompt: req.prompt ?? null,
+    request_json: JSON.stringify(req),
+    provider_input_json: null,
+    external_id: input.requestId,
+    external_meta_json: null,
+    outputs_json: "[]",
+    error: null,
+    cost_usd: null,
+    favorite: 0,
+    created_at: now,
+    updated_at: now,
+    completed_at: null,
     depends_on: null,
   };
   db()

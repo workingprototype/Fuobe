@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { computerView, visitorStatus } from "@/server/account-gpu";
-import { requestViewer } from "@/server/auth";
+import { accountGpu, requestViewer } from "@/server/auth";
+import { remoteStatus } from "@/server/remote-place";
 import { aiHelper, localSummary } from "@/server/llm";
 import { PROVIDERS } from "@/server/providers";
 import { comfyRam, probeComfy } from "@/server/providers/comfyui";
@@ -21,7 +22,10 @@ export async function GET(request?: Request) {
   const viewer = request ? requestViewer(request) : ({ kind: "owner" } as const);
   if (viewer.kind !== "owner") {
     const zone = viewer.kind === "account" ? zoneOf(request?.headers.get("cookie")) : null;
-    return Response.json(await visitorStatus(viewer.kind === "account" ? viewer.account : null, zone), { headers: { "Cache-Control": "no-store" } });
+    const status = await visitorStatus(viewer.kind === "account" ? viewer.account : null, zone);
+    // Another Fuobe is linked to this install: where the account's own link stands (absent while none is).
+    const remote = request && viewer.kind === "account" ? remoteStatus(request, viewer, !!accountGpu(viewer.account.id)) : undefined;
+    return Response.json(remote ? { ...status, remote } : status, { headers: { "Cache-Control": "no-store" } });
   }
   // Both asked first, so the llm provider's label and routing read fresh answers without waiting.
   const [comfy, local] = await Promise.all([probeComfy(true), localSummary()]);
@@ -51,6 +55,8 @@ export async function GET(request?: Request) {
   // Hosted runs on, and the owner's open models run on those same workers: the name visitors read for them, so the
   // owner's engine switch says where Open source runs (free) and starts there.
   const ownerPlace = ownerPool && hostedRunsOn() ? placeName() : undefined;
+  // Another Fuobe is linked to this install: where the owner's link stands (absent while none is).
+  const remote = request ? remoteStatus(request, viewer, comfy) : undefined;
   return Response.json({
     providers,
     demoMode: getSetting("demoMode"),
@@ -60,6 +66,7 @@ export async function GET(request?: Request) {
     ...(ownerGpu && { ownerGpu }),
     ...(ownerPool && { pool: ownerPool }),
     ...(ownerPlace && { ownerPlace }),
+    ...(remote && { remote }),
     // Settings → Models & licences: the models switched off, so pickers leave them out (absent while everything is on).
     ...(access && { access }),
     // The text LLM: the AI helper setting, whether Claude takes text steps, the local server (no keys), and the free

@@ -357,7 +357,8 @@ export interface FocusPoint {
 
 /** "llm" runs text steps (translate, write) on the configured LLM (Claude or a local model) inside the server. */
 /** "worldcast" is the WorldCast worker on the owner's GPU, outside ComfyUI (build plan N7-9; docs/workers/worldcast.md). */
-export type ProviderId = "fal" | "replicate" | "openai" | "google" | "comfyui" | "mock" | "local" | "llm" | "worldcast";
+/** "remote": a run asked of the linked Fuobe (src/server/remote-runs.ts), which this install follows and never runs itself. */
+export type ProviderId = "fal" | "replicate" | "openai" | "google" | "comfyui" | "mock" | "local" | "llm" | "worldcast" | "remote";
 
 /** Duration encodings differ between APIs ("5" vs 5 vs "5s"). */
 export interface DurationField {
@@ -1264,7 +1265,7 @@ export interface GenerationRequest {
    * Server-only, like `account` (src/server/run-stamp.ts): the run goes to this install's GPUs ("pool", hosted runs);
    * the billing service's hold for it and the words of its charge; the moderation service sees its outputs first.
    */
-  place?: "pool";
+  place?: "pool" | "remote";
   hold?: string;
   charge?: string;
   /** Server-only: the hold set an amount aside (a run that ends early then says it wasn't charged). */

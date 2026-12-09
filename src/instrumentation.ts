@@ -36,6 +36,10 @@ export async function register() {
   // Its answer to "run on {Place} automatically when your GPU can't", and its runs moved that way.
   const { clearSiteFallback } = await import("./server/site-fallback");
   onAccountDeleted(clearSiteFallback);
+  // Runs on a linked Fuobe that were going when the server stopped are followed again; a deleted account's link goes with it.
+  const { clearRemote, resumeRemoteRuns } = await import("./server/remote-runs");
+  onAccountDeleted(clearRemote);
+  void resumeRemoteRuns().catch(() => {});
   // Faceless / Explainer renders whose narration was timed while the server was down continue with their scenes.
   const { ensureFacelessRunner } = await import("./server/faceless");
   ensureFacelessRunner();
