@@ -359,6 +359,13 @@ describe("what the service says for the person, as this Fuobe's own pages show i
     expect(pressed.status).toBe(200);
     expect(await pressed.json()).toEqual({ text: "Thanks, noted." });
     expect(fake.calls_of("/v1/interest").at(-1)!.body).toEqual({ account: q.id, key: "more.please" });
+    // The service doesn't answer the press: the app is told to try again, and when; the button isn't said to be gone.
+    fake.down = "error";
+    const later = await routes.button.POST(appRequest("/api/v1/button", { bearer: q.token, body: { key: "more.please" } }));
+    fake.down = false;
+    expect(later.status).toBe(503);
+    expect(await later.json()).toEqual({ error: v1.V1_ERRORS["try-later"], code: "try-later" });
+    expect(Number(later.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(rowsOf(p.id) + rowsOf(q.id)).toBe(0);
     expect(fake.calls_of("/v1/reserve")).toHaveLength(0);
   });
