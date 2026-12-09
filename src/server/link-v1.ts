@@ -13,7 +13,7 @@ import { grantOfAccessToken } from "./account-apps";
 import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
 import { accountAppsOn, accountById, linkedApp } from "./auth";
-import { balance, BILLING_HEADER } from "./billing";
+import { balance, BILLING_HEADER, type Balance } from "./billing";
 import { getGeneration } from "./generations";
 import { linkRunById, type LinkRun } from "./link-runs";
 import { poolReady } from "./hosted";
@@ -236,13 +236,44 @@ const labelOf = (v: unknown): string | undefined => (typeof v === "string" && v.
 /** The account's own page on this Fuobe. */
 const ACCOUNT_PAGE = "/settings#account";
 
+declare global {
+  /** The address each account's page was last given as (none: it was given none), when, and how long that stands. */
+  var __fuobeLinkAccountPages: Map<string, { at: number; forMs: number; url?: string }> | undefined;
+}
+
+/** How long an address that was given stands, and how long "no answer" does, before it is asked for again. */
+const PAGE_KEEP_MS = { given: 10 * 60_000, none: 30_000 };
+
+/** Keep the address the account menu's answer names for the account's page (null: there was no answer). */
+export function noteAccountPage(accountId: string, given: Balance | null): void {
+  const pages = (globalThis.__fuobeLinkAccountPages ??= new Map());
+  pages.delete(accountId);
+  pages.set(accountId, { at: Date.now(), forMs: given ? PAGE_KEEP_MS.given : PAGE_KEEP_MS.none, ...(given?.action?.url && { url: given.action.url }) });
+  while (pages.size > 5000) pages.delete(pages.keys().next().value!);
+}
+
 /**
  * The address of the account's page on this Fuobe, to open in a browser: the one this Fuobe was given for it, else its
  * own page. `origin`: this Fuobe's own address.
+ *
+ * The address comes with the account menu's lines. It is kept from the last time they were read, so it is asked for
+ * seldom; and when it is asked for here, with no reader's time zone, the lines that came with it are not kept as the
+ * account's: the next reader's lines are asked for on their own clock.
  */
 export async function accountPage(accountId: string, origin: string): Promise<string> {
-  const given = poolReady() ? (await balance(accountId))?.action?.url : undefined;
-  return fullUrl(origin, given) ?? `${origin}${ACCOUNT_PAGE}`;
+  const own = `${origin}${ACCOUNT_PAGE}`;
+  if (!poolReady()) return own;
+  const kept = globalThis.__fuobeLinkAccountPages?.get(accountId);
+  if (kept && Date.now() - kept.at < kept.forMs) return fullUrl(origin, kept.url) ?? own;
+  const was = globalThis.__fuobeBillingBalances?.get(accountId);
+  const given = was && Date.now() - was.at < 10_000 ? was.balance : await balance(accountId);
+  const now = globalThis.__fuobeBillingBalances;
+  if (now && now.get(accountId) !== was) {
+    if (was) now.set(accountId, was);
+    else now.delete(accountId);
+  }
+  noteAccountPage(accountId, given);
+  return fullUrl(origin, given?.action?.url) ?? own;
 }
 
 /** A file the run names isn't the account's stored file any more. */

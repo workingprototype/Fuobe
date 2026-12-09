@@ -385,6 +385,34 @@ describe("what the service says for the person, as this Fuobe's own pages show i
     billing.resetBillingCache();
     const o = await person();
     expect(await (await routes.balance.GET(appRequest("/api/v1/balance", { bearer: o.token }))).json()).toEqual({ lines: [] });
+    fake.down = false;
+  });
+
+  it("the account's page is asked for seldom, and never stands in for the menu's lines on the reader's clock", async () => {
+    const p = await person();
+    billing.resetBillingCache();
+    globalThis.__fuobeLinkAccountPages?.clear();
+    const zones = () => fake.calls_of("/v1/balance").map((c) => new URLSearchParams(c.path.split("?")[1] ?? "")).filter((q) => q.get("account") === p.id).map((q) => q.get("tz"));
+    const account = () => routes.account.GET(appRequest("/api/v1/account", { bearer: p.token }));
+    // The app reads who it is, again and again: the address is asked for once.
+    for (let i = 0; i < 5; i++) expect((await account()).status).toBe(200);
+    expect(zones()).toEqual([null]);
+    // Then the menu's lines for a reader in a zone, at once: asked for with that zone, not answered from the read above.
+    expect((await routes.balance.GET(appRequest("/api/v1/balance?zone=Asia/Kolkata", { bearer: p.token }))).status).toBe(200);
+    expect(zones()).toEqual([null, "Asia/Kolkata"]);
+    // Lines this Fuobe keeps for the account's own browser are left as they are, and answer the address with no ask.
+    const keptForBrowser = globalThis.__fuobeBillingBalances!.get(p.id);
+    globalThis.__fuobeLinkAccountPages?.clear();
+    expect((await account()).status).toBe(200);
+    expect(zones()).toEqual([null, "Asia/Kolkata"]);
+    expect(globalThis.__fuobeBillingBalances!.get(p.id)).toBe(keptForBrowser);
+    // A refusal that names the account's page asks for nothing either.
+    fake.refuse = { code: "limit", text: "The service's own words." };
+    const { shown } = await checked(p.token);
+    const refused = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+    fake.refuse = null;
+    expect((await json<Refusal>(refused)).accountUrl).toBe(`${SITE}/settings#account`);
+    expect(zones()).toEqual([null, "Asia/Kolkata"]);
   });
 
   it("a run the service refuses: the card its page opens, in the service's words, with full addresses", async () => {

@@ -3,7 +3,7 @@ import { balanceOf } from "@/lib/link-lines";
 import { cleanZone } from "@/lib/nav-link";
 import { balance } from "@/server/billing";
 import { poolReady } from "@/server/hosted";
-import { v1Caller, v1Json, v1Safe } from "@/server/link-v1";
+import { noteAccountPage, v1Caller, v1Json, v1Safe } from "@/server/link-v1";
 import { siteOrigin } from "@/server/oauth";
 
 /**
@@ -21,6 +21,7 @@ export async function GET(request: Request): Promise<Response> {
     if (viewer instanceof Response) return viewer;
     const zone = cleanZone(new URL(request.url).searchParams.get("zone"));
     const given = poolReady() ? await balance(viewer.account.id, zone) : null;
+    if (poolReady()) noteAccountPage(viewer.account.id, given);
     return v1Json(balanceOf(siteOrigin(request), given));
   });
 }
