@@ -21,6 +21,8 @@ import { goToHash, hashId, keepInView } from "@/components/use-hash-anchor";
 import { isPlainClick } from "@/lib/use-tapped-tab";
 import { GetStarted } from "@/components/get-started";
 import { AboutLinks } from "@/components/owner-settings";
+import { UpdatesSettings, useUpdates } from "@/components/updates";
+import { updatesSummary } from "@/lib/updates";
 import { LlmProviderSettings } from "@/components/llm-provider-settings";
 import { LoraSettings } from "@/components/lora-settings";
 import { useStatus, type StatusInfo } from "@/lib/api";
@@ -56,6 +58,7 @@ export const SETTINGS_JUMPS = [
   ["failed-runs", "Failed runs"],
   ["auto-image", "Auto image model"],
   ["models", "Models & licences"],
+  ["updates", "Updates"],
   ["about", "About"],
 ] as const;
 
@@ -558,6 +561,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
   const uploads = useSavedUploadSwitches();
   const stored = useStorageStatus();
   const connectors = useConnectors();
+  const updates = useUpdates();
   useEffect(() => {
     const el = loaded ? document.getElementById(hashId(window.location.hash)) : null;
     return el ? keepInView(el) : undefined;
@@ -603,6 +607,7 @@ export function SettingsForm({ prices }: { prices?: string }) {
     placeholders: placeholdersOn(get("demoMode")?.value),
     failureDetail: get("runFailureDetail")?.value ?? "full",
     autoImageOwn: !!get("autoImagePatterns")?.isSet || !!get("autoTriggerModels")?.isSet,
+    updates: updatesSummary(updates.data),
   });
 
   return (
@@ -885,6 +890,15 @@ export function SettingsForm({ prices }: { prices?: string }) {
         <Link href="/settings/models" className="inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-[13px] font-medium transition-colors hover:bg-accent">
           <Scale className="size-4 text-muted-foreground" /> Open Models &amp; licences
         </Link>
+      </Section>
+
+      <Section
+        id="updates"
+        summary={sum["updates"]}
+        title="Updates"
+        description="The version this Fuobe runs, and what's new when a newer one is out. And what this Fuobe answers the Fuobes that ask it for the newest version."
+      >
+        <UpdatesSettings />
       </Section>
 
       <Section id="about" summary={sum.about} title="About" description="The open models, LoRAs and code Fuobe is built on, who made them and their licences, and Fuobe's own source code.">

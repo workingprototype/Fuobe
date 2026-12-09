@@ -40,6 +40,8 @@ export interface SettingsFacts {
   failureDetail: string;
   /** The Auto image lists differ from the built-in ones. */
   autoImageOwn: boolean;
+  /** Updates' line (src/lib/updates.ts updatesSummary); empty while loading. */
+  updates?: string;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -91,6 +93,7 @@ export function settingsSummaries(f: SettingsFacts): Record<string, SectionSumma
     "failed-runs": { text: f.failureDetail === "friendly" ? "Friendly only" : "Full details" },
     "auto-image": f.mode === "cloud" ? { text: NOT_USED_CLOUD } : { text: f.autoImageOwn ? "Your own lists" : "The built-in lists" },
     models: { text: "Switch models, licences and node packs on or off" },
+    updates: { text: f.updates ?? "" },
     about: { text: "Thanks & licences, and the source code" },
   };
 }

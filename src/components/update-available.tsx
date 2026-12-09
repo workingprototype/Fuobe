@@ -2,6 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { UpdateButton } from "@/components/updates";
 import { cn } from "@/lib/utils";
 
 /** The build this page was loaded from (next.config.ts). */
@@ -50,6 +51,9 @@ function loadFullyFromNowOn() {
 /**
  * "Update available": shown when the site has a newer version than the one this page was loaded with (a tab left open
  * across a deploy). A click loads the page again, fresh.
+ *
+ * In the same place, for the install's owner: "Update available · <version>" when a newer Fuobe is out
+ * (src/components/updates.tsx), which opens what's new. A page that is older than its server is loaded again first.
  */
 export function UpdateAvailable({ className }: { className?: string }) {
   const [newer, setNewer] = useState(false);
@@ -79,7 +83,7 @@ export function UpdateAvailable({ className }: { className?: string }) {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
-  if (!newer) return null;
+  if (!newer) return <UpdateButton className={className} />;
   return (
     <button
       type="button"

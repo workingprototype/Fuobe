@@ -12,6 +12,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OAuthButtons } from "@/components/oauth-buttons";
+import { AppVersion } from "@/components/updates";
 import { PreferencesSection } from "@/components/preferences-section";
 import { useHashAnchor } from "@/components/use-hash-anchor";
 import { announceAuthChange, leaveNotice, rememberViewer, signInHref, signOut, useHydrated, useViewer, type OAuthProviderId, type ViewerInfo } from "@/lib/api";
@@ -70,11 +71,12 @@ const linkCard = "inline-flex items-center gap-2 rounded-xl border px-4 py-3 tex
 
 /**
  * About's links: Thanks & licences and the source on GitHub for everyone, and the owner's Models & licences (its
- * switches; also its own section of the settings form).
+ * switches; also its own section of the settings form). Above them, the version this Fuobe runs and its commit.
  */
 export function AboutLinks({ owner }: { owner?: boolean }) {
   return (
     <div className="flex flex-wrap content-start gap-2">
+      <AppVersion />
       <Link href="/settings/licences" className={linkCard}>
         <Heart className="size-4 text-muted-foreground" /> Thanks &amp; licences
       </Link>
