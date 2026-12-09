@@ -26,6 +26,10 @@ import { ownSetupHere } from "./pool-own-setup";
  * Read from what the pages' own pickers read (the rules GET /api/status sends, own-setup.ts), so the two never differ.
  */
 
+/** How long a catalog, and the rules it is made from, stand before they are worked out again; and how many are kept. */
+const KEEP_MS = 5000;
+const MAX_KEPT = 200;
+
 /** Any GPU of the person's own. */
 const ANY_GPU: OwnSetup = { need: "gpu" };
 
@@ -55,8 +59,33 @@ function mostOf(m: ModelDef): V1CatalogModel["most"] {
 interface CatalogInput {
   hosted: boolean;
   rules?: PoolRules;
+  /** Which rules these are: the same text for the same rules. */
+  rulesTag?: string;
   placeName?: string;
   uploads: V1Catalog["uploads"];
+}
+
+declare global {
+  /** The GPUs' rules as last worked out, by what they were worked out from. */
+  var __fuobeLinkCatalogRules: Map<string, { at: number; rules: PoolRules | undefined; tag: string }> | undefined;
+}
+
+/**
+ * The GPUs' rules for an account's answer from this Fuobe, worked out at most every few seconds for each answer
+ * (accounts with the same answer share them): working them out is the costly part of a catalog, and a read that
+ * changes nothing must cost almost nothing.
+ */
+function rulesOf(p: Parameters<typeof poolRulesFor>[0]): { rules: PoolRules | undefined; tag: string } {
+  const key = JSON.stringify(p);
+  const kept = (globalThis.__fuobeLinkCatalogRules ??= new Map());
+  const hit = kept.get(key);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit;
+  const rules = poolRulesFor(p);
+  const made = { at: Date.now(), rules, tag: crypto.createHash("sha256").update(JSON.stringify(rules ?? null)).digest("base64url") };
+  kept.delete(key);
+  kept.set(key, made);
+  while (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
+  return made;
 }
 
 async function inputOf(account: Account): Promise<CatalogInput> {
@@ -64,7 +93,9 @@ async function inputOf(account: Account): Promise<CatalogInput> {
   // The kinds of file the account may send now: any with a GPU or a key of its own, else what a run here may name.
   const own = !!accountGpu(account.id) || accountProviders(account.id).length > 0;
   const uploads = own ? { image: true, video: true, audio: true } : p?.hosted ? poolUploads(p) : { image: false, video: false, audio: false };
-  return p?.hosted ? { hosted: true, rules: poolRulesFor(p), placeName: placeName(p), uploads } : { hosted: false, uploads };
+  if (!p?.hosted) return { hosted: false, uploads };
+  const { rules, tag } = rulesOf(p);
+  return { hosted: true, rules, rulesTag: tag, placeName: placeName(p), uploads };
 }
 
 function build({ hosted, rules, placeName: name, uploads }: CatalogInput): V1Catalog {
@@ -100,17 +131,14 @@ declare global {
   var __fuobeLinkCatalogs: Map<string, { at: number; answer: CatalogAnswer }> | undefined;
 }
 
-const KEEP_MS = 5000;
-const MAX_KEPT = 200;
-
 /**
  * The account's catalog now. One catalog is worked out for all the accounts that read the same one (the same rules,
  * name and kinds of file), at most every few seconds however many apps ask: an app whose tag still names it is told
- * so from the kept tag, with nothing worked out.
+ * so from the kept tag, with neither the rules nor the catalog worked out.
  */
 export async function catalogFor(account: Account): Promise<CatalogAnswer> {
   const input = await inputOf(account);
-  const key = crypto.createHash("sha256").update(JSON.stringify([input.hosted, input.rules ?? null, input.placeName ?? null, input.uploads])).digest("base64url");
+  const key = JSON.stringify([input.hosted, input.rulesTag ?? null, input.placeName ?? null, input.uploads]);
   const kept = (globalThis.__fuobeLinkCatalogs ??= new Map());
   const hit = kept.get(key);
   if (hit && Date.now() - hit.at < KEEP_MS) return hit.answer;

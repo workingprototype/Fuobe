@@ -27,7 +27,9 @@ const auth = await import("@/server/auth");
 const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
 const fingerprints = await import("@/server/file-fingerprints");
+const accountGpu = await import("@/server/account-gpu");
 const routes = {
+  catalog: await import("@/app/api/v1/catalog/route"),
   check: await import("@/app/api/v1/uploads/check/route"),
   siteUploads: await import("@/app/api/uploads/route"),
 };
@@ -36,12 +38,15 @@ type Tokens = Awaited<ReturnType<typeof linkApp>>;
 
 let ann = { id: "", cookie: "" };
 let annApp: Tokens;
+let beaApp: Tokens;
 
 beforeAll(async () => {
   auth.setPassword("install password");
   const a = auth.createAccount("ann@example.com", "long enough");
+  const b = auth.createAccount("bea@example.com", "long enough");
   ann = { id: a.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(a.id).value}` };
   annApp = await linkApp(a.id);
+  beaApp = await linkApp(b.id);
 });
 afterAll(() => {
   globalThis.__fuobeTestDiskFree = undefined;
@@ -55,6 +60,8 @@ beforeEach(() => {
 const json = async <T,>(r: Response) => (await r.json()) as T;
 const sha = (b: Uint8Array) => crypto.createHash("sha256").update(b).digest("hex");
 const asAnn = (): AppCall => ({ bearer: annApp.accessToken });
+const asBea = (): AppCall => ({ bearer: beaApp.accessToken });
+const catalog = (o: AppCall = asAnn()) => routes.catalog.GET(appRequest("/api/v1/catalog", o));
 const check = (files: unknown, o: AppCall = asAnn()) => routes.check.POST(appRequest("/api/v1/uploads/check", { ...o, body: { files } }));
 const plan = (sql: string, ...args: unknown[]) => (db().prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join("\n");
 
@@ -165,5 +172,31 @@ describe("the check of files an account already has", () => {
     expect(many.most).toBe(1);
     expect(globalThis.__fuobeFingerprintLines?.size ?? 0).toBe(0);
     expect(globalThis.__fuobeFingerprintReads?.size ?? 0).toBe(0);
+  });
+});
+
+describe("the catalog read again and again", () => {
+  it("an unchanged catalog answers its tag with neither the rules nor the catalog worked out again", async () => {
+    globalThis.__fuobeLinkCatalogs?.clear();
+    globalThis.__fuobeLinkCatalogRules?.clear();
+    const rules = vi.spyOn(accountGpu, "poolRulesFor");
+    try {
+      const first = await catalog();
+      expect(first.status).toBe(200);
+      expect(rules).toHaveBeenCalledTimes(1);
+      const etag = first.headers.get("etag")!;
+      const made = [...globalThis.__fuobeLinkCatalogs!.values()][0].answer;
+      for (let i = 0; i < 30; i++) expect((await catalog({ ...asAnn(), headers: { "if-none-match": etag } })).status).toBe(304);
+      // Another account that reads the same catalog, with the same tag: nothing is worked out for it either.
+      expect((await catalog({ ...asBea(), headers: { "if-none-match": etag } })).status).toBe(304);
+      expect(rules).toHaveBeenCalledTimes(1);
+      expect([...globalThis.__fuobeLinkCatalogs!.values()].map((k) => k.answer)).toEqual([made]);
+      // After a few seconds both are worked out again, once.
+      for (const kept of [globalThis.__fuobeLinkCatalogs!, globalThis.__fuobeLinkCatalogRules!]) for (const k of kept.values()) k.at -= 6000;
+      for (let i = 0; i < 3; i++) expect((await catalog({ ...asAnn(), headers: { "if-none-match": etag } })).status).toBe(304);
+      expect(rules).toHaveBeenCalledTimes(2);
+    } finally {
+      rules.mockRestore();
+    }
   });
 });
