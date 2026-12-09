@@ -1386,9 +1386,12 @@ function open(): Database.Database {
   db.exec(ACCOUNT_APP_TABLES);
   // The linked apps' API: the runs an app asked for by its request id, and stored files' fingerprints.
   db.exec(LINK_API_TABLES);
-  // An app's check of the files an account already has looks them up by size.
+  // An app's check of the files an account already has reads the account's files of one size, newest first, from
+  // this index alone (file-fingerprints.ts names it). Size comes first, so no other read of an account's files
+  // takes it instead of its own index.
   try {
-    db.exec("CREATE INDEX IF NOT EXISTS assets_size_account ON assets(size, account_id)");
+    db.exec("DROP INDEX IF EXISTS assets_size_account");
+    db.exec("CREATE INDEX IF NOT EXISTS assets_size_account_at ON assets(size, account_id, created_at DESC)");
   } catch (e) {
     console.warn(`[fuobe] Couldn't index files by size: ${(e as Error).message}`);
   }

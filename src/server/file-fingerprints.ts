@@ -65,18 +65,33 @@ const MAX_HASHED_BYTES = 2 * 1024 ** 3;
 const MAX_SAME_SIZE = 20;
 
 /**
+ * The account's files of one size, newest first (account, size, how many). `from` names the index it reads them
+ * from: the files of that size and account, already in order, however many files the account has. Without it the
+ * database may walk every file of the account, newest first, to find the few of that size.
+ */
+export const knownFilesSql = (from = "INDEXED BY assets_size_account_at") =>
+  `SELECT a.id, a.rel_path, a.kind, a.content_type, a.size, f.sha256
+   FROM assets a ${from}
+   LEFT JOIN file_fingerprints f ON f.asset_id = a.id AND f.size = a.size
+   LEFT JOIN generations g ON g.id = a.generation_id
+   WHERE a.account_id = ? AND a.size = ? AND a.held = 0 AND (a.source = 'upload' OR (a.source = 'generation' AND g.status = 'succeeded'))
+   ORDER BY a.created_at DESC LIMIT ?`;
+
+/** The read above, or the same read left to the database when the index couldn't be made on this install. */
+function knownSelect() {
+  try {
+    return db().prepare(knownFilesSql());
+  } catch {
+    return db().prepare(knownFilesSql(""));
+  }
+}
+
+/**
  * For each fingerprint, the account's stored file with those bytes, or null: in the order asked. A file is the
  * account's upload or a result of one of its finished runs, still on disk, and not held back.
  */
 export async function knownFiles(accountId: string, wanted: readonly V1Fingerprint[]): Promise<(KnownFile | null)[]> {
-  const select = db().prepare(
-    `SELECT a.id, a.rel_path, a.kind, a.content_type, a.size, f.sha256
-     FROM assets a
-     LEFT JOIN file_fingerprints f ON f.asset_id = a.id AND f.size = a.size
-     LEFT JOIN generations g ON g.id = a.generation_id
-     WHERE a.account_id = ? AND a.size = ? AND a.held = 0 AND (a.source = 'upload' OR (a.source = 'generation' AND g.status = 'succeeded'))
-     ORDER BY a.created_at DESC LIMIT ?`,
-  );
+  const select = knownSelect();
   let hashed = 0;
   let hashedBytes = 0;
   const bySize = new Map<number, Candidate[]>();

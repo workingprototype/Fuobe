@@ -1,0 +1,109 @@
+import crypto from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TINY_PNG } from "./helpers/fake-comfy-runner";
+import { appRequest, linkApp, SITE, type AppCall } from "./helpers/link-v1";
+import { tempDir } from "./helpers/temp-dir";
+
+/**
+ * The linked apps' API (/api/v1/) under many calls and on an account with many files: what one call costs, what calls
+ * at the same moment share, and what is counted for an account whatever number of apps it linked.
+ */
+
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+vi.setConfig({ testTimeout: 120_000 });
+
+const dir = tempDir("fuobe-link-v1-load-");
+process.env.FUOBE_DATA_DIR = dir;
+process.env.FUOBE_PUBLIC_SIGNUP = "1";
+process.env.FUOBE_ACCOUNT_APPS = "1";
+process.env.FUOBE_HOSTED_RUNS = "1";
+process.env.FUOBE_HOSTED_FREE = "1";
+process.env.COMFYUI_URL = "http://127.0.0.1:7";
+for (const k of ["FUOBE_PASSWORD", "FUOBE_BILLING_URL", "FUOBE_BILLING_TOKEN", "FUOBE_MODERATION_URL", "FUOBE_TRUST_PROXY", "FUOBE_ALLOWED_ORIGINS"]) delete process.env[k];
+globalThis.__fuobeTestDiskFree = 1e13;
+
+const auth = await import("@/server/auth");
+const { db } = await import("@/server/db");
+const { resetRates } = await import("@/server/rate");
+const fingerprints = await import("@/server/file-fingerprints");
+const routes = {
+  check: await import("@/app/api/v1/uploads/check/route"),
+  siteUploads: await import("@/app/api/uploads/route"),
+};
+
+type Tokens = Awaited<ReturnType<typeof linkApp>>;
+
+let ann = { id: "", cookie: "" };
+let annApp: Tokens;
+
+beforeAll(async () => {
+  auth.setPassword("install password");
+  const a = auth.createAccount("ann@example.com", "long enough");
+  ann = { id: a.id, cookie: `${auth.SESSION_COOKIE}=${auth.createSession(a.id).value}` };
+  annApp = await linkApp(a.id);
+});
+afterAll(() => {
+  globalThis.__fuobeTestDiskFree = undefined;
+  for (const k of ["FUOBE_PUBLIC_SIGNUP", "FUOBE_ACCOUNT_APPS", "FUOBE_HOSTED_RUNS", "FUOBE_HOSTED_FREE", "COMFYUI_URL"]) delete process.env[k];
+});
+beforeEach(() => {
+  resetRates();
+  process.env.FUOBE_ACCOUNT_APPS = "1";
+});
+
+const json = async <T,>(r: Response) => (await r.json()) as T;
+const sha = (b: Uint8Array) => crypto.createHash("sha256").update(b).digest("hex");
+const asAnn = (): AppCall => ({ bearer: annApp.accessToken });
+const check = (files: unknown, o: AppCall = asAnn()) => routes.check.POST(appRequest("/api/v1/uploads/check", { ...o, body: { files } }));
+const plan = (sql: string, ...args: unknown[]) => (db().prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join("\n");
+
+/** A file sent from the account's own browser: stored with no fingerprint kept. `extra` sets its size. */
+async function browserFile(extra: number): Promise<{ sha256: string; size: number }> {
+  const bytes = new Uint8Array(Buffer.concat([TINY_PNG, crypto.randomBytes(extra)]));
+  const r = await routes.siteUploads.POST(
+    new Request(`${SITE}/api/uploads`, { method: "POST", headers: { host: "localhost:3000", cookie: ann.cookie, "content-type": "image/png", "content-length": String(bytes.byteLength), "x-file-name": "a.png" }, body: bytes as BodyInit }),
+  );
+  expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
+  return { sha256: sha(bytes), size: bytes.byteLength };
+}
+
+describe("the check of files an account already has", () => {
+  it("reads the account's files of one size from the index by size, then account, newest first", () => {
+    const own = plan(fingerprints.knownFilesSql(), ann.id, 5, 20);
+    expect(own).toMatch(/SEARCH a USING INDEX assets_size_account_at \(size=\? AND account_id=\?\)/);
+    expect(own).not.toMatch(/TEMP B-TREE/);
+    expect(own).not.toMatch(/SCAN/);
+  });
+
+  it("on an account with many files, the check reads the same way and finds a file by its size", async () => {
+    const insert = db().prepare("INSERT INTO assets (id, kind, name, rel_path, content_type, size, source, generation_id, created_at, account_id, held) VALUES (?, 'image', NULL, ?, 'image/png', ?, 'upload', NULL, ?, ?, 0)");
+    const N = 20_000;
+    db().transaction(() => {
+      for (let i = 0; i < N; i++) insert.run(`many${i}`, `uploads/many/${i}.png`, 1_000_000 + i, Date.now() - i, ann.id);
+    })();
+    try {
+      // The same plan with the files there, also when the database is left to choose.
+      for (const sql of [fingerprints.knownFilesSql(), fingerprints.knownFilesSql("")]) expect(plan(sql, ann.id, 5, 20)).toMatch(/SEARCH a USING INDEX assets_size_account_at \(size=\? AND account_id=\?\)/);
+      const wanted = Array.from({ length: 100 }, (_, i) => ({ sha256: sha(Buffer.from(String(i))), size: 5_000_000 + i }));
+      const r = await check(wanted);
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ files: wanted });
+      // One of the many is found by its size.
+      expect((db().prepare(fingerprints.knownFilesSql()).all(ann.id, 1_000_007, 20) as { id: string }[]).map((x) => x.id)).toEqual(["many7"]);
+    } finally {
+      db().prepare("DELETE FROM assets WHERE id LIKE 'many%'").run();
+    }
+  });
+
+  it("without the index the check still answers", async () => {
+    const file = await browserFile(40);
+    db().exec("DROP INDEX assets_size_account_at");
+    try {
+      const r = await check([file]);
+      expect(r.status).toBe(200);
+      expect((await json<{ files: { url?: string }[] }>(r)).files[0].url).toMatch(/^\/api\/v1\/files\//);
+    } finally {
+      db().exec("CREATE INDEX IF NOT EXISTS assets_size_account_at ON assets(size, account_id, created_at DESC)");
+    }
+  });
+});
