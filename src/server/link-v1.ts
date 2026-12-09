@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 import type { Generation } from "@/lib/catalog/types";
 import { pollDelay } from "@/lib/generation-stream";
 import { cardOf, fullUrl, type V1Card } from "@/lib/link-lines";
-import { getModel } from "@/lib/catalog";
+import { getModel, PRESETS } from "@/lib/catalog";
+import { OPERATION_LABELS } from "@/lib/catalog/types";
 import { accountPriceCheckKey, PRICE_CHECKS_PER_MINUTE } from "@/lib/guest-access";
 import { replacedBy } from "@/lib/catalog/replaced";
 import { finalState, V1_ERRORS, V1_RETRY, V1_STATUS, v1Run, withSiteFiles, type V1Code, type V1Needs, type V1Run } from "@/lib/link-v1";
@@ -172,16 +173,19 @@ export async function readJsonWithin(request: Request, max: number): Promise<{ v
 
 /**
  * A run's request as an app sends it (`POST /api/v1/runs`, `POST /api/v1/runs/check`): its body with the files it
- * names as this Fuobe's own pages name them, or the answer to send instead. A model this Fuobe doesn't know (one that
- * left, or one a newer Fuobe has) is said now: never a run that fails later.
+ * names as this Fuobe's own pages name them, or the answer to send instead. A model, an operation or an app this
+ * Fuobe doesn't know (one that left, or one a newer Fuobe has) is said now, as `update-app`: never a run that fails
+ * later. Anything else it can't read in a body is `invalid`.
  */
 export async function readRunBody(request: Request): Promise<{ body: Record<string, unknown> } | Response> {
   const read = await readJsonWithin(request, ACCOUNT_LIMITS.runBodyBytes);
   if (read === "too-big") return v1Error("too-big");
   const body = read?.value;
   if (!body || typeof body !== "object" || Array.isArray(body)) return v1Error("invalid");
-  const { modelId } = body as { modelId?: unknown };
+  const { modelId, op, presetId } = body as { modelId?: unknown; op?: unknown; presetId?: unknown };
   if (typeof modelId === "string" && !getModel(modelId) && !replacedBy(modelId)) return v1Error("update-app");
+  if (typeof op === "string" && !Object.hasOwn(OPERATION_LABELS, op)) return v1Error("update-app");
+  if (typeof presetId === "string" && !PRESETS.some((p) => p.id === presetId)) return v1Error("update-app");
   return { body: withSiteFiles(body as Record<string, unknown>) };
 }
 
@@ -281,7 +285,9 @@ const SEND_AGAIN = new Set(["input-gone", "input-not-yours"]);
 /** It runs somewhere this Fuobe's GPUs aren't: the person's own GPU or key. */
 const ELSEWHERE = new Set(["connect-gpu", "add-key", "own-gpu-tool", "open-only", "not-offered", "gpu-setup", "comfy_missing_model", "isolated-on-computer", "isolated-on-gpu"]);
 /** It can't be taken now, and that passes by itself. */
-const PASSING = new Set(["busy", "paused", "own-gpu-offline"]);
+const PASSING = new Set(["busy", "paused"]);
+/** The person's own GPU didn't answer: only they can bring it back, so the app doesn't try again by itself. */
+const OWN_GPU_QUIET = "own-gpu-offline";
 
 /** What a refusal of this Fuobe's own routes carries that this API reads. */
 interface SiteRefusal {
@@ -319,8 +325,9 @@ export async function siteRefusal(res: Response, what: "run" | "upload", account
   const again = code === "price-changed";
   const counted = status === 429 && (body.limit !== undefined || body.refreshAt !== undefined);
   // The part of a card only a signed-in browser on this Fuobe can use (an address it waits on) is never passed on.
+  const quiet = code === OWN_GPU_QUIET;
   const card =
-    service || counted
+    service || counted || quiet
       ? cardOf(origin, { text: body.error, title: body.title, tone: body.tone, links: body.links, action: body.action, offer: body.offer, ...(again && { quote: body.quote ?? (await o.quoteNow?.()) }) })
       : undefined;
   const retryAfterS = Number(res.headers.get("retry-after")) || undefined;
@@ -333,7 +340,7 @@ export async function siteRefusal(res: Response, what: "run" | "upload", account
   if (PASSING.has(code)) return v1Error("try-later", { retryAfterS, ...(card && { card }) });
   // The person has something to do: the card says what, or the account's page is where.
   const act = async () => v1Error("action-needed", { ...(card && { card }), ...(!card?.link && !card?.links?.length && !card?.button && !card?.shown && { accountUrl: await accountPage(accountId, origin) }) });
-  if (service || again || status === 402) return act();
+  if (service || again || quiet || status === 402) return act();
   if (status === 429) return counted ? v1Error("try-later", { retryAfterS, ...(card && { card }) }) : v1Error("too-many", { retryAfterS });
   if (status === 413) {
     // No room left for the account's files is not about this file's size.
@@ -342,8 +349,9 @@ export async function siteRefusal(res: Response, what: "run" | "upload", account
   }
   if (status === 408 || status >= 500) return v1Error("try-later", { retryAfterS });
   if (status === 411 || status === 415) return v1Error("invalid");
-  // A request this Fuobe doesn't read as a run: a field it doesn't know, or one it no longer takes.
-  if (status === 400) return v1Error(what === "run" ? "update-app" : "invalid");
+  // A body this Fuobe can't read as it is (a field of the wrong kind, a size out of range): the request is changed,
+  // not the app. (A model, an operation or an app it doesn't know is said before the request gets here.)
+  if (status === 400) return v1Error("invalid");
   return v1Error("declined");
 }
 

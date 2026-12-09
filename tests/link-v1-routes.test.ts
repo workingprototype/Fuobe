@@ -600,9 +600,24 @@ describe("runs", () => {
     const unknown = await call.start({ ...IMAGE, modelId: "a-model-from-next-year", requestId: rid() }, asAnn());
     expect(unknown.status).toBe(409);
     expect(await unknown.json()).toEqual({ error: v1.V1_ERRORS["update-app"], code: "update-app" });
-    const shape = await call.start({ ...IMAGE, params: { numOutputs: "three" }, requestId: rid() }, asAnn());
-    expect(shape.status).toBe(409);
-    expect((await json<Refusal>(shape)).code).toBe("update-app");
+    // An operation or an app this Fuobe doesn't know: the same answer as for a model it doesn't know.
+    for (const more of [{ op: "an-operation-from-next-year" }, { presetId: "an-app-from-next-year" }]) {
+      const newer = await call.start({ ...IMAGE, ...more, requestId: rid() }, asAnn());
+      expect(newer.status, JSON.stringify(more)).toBe(409);
+      expect(await newer.json(), JSON.stringify(more)).toEqual({ error: v1.V1_ERRORS["update-app"], code: "update-app" });
+      expect((await json<Refusal>(await call.before({ ...IMAGE, ...more }, asAnn()))).code, JSON.stringify(more)).toBe("update-app");
+    }
+    // A field of the wrong kind, or a size out of range: the request is what to change, not the app.
+    for (const params of [{ numOutputs: "three" }, { numOutputs: 99 }]) {
+      const shape = await call.start({ ...IMAGE, params, requestId: rid() }, asAnn());
+      expect(shape.status, JSON.stringify(params)).toBe(400);
+      expect(await shape.json(), JSON.stringify(params)).toEqual({ error: v1.V1_ERRORS.invalid, code: "invalid" });
+      expect((await call.before({ ...IMAGE, params }, asAnn())).status, JSON.stringify(params)).toBe(400);
+    }
+    // An operation this Fuobe knows and the model doesn't do: the request is what to change.
+    const other = await call.start({ ...IMAGE, op: "i2v", requestId: rid() }, asAnn());
+    expect(other.status).toBe(403);
+    expect((await json<Refusal>(other)).code).toBe("declined");
     const loras = await call.start({ ...IMAGE, loras: [{ file: "x.safetensors", url: "https://huggingface.co/x/x.safetensors" }], requestId: rid() }, asAnn());
     expect(loras.status).toBe(409);
     const elsewhere = await json<Refusal>(loras);
@@ -620,6 +635,23 @@ describe("runs", () => {
     const requestId = rid();
     expect((await call.start({ ...IMAGE, modelId: "a-model-from-next-year", requestId }, asAnn())).status).toBe(409);
     expect((await call.start({ ...IMAGE, requestId }, asAnn())).status).toBe(201);
+  });
+
+  it("a run for an account whose own GPU doesn't answer says the person has something to do, not to try again", async () => {
+    const cay = auth.createAccount("own-gpu-quiet@example.com", "long enough");
+    // Its own GPU, at an address nothing answers on.
+    const quiet = http.createServer();
+    const port = await listenOnFreePort(quiet);
+    await new Promise<void>((r) => quiet.close(() => r()));
+    auth.setAccountGpu(cay.id, { url: `http://127.0.0.1:${port}` });
+    globalThis.__fuobeAccountGpus?.clear();
+    const o = { bearer: (await linkApp(cay.id)).accessToken };
+    const r = await call.start({ ...IMAGE, requestId: rid() }, o);
+    expect(r.status).toBe(409);
+    expect(r.headers.get("retry-after")).toBeNull();
+    const body = await json<Refusal>(r);
+    expect(body).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { text: expect.any(String) }, accountUrl: `${SITE}/settings#account` });
+    expect(rowsOf(cay.id)).toBe(0);
   });
 
   it("a run is stopped by its app, once, and stays stopped", async () => {
