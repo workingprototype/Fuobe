@@ -203,8 +203,8 @@ export function accountGeneration(method: string, pathname: string): string | un
 /**
  * A read of an account's own things, which the route (or the proxy, by accountGeneration) scopes to it:
  * the list of its runs, a stored file (the proxy checks whose it is), its GPU, its keys (never a key: their last 4),
- * what its own keys tell about its provider accounts (/api/key-info: the balance, never a key), and the apps it linked
- * (/api/account/apps: never a token).
+ * what its own keys tell about its provider accounts (/api/key-info: the balance, never a key), the apps it linked
+ * (/api/account/apps: never a token), and its own sign-in to a linked Fuobe (/api/link: never a token).
  */
 export function accountOwnRead(pathname: string): boolean {
   if (ACCOUNT_LISTS.has(pathname)) return true;
@@ -215,6 +215,8 @@ export function accountOwnRead(pathname: string): boolean {
     pathname === "/api/account/run-on" ||
     pathname === "/api/account/site-fallback" ||
     pathname === "/api/account/apps" ||
+    pathname === "/api/link" ||
+    pathname === "/api/link/callback" ||
     pathname === "/api/key-info" ||
     ACCOUNT_CANVASES.test(pathname) ||
     GPU_READS.has(pathname) ||
@@ -272,6 +274,8 @@ export function accountMayChange(method: string, pathname: string, search: strin
   if (method === "PUT" && pathname === "/api/account/run-on") return true;
   // Its answer to running there automatically when its GPU can't (the one-time question, Settings): its own only.
   if (method === "PUT" && pathname === "/api/account/site-fallback") return true;
+  // Its own sign-in to a linked Fuobe, and where its runs go (the route keeps its own only).
+  if (method === "POST" && pathname === "/api/link") return true;
   // Removing one of the apps it linked (the route takes its own only).
   if (method === "DELETE" && /^\/api\/account\/apps\/[^/]+$/.test(pathname)) return true;
   // GPU pre-flight: checking its own ComfyUI (reads only; the routes check the target and the request themselves).

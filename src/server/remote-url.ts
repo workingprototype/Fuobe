@@ -1,49 +1,98 @@
 import "server-only";
-
-/** The Fuobe an install that runs as a server links to when FUOBE_REMOTE_URL isn't set. */
-const DEFAULT_REMOTE = "https://fuobe.com";
-
-/**
- * The address to use when FUOBE_REMOTE_URL isn't set: the default for an install that runs as a server (`next start`,
- * NODE_ENV "production"), and none for a server started for development (`next dev`) or by a test. Such a server
- * links to a Fuobe only when it is told one, so it sends nothing anywhere by itself.
- */
-const unsetRemote = (): string => (process.env.NODE_ENV === "production" ? DEFAULT_REMOTE : "");
-
-/** The host names this install is reached at (FUOBE_ALLOWED_ORIGINS). */
-function ownHosts(): Set<string> {
-  const out = new Set<string>();
-  for (const part of (process.env.FUOBE_ALLOWED_ORIGINS ?? "").split(",")) {
-    const s = part.trim();
-    if (!s || s === "*") continue;
-    try {
-      out.add(new URL(s.includes("://") ? s : `http://${s}`).host.toLowerCase());
-    } catch {
-      // Not an address.
-    }
-  }
-  return out;
-}
+import net from "node:net";
+import { hostKind } from "@/lib/page-place";
+import { selfAddresses } from "./remote-fetch";
 
 /**
- * The address of the Fuobe this install links to, as an origin: FUOBE_REMOTE_URL, or, when it isn't set,
- * https://fuobe.com for an install that runs as a server and none for a development server. Null means off: there is
- * no address, it isn't an http(s) address, or it is this install's own.
+ * The Fuobe this install links to (FUOBE_REMOTE_URL), as an origin. Unset: REMOTE_URL_DEFAULT. Empty: none.
+ *
+ * `null` means linking is off, and the app is as it is without it: nothing is shown, asked or stored for it. It is
+ * null when the setting is empty or isn't an address (https, or http on this computer or a private network), and when
+ * the address is this install's own: an install never links to itself.
+ *
+ * An address is this install's own when
+ * - FUOBE_ALLOWED_ORIGINS lists its host ("www." counts as the same site);
+ * - its host is one of this machine's addresses (its interfaces, FUOBE_SELF_ADDRESSES, localhost) at this server's port;
+ * - the request being answered came to that host (`host`: its Host and X-Forwarded-Host headers).
  */
-export function remoteUrl(): string | null {
+
+export const REMOTE_URL_DEFAULT = "https://fuobe.com";
+
+/** The setting as an origin, whoever asks; null when it is empty or isn't an address. */
+export function remoteUrlSetting(): string | null {
   const raw = process.env.FUOBE_REMOTE_URL;
-  const value = (raw === undefined ? unsetRemote() : raw).trim();
-  if (!value) return null;
-  let url: URL;
+  const s = (raw === undefined ? REMOTE_URL_DEFAULT : raw).trim();
+  if (!s || s.length > 300) return null;
+  let u: URL;
   try {
-    url = new URL(value);
+    u = new URL(s);
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  if (url.username || url.password) return null;
-  const own = ownHosts();
-  const host = url.host.toLowerCase();
-  if (own.has(host) || own.has(host.replace(/^www\./, "")) || own.has(`www.${host}`)) return null;
-  return url.origin;
+  if (!u.hostname || u.username || u.password) return null;
+  if (u.protocol === "https:") return u.origin;
+  // Plain http only where nothing public is crossed: this computer, a private network, a local name.
+  return u.protocol === "http:" && hostKind(u.hostname) !== "public" ? u.origin : null;
 }
+
+/** A host as written in a header or a setting ("Fuobe.com:443", "https://fuobe.com", "[::1]:3000"): its name and port. */
+function hostParts(raw: string): { name: string; port: string } | null {
+  const s = raw.trim().toLowerCase();
+  if (!s || s === "*") return null;
+  try {
+    const u = new URL(s.includes("://") ? s : `http://${s}`);
+    const name = u.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").replace(/^www\./, "");
+    return name ? { name, port: u.port } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The port an origin is reached at. */
+const portOf = (u: URL): string => u.port || (u.protocol === "https:" ? "443" : "80");
+
+/** Is `origin` an address this install is reached at? `hosts`: the hosts the request being answered came to. */
+export function ownAddress(origin: string, hosts: readonly (string | null | undefined)[] = []): boolean {
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return false;
+  }
+  const name = u.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").replace(/^www\./, "").toLowerCase();
+  const port = portOf(u);
+  // A host written with a port is that port only; one written without is every port.
+  const same = (h: { name: string; port: string } | null) => !!h && h.name === name && (!h.port || h.port === port);
+  for (const raw of (process.env.FUOBE_ALLOWED_ORIGINS ?? "").split(",")) {
+    const h = hostParts(raw);
+    if (!h) continue;
+    // "https://fuobe.com" names the default port.
+    const written = raw.includes("://") && !h.port ? { ...h, port: raw.trim().toLowerCase().startsWith("https://") ? "443" : "80" } : h;
+    if (same(written)) return true;
+  }
+  for (const raw of hosts) {
+    for (const part of (raw ?? "").split(",")) if (same(hostParts(part))) return true;
+  }
+  // This machine, at this server's own port.
+  const here = (process.env.PORT ?? "").trim();
+  if (here && here === port) {
+    if (name === "localhost" || name.endsWith(".localhost")) return true;
+    if (net.isIP(name) && (hostKind(name) === "loopback" || selfAddresses().has(name))) return true;
+  }
+  return false;
+}
+
+/** The hosts a request came to. */
+export const requestHosts = (request: Request): (string | null)[] => [request.headers.get("host"), request.headers.get("x-forwarded-host")];
+
+/**
+ * The linked Fuobe's address, or null when linking is off. `hosts`: the hosts the request being answered came to (none
+ * for work no request asked for).
+ */
+export function remoteUrl(hosts: readonly (string | null | undefined)[] = []): string | null {
+  const origin = remoteUrlSetting();
+  return origin && !ownAddress(origin, hosts) ? origin : null;
+}
+
+/** The same, for a request. */
+export const remoteUrlFor = (request: Request): string | null => remoteUrl(requestHosts(request));
