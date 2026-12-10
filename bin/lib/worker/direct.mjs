@@ -2,10 +2,14 @@
 // way to the same studio by another network path. The worker calls its main address. When that can't be reached a few
 // times in a short while (a call that never connects, fails on the network, or takes too long: what makes the log say
 // "Can't reach the studio"), every later call to the studio goes to the second address instead, with the certificate
-// there checked against the studio's own name. After a while it tries the main address again, and it goes back to it
+// there checked against its name (and its own authority, when worker.json names one), and this PC's own certificate
+// shown when worker.json names one. After a while it tries the main address again, and it goes back to it
 // once that answers well. Calls to any other address never change. Without a second address, the worker's calls are
 // exactly as before: no new code is in their way.
+import { createPrivateKey, X509Certificate } from "node:crypto";
+import fs from "node:fs";
 import https from "node:https";
+import path from "node:path";
 import { Readable } from "node:stream";
 import zlib from "node:zlib";
 
@@ -34,15 +38,58 @@ const PROBE_PATH = "/api/version";
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
+/** The files `studioDirect` may name: the authority its certificate comes from, and this PC's own certificate and key. */
+const TLS_FILES = ["ca", "cert", "key"];
+
 /**
- * worker.json `studioDirect`, checked: `{ url, servername }` (url without a trailing slash), null when it isn't set, or
- * `{ problem }` when it can't be used. `url` is an https:// address with a port at most (no path, no user name). Its
- * certificate must be valid for `servername`, which is the studio's own name: by default, the main address's.
+ * worker.json `studioDirect`, checked: `{ url, servername, tls }` (url without a trailing slash; tls: the files' contents,
+ * `{ ca?, cert?, key? }`), null when it isn't set, or `{ problem }` when it can't be used. `url` is an https:// address
+ * with a port at most (no path, no user name). Its certificate must be valid for `servername`: by default, the main
+ * address's name. `ca`: the only authority that certificate may come from (without it, the ones Node trusts). `cert` and
+ * `key`: this PC's own certificate, for an address that asks for one. Paths are read once, at start; a relative one is
+ * from the worker's home folder (`o.home`). Nothing in them is ever logged.
+ *
+ * @param {unknown} value
+ * @param {string} site
+ * @param {{ home?: string, read?: (file: string) => Buffer, now?: () => number }} [o]
  */
-export function directOf(value, site) {
+export function directOf(value, site, o = {}) {
   if (value === undefined || value === null) return null;
   const no = (why) => ({ problem: `studioDirect in worker.json ${why}` });
   if (typeof value !== "object" || Array.isArray(value)) return no('should be { "url": "https://…", "servername": "…" }');
+  /** @type {{ ca?: Buffer, cert?: Buffer, key?: Buffer }} */
+  const tls = {};
+  for (const k of TLS_FILES) {
+    const p = value[k];
+    if (p === undefined || p === null || p === "") continue;
+    if (typeof p !== "string") return no(`has ${k} that isn't the path of a file`);
+    const file = path.resolve(o.home ?? process.cwd(), p);
+    try {
+      tls[k] = (o.read ?? fs.readFileSync)(file);
+    } catch (e) {
+      return no(`has ${k} "${file}", which can't be read (${e?.code ?? "unknown"})`);
+    }
+  }
+  if (!tls.cert !== !tls.key) return no("needs cert and key together: this PC's certificate and its key");
+  try {
+    if (tls.ca) new X509Certificate(tls.ca);
+  } catch {
+    return no("has ca that isn't a certificate (PEM)");
+  }
+  if (tls.cert) {
+    let cert;
+    try {
+      cert = new X509Certificate(tls.cert);
+    } catch {
+      return no("has cert that isn't a certificate (PEM)");
+    }
+    try {
+      if (!cert.checkPrivateKey(createPrivateKey(tls.key))) return no("has cert and key that don't belong together");
+    } catch {
+      return no("has key that isn't a private key (PEM, without a passphrase)");
+    }
+    if (Date.parse(cert.validTo) <= (o.now ?? Date.now)()) return no(`has cert that ended on ${new Date(cert.validTo).toISOString().slice(0, 10)}`);
+  }
   let u;
   try {
     u = new URL(String(value.url ?? ""));
@@ -60,8 +107,8 @@ export function directOf(value, site) {
     }
   }
   name = String(name).toLowerCase();
-  if (!DNS_NAME.test(name) || IPV4.test(name)) return no("needs servername: the studio's own name, as its certificate says it");
-  return { url: u.origin, servername: name };
+  if (!DNS_NAME.test(name) || IPV4.test(name)) return no("needs servername: the name its certificate there is made for");
+  return { url: u.origin, servername: name, tls };
 }
 
 const fetchFailed = (cause) => Object.assign(new TypeError("fetch failed"), { cause });
@@ -70,24 +117,30 @@ const coded = (message, code) => Object.assign(new Error(message), { code });
 const NO_BODY = new Set([101, 103, 204, 205, 304]);
 /** Methods that always send a length, as fetch does (0 for no body). */
 const SENDS_LENGTH = new Set(["POST", "PUT", "PATCH"]);
+/** Methods whose call may go again when a kept connection drops it: they do the same however often they arrive. */
+const SAME_TWICE = new Set(["GET", "HEAD", "PUT"]);
 
 /**
  * fetch() to an HTTPS address, with the certificate checked against `servername`, never against the address: it goes as
  * the TLS name (SNI) and as the Host header, and the certificate must be valid for it and come from a certificate
- * authority this Node trusts (`ca`: tests give their own; never a way to skip the check). The answer is a fetch
- * Response; failures are thrown as fetch throws them ("fetch failed", the reason in `cause`). Connections are kept open
- * between calls. `close()` ends them.
+ * authority this Node trusts, or from `ca` when it is given (then from that one only; never a way to skip the check).
+ * `cert` and `key`: this PC's own certificate, for an address that asks for one. The answer is a fetch Response;
+ * failures are thrown as fetch throws them ("fetch failed", the reason in `cause`). Connections are kept open between
+ * calls. `close()` ends them.
  *
- * @param {{ servername: string, ca?: string | Buffer | (string | Buffer)[], connectMs?: number, idleMs?: number }} o
+ * @param {{ servername: string, ca?: string | Buffer | (string | Buffer)[], cert?: string | Buffer, key?: string | Buffer, connectMs?: number, idleMs?: number }} o
  */
 export function tlsFetch(o) {
   const connectMs = o.connectMs ?? DIRECT.connectMs;
   const idleMs = o.idleMs ?? DIRECT.idleMs;
   // Connections stay open between calls (a worker beats every 5 to 10 s), and an idle one closes after 20 s, before the
   // far end closes it.
-  const agent = new https.Agent({ keepAlive: true, maxSockets: 16, timeout: 20_000, ...(o.ca && { ca: o.ca }) });
+  const agent = new https.Agent({ keepAlive: true, maxSockets: 16, timeout: 20_000, ...(o.ca && { ca: o.ca }), ...(o.cert && o.key && { cert: o.cert, key: o.key }) });
 
-  /** One try. `again`: a kept connection the far end had closed may be tried once more, on a new one. */
+  /**
+   * One try. `again`: a call that a kept connection the far end had closed never delivered may go once more, on a new
+   * one; only a call that does the same however often it arrives (GET, HEAD, PUT), never a POST.
+   */
   const send = (u, method, headers, body, signal, again) =>
     new Promise((resolve, reject) => {
       let settled = false;
@@ -189,7 +242,7 @@ export function tlsFetch(o) {
     delete headers.connection;
     if (body || SENDS_LENGTH.has(method)) headers["content-length"] = String(body?.length ?? 0);
     else delete headers["content-length"];
-    return send(u, method, headers, body, signal, true);
+    return send(u, method, headers, body, signal, SAME_TWICE.has(method));
   };
   f.close = () => agent.destroy();
   return f;
@@ -200,7 +253,12 @@ export const unreachable = (e) => e?.name === "TimeoutError" || (e instanceof Ty
 
 const isJson = (res) => /json/i.test(res.headers.get("content-type") ?? "");
 /** The second address's own refusal (its port serves the worker's calls only), never the studio's (always JSON). */
-const refusedThere = (res) => [403, 404, 405, 413, 421].includes(res.status) && !isJson(res);
+const refusedThere = (res) => [400, 403, 404, 405, 413, 421].includes(res.status) && !isJson(res);
+/** The TLS alert the far end sent when it didn't take this PC's certificate (none, unknown, ended, revoked), if so. */
+const certRefused = (e) => {
+  const code = String(e?.cause?.code ?? e?.code ?? "");
+  return /ALERT_(CERTIFICATE_REQUIRED|BAD_CERTIFICATE|UNKNOWN_CA|CERTIFICATE_REVOKED|CERTIFICATE_EXPIRED|CERTIFICATE_UNKNOWN|ACCESS_DENIED|HANDSHAKE_FAILURE)/.test(code) ? code : null;
+};
 
 /**
  * The studio's calls, by its main or its second address. `fetch` is the call to give the retry policy: a URL under the
@@ -216,7 +274,7 @@ export class StudioRoute {
     this.site = String(o.site).replace(/\/+$/, "");
     this.direct = o.direct;
     this.mainFetch = o.fetch;
-    this.directFetch = o.directFetch ?? tlsFetch({ servername: o.direct.servername, connectMs: this.t.connectMs, idleMs: this.t.idleMs });
+    this.directFetch = o.directFetch ?? tlsFetch({ servername: o.direct.servername, ...o.direct.tls, connectMs: this.t.connectMs, idleMs: this.t.idleMs });
     /** "main" or "direct": the address calls go to now. */
     this.via = "main";
     this.missAt = [];
@@ -246,6 +304,10 @@ export class StudioRoute {
       }
       return res;
     } catch (e) {
+      if (via === "direct" && !this.refusalSaid && certRefused(e)) {
+        this.o.log?.(`The studio's direct address refused this PC's certificate (${certRefused(e)}): studioDirect needs a cert and key it takes.`);
+        this.refusalSaid = true;
+      }
       if (unreachable(e) && !this.o.signal?.aborted) this.miss(via);
       throw e;
     }

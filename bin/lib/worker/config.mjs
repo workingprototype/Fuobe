@@ -39,8 +39,9 @@ export const DEFAULTS = {
   allowHttpSite: false,
   /**
    * The studio's second address, used only while its main address can't be reached (direct.mjs): { url: "https://…",
-   * servername } (servername: the name the certificate there is checked against; by default the main address's). None:
-   * every call goes to the main address.
+   * servername, ca, cert, key } (servername: the name the certificate there is checked against, by default the main
+   * address's; ca: the file of the only authority that certificate may come from; cert and key: the files of this PC's
+   * own certificate, for an address that asks for one). None: every call goes to the main address.
    */
   studioDirect: null,
   /** Another program's VRAM above this pauses the worker. */

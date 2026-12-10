@@ -6,20 +6,28 @@
  * the test name studio.test, for another name, and from an authority the worker doesn't trust. The clock that decides
  * when to change address is a test clock; the calls themselves are real.
  */
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
+import type { TLSSocket } from "node:tls";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DIRECT, directOf, StudioRoute, tlsFetch, unreachable } from "../bin/lib/worker/direct.mjs";
 import { RETRY, retrying } from "../bin/lib/worker/retry.mjs";
-import { testAuthority, testServerCert, type TestCert } from "./helpers/test-certs";
+import { tempDir } from "./helpers/temp-dir";
+import { testAuthority, testClientCert, testServerCert, type TestCert } from "./helpers/test-certs";
 
 const NAME = "studio.test";
 const ca = testAuthority();
 const studioCert = testServerCert(ca, [NAME]);
 const otherNameCert = testServerCert(ca, ["other.test"]);
 const untrustedCert = testServerCert(testAuthority("Another test CA"), [NAME]);
+/** The authority of the PCs' own certificates (a port that asks each caller for one), and certificates it signed. */
+const pcs = testAuthority("Test PCs");
+const pcCert = testClientCert(pcs, "test-pc");
+const strangerCert = testClientCert(testAuthority("Not the PCs' authority"), "test-pc");
 
 interface Seen {
   method: string;
@@ -117,9 +125,9 @@ describe("worker.json studioDirect", () => {
   it("is an https address and port, with the name its certificate must carry (by default the main address's)", () => {
     expect(directOf(undefined, "https://studio.example.com")).toBeNull();
     expect(directOf(null, "https://studio.example.com")).toBeNull();
-    expect(directOf({ url: "https://203.0.113.7:8443/", servername: "Studio.Example.com" }, "https://studio.example.com")).toEqual({ url: "https://203.0.113.7:8443", servername: "studio.example.com" });
-    expect(directOf({ url: "https://203.0.113.7:8443" }, "https://studio.example.com/")).toEqual({ url: "https://203.0.113.7:8443", servername: "studio.example.com" });
-    expect(directOf({ url: "https://[2001:db8::7]:8443", servername: "studio.example.com" }, "https://studio.example.com")).toEqual({ url: "https://[2001:db8::7]:8443", servername: "studio.example.com" });
+    expect(directOf({ url: "https://203.0.113.7:8443/", servername: "Studio.Example.com" }, "https://studio.example.com")).toEqual({ url: "https://203.0.113.7:8443", servername: "studio.example.com", tls: {} });
+    expect(directOf({ url: "https://203.0.113.7:8443" }, "https://studio.example.com/")).toEqual({ url: "https://203.0.113.7:8443", servername: "studio.example.com", tls: {} });
+    expect(directOf({ url: "https://[2001:db8::7]:8443", servername: "studio.example.com" }, "https://studio.example.com")).toEqual({ url: "https://[2001:db8::7]:8443", servername: "studio.example.com", tls: {} });
   });
 
   it("says why it can't be used: never plain http, never a path or a user name, and a name that isn't an address", () => {
@@ -140,6 +148,45 @@ describe("worker.json studioDirect", () => {
     }
     // No servername and a main address that is an IP: there is no name to check the certificate against.
     expect(directOf({ url: "https://203.0.113.7:8443" }, "http://127.0.0.1:3000")).toMatchObject({ problem: expect.stringContaining("servername") });
+  });
+});
+
+describe("worker.json studioDirect: the files of its authority, and of this PC's own certificate", () => {
+  const home = tempDir("fuobe-worker-direct-files-");
+  fs.writeFileSync(path.join(home, "ca.pem"), ca.cert);
+  fs.writeFileSync(path.join(home, "pc.pem"), pcCert.cert);
+  fs.writeFileSync(path.join(home, "pc.key"), pcCert.key);
+  fs.writeFileSync(path.join(home, "other.key"), strangerCert.key);
+  fs.writeFileSync(path.join(home, "not-pem.txt"), "hello");
+  const site = "https://studio.example.com";
+  const url = "https://203.0.113.7:8443";
+
+  it("reads them once, from the worker's home folder when a path is relative", () => {
+    const d = directOf({ url, servername: "direct.studio.test", ca: "ca.pem", cert: path.join(home, "pc.pem"), key: "pc.key" }, site, { home });
+    expect(d).toMatchObject({ url, servername: "direct.studio.test" });
+    expect(d && "tls" in d && d.tls.ca?.toString()).toBe(ca.cert);
+    expect(d && "tls" in d && d.tls.cert?.toString()).toBe(pcCert.cert);
+    expect(d && "tls" in d && d.tls.key?.toString()).toBe(pcCert.key);
+    expect(directOf({ url, ca: "ca.pem" }, site, { home })).toMatchObject({ tls: { ca: expect.any(Buffer) } });
+  });
+
+  it("says why it can't use them, and never what is in them", () => {
+    const why = (v: Record<string, unknown>) => (directOf({ url, ...v }, site, { home }) as { problem?: string }).problem;
+    expect(why({ ca: "missing.pem" })).toMatch(/^studioDirect in worker\.json has ca ".*missing\.pem", which can't be read \(ENOENT\)$/);
+    expect(why({ cert: "pc.pem" })).toBe("studioDirect in worker.json needs cert and key together: this PC's certificate and its key");
+    expect(why({ key: "pc.key" })).toBe("studioDirect in worker.json needs cert and key together: this PC's certificate and its key");
+    expect(why({ cert: "pc.pem", key: "other.key" })).toBe("studioDirect in worker.json has cert and key that don't belong together");
+    expect(why({ cert: "pc.pem", key: "not-pem.txt" })).toBe("studioDirect in worker.json has key that isn't a private key (PEM, without a passphrase)");
+    expect(why({ cert: "not-pem.txt", key: "pc.key" })).toBe("studioDirect in worker.json has cert that isn't a certificate (PEM)");
+    expect(why({ ca: "not-pem.txt" })).toBe("studioDirect in worker.json has ca that isn't a certificate (PEM)");
+    expect(why({ ca: 7 })).toBe("studioDirect in worker.json has ca that isn't the path of a file");
+  });
+
+  it("refuses a certificate of this PC's that has ended", () => {
+    const ended = testClientCert(pcs, "test-pc", { until: Date.now() - 3_600_000 });
+    fs.writeFileSync(path.join(home, "ended.pem"), ended.cert);
+    fs.writeFileSync(path.join(home, "ended.key"), ended.key);
+    expect((directOf({ url, cert: "ended.pem", key: "ended.key" }, site, { home }) as { problem?: string }).problem).toMatch(/^studioDirect in worker\.json has cert that ended on \d{4}-\d\d-\d\d$/);
   });
 });
 
@@ -214,6 +261,116 @@ describe("calls to the second address check its certificate against the studio's
       const e = await f(`${direct.url}/api/gpu/computer/beat`, { method: "POST", body: "{}", signal: AbortSignal.timeout(200) }).catch((x: unknown) => x);
       expect((e as Error).name).toBe("TimeoutError");
       expect(unreachable(e)).toBe(true);
+    } finally {
+      f.close();
+    }
+  });
+});
+
+describe("a second address that asks each caller for a certificate of its own", () => {
+  let port: number;
+  const peers: string[] = [];
+  let server: https.Server;
+  beforeAll(async () => {
+    server = https.createServer({ cert: studioCert.cert, key: studioCert.key, requestCert: true, rejectUnauthorized: true, ca: pcs.cert }, (req, res) => {
+      peers.push(String((req.socket as TLSSocket).getPeerCertificate().subject?.CN));
+      res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+  beforeEach(() => void (peers.length = 0));
+  const refusal = /ALERT_(CERTIFICATE_REQUIRED|UNKNOWN_CA|BAD_CERTIFICATE|HANDSHAKE_FAILURE)|ECONNRESET/;
+
+  it("gets through with this PC's certificate, from the authority the port takes", async () => {
+    const f = tlsFetch({ servername: NAME, ca: ca.cert, cert: pcCert.cert, key: pcCert.key });
+    try {
+      expect((await f(`https://127.0.0.1:${port}/api/gpu/computer/beat`, { method: "POST", body: "{}" })).status).toBe(200);
+      expect(peers).toEqual(["test-pc"]);
+    } finally {
+      f.close();
+    }
+  });
+
+  it("is refused in the handshake without one, or with one from another authority: nothing reaches the port's answers", async () => {
+    const none = tlsFetch({ servername: NAME, ca: ca.cert });
+    const stranger = tlsFetch({ servername: NAME, ca: ca.cert, cert: strangerCert.cert, key: strangerCert.key });
+    try {
+      expect(await causeCode(none(`https://127.0.0.1:${port}/api/gpu/computer/beat`, { method: "POST", body: "{}" }))).toMatch(refusal);
+      expect(await causeCode(stranger(`https://127.0.0.1:${port}/api/gpu/computer/beat`, { method: "POST", body: "{}" }))).toMatch(refusal);
+      expect(peers).toEqual([]);
+    } finally {
+      none.close();
+      stranger.close();
+    }
+  });
+
+  it("the worker says once that its certificate was refused there", async () => {
+    const c = clock();
+    const said: string[] = [];
+    const r = new StudioRoute({
+      site: main.url,
+      direct: { url: `https://127.0.0.1:${port}`, servername: NAME },
+      fetch: globalThis.fetch,
+      directFetch: tlsFetch({ servername: NAME, ca: ca.cert }),
+      now: c.now,
+      sleep: async () => {},
+      log: (l: string) => void said.push(l),
+      timing: { probeMs: 300 },
+    });
+    try {
+      main.mode = "hang";
+      for (let i = 0; i < 3; i++) await r.fetch(`${main.url}/api/gpu/computer/beat`, { method: "POST", body: "{}", signal: AbortSignal.timeout(200) }).catch(() => null);
+      expect(r.via).toBe("direct");
+      for (let i = 0; i < 2; i++) await r.fetch(`${main.url}/api/gpu/computer/beat`, { method: "POST", body: "{}" }).catch(() => null);
+      expect(said[0]).toBe("Reaching the studio by its direct address.");
+      const refused = said.filter((l) => l.startsWith("The studio's direct address refused this PC's certificate ("));
+      // TLS 1.3 sends the refusal after the handshake: the PC reads it as an alert, or (now and then) as a reset.
+      expect(refused.length).toBeLessThanOrEqual(1);
+      expect(peers).toEqual([]);
+    } finally {
+      r.close();
+    }
+  });
+});
+
+describe("a call a kept connection dropped goes again only when it does the same twice", () => {
+  let port: number;
+  const seen: string[] = [];
+  let server: https.Server;
+  beforeAll(async () => {
+    const served = new WeakSet<object>();
+    // The second call on a connection is taken, then the connection is dropped before any answer.
+    server = https.createServer({ cert: studioCert.cert, key: studioCert.key }, (req, res) => {
+      seen.push(`${req.method} ${req.url}`);
+      req.resume();
+      if (served.has(req.socket)) return void req.on("end", () => req.socket.destroy());
+      served.add(req.socket);
+      req.on("end", () => res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}'));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  it("a GET goes again on a new connection; a POST (a report, a text result) never goes twice", async () => {
+    const f = tlsFetch({ servername: NAME, ca: ca.cert });
+    const at = (p: string) => `https://127.0.0.1:${port}${p}`;
+    try {
+      // Each answer is read whole, so its connection is free for the next call.
+      const ok = async (p: Promise<Response>) => ((await p).ok && (await (await p).text()) === '{"ok":true}');
+      expect(await ok(f(at("/a")))).toBe(true);
+      expect(await causeCode(f(at("/api/gpu/computer/tasks/t1/report"), { method: "POST", body: '{"done":true}' }))).toMatch(/ECONNRESET|EPIPE/);
+      expect(await ok(f(at("/b")))).toBe(true);
+      expect(await ok(f(at("/api/gpu/computer/tasks/t1/inputs/0")))).toBe(true);
+      expect(seen).toEqual(["GET /a", "POST /api/gpu/computer/tasks/t1/report", "GET /b", "GET /api/gpu/computer/tasks/t1/inputs/0", "GET /api/gpu/computer/tasks/t1/inputs/0"]);
     } finally {
       f.close();
     }

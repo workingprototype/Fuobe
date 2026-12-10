@@ -1,7 +1,7 @@
 /**
  * Certificates for tests, made at run time with node:crypto only (no openssl, no files kept): a certificate authority
- * of the test's own, and server certificates it signs for the names a test gives. P-256 keys, valid from a day ago to a
- * day from now. Nothing here is ever trusted outside the test that made it: a client trusts it only when the test hands
+ * of the test's own, server certificates it signs for the names a test gives, and client certificates. P-256 keys, valid
+ * from a day ago to a day from now (a client certificate: until when a test says). Nothing here is ever trusted outside the test that made it: a client trusts it only when the test hands
  * it the authority's certificate (`ca`).
  */
 import crypto from "node:crypto";
@@ -54,15 +54,16 @@ const ECDSA_SHA256 = seq(oid("1.2.840.10045.4.3.2"));
 const nameOf = (cn: string) => seq(set(seq(oid("2.5.4.3"), utf8(cn))));
 const extension = (id: string, critical: boolean, value: Buffer) => seq(oid(id), ...(critical ? [TRUE] : []), octets(value));
 
-function certificate(o: { subject: Buffer; issuer: Buffer; keys: crypto.KeyPairKeyObjectResult; signer: crypto.KeyObject; extensions: Buffer[] }): string {
+function certificate(o: { subject: Buffer; issuer: Buffer; keys: crypto.KeyPairKeyObjectResult; signer: crypto.KeyObject; extensions: Buffer[]; until?: number }): string {
   const now = Date.now();
+  const until = o.until ?? now + 86_400_000;
   const spki = o.keys.publicKey.export({ type: "spki", format: "der" });
   const tbs = seq(
     explicit(0, integer(Buffer.from([2]))),
     integer(crypto.randomBytes(12)),
     ECDSA_SHA256,
     o.issuer,
-    seq(utcTime(new Date(now - 86_400_000)), utcTime(new Date(now + 86_400_000))),
+    seq(utcTime(new Date(Math.min(now, until) - 86_400_000)), utcTime(new Date(until))),
     o.subject,
     spki,
     explicit(3, seq(...o.extensions)),
@@ -108,6 +109,28 @@ export function testServerCert(ca: TestCert, names: string[]): TestCert {
       extension("2.5.29.15", true, bits(Buffer.from([0x80]), 7)),
       extension("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.1"))),
       extension("2.5.29.17", false, san),
+      extension("2.5.29.14", false, octets(keyId)),
+      extension("2.5.29.35", false, seq(tlv(0x80, ca.keyId))),
+    ],
+  });
+  return { cert, key: keyPem(keys), keys, subject, keyId };
+}
+
+/** A client's certificate (for a TLS client a server asks for one), named `name`, signed by `ca`. */
+export function testClientCert(ca: TestCert, name: string, o: { until?: number } = {}): TestCert {
+  const keys = newKeys();
+  const subject = nameOf(name);
+  const keyId = keyIdOf(keys);
+  const cert = certificate({
+    subject,
+    issuer: ca.subject,
+    keys,
+    signer: ca.keys.privateKey,
+    until: o.until,
+    extensions: [
+      extension("2.5.29.19", true, seq()),
+      extension("2.5.29.15", true, bits(Buffer.from([0x80]), 7)),
+      extension("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.2"))),
       extension("2.5.29.14", false, octets(keyId)),
       extension("2.5.29.35", false, seq(tlv(0x80, ca.keyId))),
     ],

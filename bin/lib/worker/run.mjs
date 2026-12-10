@@ -514,7 +514,7 @@ async function work(saved, deps, owner) {
 
   // The studio's second address (worker.json `studioDirect`, direct.mjs): its calls go there only while its main address
   // can't be reached. Without one, they go to the main address exactly as before.
-  const direct = directOf(cfg.studioDirect, site);
+  const direct = directOf(cfg.studioDirect, site, { home: deps.home, now });
   if (direct?.problem) log(`${direct.problem}: it uses its main address only.`);
   const route = direct && !direct.problem ? new StudioRoute({ site, direct, fetch: fetchFn, directFetch: deps.directFetch, now, sleep, log, signal: deps.signal, timing: deps.directTiming }) : null;
   if (route) log("It has a direct address for the studio: its calls go there while its main address can't be reached.");
