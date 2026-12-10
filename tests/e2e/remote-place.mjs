@@ -15,6 +15,13 @@
 // Usage: node tests/e2e/remote-place.mjs --host-dir <second checkout> [--ports <host>,<copy>,<comfy>] [--data <dir>]
 //          [--shots <dir>] [--widths] [--only <stage,stage>]
 //   --widths: also take each screen at 320 to 1920 px, light and dark, and check that nothing scrolls sideways.
+//
+// With a Fuobe that is already running (scripts/old-apps.mjs: this checkout's app against a newer Fuobe):
+//   node tests/e2e/remote-place.mjs --host <its address> --app-port <a free port>
+//   (or FUOBE_E2E_HOST and FUOBE_E2E_APP_PORT). That Fuobe has sign-in, public sign-up and linked apps on and runs
+//   nothing for others, so the script starts only the copy, linked to that address, and walks through what needs no
+//   GPU there: first start, sign-in with the browser, a run asked for, Sign out, sign-in with a code. It leaves the
+//   copy signed in.
 // Exits 1 on a failed check.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -25,23 +32,34 @@ import path from "node:path";
 import { startFakeBilling } from "../helpers/fake-billing.ts";
 import { startLocalComfy } from "../helpers/fake-local-comfy.ts";
 import { launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+/** A Fuobe that is already running, to link to: the script then starts only the copy. */
+const given = flag("--host") ?? process.env.FUOBE_E2E_HOST ?? "";
 const hostDir = flag("--host-dir");
-if (!hostDir || !fs.existsSync(path.join(hostDir, "node_modules/next/dist/bin/next"))) {
-  console.error("Give --host-dir: a second checkout of this code with its packages installed (two dev servers can't share one folder).");
+if (!given && (!hostDir || !fs.existsSync(path.join(hostDir, "node_modules/next/dist/bin/next")))) {
+  console.error("Give --host-dir: a second checkout of this code with its packages installed (two dev servers can't share one folder). Or --host: the address of a Fuobe that is already running.");
   process.exit(2);
 }
-const [hostPort, copyPort, comfyPort] = (flag("--ports") ?? "3441,3442,3443").split(",").map(Number);
+const ports = (flag("--ports") ?? "3441,3442,3443").split(",").map(Number);
+const hostPort = ports[0];
+const copyPort = given ? Number(flag("--app-port") ?? process.env.FUOBE_E2E_APP_PORT ?? ports[1]) : ports[1];
+const comfyPort = ports[2];
 const data = path.resolve(flag("--data") ?? path.join(os.tmpdir(), "fuobe-remote-place-e2e"));
 const shots = flag("--shots");
 const widths = argv.includes("--widths");
 const only = flag("--only")?.split(",");
-const HOST = `http://localhost:${hostPort}`;
+const HOST = given ? new URL(given).origin : `http://localhost:${hostPort}`;
 const COPY = `http://localhost:${copyPort}`;
-const PLACE = "Fuobe Test";
-const HOST_NAME = `localhost:${hostPort}`;
+const HOST_NAME = new URL(HOST).host;
+/** The name the linked Fuobe gives itself: set for the one started here, asked of one that is already running. */
+const PLACE = given
+  ? await fetch(`${HOST}/api/v1/site`, { signal: AbortSignal.timeout(120_000) })
+      .then((r) => r.json())
+      .then((site) => (typeof site?.placeName === "string" && site.placeName.trim()) || HOST_NAME, () => HOST_NAME)
+  : "Fuobe Test";
 const PASSWORD = "a long test password";
 
 fs.rmSync(data, { recursive: true, force: true });
@@ -76,10 +94,10 @@ const hold = (step) => fs.writeFileSync(holdFile, String(step));
 const letGo = () => fs.rmSync(holdFile, { force: true });
 // A ComfyUI that has everything the studios' workflows name, so a run on it is made as on a real one.
 const has = JSON.parse(fs.readFileSync(path.join(root, "workflows/comfyui/requirements.json"), "utf8"));
-const comfy = await startLocalComfy({ cors: "off", steps: 6, stepMs: 300, holdFile, has }, comfyPort);
-const billing = await startFakeBilling();
+const comfy = given ? null : await startLocalComfy({ cors: "off", steps: 6, stepMs: 300, holdFile, has }, comfyPort);
+const billing = given ? null : await startFakeBilling();
 // Runs past a limit wait instead of being refused, so the host can hold one with a card.
-billing.policy = { ...billing.policy, limits: { ...billing.policy.limits, held: 5 } };
+if (billing) billing.policy = { ...billing.policy, limits: { ...billing.policy.limits, held: 5 } };
 
 const portFree = (port) =>
   new Promise((resolve) => {
@@ -96,7 +114,7 @@ function install(name, dir, port, env, pages) {
     const out = fs.openSync(me.log, "a");
     me.child = spawn(process.execPath, [path.join(dir, "node_modules/next/dist/bin/next"), "dev", "-p", String(port)], {
       cwd: dir,
-      env: { ...process.env, ...me.env },
+      env: serverEnv(me.env),
       stdio: ["ignore", out, out],
       detached: process.platform !== "win32",
     });
@@ -122,18 +140,20 @@ function install(name, dir, port, env, pages) {
   return me;
 }
 
-const host = install("host", hostDir, hostPort, {
-  FUOBE_DATA_DIR: path.join(data, "host"),
-  FUOBE_PASSWORD: "host owner password 1",
-  FUOBE_PUBLIC_SIGNUP: "1",
-  FUOBE_ACCOUNT_APPS: "1",
-  FUOBE_HOSTED_RUNS: "1",
-  FUOBE_BILLING_URL: billing.url,
-  FUOBE_BILLING_TOKEN: "test-billing-token",
-  FUOBE_PLACE_NAME: PLACE,
-  FUOBE_REMOTE_URL: "",
-  COMFYUI_URL: comfy.url,
-}, ["/login", "/link/allow", "/link/code", "/settings", "/api/v1/site"]);
+const host = given
+  ? { start: async () => {}, stop: async () => {} }
+  : install("host", hostDir, hostPort, {
+      FUOBE_DATA_DIR: path.join(data, "host"),
+      FUOBE_PASSWORD: "host owner password 1",
+      FUOBE_PUBLIC_SIGNUP: "1",
+      FUOBE_ACCOUNT_APPS: "1",
+      FUOBE_HOSTED_RUNS: "1",
+      FUOBE_BILLING_URL: billing.url,
+      FUOBE_BILLING_TOKEN: "test-billing-token",
+      FUOBE_PLACE_NAME: PLACE,
+      FUOBE_REMOTE_URL: "",
+      COMFYUI_URL: comfy.url,
+    }, ["/login", "/link/allow", "/link/code", "/settings", "/api/v1/site"]);
 // The copy starts with nothing of its own connected (its ComfyUI address answers nothing).
 const copy = install("copy", root, copyPort, { FUOBE_DATA_DIR: path.join(data, "copy"), FUOBE_REMOTE_URL: HOST, FUOBE_PASSWORD: "", COMFYUI_URL: "http://127.0.0.1:9" }, ["/", "/settings", "/image", "/library", "/api/link", "/api/generations"]);
 
@@ -141,13 +161,13 @@ let browser;
 async function end(code) {
   await browser?.close().catch(() => {});
   await Promise.all([host.stop(), copy.stop()]);
-  await comfy.close().catch(() => {});
-  await billing.close().catch(() => {});
+  await comfy?.close().catch(() => {});
+  await billing?.close().catch(() => {});
   process.exit(code);
 }
 process.on("SIGINT", () => void end(130));
 
-console.log(`host ${HOST}   copy ${COPY}   stand-in ComfyUI ${comfy.url}   data ${data}`);
+console.log(given ? `linked to ${HOST} (already running)   copy ${COPY}   data ${data}` : `host ${HOST}   copy ${COPY}   stand-in ComfyUI ${comfy.url}   data ${data}`);
 await Promise.all([host.start(), copy.start()]);
 
 // ---------------------------------------------------------------------------
@@ -235,8 +255,11 @@ const tile = (page, id) => page.locator(`[data-gen-id="${id}"]`);
 const ended = (id, ms = 120_000) => until(async () => ((await runOf(id))?.status === "succeeded" ? runOf(id) : null), ms, 1000);
 const state = (id, status, ms = 90_000) => until(async () => (await runOf(id))?.status === status, ms, 700);
 
+/** The stages that need nothing but a Fuobe to link to: what is walked through with one that is already running. */
+const WITH_GIVEN = ["first-start", "browser-sign-in", "run-asked", "sign-out-and-code"];
 const stage = async (name, run) => {
   if (only && !only.includes(name)) return;
+  if (given ? !WITH_GIVEN.includes(name) : name === "run-asked") return;
   console.log(`\n--- ${name}`);
   try {
     await run();
@@ -293,7 +316,7 @@ await stage("first-start", async () => {
   await lead(tab).waitFor();
   // The place's name comes from the linked Fuobe; until it has answered, the address stands in.
   const first = flat(await lead(tab).innerText());
-  check("first start leads with one button to use the linked Fuobe", /^Use (Fuobe Test|localhost:\d+)/.test(first), first);
+  check("first start leads with one button to use the linked Fuobe", first.startsWith(`Use ${PLACE}`) || first.startsWith(`Use ${HOST_NAME}`), first);
   await until(async () => (await linkState())?.placeName === PLACE, 30_000);
   await open(tab, `${COPY}/`, 2500);
   const words = flat(await lead(tab).innerText());
@@ -352,6 +375,15 @@ await stage("browser-sign-in", async () => {
   const account = flat(await tab.locator("[data-linked-account]").innerText());
   check("Settings shows the sign-in, the way to the account there, and Sign out", account.includes("Signed in as") && account.includes(`Your account on ${HOST_NAME}`) && account.includes("Sign out"), account);
   await shot(tab, "04-settings-signed-in");
+});
+
+// With a Fuobe that is already running and runs nothing for others: the run is asked for, and answered in words.
+await stage("run-asked", async () => {
+  await signedIn();
+  const sent = await pressRun(tab, "a red kite over a green hill");
+  const words = typeof sent.body?.error === "string" ? sent.body.error : "";
+  check("a run asked of a Fuobe that runs nothing for others is answered in words", sent.status === 201 || (sent.status >= 400 && sent.status < 500 && words.length > 0), `${sent.status} ${JSON.stringify(sent.body ?? null).slice(0, 240)}`);
+  check("and the install is still signed in", (await linkState())?.state === "linked", JSON.stringify(await linkState()));
 });
 
 await stage("picture-run", async () => {
@@ -429,12 +461,15 @@ await stage("sign-out-and-code", async () => {
   await tab.locator("[data-linked-account]").getByRole("button", { name: "Sign out", exact: true }).click();
   check("Sign out forgets the sign-in here", !!(await until(async () => (await linkState())?.state === "none", 30_000)));
   await lead(tab).waitFor();
-  const hostTab = await context.newPage();
-  await open(hostTab, `${HOST}/settings#account`, 2500);
-  const apps = hostTab.locator("[data-connected-apps]");
-  await apps.waitFor();
-  check("and the linked Fuobe no longer lists this install", !!(await until(async () => (await apps.locator("li").count()) === 0, 20_000)), `${await apps.locator("li").count()}`);
-  await hostTab.close();
+  // (Read on the page of the Fuobe started here. One that is already running may lay its pages out another way.)
+  if (!given) {
+    const hostTab = await context.newPage();
+    await open(hostTab, `${HOST}/settings#account`, 2500);
+    const apps = hostTab.locator("[data-connected-apps]");
+    await apps.waitFor();
+    check("and the linked Fuobe no longer lists this install", !!(await until(async () => (await apps.locator("li").count()) === 0, 20_000)), `${await apps.locator("li").count()}`);
+    await hostTab.close();
+  }
 
   // The code way.
   await lead(tab).getByRole("button", { name: "Use a code", exact: true }).focus();
