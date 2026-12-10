@@ -632,6 +632,25 @@ describe("runs", () => {
     expect((await call.start({ ...IMAGE, requestId }, { bearer: bareAgain.accessToken })).status).toBe(201);
   });
 
+  it("an app that names a new install id while linked keeps its request ids when it signs in again under that id", async () => {
+    const apps = await import("@/server/account-apps");
+    const cay = auth.createAccount("relink-moved@example.com", "long enough");
+    const first = await linkApp(cay.id, { installId: "moved-from" });
+    const requestId = rid();
+    const made = await call.start({ ...IMAGE, requestId }, { bearer: first.accessToken });
+    expect(made.status).toBe(201);
+    const run = (await json<{ run: Run }>(made)).run;
+    await done(run.id, { bearer: first.accessToken });
+    // The app now sends another install id with its requests, and then signs in again with it.
+    expect((await call.account({ bearer: first.accessToken, headers: { "x-fuobe-install": "moved-to" } })).status).toBe(200);
+    const again = await linkApp(cay.id, { installId: "moved-to" });
+    expect(apps.listGrants(cay.id).map((g) => g.id)).toEqual([again.grant.id]);
+    const resent = await call.start({ ...IMAGE, requestId }, { bearer: again.accessToken });
+    expect(resent.status).toBe(200);
+    expect((await json<{ run: Run }>(resent)).run.id).toBe(run.id);
+    expect((await json<{ runs: Run[] }>(await call.list("", { bearer: again.accessToken }))).runs.map((r) => r.id)).toEqual([run.id]);
+  });
+
   it("a request the route doesn't take, a model this Fuobe doesn't know, and a run that goes elsewhere each say so", async () => {
     const before = rowsOf(ann.id);
     for (const body of [{ ...IMAGE }, { ...IMAGE, requestId: "short" }, { ...IMAGE, requestId: "has spaces in it" }, [], "text"]) {
