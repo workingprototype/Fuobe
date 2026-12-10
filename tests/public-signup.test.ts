@@ -579,3 +579,36 @@ describe("Set it up with my AI", () => {
     }
   });
 });
+
+describe("the sign-in page on an install with no password", () => {
+  const sentTo = (r: Response) => (r.status === 307 ? r.headers.get("location") : null);
+  const home = "http://localhost:3000/";
+
+  it("sends its visitor on to where they were going, on this site only, or Home", () => {
+    auth.setPassword(null);
+    try {
+      expect(sentTo(proxy(req("/login")))).toBe(home);
+      expect(sentTo(proxy(req("/login?next=%2Fvideo%3Fmodel%3Dkling-3")))).toBe("http://localhost:3000/video?model=kling-3");
+      expect(sentTo(proxy(req("/login?owner=1&next=%2Fsettings%23security")))).toBe("http://localhost:3000/settings#security");
+      for (const bad of ["//evil.example", "https://evil.example/", "/\\evil.example", "/.//evil.example", "/%2e//evil.example"]) {
+        expect(sentTo(proxy(req(`/login?next=${encodeURIComponent(bad)}`))), bad).toBe(home);
+      }
+      // A next that names the sign-in page again ends at Home, one step at a time.
+      expect(sentTo(proxy(req("/login?next=%2Flogin")))).toBe("http://localhost:3000/login");
+      // FUOBE_PUBLIC_SIGNUP opens nothing without a password: there is still no one to sign in.
+      process.env.FUOBE_PUBLIC_SIGNUP = "1";
+      expect(sentTo(proxy(req("/login?signup=1")))).toBe(home);
+      // Only the page: the form's own route and every other page are as they were.
+      expect(passed(proxy(req("/api/auth/login", { method: "POST" })))).toBe(true);
+      expect(passed(proxy(req("/motions")))).toBe(true);
+    } finally {
+      auth.setPassword("install password");
+    }
+  });
+
+  it("stays the sign-in page where a password is set, with public sign-up off or on", () => {
+    expect(passed(proxy(req("/login?next=%2Fvideo")))).toBe(true);
+    process.env.FUOBE_PUBLIC_SIGNUP = "1";
+    for (const p of ["/login", "/login?signup=1", "/login?owner=1&next=%2Fsettings"]) expect(passed(proxy(req(p))), p).toBe(true);
+  });
+});

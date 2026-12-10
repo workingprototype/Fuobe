@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { APPS } from "@/lib/catalog/apps";
 import { FORMER_HOME, modeHref, type HubKind } from "@/lib/hubs";
 import { hiddenStarterPage, recordForPath, unknownHubMode, unknownStarterPage } from "@/lib/record-pages";
+import { safeNext } from "@/lib/safe-redirect";
 import { countsAsView, SHARE_VIEW_HEADER, shareRoute } from "@/lib/share";
 import { chatShareRoute } from "@/lib/chat/share";
 import {
@@ -477,7 +478,11 @@ export function proxy(request: NextRequest) {
   if (WORKER_BEARER.test(request.headers.get("authorization") ?? "")) {
     return workerRoute(pathname) ? NextResponse.next() : NextResponse.json({ error: "A worker's token only runs jobs." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
-  if (!authEnabled()) return pass(request);
+  if (!authEnabled()) {
+    // No password: there is nothing to sign in to, so /login sends its visitor on to where they were going, or Home.
+    if (read && pathname === "/login") return NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next"), request.nextUrl.origin), request.url));
+    return pass(request);
+  }
   if (OPEN.has(pathname) || (read && OAUTH_ROUTE.test(pathname))) return NextResponse.next();
   // The linked apps' API answers for itself without a token too: each route says who is asking (a session cookie is
   // never one of them), in its own one shape, and all of it is a 404 while linked apps are off.
