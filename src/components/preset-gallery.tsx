@@ -218,7 +218,7 @@ function RunsOnControl({ value, onChange, locked, owner }: { value: RunsOn; onCh
             data-value={o.value}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:px-3",
+              "inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring min-[360px]:px-2.5 sm:px-3",
               value === o.value && "bg-background text-foreground shadow-soft",
             )}
           >
@@ -487,8 +487,9 @@ export function PresetGallery({
               </button>
             )}
           </div>
-          <div className="flex items-center justify-between gap-2 sm:ml-auto sm:justify-end">
-            <span className="order-last text-[12px] whitespace-nowrap text-muted-foreground tabular-nums sm:order-first sm:mr-2" aria-live="polite">
+          {/* On the narrowest phones the count goes under Runs on. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:ml-auto sm:flex-nowrap sm:justify-end">
+            <span className="order-last ml-auto text-[12px] whitespace-nowrap text-muted-foreground tabular-nums sm:order-first sm:mr-2 sm:ml-0" aria-live="polite">
               {list.length === presets.length || (view === "All" && !query && runsOn === "all") ? `${presets.length} ${noun}` : `${list.length} of ${presets.length}`}
             </span>
             <RunsOnControl value={runsOn} onChange={setRunsOn} locked={locked} owner={!!viewer?.owner} />
