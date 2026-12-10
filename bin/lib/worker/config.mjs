@@ -37,6 +37,12 @@ export const DEFAULTS = {
   // worker.json: the ffmpeg on the PATH, when there is one. null or "-": none, and the worker takes pictures only.
   /** A studio address with http:// on a private network (10.x, 172.16-31.x, 192.168.x, fd00::/8): allowed only when true. */
   allowHttpSite: false,
+  /**
+   * The studio's second address, used only while its main address can't be reached (direct.mjs): { url: "https://…",
+   * servername } (servername: the name the certificate there is checked against; by default the main address's). None:
+   * every call goes to the main address.
+   */
+  studioDirect: null,
   /** Another program's VRAM above this pauses the worker. */
   busyVramMb: 1024,
   /** The automatic resume: off unless switched on for this PC (here, or on the studio's Workers page). */

@@ -45,6 +45,7 @@ import { withPlainResults } from "./results.mjs";
 import { detectsFaces, runSelfCheck } from "./self-check.mjs";
 import { LogRing } from "./log-ring.mjs";
 import { failure, Reach, retrying } from "./retry.mjs";
+import { directOf, StudioRoute } from "./direct.mjs";
 import { builtCatalogVersion, ceilingOf, ceilingWords, graphInside, laneMap, readPcAnswers, workerCatalog } from "./tickets.mjs";
 import { TEXT_DRAIN_MS, TextSlot, textSlotOf, textTurn } from "./text.mjs";
 import { DISK_EVERY_MS, DISK_LOW, DiskWatch, minFreeOf, readDisk } from "./disk.mjs";
@@ -230,7 +231,8 @@ export function siteOf(answer) {
  * (IDLE_CLAIM_MS), canCleanPictures, and for job tickets: composer
  * (src/lib/ticket-compose.ts as built), catalogVersion, catalogDir, allLanes, codeWatch (update.mjs's CodeWatch: new
  * code on disk ends it with "update" once no person's job waits for it and its jobs are done) and updateDeferMs
- * (UPDATE_DEFER_MAX_MS) }.
+ * (UPDATE_DEFER_MAX_MS); directFetch and directTiming (the studio's second address: its calls, and DIRECT's numbers,
+ * direct.mjs) }.
  */
 export async function runWorker(saved, deps) {
   // One worker at a time on a worker folder: a second one would stop the first one's ComfyUI, empty its folders and
@@ -510,7 +512,13 @@ async function work(saved, deps, owner) {
     saveCrashes();
   };
 
-  const api = retrying(fetchFn, { now, sleep, signal: deps.signal, log });
+  // The studio's second address (worker.json `studioDirect`, direct.mjs): its calls go there only while its main address
+  // can't be reached. Without one, they go to the main address exactly as before.
+  const direct = directOf(cfg.studioDirect, site);
+  if (direct?.problem) log(`${direct.problem}: it uses its main address only.`);
+  const route = direct && !direct.problem ? new StudioRoute({ site, direct, fetch: fetchFn, directFetch: deps.directFetch, now, sleep, log, signal: deps.signal, timing: deps.directTiming }) : null;
+  if (route) log("It has a direct address for the studio: its calls go there while its main address can't be reached.");
+  const api = retrying(route ? route.fetch : fetchFn, { now, sleep, signal: deps.signal, log });
   // Its token: worker.json's, until the studio gives it the next one (a token with a lifetime, docs/gpu-workers.md).
   let token = cfg.token;
   // A token given in FUOBE_WORKER_TOKEN stays out of files, and the environment's token is the one every start uses: so
@@ -1601,6 +1609,8 @@ async function work(saved, deps, owner) {
       emptyFolders(fc);
       emptyCpuCache();
     }
+    // Its kept connections to the studio's second address close.
+    route?.close();
   }
   return deps.signal?.aborted ? "aborted" : (runner.view.stopped ?? (updating ? "update" : "disconnected"));
 }
