@@ -215,6 +215,8 @@ pnpm install
 pnpm dev          # http://localhost:3000  (production: pnpm build && pnpm start)
 ```
 
+The full history is large. To download only the newest version, clone with `git clone --depth 1 https://github.com/workingprototype/fuobe.git` (`git fetch --unshallow` gets the rest later).
+
 `pnpm dev` and `pnpm start` answer on this computer only (`127.0.0.1`). To open Fuobe to the other devices on your network, set a password first (see [Self-hosting and security](#self-hosting-and-security)), then run `pnpm dev:network` or `pnpm start:network` instead (`start.bat network` on Windows). To listen on one address of your own, add it: `pnpm start -H 192.168.1.20`.
 
 Open **Settings → Engine mode** and connect what you have: a ComfyUI server, a fal.ai or Replicate key, or nothing at all. With nothing connected, a run asks you to connect one. To give a tour without keys or a GPU, turn on **Settings → Show placeholder results (for a tour)**: every run then makes a labelled placeholder.
@@ -306,6 +308,8 @@ Fuobe keeps your keys, settings and results on your machine (in `data/` by defau
 ## Development
 
 ```bash
+pnpm install
+pnpm exec next typegen   # once in a new checkout: the route types pnpm typecheck reads
 pnpm typecheck && pnpm lint && pnpm test
 ```
 
