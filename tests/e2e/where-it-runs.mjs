@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { DESKTOP, launch, PHONE, root } from "./_browser.mjs";
 import { startFakeFal } from "../helpers/fake-cloud.ts";
+import { serverEnv } from "./_env.mjs";
 import { tempDir, removeDir } from "./_temp.mjs";
 
 const APP_PORT = Number(process.env.WIR_PORT ?? 3900);
@@ -43,8 +44,7 @@ fal.keys[ACCT_FAL] = "good";
 const log = fs.openSync(logFile, "w");
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "dev", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: {
-    ...process.env,
+  env: serverEnv({
     NODE_ENV: "development",
     FUOBE_DATA_DIR: data,
     FUOBE_PASSWORD: PASSWORD,
@@ -52,7 +52,7 @@ const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/
     FUOBE_DEV_FAL_URL: fal.url,
     COMFYUI_URL: "http://127.0.0.1:9",
     FUOBE_ACCOUNT_DISK_FREE_GB: "0",
-  },
+  }),
   stdio: ["ignore", log, log],
 });
 

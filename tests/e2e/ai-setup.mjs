@@ -21,6 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 import { tempDir, removeDir, stopProcess } from "./_temp.mjs";
 
 const APP_PORT = Number(process.env.E2E_APP_PORT ?? 3651);
@@ -62,7 +63,7 @@ async function startFake(port, cors, more = []) {
 
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: { ...process.env, FUOBE_DATA_DIR: data, FUOBE_PASSWORD: `e2e-${Math.random().toString(36).slice(2)}`, FUOBE_PUBLIC_SIGNUP: "1", COMFYUI_URL: `http://127.0.0.1:${DEAD_PORT}`, NODE_ENV: "production" },
+  env: serverEnv({ FUOBE_DATA_DIR: data, FUOBE_PASSWORD: `e2e-${Math.random().toString(36).slice(2)}`, FUOBE_PUBLIC_SIGNUP: "1", COMFYUI_URL: `http://127.0.0.1:${DEAD_PORT}`, NODE_ENV: "production" }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let serverLog = "";

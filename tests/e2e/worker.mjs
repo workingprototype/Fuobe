@@ -18,6 +18,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 import { tempDir, removeDir, stopProcess } from "./_temp.mjs";
 
 const APP_PORT = Number(process.env.E2E_APP_PORT ?? 3361);
@@ -69,7 +70,7 @@ const alive = (pid) => {
 const password = `e2e-${Math.random().toString(36).slice(2)}`;
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), process.env.E2E_DEV ? "dev" : "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: { ...process.env, FUOBE_DATA_DIR: data, FUOBE_PASSWORD: password, COMFYUI_URL: "http://127.0.0.1:3399", ...(process.env.E2E_DEV ? {} : { NODE_ENV: "production" }) },
+  env: serverEnv({ FUOBE_DATA_DIR: data, FUOBE_PASSWORD: password, COMFYUI_URL: "http://127.0.0.1:3399", ...(process.env.E2E_DEV ? {} : { NODE_ENV: "production" }) }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let serverLog = "";

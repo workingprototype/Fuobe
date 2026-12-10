@@ -18,6 +18,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { serverEnv } from "../../tests/e2e/_env.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { values: a, positionals } = parseArgs({ allowPositionals: true, options: { url: { type: "string" }, only: { type: "string" }, chrome: { type: "string" } } });
@@ -47,7 +48,7 @@ if (!base) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "fuobe-covers-"));
   server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "dev", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: root,
-    env: { ...process.env, NODE_ENV: "development", FUOBE_DATA_DIR: data, COMFYUI_URL: "http://127.0.0.1:9", OLLAMA_URL: "http://127.0.0.1:9" },
+    env: serverEnv({ NODE_ENV: "development", FUOBE_DATA_DIR: data, COMFYUI_URL: "http://127.0.0.1:9", OLLAMA_URL: "http://127.0.0.1:9" }),
     stdio: "ignore",
   });
 }

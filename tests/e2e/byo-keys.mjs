@@ -19,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { DESKTOP, launch, PHONE, root } from "./_browser.mjs";
 import { startFakeFal, startFakeReplicate } from "../helpers/fake-cloud.ts";
+import { serverEnv } from "./_env.mjs";
 import { tempDir, removeDir } from "./_temp.mjs";
 
 const APP_PORT = Number(process.env.BYO_PORT ?? 3390);
@@ -51,8 +52,7 @@ rep.keys[OWNER_ENV.REPLICATE_API_TOKEN] = "good";
 const log = fs.openSync(logFile, "w");
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "dev", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: {
-    ...process.env,
+  env: serverEnv({
     ...OWNER_ENV,
     NODE_ENV: "development",
     FUOBE_DATA_DIR: data,
@@ -63,7 +63,7 @@ const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/
     COMFYUI_URL: "http://127.0.0.1:9",
     FUOBE_ACCOUNT_DISK_FREE_GB: "0",
     ...(HOSTED ? { FUOBE_HOSTED_RUNS: "1", FUOBE_HOSTED_FREE: "1" } : { FUOBE_HOSTED_RUNS: "", FUOBE_HOSTED_FREE: "" }),
-  },
+  }),
   stdio: ["ignore", log, log],
 });
 

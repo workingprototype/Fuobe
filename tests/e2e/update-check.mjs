@@ -8,8 +8,9 @@
 // It checks that the asking install hears of the newer version a few seconds after it starts, that its owner sees
 // "Update available" with the version in the top bar, that a press (or Enter) opens what's new with the two commands,
 // that Settings shows Updates and About the version, that the answering Fuobe wrote down one row for the install and
-// nothing else about it, that switching "Tell them about the newest version" off there puts the button away, and
-// that a release signed with another key is not believed. With --widths it also looks at the bar, the panel and
+// nothing else about it, that switching "Tell them about the newest version" off there puts the button away, that
+// an install started again within the hour of its last ask doesn't ask at its start, and that a release signed with
+// another key is not believed. With --widths it also looks at the bar, the panel and
 // Settings at eight widths, light and dark: no sideways scroll, nothing over anything else, the panel inside the page.
 //
 // Usage: node tests/e2e/update-check.mjs --app-dir <another checkout of Fuobe, installed>
@@ -19,8 +20,10 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { KEYS_FILE, keysText, newKeyPair, privateKeyOf, RELEASE_FILE, releaseText, SIGNATURE_FILE, signText } from "../../scripts/lib/release.mjs";
 import { launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -69,7 +72,7 @@ const own = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"
 const [major, minor] = own.split(".").map(Number);
 const NEWER = `${major}.${minor + 1}.0`;
 const NOTES = ["Sign in from your own Fuobe.", "Everything you make is in your Library.", "One press brings in the next version."];
-const RELEASE = releaseText({ version: NEWER, commit: "c".repeat(40), date: "2026-01-31T09:00:00Z", node: "22.0.0", pnpm: "10.34.9", database: false, notes: NOTES, minFrom: "0.0.1", packageSha256: "d".repeat(64) });
+const RELEASE = releaseText({ version: NEWER, commit: "c".repeat(40), date: "2026-01-31T09:00:00Z", node: "22.0.0", pnpm: "10.34.9", database: false, notes: NOTES, minFrom: "0.0.1", packageSha256: "d".repeat(64), filesSha256: "e".repeat(64) });
 
 const dirs = { hostData: path.join(data, "e2e-host"), appData: path.join(data, "e2e-app"), hostFiles: path.join(data, "e2e-host-files"), appFiles: path.join(data, "e2e-app-files") };
 for (const d of Object.values(dirs)) {
@@ -92,7 +95,7 @@ function start(name, dir, port, env) {
   const log = fs.openSync(path.join(data, `e2e-${name}.log`), "a");
   const child = spawn(process.execPath, [path.join(dir, "node_modules", "next", "dist", "bin", "next"), "dev", "-p", String(port)], {
     cwd: dir,
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", COMFYUI_URL: "http://127.0.0.1:9", ...env },
+    env: serverEnv({ NEXT_TELEMETRY_DISABLED: "1", COMFYUI_URL: "http://127.0.0.1:9", ...env }),
     stdio: ["ignore", log, log],
     detached: process.platform !== "win32",
   });
@@ -119,11 +122,25 @@ const up = (url) => until(async () => (await fetch(`${url}/api/version`, { signa
 const startHost = () =>
   start("host", root, hostPort, { FUOBE_DATA_DIR: dirs.hostData, FUOBE_RELEASE_DIR: dirs.hostFiles, FUOBE_REMOTE_URL: "", FUOBE_PASSWORD: PASSWORD, FUOBE_PUBLIC_SIGNUP: "1", FUOBE_ACCOUNT_APPS: "1" });
 const startApp = () => start("app", appDir, appPort, { FUOBE_DATA_DIR: dirs.appData, FUOBE_RELEASE_DIR: dirs.appFiles, FUOBE_REMOTE_URL: HOST, FUOBE_PASSWORD: "", FUOBE_PUBLIC_SIGNUP: "", FUOBE_ACCOUNT_APPS: "" });
+/** The stopped asking install's last ask is moved two hours back: as if it were started again that much later. */
+function twoHoursLater() {
+  const d = new DatabaseSync(path.join(dirs.appData, "fuobe.db"));
+  try {
+    d.prepare("UPDATE settings SET value = ? WHERE key = 'update.triedAt'").run(String(Date.now() - 2 * 3_600_000));
+  } finally {
+    d.close();
+  }
+}
+/**
+ * The asking install is stopped and started again. `fresh`: as a new install, with no data. `later`: as if two hours
+ * went by while it was stopped (an install started again within the hour of its last ask doesn't ask at its start).
+ */
 async function restartApp(o = {}) {
   stop("app");
   await until(async () => !(await fetch(`${APP}/api/version`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)), 30_000);
   // Windows lets go of a stopped server's files a moment after it.
   if (o.fresh) fs.rmSync(dirs.appData, { recursive: true, force: true, maxRetries: 40, retryDelay: 500 });
+  if (o.later) await until(async () => (twoHoursLater(), true), 30_000, 500);
   startApp();
   return up(APP);
 }
@@ -350,7 +367,10 @@ try {
   const held = await json(`${HOST}/api/v1/site?v=${own}&install=e2e-install-0001`);
   check("an install that asks is then told the version it already has", held.body?.appVersion === own && !("newest" in held.body));
   await restartApp();
-  check("the asking install asked again when it started", !!(await askedAgain(row?.install, since)));
+  await sleep(15_000);
+  check("started again within the hour of its last ask, the asking install doesn't ask at its start", since > 0 && (await lastAsked(row?.install)) === since);
+  await restartApp({ later: true });
+  check("started again more than an hour after, it asks when it starts", !!(await askedAgain(row?.install, since)));
   check("and no longer shows a newer version", !!(await until(async () => !(await updateOf())?.newest, 30_000)));
   await page.goto(APP, { waitUntil: "domcontentloaded" });
   await sleep(3000);
@@ -367,7 +387,7 @@ try {
 
   signedBy(working);
   await until(async () => (await json(`${HOST}/api/v1/site?v=${own}&install=e2e-install-0003`)).body?.newest?.signature === working.sign(RELEASE), 60_000, 2000);
-  await restartApp();
+  await restartApp({ later: true });
   check("signed by the trusted key again, it is believed again", (await until(async () => (await updateOf())?.newest, 120_000))?.version === NEWER);
   const rest = fs.readFileSync(path.join(data, "e2e-app.log"), "utf8") + fs.readFileSync(path.join(data, "e2e-host.log"), "utf8");
   check("neither server wrote a key or a signature to its log", ![working, spare, stranger].some((k) => rest.includes(k.key) || rest.includes(k.sign(RELEASE))));

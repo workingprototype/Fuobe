@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DESKTOP, launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 
 const PORT = Number(process.env.KINETIC_CANVAS_PORT ?? 3542);
 const APP = `http://127.0.0.1:${PORT}`;
@@ -32,7 +33,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = fs.openSync(path.join(out, "server.log"), "w");
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "dev", "-p", String(PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: { ...process.env, NODE_ENV: "development", FUOBE_DATA_DIR: data, FUOBE_PASSWORD: PASSWORD, FUOBE_DEMO_MODE: "on", COMFYUI_URL: "http://127.0.0.1:9", OLLAMA_URL: "http://127.0.0.1:9", LMSTUDIO_URL: "http://127.0.0.1:9", UNSLOTH_URL: "http://127.0.0.1:9", FUOBE_ACCOUNT_DISK_FREE_GB: "0.5" },
+  env: serverEnv({ NODE_ENV: "development", FUOBE_DATA_DIR: data, FUOBE_PASSWORD: PASSWORD, FUOBE_DEMO_MODE: "on", COMFYUI_URL: "http://127.0.0.1:9", OLLAMA_URL: "http://127.0.0.1:9", LMSTUDIO_URL: "http://127.0.0.1:9", UNSLOTH_URL: "http://127.0.0.1:9", FUOBE_ACCOUNT_DISK_FREE_GB: "0.5" }),
   stdio: ["ignore", log, log],
 });
 const stop = () => {

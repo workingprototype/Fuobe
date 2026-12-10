@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { DESKTOP, launch, PHONE, root } from "./_browser.mjs";
 import { startFakeFal } from "../helpers/fake-cloud.ts";
+import { serverEnv } from "./_env.mjs";
 
 const PORT = Number(process.env.KINETIC_PORT ?? 3540);
 const APP = `http://127.0.0.1:${PORT}`;
@@ -51,8 +52,7 @@ fal.keys[ACCT_FAL] = "good";
 const log = fs.openSync(path.join(out, "server.log"), "w");
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "dev", "-p", String(PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: {
-    ...process.env,
+  env: serverEnv({
     NODE_ENV: "development",
     FUOBE_DATA_DIR: data,
     FUOBE_PASSWORD: PASSWORD,
@@ -64,7 +64,7 @@ const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/
     LMSTUDIO_URL: "http://127.0.0.1:9",
     UNSLOTH_URL: "http://127.0.0.1:9",
     FUOBE_ACCOUNT_DISK_FREE_GB: "0.5",
-  },
+  }),
   stdio: ["ignore", log, log],
 });
 async function stopAll() {

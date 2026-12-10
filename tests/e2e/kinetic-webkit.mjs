@@ -17,6 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DESKTOP, loadPlaywright, PHONE, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 
 const PORT = Number(process.env.KINETIC_WEBKIT_PORT ?? 3544);
 const APP = `http://127.0.0.1:${PORT}`;
@@ -41,8 +42,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = fs.openSync(path.join(out, "server.log"), "w");
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: {
-    ...process.env,
+  env: serverEnv({
     NODE_ENV: "production",
     FUOBE_DATA_DIR: data,
     FUOBE_PASSWORD: PASSWORD,
@@ -53,7 +53,7 @@ const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/
     LMSTUDIO_URL: "http://127.0.0.1:9",
     UNSLOTH_URL: "http://127.0.0.1:9",
     FUOBE_ACCOUNT_DISK_FREE_GB: "0.5",
-  },
+  }),
   stdio: ["ignore", log, log],
 });
 function stopAll() {

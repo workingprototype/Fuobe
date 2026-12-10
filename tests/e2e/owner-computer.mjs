@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 import { tempDir, removeDir, stopProcess } from "./_temp.mjs";
 
 const MODE = process.env.E2E_MODE === "local" ? "local" : "hosted";
@@ -80,8 +81,7 @@ const posts = async (port) => (await fetch(`http://127.0.0.1:${port}/__fake/stat
 // --- The studio.
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
   cwd: root,
-  env: {
-    ...process.env,
+  env: serverEnv({
     FUOBE_DATA_DIR: data,
     FUOBE_PASSWORD: PASSWORD,
     FUOBE_PUBLIC_SIGNUP: "1",
@@ -89,7 +89,7 @@ const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/
     // Hosted: the server's own ComfyUI address answers nothing. Local: the server's stand-in.
     COMFYUI_URL: HOSTED ? `http://127.0.0.1:${DEAD_PORT}` : `http://127.0.0.1:${SERVER_COMFY_PORT}`,
     NODE_ENV: "production",
-  },
+  }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let serverLog = "";

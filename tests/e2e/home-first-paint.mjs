@@ -25,6 +25,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 import { removeDir, stopProcess, tempDir } from "./_temp.mjs";
 
 const BASE = Number(process.env.E2E_PORT_BASE ?? 3810);
@@ -95,15 +96,14 @@ const procs = new Map();
 function startServer(port) {
   const p = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: root,
-    env: {
-      ...process.env,
+    env: serverEnv({
       FUOBE_DATA_DIR: data,
       FUOBE_PASSWORD: PASSWORD,
       FUOBE_PUBLIC_SIGNUP: "1",
       FUOBE_ACCOUNT_DISK_FREE_GB: "0.5",
       COMFYUI_URL: `http://127.0.0.1:${STUDIO_COMFY}`,
       NODE_ENV: "production",
-    },
+    }),
     stdio: ["ignore", "pipe", "pipe"],
   });
   p.log = "";

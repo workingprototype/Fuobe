@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { launch, root } from "./_browser.mjs";
+import { serverEnv } from "./_env.mjs";
 
 const { values: a } = parseArgs({ options: { url: { type: "string" } } });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -24,7 +25,7 @@ if (!base) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "fuobe-centring-"));
   server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "dev", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: root,
-    env: { ...process.env, NODE_ENV: "development", FUOBE_DATA_DIR: data, COMFYUI_URL: "http://127.0.0.1:9", OLLAMA_URL: "http://127.0.0.1:9" },
+    env: serverEnv({ NODE_ENV: "development", FUOBE_DATA_DIR: data, COMFYUI_URL: "http://127.0.0.1:9", OLLAMA_URL: "http://127.0.0.1:9" }),
     stdio: "ignore",
   });
 }
