@@ -17,6 +17,9 @@ import { tempDir } from "./helpers/temp-dir";
 const jar = { set: vi.fn(), delete: vi.fn(), get: vi.fn() };
 vi.mock("next/headers", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/headers")>()), cookies: async () => jar }));
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+// The asker and the Fuobe that answers are one process here. The asker is an install nobody else runs on: one that
+// others run on asks nobody (tests/remote-off.test.ts).
+vi.mock("@/server/serves-others", () => ({ servesOthers: () => false }));
 
 const dir = tempDir("fuobe-updates-");
 const files = tempDir("fuobe-updates-release-");
@@ -27,7 +30,8 @@ process.env.FUOBE_PUBLIC_SIGNUP = "1";
 process.env.FUOBE_ACCOUNT_APPS = "1";
 for (const k of ["FUOBE_PASSWORD", "FUOBE_TRUST_PROXY", "FUOBE_ALLOWED_ORIGINS", "FUOBE_HOSTED_RUNS", "FUOBE_BILLING_URL"]) delete process.env[k];
 
-const HOST = "http://host.test:3471";
+// A name on a private network: plain http is taken for no other.
+const HOST = "http://host.lan:3471";
 
 const auth = await import("@/server/auth");
 const admin = await import("@/server/admin-tokens");
@@ -81,7 +85,7 @@ function setFiles(o: { release?: string | null; signature?: string | null; trust
  */
 const sent: Request[] = [];
 const viaRoute: typeof fetch = async (input, init) => {
-  const request = new Request(input as string, { ...init, headers: { ...(init?.headers as Record<string, string>), host: "host.test:3471" } });
+  const request = new Request(input as string, { ...init, headers: { ...(init?.headers as Record<string, string>), host: "host.lan:3471" } });
   sent.push(request.clone());
   db().prepare("UPDATE settings SET key = 'asker.update.id' WHERE key = 'update.id'").run();
   try {
@@ -91,7 +95,7 @@ const viaRoute: typeof fetch = async (input, init) => {
   }
 };
 const ask = (o: Parameters<typeof check.checkForUpdate>[0] = {}) => check.checkForUpdate({ fetch: viaRoute, changed: async () => false, ...o });
-const siteGet = (query = "") => site.GET(new Request(`${HOST}/api/v1/site${query}`, { headers: { host: "host.test:3471" } }));
+const siteGet = (query = "") => site.GET(new Request(`${HOST}/api/v1/site${query}`, { headers: { host: "host.lan:3471" } }));
 const rows = () => db().prepare("SELECT * FROM app_installs ORDER BY install_id").all() as { install_id: string; version: string; changed: number; first_asked: number; last_asked: number }[];
 
 const req = (url: string, o: { method?: string; token?: string; cookie?: string; body?: unknown } = {}) =>
@@ -636,7 +640,7 @@ describe("serving the check", () => {
   it("a caller adds only a few new ids a day, is still answered after that, and its known ids are still kept up to date", async () => {
     process.env.FUOBE_TRUST_PROXY = "1";
     try {
-      const from = (address: string, id: string, v = OWN) => site.GET(new Request(`${HOST}/api/v1/site?v=${v}&install=${id}`, { headers: { host: "host.test:3471", "x-forwarded-for": address } }));
+      const from = (address: string, id: string, v = OWN) => site.GET(new Request(`${HOST}/api/v1/site?v=${v}&install=${id}`, { headers: { host: "host.lan:3471", "x-forwarded-for": address } }));
       for (let i = 0; i < offers.NEW_INSTALLS_A_DAY + 4; i++) {
         const r = await from("203.0.113.7", `install-flood-${String(i).padStart(4, "0")}`);
         expect(r.status).toBe(200);

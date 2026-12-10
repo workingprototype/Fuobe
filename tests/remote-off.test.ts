@@ -5,8 +5,9 @@ import { tempDir } from "./helpers/temp-dir";
 
 /**
  * An install others run on (its GPUs run for its accounts, or apps link to it) links to no other Fuobe: for the owner,
- * for an account, at whatever address it was reached, and in the work no request asked for. Whatever FUOBE_REMOTE_URL
- * says, and even where a link was made before the install began to run for others.
+ * for an account, at whatever address it was reached, and in the work no request asked for, and it asks none for the
+ * newest version. Whatever FUOBE_REMOTE_URL says, and even where a link was made before the install began to run for
+ * others.
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
@@ -29,6 +30,7 @@ const place = await import("@/server/remote-place");
 const runs = await import("@/server/remote-runs");
 const { remoteTurn } = await import("@/server/remote-turn");
 const { servesOthers } = await import("@/server/serves-others");
+const update = await import("@/server/update-check");
 const { notLinkedNow } = await import("@/lib/remote-place");
 const route = await import("@/app/api/link/route");
 const callback = await import("@/app/api/link/callback/route");
@@ -107,6 +109,12 @@ describe("an install others run on", () => {
     }
     const said = (await (await status.GET(ask("studio.example", "/api/status", ownerCookie))).json()) as { remote?: unknown };
     expect(said.remote).toMatchObject({ state: "linked", auto: "on" });
+    // And it asks that Fuobe for the newest version.
+    await new Promise((r) => setTimeout(r, 50));
+    asked.length = 0;
+    expect(update.updateState().asks).toBe(true);
+    expect(await update.checkForUpdate({ changed: async () => false })).toBe("no-answer");
+    expect(asked.filter((url) => url.startsWith(`${OTHER}/api/v1/site?v=`))).toHaveLength(1);
   });
 
   for (const [key, value] of SWITCHES) {
@@ -139,6 +147,9 @@ describe("an install others run on", () => {
       // The work no request asked for: a failed run isn't moved there, for the owner or an account.
       expect(await runs.moveFailedRun(failedOwn(), undefined)).toBe(false);
       expect(await runs.moveFailedRun(failedOwn(accountId), accountId)).toBe(false);
+      // Nor is any Fuobe asked for the newest version.
+      expect(await update.checkForUpdate({ changed: async () => false })).toBe("off");
+      expect(update.updateState().asks).toBe(false);
       // Not one call went to any outside address.
       await new Promise((r) => setTimeout(r, 50));
       expect(asked).toEqual([]);
