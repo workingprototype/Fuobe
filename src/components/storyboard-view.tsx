@@ -65,6 +65,8 @@ interface BoardEstimate {
   demo: boolean;
   frames: number;
   models: string[];
+  /** Nothing connected runs the board: what to connect, said in place of the price. */
+  blocker?: string;
 }
 
 /* The idea each board was made from, remembered in this browser (the server keeps only the scenes). */
@@ -626,6 +628,8 @@ export function StoryboardView({
     enabled: statusReady && (JSON.parse(priceKey) as { engine?: string }).engine === engine,
   });
   const est = estimate.data && !estimate.isError ? estimate.data : undefined;
+  // Why the board can't run yet (the price check refused it, or nothing connected runs it): said in place of the price.
+  const blocked = estimate.isError ? (estimate.error as Error).message : est?.blocker;
   // A click's board, once: a repeat of the request (a second click that got through) gets the board the first one started.
   const boardRequest = useRef(nanoid());
   const submit = useMutation({
@@ -647,7 +651,7 @@ export function StoryboardView({
   });
 
   const ready = (mode === "auto" ? story.trim().length > 3 : scenes.some((s) => s.trim())) && (sheet || !refs.some((r) => r.uploading));
-  useRunShortcut(() => submit.mutate(), ready && !submit.isPending && !estimate.isError);
+  useRunShortcut(() => submit.mutate(), ready && !submit.isPending && !blocked);
 
   // The frame boxes, so Add frame and Remove move the focus to the box that matters.
   const sceneBoxes = useRef<(HTMLTextAreaElement | null)[]>([]);
@@ -821,8 +825,8 @@ export function StoryboardView({
               {!sheet && engine === "open" && <NextScenePill value={nextScene} onChange={setNextScene} />}
               <div className="ml-auto flex max-w-full min-w-0 items-center gap-2">
                 <span className="min-w-0 text-right text-[12px] leading-tight tabular-nums text-muted-foreground" aria-live="polite">
-                  {estimate.isError ? (
-                    <span className="text-destructive">{(estimate.error as Error).message}</span>
+                  {blocked ? (
+                    <span className="text-destructive">{blocked}</span>
                   ) : (
                     <>
                       <span className="block font-semibold text-foreground">{costText(est, engine as Engine)}</span>
@@ -830,7 +834,7 @@ export function StoryboardView({
                     </>
                   )}
                 </span>
-                <Button size="icon" className="size-10 shrink-0 rounded-full" disabled={!ready || submit.isPending || estimate.isError} onClick={() => submit.mutate()} aria-label="Generate storyboard">
+                <Button size="icon" className="size-10 shrink-0 rounded-full" disabled={!ready || submit.isPending || !!blocked} onClick={() => submit.mutate()} aria-label="Generate storyboard">
                   {submit.isPending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
                 </Button>
               </div>

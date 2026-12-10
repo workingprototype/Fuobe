@@ -201,6 +201,23 @@ export function connectedEngines(s: ConnectionState): { cloud: boolean; open: bo
 }
 
 /**
+ * What a page says in place of a price it doesn't ask for: on the owner's install with placeholder results off, a model
+ * whose providers (`providers`, its routes') are none of them connected can't be priced or run, so the server would
+ * only refuse the price check (src/server/generations.ts chooseRoute). These are the same words. Null: ask the server
+ * (something may run it, the status isn't known yet, a guest or an account is looking, or a provider isn't one the
+ * status lists).
+ */
+export function notConnectedWords(
+  providers: readonly string[],
+  s: { providers: Record<string, { label: string; configured: boolean } | undefined>; demoMode?: string; viewer?: unknown } | undefined,
+): string | null {
+  if (!s || s.viewer || s.demoMode !== "off" || !providers.length) return null;
+  const each = [...new Set(providers)].map((p) => s.providers[p]);
+  if (each.some((p) => !p || p.configured)) return null;
+  return `Connect ${each.map((p) => p!.label).join(" or ")} in Settings to run this model`;
+}
+
+/**
  * The open engine can run here for whoever is looking: the owner's install runs open models (Engine mode open or both),
  * and ComfyUI is connected (on a server or the owner's computer) or placeholder results are on. A guest or an account
  * (`viewer`) gets no 3D yet, so actions that need the owner's open engine (Make it 3D) stay off for them. Unknown: off.

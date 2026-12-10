@@ -51,7 +51,9 @@ import {
   type Model3dMode,
   type ViewSide,
 } from "@/lib/av/model3d";
+import { getModel } from "@/lib/catalog";
 import type { Engine, Generation, GenerationRequest } from "@/lib/catalog/types";
+import { notConnectedWords } from "@/lib/connections";
 import { keepOffered, offered } from "@/lib/model-access";
 import type { ExampleRowData } from "@/lib/examples/types";
 import { cn } from "@/lib/utils";
@@ -240,7 +242,8 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
     router.replace(m === "image" ? "/image-to-3d" : `/image-to-3d?mode=${m}`, { scroll: false });
   };
   // The engine is known once the install's engine mode is: no price asked for a cloud model an open-only install refuses.
-  const statusKnown = !!useStatus().data;
+  const status = useStatus().data;
+  const statusKnown = !!status;
   const hydrated = useHydrated();
   const engineKnown = statusKnown && hydrated;
   const [photo, setPhoto] = useState<SlotValue | null>(null);
@@ -331,8 +334,10 @@ function Model3dStudioBody({ info, examples }: { info: Record<string, Model3dInf
   const priced: GenerationRequest | null = modelId
     ? model3dRequest({ ...input, photo: input.photo || PLACEHOLDER, views: { front: PLACEHOLDER, left: PLACEHOLDER, ...sides }, prompt: input.prompt?.trim() || "an object" })
     : null;
-  const preview = useRunPreview(engineKnown ? priced : null);
-  const price = priceLine(preview.data);
+  // Nothing connected runs the model (the owner's install, placeholders off): its words, and no price check to refuse.
+  const notConnected = engineKnown && modelId ? notConnectedWords(getModel(modelId)?.routes.map((r) => r.provider) ?? [], status) : null;
+  const preview = useRunPreview(engineKnown && !notConnected ? priced : null);
+  const price = notConnected ?? priceLine(preview.data);
   // Hosted runs on: where an open run goes and its price, from the price check every studio reads (this studio's GPUs and
   // the wait, or the label of what runs on the visitor's own GPU, which the button opens). Otherwise the line above.
   const openPlace = useOpenRunPlace(preview.data?.modelName ? [preview.data.modelName] : [], engine === "open" && engineKnown ? priced : null);
