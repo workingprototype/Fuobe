@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import { onThisComputer, serverEnv } from "./e2e/_env.mjs";
 
 /**
- * A Fuobe server that a test or an e2e script starts asks no address outside this computer. An install links to
- * https://fuobe.com when FUOBE_REMOTE_URL isn't set, and asks it for the newest version soon after it starts: so every
- * start of the server in tests/ and scripts/ takes its environment from serverEnv (tests/e2e/_env.mjs), which sets
- * that to none. This reads every such file and fails for a start that doesn't.
+ * A Fuobe server that a test or an e2e script starts asks no address outside this computer. An install run with
+ * `next start` links to https://fuobe.com when FUOBE_REMOTE_URL isn't set, and asks it for the newest version soon
+ * after it starts (a development server links to none by itself): so every start of the server in tests/ and
+ * scripts/ takes its environment from serverEnv (tests/e2e/_env.mjs), which sets that to none whatever the shell
+ * says. This reads every such file and fails for a start that doesn't.
  */
 
 const ROOT = path.resolve(__dirname, "..");

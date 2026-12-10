@@ -51,7 +51,7 @@ describe("the words of updates", () => {
   it("the self-hosting table has a row for the linked Fuobe, with how to ask none, and one for the release files' folder", () => {
     const rows = read("docs/SELF-HOSTING.md").split(/\r?\n/).filter((l) => l.startsWith("| `"));
     const remote = rows.find((r) => r.startsWith("| `FUOBE_REMOTE_URL` |"));
-    expect(remote).toContain("default `https://fuobe.com`");
+    expect(remote).toContain("default `https://fuobe.com`; a development server, `pnpm dev`, is linked to none unless this is set");
     expect(remote).toContain("`FUOBE_REMOTE_URL=`");
     expect(remote).toContain("asks none");
     // What it says is sent is what is sent: the three parameters, by their plain names.

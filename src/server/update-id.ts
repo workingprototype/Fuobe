@@ -4,7 +4,7 @@ import { db } from "./db";
 
 /**
  * The id an install sends when it asks for the newest version: random, made once and kept. It is not the install id
- * that a linked app's calls carry (install-id.ts), and nothing is worked out from that one, so the Fuobe that is asked
+ * that a linked app's calls carry, and nothing is worked out from that one, so the Fuobe that is asked
  * can't tell which account's app an asker is. It names no person, address or computer.
  */
 

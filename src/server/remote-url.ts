@@ -1,7 +1,14 @@
 import "server-only";
 
-/** The Fuobe an install links to when FUOBE_REMOTE_URL isn't set. */
+/** The Fuobe an install that runs as a server links to when FUOBE_REMOTE_URL isn't set. */
 const DEFAULT_REMOTE = "https://fuobe.com";
+
+/**
+ * The address to use when FUOBE_REMOTE_URL isn't set: the default for an install that runs as a server (`next start`,
+ * NODE_ENV "production"), and none for a server started for development (`next dev`) or by a test. Such a server
+ * links to a Fuobe only when it is told one, so it sends nothing anywhere by itself.
+ */
+const unsetRemote = (): string => (process.env.NODE_ENV === "production" ? DEFAULT_REMOTE : "");
 
 /** The host names this install is reached at (FUOBE_ALLOWED_ORIGINS). */
 function ownHosts(): Set<string> {
@@ -19,12 +26,13 @@ function ownHosts(): Set<string> {
 }
 
 /**
- * The address of the Fuobe this install links to, as an origin: FUOBE_REMOTE_URL, or https://fuobe.com when it isn't
- * set. Null means off: the setting is empty or isn't an http(s) address, or the address is this install's own.
+ * The address of the Fuobe this install links to, as an origin: FUOBE_REMOTE_URL, or, when it isn't set,
+ * https://fuobe.com for an install that runs as a server and none for a development server. Null means off: there is
+ * no address, it isn't an http(s) address, or it is this install's own.
  */
 export function remoteUrl(): string | null {
   const raw = process.env.FUOBE_REMOTE_URL;
-  const value = (raw === undefined ? DEFAULT_REMOTE : raw).trim();
+  const value = (raw === undefined ? unsetRemote() : raw).trim();
   if (!value) return null;
   let url: URL;
   try {

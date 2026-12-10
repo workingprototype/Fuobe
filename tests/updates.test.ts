@@ -35,7 +35,6 @@ const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
 const { getSetting, setSetting } = await import("@/server/settings");
 const version = await import("@/server/app-version");
-const { installId } = await import("@/server/install-id");
 const { knownUpdateId, updateId } = await import("@/server/update-id");
 const trust = await import("@/server/release-trust");
 const { remoteUrl } = await import("@/server/remote-url");
@@ -132,6 +131,7 @@ beforeEach(() => {
   setSetting("updatesShare", "", { audited: true });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   check.stopUpdateCheck();
 });
@@ -194,26 +194,32 @@ describe("the app knows its version", () => {
   });
 });
 
-describe("the install id and the linked Fuobe", () => {
-  it("the id is random, made once and kept", () => {
-    const id = installId();
-    expect(id).toMatch(/^[0-9a-f]{32}$/);
-    expect(installId()).toBe(id);
-    expect(db().prepare("SELECT value FROM settings WHERE key = 'install.id'").get()).toEqual({ value: id });
-  });
+/**
+ * An install id as a linked app's calls would carry it, put where one is kept (a file of the data folder, and a
+ * setting): the check for a newer version must never send it.
+ */
+const INSTALL_ID = "ab12".repeat(8);
+function plantInstallId() {
+  fs.writeFileSync(path.join(dir, "install.id"), `${INSTALL_ID}\n`);
+  db().prepare("INSERT INTO settings (key, value) VALUES ('install.id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(INSTALL_ID);
+}
 
-  it("the id it asks for the newest version with is another one: made at the first ask, kept, and not worked out from the install id", () => {
+describe("the id it asks with and the linked Fuobe", () => {
+  it("the id it asks for the newest version with is its own: random, made at the first ask, kept, and not worked out from an install id", () => {
+    plantInstallId();
     expect(knownUpdateId()).toBeNull();
     const id = updateId();
     expect(id).toMatch(/^[0-9a-f]{32}$/);
     expect(updateId()).toBe(id);
     expect(knownUpdateId()).toBe(id);
-    expect(id).not.toBe(installId());
+    expect(id).not.toBe(INSTALL_ID);
     // A new one is as random as the first: nothing ties it to the install id, which stays as it was.
-    const install = installId();
     db().prepare("DELETE FROM settings WHERE key = 'update.id'").run();
     expect(updateId()).not.toBe(id);
-    expect(installId()).toBe(install);
+    expect(db().prepare("SELECT value FROM settings WHERE key = 'install.id'").get()).toEqual({ value: INSTALL_ID });
+    // The part that makes it reads no install id at all.
+    expect(fs.readFileSync(path.join(ROOT, "src/server/update-id.ts"), "utf8")).not.toMatch(/install\.id|install-id|installId/);
+    expect(fs.readFileSync(path.join(ROOT, "src/server/update-check.ts"), "utf8")).not.toMatch(/install\.id|install-id|installId/);
   });
 
   it("the address is an origin; empty, or this install's own, means off", () => {
@@ -225,7 +231,9 @@ describe("the install id and the linked Fuobe", () => {
       process.env.FUOBE_REMOTE_URL = off;
       expect(remoteUrl(), off).toBeNull();
     }
+    // Not set at all, on an install that runs as a server: the default.
     delete process.env.FUOBE_REMOTE_URL;
+    vi.stubEnv("NODE_ENV", "production");
     expect(remoteUrl()).toBe("https://fuobe.com");
     // An install never asks itself.
     process.env.FUOBE_ALLOWED_ORIGINS = "https://fuobe.com, studio.lan:3000";
@@ -238,10 +246,38 @@ describe("the install id and the linked Fuobe", () => {
     expect(remoteUrl()).toBe("https://other.example.com");
     delete process.env.FUOBE_ALLOWED_ORIGINS;
   });
+
+  it("with the setting not there at all, a server started for development or by a test links to no Fuobe and sends nothing", async () => {
+    delete process.env.FUOBE_REMOTE_URL;
+    const real = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const mode of ["development", "test", ""]) {
+        vi.stubEnv("NODE_ENV", mode);
+        expect(remoteUrl(), mode).toBeNull();
+        // The check itself, with the fetch every server uses: it is never reached.
+        expect(await check.checkForUpdate(), mode).toBe("off");
+        expect(check.updateState().asks, mode).toBe(false);
+      }
+      expect(real).not.toHaveBeenCalled();
+      // Nothing was made or written for a question nobody is asked.
+      expect(knownUpdateId()).toBeNull();
+      expect(db().prepare("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'update.%'").get()).toEqual({ n: 0 });
+      // Told one, it links to it, in any mode.
+      process.env.FUOBE_REMOTE_URL = "http://localhost:3471";
+      expect(remoteUrl()).toBe("http://localhost:3471");
+      // And the same install run as a server has the default.
+      delete process.env.FUOBE_REMOTE_URL;
+      vi.stubEnv("NODE_ENV", "production");
+      expect(remoteUrl()).toBe("https://fuobe.com");
+    } finally {
+      real.mockRestore();
+    }
+  });
 });
 
 describe("the check", () => {
   it("asks with its version, the id it made for this question and whether its files were changed, and nothing else", async () => {
+    plantInstallId();
     expect(await ask()).toBe("newer");
     expect(sent).toHaveLength(1);
     const url = new URL(sent[0].url);
@@ -249,7 +285,7 @@ describe("the check", () => {
     expect([...url.searchParams.keys()]).toEqual(["v", "install", "changed"]);
     expect(Object.fromEntries(url.searchParams)).toEqual({ v: OWN, install: updateId(), changed: "0" });
     // The id a linked app's calls carry is not sent.
-    expect(sent[0].url).not.toContain(installId());
+    expect(sent[0].url).not.toContain(INSTALL_ID);
     expect(sent[0].method).toBe("GET");
     // No account, cookie or token goes with it, and it follows no redirect.
     expect([...sent[0].headers.keys()].sort()).toEqual(["accept", "host"]);
@@ -259,6 +295,7 @@ describe("the check", () => {
   });
 
   it("over a real connection it sends the three things in the address and nothing of its own: no cookie, token, account or install id", async () => {
+    plantInstallId();
     const seen: { url: string; method: string; headers: http.IncomingHttpHeaders }[] = [];
     const server = http.createServer((q, r) => {
       seen.push({ url: q.url ?? "", method: q.method ?? "", headers: q.headers });
@@ -284,7 +321,7 @@ describe("the check", () => {
     // The program's name, with no version of Fuobe, folder or machine in it.
     expect(String(seen[0].headers["user-agent"] ?? "")).toMatch(/^(node|undici)?$/);
     const all = JSON.stringify(seen[0]);
-    for (const own of [installId(), "updates@example.com", dir, files, ROOT]) expect(all).not.toContain(own);
+    for (const own of [INSTALL_ID, "updates@example.com", dir, files, ROOT]) expect(all).not.toContain(own);
   });
 
   it("the changed flag is 1 for an install whose files differ from its commit", async () => {

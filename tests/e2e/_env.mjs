@@ -1,8 +1,9 @@
 // The environment of every Fuobe server a test or an e2e script starts: `env: serverEnv({ FUOBE_DATA_DIR: data, ... })`.
 // It is this process's environment and what the script adds, with one rule: a server started for a test asks no
 // address outside this computer.
-//   - FUOBE_REMOTE_URL (the Fuobe an install links to; https://fuobe.com when it isn't set) is "" unless the script
-//     names one, so the server links to none and asks none. What this process's own environment says is not used.
+//   - FUOBE_REMOTE_URL (the Fuobe an install links to; when it isn't set, a server run with `next start` links to
+//     https://fuobe.com) is "" unless the script names one, so the server links to none and asks none. What this
+//     process's own environment says is not used.
 //   - An address the script names (any name that ends in _URL) is on this computer: localhost, 127.x.x.x or [::1].
 //     Another address stops the script before anything starts.
 // tests/e2e-env.test.ts reads every script that starts a server and fails when one doesn't use this.
