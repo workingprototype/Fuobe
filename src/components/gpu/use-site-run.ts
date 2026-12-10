@@ -1,10 +1,12 @@
 "use client";
 
+import { useEffect, useEffectEvent } from "react";
 import { useCreateGeneration, useHydrated, usePlaceName, useStatus } from "@/lib/api";
 import { placeOf } from "@/lib/place-name";
 import type { Generation } from "@/lib/catalog/types";
 import { runOnSiteAction, type TroubleAction } from "@/lib/diagnose";
 import { toastError } from "@/lib/refusals";
+import { firstShow } from "@/lib/remote-place";
 import { askSiteFallback, useSetSiteFallback } from "@/lib/site-fallback";
 import { asksSiteFallback, movedWords, siteRunOf, siteRunRequest } from "@/lib/site-run";
 import type { TroubleHandlers } from "./trouble";
@@ -14,6 +16,11 @@ import type { TroubleHandlers } from "./trouble";
  * failed run (a studio's feed, the Library, a tool page): the button first among the run's own, while this studio's GPUs
  * take it (src/lib/site-run.ts siteRunOf), and what a press does (the run made there once). After the first press on a
  * run its own GPU couldn't make, the account is asked once whether it should go there by itself next time.
+ *
+ * With a linked Fuobe as the place, a press sends the run with nothing shown: a Fuobe that has something to show of the
+ * run first answers with its card, and the run is made at the press on that card (the question is asked only after a
+ * run that went straight through). A run that failed while the answer is yes, and that the linked Fuobe would take once
+ * its lines are read (`moveAsks`), is sent the same way once, by itself: its card opens.
  *
  * `actions(own)`: the run's buttons with the offer first. `more`: the handler for RunTroubleActions. `moved`: the words
  * for a run that went there by itself (null otherwise).
@@ -30,20 +37,32 @@ export function useSiteRun(g: Generation): { actions: (own: TroubleAction[]) => 
   const setFallback = useSetSiteFallback();
   const run = siteRunOf(g, !!site, remote ? undefined : status?.viewer?.pool, !!remote);
   const offer = run && site ? runOnSiteAction(site.label) : null;
+  const press = () => {
+    if (!run) return;
+    create.mutate(siteRunRequest(g, run), {
+      onSuccess: () => {
+        if (site && asksSiteFallback(viewer, g)) askSiteFallback(site, (on) => setFallback.mutate(on));
+      },
+      onError: (e) => toastError(e),
+    });
+  };
+  const pressOnce = useEffectEvent(() => {
+    let kept: Storage | null = null;
+    try {
+      kept = window.localStorage;
+    } catch {
+      // Nowhere to keep that it was shown: the offer stays on the tile.
+    }
+    if (firstShow(g.id, kept)) press();
+  });
+  const asks = !!g.moveAsks && !!run && remote?.state === "linked" && remote.auto === "on";
+  useEffect(() => {
+    if (asks) pressOnce();
+  }, [asks]);
   return {
     offered: !!offer,
     actions: (own) => (offer ? [offer, ...own] : own),
-    more: {
-      onRunOnSite: () => {
-        if (!run) return;
-        create.mutate(siteRunRequest(g, run), {
-          onSuccess: () => {
-            if (site && asksSiteFallback(viewer, g)) askSiteFallback(site, (on) => setFallback.mutate(on));
-          },
-          onError: (e) => toastError(e),
-        });
-      },
-    },
+    more: { onRunOnSite: press },
     moved: site ? movedWords(g, site.text) : null,
   };
 }
