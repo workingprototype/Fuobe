@@ -121,12 +121,13 @@ export function greenJobs(/** @type {{ name: string, conclusion: string | null }
 }
 
 /**
- * The run that says how a commit's checks went: the newest finished run of the checks' workflow for it, started by a
- * push or by hand (the run a release starts for its own commit).
+ * The run that says how a commit's checks went: the newest run of the checks' workflow for it that ran to its end,
+ * started by a push or by hand (the run a release starts for its own commit). A run that was cancelled, or took
+ * another's place before it began, says nothing of the commit.
  */
-export function checksRun(/** @type {{ id: number, status: string, event: string, created_at?: string }[]} */ runs) {
+export function checksRun(/** @type {{ id: number, status: string, event: string, conclusion?: string | null, created_at?: string }[]} */ runs) {
   return runs
-    .filter((r) => r.status === "completed" && (r.event === "push" || r.event === "workflow_dispatch"))
+    .filter((r) => r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped" && (r.event === "push" || r.event === "workflow_dispatch"))
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
 }
 

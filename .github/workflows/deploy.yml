@@ -17,8 +17,8 @@
 #
 # Secrets (environment "production"): FUOBE_DEPLOY_TARGET (user@host:port), FUOBE_DEPLOY_KEY (private key),
 # FUOBE_DEPLOY_KNOWN_HOSTS (the server's host key line).
-# A manual run (workflow_dispatch) builds and checks any branch, and never cancels a push's run. It deploys only when
-# it is run on main with "deploy" ticked: the same build, checks and delivery as a push to main. The Release workflow
+# A manual run (workflow_dispatch) builds and checks any branch, and never cancels a run that deploys. It deploys only
+# when it is run on main with "deploy" ticked: the same build, checks and delivery as a push to main. The Release workflow
 # starts such a run for the commit it pushed (a push made with a workflow's own token starts no run by itself).
 name: Build and deploy
 
@@ -36,8 +36,11 @@ on:
 permissions:
   contents: read
 
+# The runs that will deploy (a push to main, or a manual run on main with "deploy" ticked) share one group: a newer
+# one takes the place of an older one, so builds are delivered in the order of their commits. Every other manual run
+# is in a group of its branch: it never cancels a run that deploys, and is never cancelled by one.
 concurrency:
-  group: build-and-deploy-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy) && 'build-and-deploy-main' || format('build-only-{0}', github.ref) }}
   cancel-in-progress: true
 
 defaults:

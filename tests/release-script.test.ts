@@ -349,6 +349,11 @@ describe("the release script", () => {
     expect(checksRun(runs.slice(0, 1))?.id).toBe(1);
     expect(checksRun(runs.slice(2))).toBeUndefined();
     expect(checksRun([])).toBeUndefined();
+    // A later run that was cancelled says nothing: the run that ran to its end still speaks.
+    const later = [...runs, { id: 5, status: "completed", event: "workflow_dispatch", conclusion: "cancelled", created_at: "2026-01-31T13:00:00Z" }, { id: 6, status: "completed", event: "push", conclusion: "skipped", created_at: "2026-01-31T14:00:00Z" }];
+    expect(checksRun(later)?.id).toBe(2);
+    expect(checksRun([...later, { id: 7, status: "completed", event: "push", conclusion: "failure", created_at: "2026-01-31T15:00:00Z" }])?.id).toBe(7);
+    expect(checksRun(later.slice(4))).toBeUndefined();
   });
 
   it("what's new reaches GitHub as the plain words the app shows", () => {
@@ -736,6 +741,28 @@ describe("the release workflow", () => {
     expect(deploy).toContain("(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&\n      github.ref == 'refs/heads/main' && github.repository == 'workingprototype/Fuobe'");
     // The old-apps job, which has every tag, checks the last release's own files.
     expect(deploy).toContain("run: node scripts/release.mjs --check");
+  });
+
+  it("the runs that deploy share one group, and no other run is in it", () => {
+    const deploy = fs.readFileSync(path.resolve(__dirname, "..", ".github", "workflows", "deploy.yml"), "utf8").replace(/\r\n/g, "\n");
+    const group = /\nconcurrency:\n {2}group: \$\{\{ (.*) \}\}\n {2}cancel-in-progress: true\n/.exec(deploy)?.[1] ?? "";
+    expect(group).toBe("github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy) && 'build-and-deploy-main' || format('build-only-{0}', github.ref)");
+    // Worked out as GitHub does (a && b || c), for each kind of run.
+    const groupOf = (run: { event: string; ref: string; deploy?: boolean }) =>
+      (run.ref === "refs/heads/main" && (run.event === "push" || !!run.deploy) && "build-and-deploy-main") || `build-only-${run.ref}`;
+    const push = groupOf({ event: "push", ref: "refs/heads/main" });
+    const released = groupOf({ event: "workflow_dispatch", ref: "refs/heads/main", deploy: true });
+    const byHand = groupOf({ event: "workflow_dispatch", ref: "refs/heads/main", deploy: false });
+    const branch = groupOf({ event: "workflow_dispatch", ref: "refs/heads/next", deploy: true });
+    // A release's deploy and a push's take each other's place, in the order of their commits.
+    expect(released).toBe(push);
+    // A run by hand with "deploy" not ticked, on main or a branch, can't cancel either of them.
+    expect(byHand).not.toBe(released);
+    expect(branch).not.toBe(released);
+    expect(new Set([byHand, branch]).size).toBe(2);
+    // The same rule decides which runs deliver: the deploy job's own condition.
+    expect(deploy).toContain("(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&\n      github.ref == 'refs/heads/main'");
+    expect(deploy).not.toContain("build-and-deploy-${{ github.event_name }}");
   });
 });
 
