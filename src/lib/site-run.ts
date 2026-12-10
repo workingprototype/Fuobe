@@ -15,8 +15,9 @@ type FailedRun = Pick<Generation, "place" | "engine" | "status" | "modelId" | "o
  * model or app their rules keep off, one that runs on an own setup only), or there is no open version. Never for a run
  * that has moved there already, or is on its way (src/server/site-fallback.ts).
  */
-export function siteRunOf(g: FailedRun, hosted: boolean, rules: PoolRules | undefined): { modelId: string; op?: string; engine?: "open" } | null {
-  if (!hosted || g.place === "pool" || g.status !== "failed" || !g.trouble || g.movedTo || g.moving) return null;
+export function siteRunOf(g: FailedRun, hosted: boolean, rules: PoolRules | undefined, linked = false): { modelId: string; op?: string; engine?: "open" } | null {
+  // (`linked`: the place is a linked Fuobe, offered for any run that failed on the person's own GPU or key.)
+  if (!hosted || g.place === "pool" || g.status !== "failed" || (!g.trouble && !linked) || g.movedTo || g.moving) return null;
   if (g.presetId && !poolRunsPreset(rules, g.presetId)) return null;
   const takes = (id: string): boolean => {
     const m = getModel(id);

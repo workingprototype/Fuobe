@@ -1,5 +1,5 @@
 import "server-only";
-import { remoteDb, remoteTablesExist } from "./remote-link";
+import { remoteDb, remotePlaceName, remoteTablesExist } from "./remote-link";
 
 /**
  * What a run on the linked Fuobe shows beside its own row while it goes (remote-runs.ts keeps it): its place in line
@@ -8,6 +8,19 @@ import { remoteDb, remoteTablesExist } from "./remote-link";
 export interface RemoteRunView {
   queue?: { place: number; etaSeconds: number | null; waitsFor?: string };
   preview?: string;
+}
+
+/** The name of the linked Fuobe a run went to, as people read it. */
+export function remotePlaceOf(id: string): string {
+  const host = remoteTablesExist() ? (remoteDb().prepare("SELECT host FROM remote_runs WHERE id = ?").pluck().get(id) as string | undefined) : undefined;
+  return host ? remotePlaceName(host) : "A linked Fuobe";
+}
+
+/** A run that failed on the person's own GPU and was made again on the linked Fuobe: the run made there. */
+export function remoteMoved(id: string): { movedTo: string } | Record<string, never> {
+  if (!remoteTablesExist()) return {};
+  const to = remoteDb().prepare("SELECT id FROM remote_runs WHERE moved_from = ?").pluck().get(id) as string | undefined;
+  return to ? { movedTo: to } : {};
 }
 
 export function remoteRunView(id: string, status: string): RemoteRunView {

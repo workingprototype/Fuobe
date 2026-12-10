@@ -121,7 +121,8 @@ export async function remoteTurn(i: {
   const r = started.refusal;
   if (r.code === "not-here") {
     // It runs on the person's own setup: there when something is connected, else the label that opens the setup.
-    if (await i.own()) return null;
+    // (A run that named the linked Fuobe isn't moved to their own GPU by itself.)
+    if (i.wish !== "pool" && (await i.own())) return null;
     return setupAnswer(i.viewer, r) ?? json(409, { error: r.error || REMOTE_WORDS.update, code: "not-here" });
   }
   const card = cardDetail(host, r.card, { code: r.code || "action-needed", error: r.error, accountUrl: r.accountUrl });

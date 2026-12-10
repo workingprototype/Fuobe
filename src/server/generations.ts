@@ -1,5 +1,5 @@
 import "server-only";
-import { remoteRunView } from "./remote-run-view";
+import { remoteMoved, remoteRunView } from "./remote-run-view";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -309,6 +309,8 @@ export function toGeneration(r: Row): Generation {
     ...(r.status === "failed" && r.fix_json && !pool && parseTrouble(r.fix_json)),
     // Failed on its own GPU and gone to this install's GPUs by itself (site-fallback.ts): the run made there, or on its way.
     ...(r.status === "failed" && !pool && stored.account && movedFields(r.id)),
+    // Failed on its own GPU and made again on a linked Fuobe (remote-runs.ts moveFailedRun): the run made there.
+    ...(r.status === "failed" && !pool && r.provider === "comfyui" && remoteMoved(r.id)),
     // Waiting for its own GPU or key to come back: why, the buttons that help, and until when (never the owner's note).
     ...(r.status === "queued" && !r.external_id && r.external_meta_json && !pool && waitingOf(r)),
     // Failed or stopped before a paid provider took the job (a refused key, an empty balance): nothing was billed. Not
@@ -3076,6 +3078,8 @@ function failRun(id: string, e: unknown, trouble: Diagnosis | undefined, account
   // The account said yes to "run on {Place} automatically when your GPU can't": a GPU's failure goes there now, made by
   // this server (the page may be closed). Claimed here, so the run reads "going to {Place}" as soon as it reads failed.
   if (claimSiteFallback(id, account, trouble)) void import("./site-fallback-run").then((m) => m.sendSoon(id));
+  // A linked Fuobe, and the person said yes to running there when their own GPU can't: the same run is made there.
+  else void import("./remote-runs").then((m) => m.moveFailedRun(id, account)).catch(() => {});
   return true;
 }
 

@@ -86,6 +86,7 @@ const TABLES = `CREATE TABLE IF NOT EXISTS remote_links (
     event_id TEXT,
     held_json TEXT,
     line_json TEXT,
+    moved_from TEXT UNIQUE,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -109,6 +110,7 @@ const TABLES = `CREATE TABLE IF NOT EXISTS remote_links (
 declare global {
   var __fuobeRemoteTables: unknown;
   var __fuobeRemoteRefreshes: Map<string, Promise<string>> | undefined;
+  var __fuobeRemoteNone: number | undefined;
 }
 
 /** The database with the linked Fuobe's tables: made the first time linking is used, so an install that never links has none. */
@@ -117,6 +119,7 @@ export function remoteDb() {
   if (globalThis.__fuobeRemoteTables !== d) {
     d.exec(TABLES);
     globalThis.__fuobeRemoteTables = d;
+    globalThis.__fuobeRemoteNone = undefined;
   }
   return d;
 }
@@ -124,7 +127,12 @@ export function remoteDb() {
 /** Are the linked Fuobe's tables there (something was linked or asked once)? Read without making them. */
 export function remoteTablesExist(): boolean {
   if (globalThis.__fuobeRemoteTables === db()) return true;
-  return !!db().prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'remote_runs'").get();
+  // (That there are none is kept for a few seconds: lists ask for every row.)
+  const now = Date.now();
+  if (globalThis.__fuobeRemoteNone && now - globalThis.__fuobeRemoteNone < 5000) return false;
+  const there = !!db().prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'remote_runs'").get();
+  globalThis.__fuobeRemoteNone = there ? undefined : now;
+  return there;
 }
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");

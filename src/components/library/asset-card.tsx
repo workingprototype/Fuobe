@@ -271,8 +271,8 @@ function OwnFailedCover({ g }: { g: Generation }) {
         {/* The details line goes first when the card is small. */}
         {trouble && <TroubleDetails details={trouble.details} className="hidden @[16rem]:block" />}
       </div>
-      {trouble && (
-        <RunTroubleActions g={g} className="shrink-0" actions={siteRun.actions(shownTroubleActions(trouble.actions, !!site))} more={siteRun.more} skip={["retry"]} max={2} compact context="run" />
+      {(trouble || siteRun.offered) && (
+        <RunTroubleActions g={g} className="shrink-0" actions={siteRun.actions(shownTroubleActions(trouble?.actions ?? [], !!site))} more={siteRun.more} skip={["retry"]} max={2} compact context="run" />
       )}
     </div>
   );

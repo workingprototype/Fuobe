@@ -1,6 +1,7 @@
 "use client";
 
-import { useCreateGeneration, usePlaceName, useStatus } from "@/lib/api";
+import { useCreateGeneration, useHydrated, usePlaceName, useStatus } from "@/lib/api";
+import { placeOf } from "@/lib/place-name";
 import type { Generation } from "@/lib/catalog/types";
 import { runOnSiteAction, type TroubleAction } from "@/lib/diagnose";
 import { toastError } from "@/lib/refusals";
@@ -17,14 +18,20 @@ import type { TroubleHandlers } from "./trouble";
  * `actions(own)`: the run's buttons with the offer first. `more`: the handler for RunTroubleActions. `moved`: the words
  * for a run that went there by itself (null otherwise).
  */
-export function useSiteRun(g: Generation): { actions: (own: TroubleAction[]) => TroubleAction[]; more: TroubleHandlers; moved: string | null } {
+export function useSiteRun(g: Generation): { actions: (own: TroubleAction[]) => TroubleAction[]; more: TroubleHandlers; moved: string | null; offered: boolean } {
   const create = useCreateGeneration();
-  const site = usePlaceName();
-  const viewer = useStatus().data?.viewer;
+  const own = usePlaceName();
+  const status = useStatus().data;
+  const hydrated = useHydrated();
+  // A linked Fuobe is the other place (signed in or not: the sign-in card comes first, and the run goes after it).
+  const remote = hydrated && !status?.viewer?.hosted && status?.viewer?.kind !== "guest" ? status?.remote : undefined;
+  const site = own ?? (remote ? placeOf(remote.placeName) : null);
+  const viewer = remote ? { kind: "account", hosted: true, siteFallback: remote.auto } : status?.viewer;
   const setFallback = useSetSiteFallback();
-  const run = siteRunOf(g, !!site, viewer?.pool);
+  const run = siteRunOf(g, !!site, remote ? undefined : status?.viewer?.pool, !!remote);
   const offer = run && site ? runOnSiteAction(site.label) : null;
   return {
+    offered: !!offer,
     actions: (own) => (offer ? [offer, ...own] : own),
     more: {
       onRunOnSite: () => {

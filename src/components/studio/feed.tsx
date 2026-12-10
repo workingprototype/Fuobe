@@ -338,6 +338,10 @@ export function FailedTile({ g, ratio, onRetry, onReuse }: { g: Generation; rati
           more={siteRun.more}
         />
       )}
+      {/* A run with no buttons of its own that the other place can make: Run on it. */}
+      {!trouble && !poolFailed && siteRun.offered && (
+        <RunTroubleActions g={g} reuse={feed?.reuse} model={catalog?.getModel(g.modelId)} className="mt-2 shrink-0" actions={siteRun.actions([])} max={1} compact context="run" more={siteRun.more} />
+      )}
       {/* A run on this studio's GPUs that didn't come out right: another model, a tap away, beside Retry. */}
       {poolFailed && !reuseFirst && !trouble && (
         <RunTroubleActions
@@ -569,6 +573,8 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
   const { favorite, trash } = useGenerationActions();
   // A run on this studio's GPUs is headed with their place name ("Our GPUs").
   const site = (usePlaceName() ?? knownPlace()).label;
+  // A run on a linked Fuobe is headed with that Fuobe's name.
+  const linkedName = useStatus().data?.remote?.placeName ?? "A linked Fuobe";
   const ratio = tileRatio(g);
   const active = g.status === "queued" || g.status === "running";
   const placeholders = tileCount(g.request.params?.numOutputs);
@@ -605,7 +611,7 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               {g.engine === "open" ? <Cpu className="size-3" /> : <Cloud className="size-3" />}
-              {g.provider === "mock" ? "Placeholder" : g.provider === "local" ? "Browser" : g.place === "pool" ? site : g.engine === "open" ? "Open source" : "Cloud"}
+              {g.provider === "mock" ? "Placeholder" : g.provider === "local" ? "Browser" : g.provider === "remote" ? linkedName : g.place === "pool" ? site : g.engine === "open" ? "Open source" : "Cloud"}
             </span>
             {meta.map((m, i) => (
               <span key={i} className="before:mr-1.5 before:content-['·']">
