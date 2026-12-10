@@ -6,7 +6,7 @@
  */
 import type { HostedBalance } from "./hosted";
 
-/** The name of a Fuobe from its address, used until it says its own: "fuobe.com", "studio.lan:3000". */
+/** The name of a Fuobe from its address, used until it says its own: "studio.example", "studio.lan:3000". */
 export function hostNameOf(origin: string | null | undefined): string {
   if (!origin) return "";
   try {
@@ -36,7 +36,7 @@ export type RemotePick = "linked" | "own";
 export interface RemoteStatus {
   /** The name people read for it. */
   placeName: string;
-  /** Its name as an address ("fuobe.com"), for links that open it. */
+  /** Its name as an address ("studio.example"), for links that open it. */
   hostName: string;
   /** Its address: a link it gives to one of its own pages is opened as given. */
   origin: string;

@@ -35,7 +35,7 @@ export function remoteUrlSetting(): string | null {
   return u.protocol === "http:" && hostKind(u.hostname) !== "public" ? u.origin : null;
 }
 
-/** A host as written in a header or a setting ("Fuobe.com:443", "https://fuobe.com", "[::1]:3000"): its name and port. */
+/** A host as written in a header or a setting ("Studio.example:443", "https://studio.example", "[::1]:3000"): its name and port. */
 function hostParts(raw: string): { name: string; port: string } | null {
   const s = raw.trim().toLowerCase();
   if (!s || s === "*") return null;
@@ -66,7 +66,7 @@ export function ownAddress(origin: string, hosts: readonly (string | null | unde
   for (const raw of (process.env.FUOBE_ALLOWED_ORIGINS ?? "").split(",")) {
     const h = hostParts(raw);
     if (!h) continue;
-    // "https://fuobe.com" names the default port.
+    // "https://studio.example" names the default port.
     const written = raw.includes("://") && !h.port ? { ...h, port: raw.trim().toLowerCase().startsWith("https://") ? "443" : "80" } : h;
     if (same(written)) return true;
   }

@@ -115,7 +115,7 @@ describe("the id a run is asked for by", () => {
 
 describe("links and names", () => {
   it("names a Fuobe by its address until it has said its own name", () => {
-    expect(hostNameOf("https://fuobe.com")).toBe("fuobe.com");
+    expect(hostNameOf("https://studio.example")).toBe("studio.example");
     expect(hostNameOf("http://localhost:3441")).toBe("localhost:3441");
     expect(hostNameOf("https://www.example.org:8443/x")).toBe("example.org:8443");
     expect(hostNameOf(null)).toBe("");
@@ -143,15 +143,15 @@ describe("the words people read", () => {
     expect(signedInAs("Ana")).toBe("Signed in as Ana");
     expect(REMOTE_WORDS.library).toBe("Everything you make is in your Library.");
     expect(reconnecting("Fuobe")).toBe("Reconnecting to Fuobe");
-    expect(continueOn("fuobe.com")).toBe("Continue on fuobe.com");
-    expect(accountOn("fuobe.com")).toBe("Your account on fuobe.com");
+    expect(continueOn("studio.example")).toBe("Continue on studio.example");
+    expect(accountOn("studio.example")).toBe("Your account on studio.example");
     expect(REMOTE_WORDS.signInAgain).toBe("Sign in again");
     expect(REMOTE_WORDS.signOut).toBe("Sign out");
     expect(runOnWords("Fuobe")).toBe("Run on Fuobe");
     expect(signInTo("Fuobe")).toBe("Sign in to Fuobe");
     expect(signedInTo("Fuobe")).toBe("Signed in to Fuobe");
     expect(signedInTo("")).toBe("Signed in");
-    expect(codePageWords("https://fuobe.com/link/code")).toBe("Open fuobe.com/link/code on any device and type it there.");
+    expect(codePageWords("https://studio.example/link/code")).toBe("Open studio.example/link/code on any device and type it there.");
     expect(autoQuestion("Fuobe")).toContain("run on Fuobe automatically");
     expect(autoLabel("Fuobe")).toContain("Run on Fuobe automatically");
   });

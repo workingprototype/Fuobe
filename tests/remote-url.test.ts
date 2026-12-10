@@ -67,7 +67,7 @@ describe("FUOBE_REMOTE_URL", () => {
   });
 
   it("links to nothing when it isn't an address a call can go to", () => {
-    for (const bad of ["fuobe.com", "ftp://fuobe.com", "https://user:secret@fuobe.com", "javascript:alert(1)", "https://", `https://${"a".repeat(400)}.example`]) {
+    for (const bad of ["studio.example", "ftp://studio.example", "https://user:secret@studio.example", "javascript:alert(1)", "https://", `https://${"a".repeat(400)}.example`]) {
       process.env.FUOBE_REMOTE_URL = bad;
       expect(remoteUrl(), bad).toBeNull();
     }
