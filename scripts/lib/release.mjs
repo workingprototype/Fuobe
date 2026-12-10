@@ -111,8 +111,19 @@ export function canonBytes(/** @type {Uint8Array} */ bytes) {
   return out.subarray(0, to);
 }
 
-/** The SHA-256 of a file's bytes, whatever its line ends are (the same as textSha256 of its text). */
-export const bytesSha256 = (/** @type {Uint8Array} */ bytes) => crypto.createHash("sha256").update(canonBytes(bytes)).digest("hex");
+/**
+ * Whether a file's bytes are not text: there is a zero byte among them. Git never turns the line ends of such a file
+ * by itself, in a checkout or in an archive, so every byte of it counts.
+ */
+export function isBinary(/** @type {Uint8Array} */ bytes) {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf(0) >= 0;
+}
+
+/**
+ * The SHA-256 of a file's bytes. A text file's is the same whatever its line ends are (textSha256 of its text): a
+ * checkout or an archive may have turned them. A file that isn't text (isBinary) is taken byte for byte.
+ */
+export const bytesSha256 = (/** @type {Uint8Array} */ bytes) => crypto.createHash("sha256").update(isBinary(bytes) ? bytes : canonBytes(bytes)).digest("hex");
 
 /** The files a fingerprint of the files leaves out: they hold it, or sign what holds it. */
 export const UNSIGNED_FILES = [RELEASE_FILE, SIGNATURE_FILE];
@@ -120,7 +131,7 @@ export const UNSIGNED_FILES = [RELEASE_FILE, SIGNATURE_FILE];
 /**
  * The fingerprint of a set of files: the SHA-256 of one line for each, "<its SHA-256>  <its path>\n", in the order
  * of their paths (paths with "/", compared as text). release.json and release.json.sig are left out. A file's own
- * SHA-256 is bytesSha256 of what it holds.
+ * SHA-256 is bytesSha256 of what it holds: line ends don't count in a text file, and every byte counts in any other.
  */
 export function filesDigest(/** @type {Iterable<readonly [string, string]>} */ files) {
   const lines = [...files]

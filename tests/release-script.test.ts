@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { believe, KEY_CHANGES_FILE, KEYS_FILE, keysText, newKeyPair, parseKeyChanges, parseKeys, parseRelease, privateKeyOf, releaseText, signText, textSha256, verifyRelease } from "../scripts/lib/release.mjs";
+import { believe, bytesSha256, isBinary, KEY_CHANGES_FILE, KEYS_FILE, keysText, newKeyPair, parseKeyChanges, parseKeys, parseRelease, privateKeyOf, releaseText, signText, textSha256, verifyRelease } from "../scripts/lib/release.mjs";
 import { folderFiles, folderProblems, ownReleaseProblems, tagProblems, treeFiles, treeFilesSha256 } from "../scripts/lib/release-files.mjs";
 import { makeKeys, signChange } from "../scripts/release-keys.mjs";
 import { changesDatabase, checkOwnRelease, checksRun, environmentProblems, gitIn, greenJobs, lowestNode, notesOf, parseArgs, plainLine, planRelease, release, releaseBody, Stop, withoutKey, withVersion, type GitHub } from "../scripts/release.mjs";
@@ -549,10 +549,14 @@ describe("the code a release signs", () => {
     expect(tagProblems(repo.root, repo.git, "v0.9.0", { env: ENV })).toEqual(["v0.9.0's release.json names 0.2.0."]);
   });
 
-  it("an unpacked archive of a release holds what its release.json signs, whatever its line ends are", () => {
+  it("an unpacked archive of a release holds what its release.json signs: a text file whatever its line ends are, any other file byte for byte", () => {
+    const BINARY = "\u0000\u0001bin\r\nary\n";
     const repo = makeRepo();
     repo.write("docs/readme.txt", "one\ntwo\n");
-    repo.write("bin/data.bin", "\u0000\u0001binary\n");
+    repo.write("bin/data.bin", BINARY);
+    // A file that a checkout and an archive hold with other line ends than git does.
+    repo.write(".gitattributes", "*.bat text eol=crlf\n");
+    repo.write("start.bat", "@echo off\necho Fuobe\n");
     repo.commit("More files");
     repo.push();
     const { result } = run(repo, { hub: hub().hub });
@@ -573,9 +577,25 @@ describe("the code a release signs", () => {
     fs.writeFileSync(path.join(dir, "src/more.ts"), "export {};\n");
     expect(folderProblems(dir)).toEqual(["The folder's files aren't the ones its release.json names."]);
     fs.rmSync(path.join(dir, "src/more.ts"));
+    // The file whose line ends the archive turned is the signed one all the same.
+    expect(fs.readFileSync(path.join(dir, "start.bat"), "utf8")).toBe("@echo off\r\necho Fuobe\r\n");
+    expect(repo.git(["show", "v0.2.0:start.bat"])).toBe("@echo off\necho Fuobe");
+    // A file that isn't text is held byte for byte: a line end cut short or made longer in it is seen.
+    expect(fs.readFileSync(path.join(dir, "bin/data.bin"), "utf8")).toBe(BINARY);
+    for (const changed of ["\u0000\u0001bin\nary\n", "\u0000\u0001bin\r\nary\r\n", "\u0000\u0001bin\r\r\nary\n"]) {
+      fs.writeFileSync(path.join(dir, "bin/data.bin"), changed);
+      expect(folderProblems(dir, { believed: result.text })).toEqual(["The folder's files aren't the ones its release.json names."]);
+    }
+    fs.writeFileSync(path.join(dir, "bin/data.bin"), BINARY);
+    expect(folderProblems(dir)).toEqual([]);
+    expect(isBinary(Buffer.from(BINARY))).toBe(true);
+    expect(isBinary(Buffer.from("one\r\ntwo\n"))).toBe(false);
+    expect(isBinary(Buffer.concat([Buffer.alloc(20_000, "a"), Buffer.from([0])]))).toBe(true);
+    expect(bytesSha256(Buffer.from("one\r\ntwo\r\n"))).toBe(textSha256("one\ntwo\n"));
+    expect(bytesSha256(Buffer.from("\u0000one\r\ntwo\n"))).not.toBe(bytesSha256(Buffer.from("\u0000one\ntwo\n")));
     fs.rmSync(path.join(dir, "bin/data.bin"));
     expect(folderProblems(dir)).toEqual(["The folder's files aren't the ones its release.json names."]);
-    fs.writeFileSync(path.join(dir, "bin/data.bin"), "\u0000\u0001binary\n");
+    fs.writeFileSync(path.join(dir, "bin/data.bin"), BINARY);
     fs.writeFileSync(path.join(dir, "package.json"), fs.readFileSync(path.join(dir, "package.json"), "utf8").replace("1.0.0", "6.6.6"));
     expect(folderProblems(dir)).toEqual(["The folder's package.json isn't the one its release.json names.", "The folder's files aren't the ones its release.json names."]);
     // Another release.json than the believed one, and a folder with none.
