@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// Old apps keep working. For each of the last five releases (the tags v<version>), that release's Fuobe is run as the
+// app against this checkout's Fuobe as the one it is linked to, with the release's own two-install scripts
+// (tests/e2e/remote-place.mjs, tests/e2e/library-sync.mjs, as that release holds them). So a change here that an older
+// app can't live with is seen before it is out.
+//
+// What a release's script is given: this checkout's Fuobe, already running with a new data folder, sign-in on, public
+// sign-up on and linked apps on.
+//   node tests/e2e/<script> --host <its address> --app-port <a free port>
+//   FUOBE_E2E_HOST (the same address), FUOBE_E2E_HOST_PASSWORD (its owner's password), FUOBE_E2E_APP_PORT
+// The script starts its own release's app, from its own checkout, and stops what it started. Exit 0 is a pass.
+//
+// Usage: node scripts/old-apps.mjs [--last 5] [--host-mode dev|build] [--host-port 3481] [--app-port 3482]
+//          [--work <folder>] [--list]
+//   --list       says which releases and scripts would run, and stops (in a GitHub job: also the output "work")
+//   --host-mode  build: `pnpm build` once, then `next start` (as a server runs it); dev (default): `next dev`
+// With no release yet it says "No releases yet." and passes. Exits 1 when a release's script failed.
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { compareVersions, isVersion } from "./lib/release.mjs";
+import { gitIn } from "./release.mjs";
+
+/** The two-install scripts a release may hold, in the order they run. */
+export const TWO_INSTALL_SCRIPTS = ["tests/e2e/remote-place.mjs", "tests/e2e/library-sync.mjs"];
+export const LAST = 5;
+
+/** @typedef {ReturnType<typeof gitIn>} Git */
+
+/** The newest releases first: the tags that are v<version>, at most `last` of them. */
+export function releaseTags(/** @type {string[]} */ tags, last = LAST) {
+  return tags
+    .filter((t) => t.startsWith("v") && isVersion(t.slice(1)))
+    .sort((a, b) => compareVersions(b.slice(1), a.slice(1)))
+    .slice(0, Math.max(0, last));
+}
+
+/** The two-install scripts a release holds. */
+export function scriptsIn(/** @type {Git} */ git, /** @type {string} */ tag) {
+  const held = new Set(git(["ls-tree", "-r", "--name-only", tag, "--", ...TWO_INSTALL_SCRIPTS], { allowFail: true }).split("\n").map((l) => l.trim()));
+  return TWO_INSTALL_SCRIPTS.filter((s) => held.has(s));
+}
+
+/** What would run: each of the last releases with its scripts. */
+export function plan(/** @type {Git} */ git, last = LAST) {
+  const tags = releaseTags(git(["tag", "--list", "v*"], { allowFail: true }).split("\n").map((t) => t.trim()).filter(Boolean), last);
+  return tags.map((tag) => ({ tag, scripts: scriptsIn(git, tag) }));
+}
+
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Stops a server this script started, and the processes it started. */
+function stopTree(/** @type {import("node:child_process").ChildProcess} */ child) {
+  if (!child.pid || child.exitCode !== null) return;
+  try {
+    if (process.platform === "win32") execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    else process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // Already gone.
+  }
+}
+
+const pnpm = (/** @type {string[]} */ args, /** @type {string} */ cwd, /** @type {NodeJS.ProcessEnv} */ env = process.env) =>
+  execFileSync(process.platform === "win32" ? "pnpm.cmd" : "pnpm", args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
+
+/**
+ * This checkout's Fuobe as the one the old apps are linked to: a new data folder each time, sign-in on, public sign-up
+ * and linked apps on, and no linked Fuobe of its own (it asks nobody).
+ * @param {{ root: string, mode: "dev" | "build", port: number, work: string }} o
+ */
+export function hostStarter(o) {
+  let built = false;
+  let n = 0;
+  return async function startHost() {
+    if (!fs.existsSync(path.join(o.root, "node_modules"))) pnpm(["install", "--frozen-lockfile"], o.root);
+    if (o.mode === "build" && !built) {
+      pnpm(["build"], o.root, { ...process.env, NEXT_TELEMETRY_DISABLED: "1" });
+      built = true;
+    }
+    const password = crypto.randomBytes(18).toString("base64url");
+    const data = path.join(o.work, `host-data-${++n}`);
+    fs.mkdirSync(data, { recursive: true });
+    const log = fs.openSync(path.join(o.work, `host-${n}.log`), "a");
+    const child = spawn(process.execPath, [path.join(o.root, "node_modules", "next", "dist", "bin", "next"), o.mode === "build" ? "start" : "dev", "-p", String(o.port)], {
+      cwd: o.root,
+      env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", FUOBE_DATA_DIR: data, FUOBE_PASSWORD: password, FUOBE_PUBLIC_SIGNUP: "1", FUOBE_ACCOUNT_APPS: "1", FUOBE_REMOTE_URL: "" },
+      stdio: ["ignore", log, log],
+      detached: process.platform !== "win32",
+    });
+    const url = `http://localhost:${o.port}`;
+    const end = Date.now() + 240_000;
+    for (;;) {
+      if (child.exitCode !== null) throw new Error("This checkout's Fuobe didn't start.");
+      const ok = await fetch(`${url}/api/version`, { signal: AbortSignal.timeout(20_000) }).then((r) => r.ok, () => false);
+      if (ok) break;
+      if (Date.now() > end) {
+        stopTree(child);
+        throw new Error("This checkout's Fuobe didn't answer in four minutes.");
+      }
+      await sleep(1000);
+    }
+    return { url, password, stop: () => stopTree(child) };
+  };
+}
+
+/** A release's files in a folder of their own, with what they need installed. */
+function checkoutRelease(/** @type {Git} */ git, /** @type {string} */ tag, /** @type {string} */ dir) {
+  git(["worktree", "add", "--detach", "--force", dir, tag]);
+  return () => {
+    git(["worktree", "remove", "--force", dir], { allowFail: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+    git(["worktree", "prune"], { allowFail: true });
+  };
+}
+
+/** One of a release's scripts, in its own checkout. True when it passed. */
+function runScript(/** @type {string} */ dir, /** @type {string} */ script, /** @type {{ url: string, password: string }} */ host, /** @type {number} */ appPort) {
+  try {
+    execFileSync(process.execPath, [script, "--host", host.url, "--app-port", String(appPort)], {
+      cwd: dir,
+      env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", FUOBE_E2E_HOST: host.url, FUOBE_E2E_HOST_PASSWORD: host.password, FUOBE_E2E_APP_PORT: String(appPort) },
+      stdio: "inherit",
+      timeout: 30 * 60_000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The whole check. `startHost`, `install` and `run` can be given (the tests give their own).
+ * @param {{
+ *   root: string, last?: number, appPort?: number, work?: string, list?: boolean, log?: (line: string) => void,
+ *   env?: NodeJS.ProcessEnv, hostMode?: "dev" | "build", hostPort?: number,
+ *   startHost?: () => Promise<{ url: string, password: string, stop: () => void }>,
+ *   install?: (dir: string) => void,
+ *   run?: (dir: string, script: string, host: { url: string, password: string }, appPort: number) => boolean,
+ * }} o
+ * @returns {Promise<{ releases: { tag: string, scripts: string[] }[], ran: string[], failed: string[] }>}
+ */
+export async function oldApps(o) {
+  const log = o.log ?? console.log;
+  const git = gitIn(o.root, o.env ?? process.env);
+  const releases = plan(git, o.last ?? LAST);
+  /** @type {string[]} */
+  const ran = [];
+  /** @type {string[]} */
+  const failed = [];
+  if (!releases.length) {
+    log("No releases yet.");
+    return { releases, ran, failed };
+  }
+  for (const r of releases) log(r.scripts.length ? `${r.tag}: ${r.scripts.join(", ")}` : `${r.tag}: no two-install script in this release.`);
+  const withWork = releases.filter((r) => r.scripts.length);
+  if (!withWork.length) log("No release has a two-install script yet.");
+  if (o.list || !withWork.length) return { releases, ran, failed };
+
+  const work = o.work ?? fs.mkdtempSync(path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), "fuobe-old-apps-"));
+  fs.mkdirSync(work, { recursive: true });
+  const startHost = o.startHost ?? hostStarter({ root: o.root, mode: o.hostMode ?? "dev", port: o.hostPort ?? 3481, work });
+  const install = o.install ?? ((dir) => void pnpm(["install", "--frozen-lockfile"], dir));
+  const run = o.run ?? runScript;
+  for (const r of withWork) {
+    const dir = path.join(work, r.tag);
+    const remove = checkoutRelease(git, r.tag, dir);
+    try {
+      install(dir);
+      for (const script of r.scripts) {
+        const name = `${r.tag} ${script}`;
+        log(`\n${name}`);
+        // Each script meets a Fuobe nobody used before it.
+        const host = await startHost();
+        let passed = false;
+        try {
+          passed = run(dir, script, { url: host.url, password: host.password }, o.appPort ?? 3482);
+        } finally {
+          host.stop();
+        }
+        ran.push(name);
+        if (!passed) failed.push(name);
+        log(passed ? `${name}: passed` : `${name}: FAILED`);
+      }
+    } catch (e) {
+      failed.push(`${r.tag}: ${e instanceof Error ? e.message.split("\n")[0] : "it didn't run"}`);
+      log(`${r.tag}: FAILED`);
+    } finally {
+      remove();
+    }
+  }
+  log(failed.length ? `\n${failed.length} failed:\n${failed.map((f) => `  - ${f}`).join("\n")}` : `\nEvery release's app works with this Fuobe (${ran.length} run${ran.length === 1 ? "" : "s"}).`);
+  return { releases, ran, failed };
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const flag = (/** @type {string} */ name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const work = flag("--work");
+  const list = argv.includes("--list");
+  const result = await oldApps({
+    root,
+    last: Number(flag("--last") ?? LAST) || LAST,
+    appPort: Number(flag("--app-port") ?? 3482),
+    work: work ? path.resolve(work) : undefined,
+    list,
+    hostMode: flag("--host-mode") === "build" ? "build" : "dev",
+    hostPort: Number(flag("--host-port") ?? 3481),
+  });
+  if (list && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `work=${result.releases.some((r) => r.scripts.length) ? "true" : "false"}\n`);
+  process.exit(result.failed.length ? 1 : 0);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main();

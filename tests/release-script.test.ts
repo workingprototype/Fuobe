@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { KEY_CHANGES_FILE, KEYS_FILE, keysText, newKeyPair, parseKeys, parseRelease, textSha256, verifyRelease } from "../scripts/lib/release.mjs";
 import { makeKeys, signChange } from "../scripts/release-keys.mjs";
 import { changesDatabase, gitIn, greenJobs, notesOf, parseArgs, planRelease, release, releaseBody, Stop, withVersion, type GitHub } from "../scripts/release.mjs";
 import { tempDir } from "./helpers/temp-dir";
+
+// Many git commands in throwaway repositories: slow on a busy machine.
+vi.setConfig({ testTimeout: 120_000 });
 
 /**
  * The release script against throwaway repositories: a checkout, and a bare one that stands for GitHub's. Every key is
