@@ -7,6 +7,7 @@
     "GET /api/v1/catalog",
     "GET /api/v1/files/[...ref]",
     "POST /api/v1/link/device",
+    "POST /api/v1/link/revoke",
     "POST /api/v1/link/token",
     "GET /api/v1/runs",
     "POST /api/v1/runs",

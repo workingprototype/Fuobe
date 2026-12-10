@@ -29,6 +29,7 @@ const { proxy } = await import("@/proxy");
 const gate = await import("@/server/direct-gate");
 const routes = {
   token: await import("@/app/api/v1/link/token/route"),
+  revoke: await import("@/app/api/v1/link/revoke/route"),
   device: await import("@/app/api/v1/link/device/route"),
   check: await import("@/app/link/allow/check/route"),
   decide: await import("@/app/link/allow/decide/route"),
@@ -299,6 +300,92 @@ describe("refresh", () => {
     expect(((await res.json()) as { code: string }).code).toBe("unsupported_grant_type");
     expect((await routes.token.POST(req("/api/v1/link/token", { body: {} }))).status).toBe(400);
     expect((await routes.token.POST(req("/api/v1/link/token", { method: "POST" }))).status).toBe(400);
+  });
+});
+
+describe("an app ends its own link", () => {
+  const revoke = (o: Init) => routes.revoke.POST(req("/api/v1/link/revoke", { method: "POST", ...o }));
+  const works = (access: string) => auth.requestViewer(req("/api/v1/runs", { bearer: access })).kind === "account";
+  const refreshes = async (refresh: string) => (await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: refresh } }))).status === 200;
+
+  it("with its access token: the link ends at once, with every token it had, and nothing else of the account's", async () => {
+    const mine = (await link(ann, { install_id: "revoke-own" })).tokens;
+    const other = (await link(ann, { install_id: "revoke-other" })).tokens;
+    expect(works(mine.access_token)).toBe(true);
+    const res = await revoke({ bearer: mine.access_token });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(await res.json()).toEqual({ ended: true });
+    expect(works(mine.access_token)).toBe(false);
+    expect(await refreshes(mine.refresh_token)).toBe(false);
+    expect(apps.listGrants(ann.id).some((g) => g.id === mine.grant_id)).toBe(false);
+    // The account's other app, and the account itself, are as they were.
+    expect(works(other.access_token)).toBe(true);
+    expect(apps.listGrants(ann.id).some((g) => g.id === other.grant_id)).toBe(true);
+    expect(auth.accountById(ann.id)?.disabled).toBeFalsy();
+    // Sent again: there is nothing left to end.
+    expect(await (await revoke({ bearer: mine.access_token })).json()).toEqual({ ended: false });
+  });
+
+  it("with its refresh token in the body, as JSON or a form, also once its access token has run out", async () => {
+    const json = (await link(ann, { install_id: "revoke-json" })).tokens;
+    expect(await (await revoke({ body: { token: json.refresh_token } })).json()).toEqual({ ended: true });
+    expect(works(json.access_token)).toBe(false);
+    const form = (await link(ann, { install_id: "revoke-form" })).tokens;
+    expect(await (await revoke({ form: { token: form.refresh_token } })).json()).toEqual({ ended: true });
+    expect(await refreshes(form.refresh_token)).toBe(false);
+    // An access token past its hour still names its link.
+    const late = (await link(ann, { install_id: "revoke-late" })).tokens;
+    db().prepare("UPDATE account_app_tokens SET expires_at = ? WHERE kind = 'access' AND grant_id = ?").run(Date.now() - 1000, late.grant_id);
+    expect(works(late.access_token)).toBe(false);
+    expect(await (await revoke({ body: { token: late.access_token } })).json()).toEqual({ ended: true });
+    expect(await refreshes(late.refresh_token)).toBe(false);
+  });
+
+  it("only ever its own link: a token it doesn't have ends nothing, and no token is a request it can't read", async () => {
+    const kept = (await link(bea, { install_id: "revoke-kept" })).tokens;
+    for (const token of [`fuobe_app_${"z".repeat(43)}`, `fuobe_apr_${"z".repeat(43)}`, "not a token", kept.grant_id]) {
+      const res = await revoke({ body: { token } });
+      expect(res.status, token).toBe(200);
+      expect(await res.json(), token).toEqual({ ended: false });
+    }
+    expect(works(kept.access_token)).toBe(true);
+    for (const o of [{}, { body: {} }, { body: { token: 7 } }, { headers: { authorization: "Basic abc" } }] as Init[]) {
+      const res = await revoke(o);
+      expect(res.status, JSON.stringify(o)).toBe(400);
+      expect(((await res.json()) as { code: string }).code).toBe("invalid_request");
+    }
+  });
+
+  it("reaches its route through the proxy with a token that no longer works, and is not there while linked apps are off", async () => {
+    const t = (await link(ann, { install_id: "revoke-proxy" })).tokens;
+    expect(passed(proxy(req("/api/v1/link/revoke", { method: "POST", bearer: t.access_token })))).toBe(true);
+    await revoke({ bearer: t.access_token });
+    expect(passed(proxy(req("/api/v1/link/revoke", { method: "POST", bearer: t.access_token })))).toBe(true);
+    expect(passed(proxy(req("/api/v1/link/revoke", { method: "POST" })))).toBe(true);
+    delete process.env.FUOBE_ACCOUNT_APPS;
+    try {
+      const off = await revoke({ body: { token: t.refresh_token } });
+      expect(off.status).toBe(404);
+      expect(((await off.json()) as { code: string }).code).toBe("not-here");
+    } finally {
+      process.env.FUOBE_ACCOUNT_APPS = "1";
+    }
+  });
+
+  it("is counted per app, and per visitor for tokens that name no app", async () => {
+    resetRates();
+    const t = (await link(ann, { install_id: "revoke-rate" })).tokens;
+    let last: Response | null = null;
+    for (let i = 0; i < 400; i++) {
+      last = await revoke({ body: { token: `fuobe_apr_${"y".repeat(43)}` } });
+      if (last.status === 429) break;
+    }
+    expect(last?.status).toBe(429);
+    expect(last?.headers.get("retry-after")).toBeTruthy();
+    // The app's own token is counted for that app: others' calls never use it up.
+    expect(await (await revoke({ bearer: t.access_token })).json()).toEqual({ ended: true });
+    resetRates();
   });
 });
 

@@ -1,6 +1,6 @@
 import { APP_SCOPES } from "@/lib/account-apps";
 import { grantOfRefreshToken, pollDevice, refreshTokens, tradeCode, type AppTokens } from "@/server/account-apps";
-import { grantLimit, linkError, linkOff, visitorLimit } from "@/server/account-app-requests";
+import { grantLimit, linkError, linkOff, readLinkFields, visitorLimit } from "@/server/account-app-requests";
 import { accountAppsOn, accountById } from "@/server/auth";
 
 /**
@@ -27,50 +27,6 @@ const REFRESH_PER_MINUTE = 10;
 const MAX_BODY = 8 * 1024;
 
 const FIELDS = ["grant_type", "code", "code_verifier", "redirect_uri", "refresh_token", "device_code"] as const;
-type Body = Partial<Record<(typeof FIELDS)[number], string>>;
-
-/** The body's text, read no further than `max` bytes. Null for none, or for more. */
-async function readText(request: Request, max: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) {
-        await reader.cancel().catch(() => {});
-        return null;
-      }
-      parts.push(value);
-    }
-  } catch {
-    return null;
-  }
-  return Buffer.concat(parts).toString("utf8");
-}
-
-/** The body's fields, from JSON or a form: strings only, nothing past MAX_BODY. Null for anything else. */
-async function readBody(request: Request): Promise<Body | null> {
-  const text = await readText(request, MAX_BODY);
-  if (!text) return null;
-  let raw: Record<string, unknown>;
-  if ((request.headers.get("content-type") ?? "").toLowerCase().includes("application/x-www-form-urlencoded")) raw = Object.fromEntries(new URLSearchParams(text));
-  else {
-    try {
-      const v = JSON.parse(text) as unknown;
-      if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-      raw = v as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }
-  const out: Body = {};
-  for (const k of FIELDS) if (typeof raw[k] === "string") out[k] = raw[k];
-  return out;
-}
 
 /** The answer that carries tokens: the only time either is sent. */
 function tokensAnswer(t: AppTokens): Response {
@@ -99,7 +55,7 @@ const signInAgain = () => linkError(401, "Sign in again to keep going.", "sign-i
 
 export async function POST(request: Request): Promise<Response> {
   if (!accountAppsOn(request.headers.get("host"))) return linkOff();
-  const body = await readBody(request);
+  const body = await readLinkFields(request, FIELDS, MAX_BODY);
   // A linked app's own refresh token: counted for that app. Anything else: counted for the visitor.
   const grant = body?.grant_type === "refresh_token" ? grantOfRefreshToken(body.refresh_token) : null;
   const limited = grant ? grantLimit(request, "link-token", grant, REFRESH_PER_MINUTE, PER_MINUTE, 60_000) : visitorLimit(request, "link-token", PER_MINUTE, 60_000);

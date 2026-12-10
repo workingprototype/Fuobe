@@ -57,6 +57,7 @@ const OPEN = new Set([
   "/api/version",
   // Linking an app (docs/public-signup.md "Linked apps"): each route answers for itself who is asking, and 404 while it is off.
   "/api/v1/link/token",
+  "/api/v1/link/revoke",
   "/api/v1/link/device",
   "/link/allow/check",
   "/link/allow/decide",

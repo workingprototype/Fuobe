@@ -24,7 +24,8 @@ import { db } from "./db";
  * Linked apps, as stored (ACCOUNT_APP_TABLES in src/server/db.ts; docs/public-signup.md "Linked apps").
  *
  * - A grant: one app an account allowed, with its name, its address (none when it was linked with a typed code), its
- *   version, its install id and its scopes. Removing it deletes it with its tokens, at once.
+ *   version, its install id and its scopes. Removing it (the account's Remove, or the app ending its own link with
+ *   any of its tokens) deletes it with its tokens, at once.
  * - Its tokens, by their SHA-256 only: an access token (an hour) and a refresh token. A refresh gives a new pair and
  *   ends the old refresh token; a refresh token sent a second time ends the whole grant.
  * - Codes that wait: the code an Allow answers with (a minute, once), and a typed code with the code its app asks by
@@ -228,6 +229,19 @@ export function revokeGrant(accountId: string, grantId: string): AppGrant | null
     return grantFrom(row);
   });
 }
+
+/**
+ * The grant any token of a linked app was given for (an access or a refresh token, used or past its time while its row
+ * is still there), or null: what an app ending its own link names it by.
+ */
+export function grantOfAppToken(token: string | null | undefined): string | null {
+  const kind = token && ACCESS_SHAPE.test(token) ? "access" : token && REFRESH_SHAPE.test(token) ? "refresh" : null;
+  if (!kind) return null;
+  return (db().prepare("SELECT grant_id FROM account_app_tokens WHERE hash = ? AND kind = ?").pluck().get(sha256(token!), kind) as string | undefined) ?? null;
+}
+
+/** An app ends its own link (`POST /api/v1/link/revoke`): its grant is deleted with its tokens, at once. False when it was gone already. */
+export const endOwnGrant = (grantId: string): boolean => write(() => endGrant(grantId));
 
 /** Every linked app of every account is deleted, with its tokens and every code that waits. How many apps. */
 export function revokeAllGrants(): number {

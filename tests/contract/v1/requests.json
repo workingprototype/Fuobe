@@ -532,6 +532,51 @@
           "grant_id": "$refreshGrant"
         }
       }
+    },
+    {
+      "name": "link/revoke: an app ends its own link with its access token",
+      "route": "POST /api/v1/link/revoke",
+      "token": false,
+      "headers": {
+        "authorization": "Bearer $revokeAccess"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-revoke",
+        "answer": {
+          "ended": true
+        }
+      }
+    },
+    {
+      "name": "link/revoke: an app ends its own link with its refresh token, as a form",
+      "route": "POST /api/v1/link/revoke",
+      "token": false,
+      "form": {
+        "token": "$revokeRefresh"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-revoke",
+        "answer": {
+          "ended": true
+        }
+      }
+    },
+    {
+      "name": "link/revoke: a token whose link has ended",
+      "route": "POST /api/v1/link/revoke",
+      "token": false,
+      "body": {
+        "token": "$revokeRefresh"
+      },
+      "means": {
+        "status": 200,
+        "record": "link-revoke",
+        "answer": {
+          "ended": false
+        }
+      }
     }
   ]
 }

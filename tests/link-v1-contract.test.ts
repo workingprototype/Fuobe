@@ -57,6 +57,7 @@ const routes = {
   button: await import("@/app/api/v1/button/route"),
   device: await import("@/app/api/v1/link/device/route"),
   token: await import("@/app/api/v1/link/token/route"),
+  revoke: await import("@/app/api/v1/link/revoke/route"),
   site: await import("@/app/api/v1/site/route"),
   account: await import("@/app/api/v1/account/route"),
   catalog: await import("@/app/api/v1/catalog/route"),
@@ -774,6 +775,8 @@ describe("every recorded request is still read, and means what it meant", () => 
         return routes.device.POST(request);
       case "POST /api/v1/link/token":
         return routes.token.POST(request);
+      case "POST /api/v1/link/revoke":
+        return routes.revoke.POST(request);
       default:
         throw new Error(`${r.route} is recorded in requests.json and this test doesn't know how to send it: add it here`);
     }
@@ -805,6 +808,8 @@ describe("every recorded request is still read, and means what it meant", () => 
     };
     const [one, two] = [await link("contract-code-1@example.com"), await link("contract-code-2@example.com")];
     const refreshed = await linkApp(auth.createAccount("contract-refresh@example.com", "long enough").id);
+    const revokeOwner = auth.createAccount("contract-revoke@example.com", "long enough").id;
+    const [revokeA, revokeB] = [await linkApp(revokeOwner, { installId: "revoke-a" }), await linkApp(revokeOwner, { installId: "revoke-b" })];
     Object.assign(ctx, {
       $png: png,
       $pngSize: png.byteLength,
@@ -825,6 +830,8 @@ describe("every recorded request is still read, and means what it meant", () => 
       $redirect: "http://localhost:3412/api/link/callback",
       $refresh: refreshed.refreshToken,
       $refreshGrant: refreshed.grant.id,
+      $revokeAccess: revokeA.accessToken,
+      $revokeRefresh: revokeB.refreshToken,
     });
     const before: Record<string, () => void> = {
       "allow-device": () => {
@@ -934,6 +941,7 @@ describe("every recorded request is still read, and means what it meant", () => 
     await refused(await post(routes.token, "/api/v1/link/token", { grant_type: "authorization_code", code: "nope" }), "invalid_grant");
     await refused(await post(routes.token, "/api/v1/link/token", { grant_type: "password" }), "unsupported_grant_type");
     await refused(await post(routes.token, "/api/v1/link/token", { grant_type: "refresh_token", refresh_token: "nope" }), "sign-in-again");
+    await refused(await post(routes.revoke, "/api/v1/link/revoke", {}), "invalid_request");
     const fresh = await linkApp(auth.createAccount("contract-tokens@example.com", "long enough").id);
     const tokens = await json<{ expires_in: number; refresh_expires_in: number }>(await post(routes.token, "/api/v1/link/token", { grant_type: "refresh_token", refresh_token: fresh.refreshToken }));
     holds(tokens, "link-tokens");
@@ -948,6 +956,7 @@ describe("every recorded request is still read, and means what it meant", () => 
     try {
       await refused(await post(routes.device, "/api/v1/link/device", {}), "not-here");
       await refused(await post(routes.token, "/api/v1/link/token", {}), "not-here");
+      await refused(await post(routes.revoke, "/api/v1/link/revoke", { token: "x" }), "not-here");
     } finally {
       process.env.FUOBE_ACCOUNT_APPS = "1";
     }

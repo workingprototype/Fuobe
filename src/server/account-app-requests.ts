@@ -48,6 +48,52 @@ export function grantLimit(request: Request, name: string, key: string, limit: n
   return r.ok ? null : tooMany(r.retryAfterS);
 }
 
+/** The body's text, read no further than `max` bytes. Null for none, or for more. */
+async function readText(request: Request, max: number): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      parts.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+/**
+ * The fields a link route takes from an app's own server (`POST /api/v1/link/token`, `/api/v1/link/revoke`), from a
+ * JSON body or a form: strings only, nothing past `max` bytes. Null for anything else.
+ */
+export async function readLinkFields<F extends string>(request: Request, fields: readonly F[], max: number): Promise<Partial<Record<F, string>> | null> {
+  const text = await readText(request, max);
+  if (!text) return null;
+  let raw: Record<string, unknown>;
+  if ((request.headers.get("content-type") ?? "").toLowerCase().includes("application/x-www-form-urlencoded")) raw = Object.fromEntries(new URLSearchParams(text));
+  else {
+    try {
+      const v = JSON.parse(text) as unknown;
+      if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+      raw = v as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+  const out: Partial<Record<F, string>> = {};
+  for (const k of fields) if (typeof raw[k] === "string") out[k] = raw[k];
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // A request with an app's token
 
