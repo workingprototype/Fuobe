@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { settingsSummaries, type SettingsFacts } from "@/lib/settings-summary";
-import { releaseDay, shortCommit, UPDATE_COMMANDS, updateLabel, updatesSummary, type UpdateInfo } from "@/lib/updates";
+import { releaseDay, shortCommit, updateCommands, updateLabel, updatesSummary, type UpdateInfo } from "@/lib/updates";
 
 /** The words of updates: the top bar's button, the panel, Settings → Updates and About. */
 
@@ -15,9 +15,13 @@ describe("the words of updates", () => {
     expect(updateLabel("0.2.0")).toBe("Update available · 0.2.0");
   });
 
-  it("the panel ends with the two commands that update by hand", () => {
-    expect([...UPDATE_COMMANDS]).toEqual(["git pull", "pnpm install"]);
+  it("the panel ends with the two commands that update by hand, to the release it tells of and nothing newer", () => {
+    expect([...updateCommands("0.2.0")]).toEqual(["git pull --ff-only origin v0.2.0", "pnpm install"]);
+    expect([...updateCommands("1.10.3")][0]).toBe("git pull --ff-only origin v1.10.3");
     const panel = read("src/components/updates.tsx");
+    // The commands are those of the version the panel shows.
+    expect(panel).toContain("updateCommands(update.version)");
+    expect(panel).not.toMatch(/git pull(?! --ff-only origin v)/);
     expect(panel).toContain("What&rsquo;s new");
     expect(panel).toContain("To update, run these two commands in Fuobe&rsquo;s folder, then start Fuobe again.");
   });

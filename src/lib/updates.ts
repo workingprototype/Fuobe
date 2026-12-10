@@ -26,8 +26,12 @@ export interface UpdateInfo {
   newest?: NewerVersion;
 }
 
-/** The two commands that update a Fuobe by hand, run in its folder. */
-export const UPDATE_COMMANDS = ["git pull", "pnpm install"] as const;
+/**
+ * The two commands that update a Fuobe by hand to a version, run in its folder. The first brings in that version's
+ * own release, the tag v<version>, and nothing newer; it moves the folder forward only, and leaves it as it is when
+ * it already holds that release.
+ */
+export const updateCommands = (version: string) => [`git pull --ff-only origin v${version}`, "pnpm install"] as const;
 
 /** The top bar's button. */
 export const updateLabel = (version: string) => `Update available · ${version}`;

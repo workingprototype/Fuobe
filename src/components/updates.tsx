@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useHydrated, useViewer } from "@/lib/api";
 import { copyWithToast } from "@/lib/clipboard";
-import { releaseDay, shortCommit, UPDATE_COMMANDS, updateLabel, type NewerVersion, type UpdateInfo } from "@/lib/updates";
+import { releaseDay, shortCommit, updateCommands, updateLabel, type NewerVersion, type UpdateInfo } from "@/lib/updates";
 import { cn } from "@/lib/utils";
 
 const UPDATE_KEY = ["update"] as const;
@@ -42,12 +42,12 @@ export function useUpdates(): { data: UpdateInfo | undefined } {
 }
 
 /**
- * What's new in a newer version, ending with the two commands that update by hand. Closed, it gives the focus back to
- * the button that opened it.
+ * What's new in a newer version, ending with the two commands that update to that version by hand. Closed, it gives
+ * the focus back to the button that opened it.
  */
 export function WhatsNew({ update, open, onOpenChange, opener }: { update: NewerVersion; open: boolean; onOpenChange: (open: boolean) => void; opener?: RefObject<HTMLButtonElement | null> }) {
   const day = releaseDay(update.date);
-  const commands = UPDATE_COMMANDS.join("\n");
+  const commands = updateCommands(update.version).join("\n");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

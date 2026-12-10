@@ -223,7 +223,7 @@ try {
   const text = (await panel.innerText().catch(() => "")) || "";
   check("a press opens What's new", /What.s new/.test(text) && text.includes(`Fuobe ${NEWER}`) && text.includes("31 January 2026"));
   check("with every line of it", NOTES.every((n) => text.includes(n)));
-  check("ending with the two commands to update by hand", text.includes("To update, run these two commands in Fuobe’s folder, then start Fuobe again.") && /git pull\s+pnpm install/.test(text));
+  check("ending with the two commands to update by hand, to that version's release", text.includes("To update, run these two commands in Fuobe’s folder, then start Fuobe again.") && text.replace(/\s+/g, " ").includes(`git pull --ff-only origin v${NEWER} pnpm install`), JSON.stringify(text.slice(-160)));
   if (shots) await page.screenshot({ path: path.join(shots, "panel-1280-light.png") });
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
