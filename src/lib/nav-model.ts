@@ -49,6 +49,8 @@ export interface NavEntry {
   icon: NavIconName;
   /** Who sees it anywhere (bar, menus, sheets, search, next steps). Omitted: everyone. */
   visibility?: readonly ViewerKind[];
+  /** Only for a viewer who is signed in: an account, or the owner on an install with a password (visibleTo). */
+  signedIn?: true;
   /** First in "Every studio" before a search, and among the featured studios. */
   popular?: true;
   /** ISO date: a "New" badge until then. */
@@ -527,7 +529,7 @@ const ACTIONS: NavEntry[] = [
   { id: "github", href: REPO, label: "Source on GitHub", what: "Open source, MIT", kind: "action", goals: [], keywords: "github code repo repository open source download install self host", icon: "Code" },
   { id: "signup", href: "/login?signup=1", label: "Sign up free", what: "Save your work, run more", kind: "action", goals: [], keywords: "sign up register create account join", icon: "UserPlus", visibility: GUEST },
   { id: "login", href: "/login", label: "Log in", what: "Back to your account", kind: "action", goals: [], keywords: "log in login sign in account", icon: "LogIn", visibility: GUEST },
-  { id: "sign-out", href: SIGN_OUT_ACTION, label: "Sign out", what: "Sign out of this browser", kind: "action", goals: [], keywords: "sign out log out logout leave", icon: "LogOut", visibility: ACCOUNT },
+  { id: "sign-out", href: SIGN_OUT_ACTION, label: "Sign out", what: "Sign out of this browser", kind: "action", goals: [], keywords: "sign out log out logout leave", icon: "LogOut", signedIn: true },
 ];
 
 export const NAV_ENTRIES: readonly NavEntry[] = [...PAGES, ...STUDIOS, ...HUB_TOOLS, ...SUB_TOOLS, ...STUDIO_FEATURES, ...AREA_PAGES, ...SETTINGS, PREFERENCES, ...ACCOUNT_SETTINGS, ...ACTIONS].map((e) =>
@@ -694,13 +696,22 @@ export function entry(id: string): NavEntry | undefined {
   return byId.get(id);
 }
 
-/** Whether a viewer sees an entry anywhere. A viewer not known yet sees what a guest may see, and no more. */
-export function visibleTo(e: NavEntry, kind: ViewerKind | undefined): boolean {
+/** Whether a viewer is signed in: an account always is, the owner only where a password signs them in. */
+export function signedIn(kind: ViewerKind | undefined, passwordSet = false): boolean {
+  return kind === "account" || (kind === "owner" && passwordSet);
+}
+
+/**
+ * Whether a viewer sees an entry anywhere. A viewer not known yet sees what a guest may see, and no more.
+ * `passwordSet`: the install has a password, so the owner is signed in (Sign out).
+ */
+export function visibleTo(e: NavEntry, kind: ViewerKind | undefined, passwordSet = false): boolean {
+  if (e.signedIn && !signedIn(kind, passwordSet)) return false;
   return !e.visibility || e.visibility.includes(kind ?? "guest");
 }
 
-export function entriesFor(kind: ViewerKind | undefined): NavEntry[] {
-  return NAV_ENTRIES.filter((e) => visibleTo(e, kind));
+export function entriesFor(kind: ViewerKind | undefined, passwordSet = false): NavEntry[] {
+  return NAV_ENTRIES.filter((e) => visibleTo(e, kind, passwordSet));
 }
 
 /** Who is looking: the owner, an account (public sign-up) or a guest (signed out while sign-up is open). */

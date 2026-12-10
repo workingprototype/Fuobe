@@ -14,7 +14,7 @@ const { isPaletteToggle, PALETTE_INDEX_KEY, SearchPaletteProvider, slashOpens, t
 const { jumpBackIn, PaletteBody, recentStudios, startValue } = await import("@/components/nav/search-palette");
 const { BestRow, kindTag, StudioTile } = await import("@/components/nav/search-results");
 const { paletteIndex } = await import("@/lib/palette-index");
-const { entriesFor, entry, launcherEntries } = await import("@/lib/nav-model");
+const { entriesFor, entry, launcherEntries, SIGN_OUT_ACTION } = await import("@/lib/nav-model");
 const { navSearchEntries, searchNav } = await import("@/lib/nav-search");
 const { indexEntries } = await import("@/lib/command-search");
 
@@ -206,5 +206,31 @@ describe("the palette's body", () => {
 
   it("shows no owner setting before the viewer is known", () => {
     expect(body("comfyui server")).not.toContain("ComfyUI server");
+  });
+});
+
+describe("Sign out in the palette", () => {
+  /** The first hit for "sign out" for this viewer, as the palette ranks what it may see. */
+  const first = (kind: "guest" | "account" | "owner" | undefined, passwordSet = false) => {
+    const r = searchNav("sign out", navSearchEntries(entriesFor(kind, passwordSet)));
+    return r.best[0] ?? r.also[0] ?? r.groups[0]?.hits[0];
+  };
+
+  it("is the first command for whoever is signed in: an account, or the owner of an install with a password", () => {
+    for (const [kind, passwordSet] of [["account", false], ["account", true], ["owner", true]] as const) {
+      const hit = first(kind, passwordSet);
+      expect(hit?.href, `${kind} ${passwordSet}`).toBe(SIGN_OUT_ACTION);
+      expect(hit?.label).toBe("Sign out");
+    }
+    // Found by its other words too.
+    expect(searchNav("log out", navSearchEntries(entriesFor("owner", true))).best[0]?.href).toBe(SIGN_OUT_ACTION);
+  });
+
+  it("isn't offered to anyone not signed in", () => {
+    for (const [kind, passwordSet] of [["owner", false], ["guest", false], ["guest", true], [undefined, true]] as const) {
+      const r = searchNav("sign out", navSearchEntries(entriesFor(kind, passwordSet)));
+      const hrefs = [...r.best, ...r.also, ...r.groups.flatMap((g) => g.hits)].map((h) => h.href);
+      expect(hrefs, `${kind} ${passwordSet}`).not.toContain(SIGN_OUT_ACTION);
+    }
   });
 });

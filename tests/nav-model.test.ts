@@ -19,6 +19,7 @@ import {
   launcherColumns,
   launcherEntries,
   NAV_ENTRIES,
+  signedIn,
   STEP_COVERS,
   studioCount,
   tapHref,
@@ -269,7 +270,7 @@ describe("nav model: who sees what", () => {
     for (const id of ["signup", "login", "connect", "your-gpu"]) expect(ids("owner").has(id), id).toBe(false);
   });
 
-  it("gives everyone Preferences, and Sign out only to an account", () => {
+  it("gives everyone Preferences, and Sign out to whoever is signed in", () => {
     for (const k of ["guest", "account", "owner", undefined] as const) {
       expect(ids(k).has("setting-preferences"), String(k)).toBe(true);
       for (const id of ["system-theme", "toggle-notifications", "shortcuts", "new", "favorites"]) expect(ids(k).has(id), `${k} ${id}`).toBe(true);
@@ -277,6 +278,15 @@ describe("nav model: who sees what", () => {
     expect(entry("setting-preferences")?.href).toBe("/settings#preferences");
     for (const k of ["guest", "owner", undefined] as const) expect(ids(k).has("sign-out"), String(k)).toBe(false);
     expect(ids("account").has("sign-out")).toBe(true);
+    // The owner is signed in where the install has a password; a guest never is, whatever the install has.
+    const withPassword = (k: ViewerKind | undefined) => new Set(entriesFor(k, true).map((e) => e.id));
+    expect(withPassword("owner").has("sign-out")).toBe(true);
+    expect(withPassword("account").has("sign-out")).toBe(true);
+    for (const k of ["guest", undefined] as const) expect(withPassword(k).has("sign-out"), String(k)).toBe(false);
+    expect(signedIn("owner", true)).toBe(true);
+    expect(signedIn("owner")).toBe(false);
+    expect(signedIn("account")).toBe(true);
+    expect(signedIn("guest", true)).toBe(false);
   });
 
   it("shows a viewer not known yet what a guest sees, and no more", () => {

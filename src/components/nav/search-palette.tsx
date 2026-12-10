@@ -10,7 +10,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useSkills } from "@/components/assist/hooks";
 import { Kbd } from "@/components/ui/kbd";
 import { toast } from "sonner";
-import { signInHref, signOut, useEngineMode, useGenerations, useModelAccess, useRunningGenerations } from "@/lib/api";
+import { signInHref, signOut, useEngineMode, useGenerations, useModelAccess, useRunningGenerations, useHydrated, useViewer } from "@/lib/api";
 import type { Generation } from "@/lib/catalog/types";
 import { indexEntries, KIND_LABELS, skillEntries } from "@/lib/command-search";
 import { isActive, jobKey } from "@/lib/job-watch";
@@ -307,6 +307,11 @@ export function PaletteBody({
   const [scope, setScope] = useState(initialScope);
   const dq = useDebounced(q.trim(), 200);
   const kind = useViewerKind();
+  // The owner is signed in where a password signs them in: Sign out is theirs to find too (an account's always).
+  // Read once hydrated, as the viewer's kind is: the first render matches the server's.
+  const hydrated = useHydrated();
+  const viewer = useViewer().data;
+  const passwordSet = hydrated && !!viewer?.passwordSet;
   const mode = useEngineMode();
   const access = useModelAccess();
   const index = useQuery({ queryKey: PALETTE_INDEX_KEY, queryFn: fetchPaletteIndex, staleTime: Infinity });
@@ -353,7 +358,7 @@ export function PaletteBody({
   // Nothing a viewer can't see is searched (and before the viewer is known: what a guest may see).
   // Inside an area: its pages only (no apps, models or skills), until the chip is removed.
   const scoped = useMemo(() => (scope ? scope.ids.map(entry).filter((e): e is NavEntry => !!e && visibleTo(e, kind)) : undefined), [scope, kind]);
-  const nav = useMemo(() => navSearchEntries(scoped ?? entriesFor(kind)), [scoped, kind]);
+  const nav = useMemo(() => navSearchEntries(scoped ?? entriesFor(kind, passwordSet)), [scoped, kind, passwordSet]);
   const entries = useMemo(
     () =>
       scoped ? nav : [...nav, ...skillEntries(skills.data ?? []), ...(index.data ? indexEntries(index.data, mode, access, { owner: kind === "owner" }) : [])],
