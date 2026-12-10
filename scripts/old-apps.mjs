@@ -14,8 +14,10 @@
 // linked app, or the release's app must have asked it for the newest version. A script that passed without it fails.
 // A script that failed is run once more, against a Fuobe started anew: it fails only when it failed both times.
 //
-// The releases are the tags. When this commit holds a release.json, its own tag must be among them: a checkout
-// without its tags fails, and so does a git command that didn't work.
+// The releases are the tags v<version> that check as signed releases of this commit's history: on this commit or one
+// before it, with a release.json signed by a key that commit trusts, and with the code it signs. Any other tag named
+// like one is left out, and said. When this commit holds a release.json, its own tag must be among the releases: a
+// checkout without its tags fails, and so does a git command that didn't work.
 //
 // Usage: node scripts/old-apps.mjs [--last 5] [--host-mode dev|build] [--host-port 3481] [--app-port 3482]
 //          [--work <folder>] [--list]
@@ -31,6 +33,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { serverEnv } from "../tests/e2e/_env.mjs";
 import { compareVersions, isVersion, RELEASE_FILE } from "./lib/release.mjs";
+import { releaseTagProblems } from "./lib/release-files.mjs";
 import { gitIn } from "./release.mjs";
 
 /** The two-install scripts a release may hold, in the order they run. */
@@ -72,15 +75,38 @@ export function ownReleaseVersion(/** @type {Git} */ git) {
 }
 
 /**
- * What would run: each of the last releases with its scripts. A git command that doesn't work throws, and so does a
- * commit whose release.json names a release with no tag here (a checkout without its tags would else pass as "No
- * releases yet.").
+ * What is wrong with a tag as a signed release of the checked-out commit's history (releaseTagProblems): none when it
+ * is one.
  */
-export function plan(/** @type {Git} */ git, last = LAST) {
+export const realRelease = (/** @type {string} */ root, /** @type {Git} */ git, /** @type {NodeJS.ProcessEnv} */ env = process.env) => (/** @type {string} */ tag) => releaseTagProblems(root, git, tag, { on: "HEAD", env });
+
+/**
+ * What would run: each of the last releases with its scripts. `real` says what is wrong with a tag as a release (none:
+ * it is one). A tag that isn't one takes no place among the last releases and runs nothing: `left` is told of it.
+ *
+ * A git command that doesn't work throws, and so does a commit whose release.json names a release with no tag here (a
+ * checkout without its tags would else pass as "No releases yet."), or whose own tag isn't that release.
+ * @param {Git} git
+ * @param {number} [last]
+ * @param {{ real?: (tag: string) => string[], left?: (tag: string, why: string) => void }} [o]
+ */
+export function plan(git, last = LAST, o = {}) {
   const all = git(["tag", "--list", "v*"]).split("\n").map((t) => t.trim()).filter(Boolean);
   const own = ownReleaseVersion(git);
   if (own && !all.includes(`v${own}`)) throw new Error(`This commit's ${RELEASE_FILE} names ${own}, and the tag v${own} isn't here. This check needs every tag: fetch them all.`);
-  return releaseTags(all, last).map((tag) => ({ tag, scripts: scriptsIn(git, tag) }));
+  /** @type {{ tag: string, scripts: string[] }[]} */
+  const out = [];
+  for (const tag of releaseTags(all, all.length)) {
+    if (out.length >= Math.max(0, last)) break;
+    const wrong = o.real ? o.real(tag) : [];
+    if (wrong.length) {
+      if (tag === `v${own}`) throw new Error(`This commit's ${RELEASE_FILE} names ${own}, and the tag v${own} here isn't that release: ${wrong[0]}`);
+      o.left?.(tag, wrong[0]);
+      continue;
+    }
+    out.push({ tag, scripts: scriptsIn(git, tag) });
+  }
+  return out;
 }
 
 /**
@@ -195,8 +221,9 @@ function runScript(/** @type {string} */ dir, /** @type {string} */ script, /** 
 }
 
 /**
- * The whole check. `startHost`, `install` and `run` can be given (the tests give their own).
+ * The whole check. `startHost`, `install`, `run` and `real` can be given (the tests give their own).
  * @param {{
+ *   real?: (tag: string) => string[],
  *   root: string, last?: number, appPort?: number, work?: string, list?: boolean, log?: (line: string) => void,
  *   tries?: number,
  *   env?: NodeJS.ProcessEnv, hostMode?: "dev" | "build", hostPort?: number,
@@ -216,7 +243,10 @@ export async function oldApps(o) {
   /** @type {{ tag: string, scripts: string[] }[]} */
   let releases;
   try {
-    releases = plan(git, o.last ?? LAST);
+    releases = plan(git, o.last ?? LAST, {
+      real: o.real ?? realRelease(o.root, git, o.env ?? process.env),
+      left: (tag, why) => log(`${tag}: left out, it isn't a release of this history (${why})`),
+    });
   } catch (e) {
     const why = e instanceof Error ? e.message.split("\n")[0] : "The releases can't be read.";
     log(why);

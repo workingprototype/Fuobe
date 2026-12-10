@@ -159,6 +159,37 @@ const keyChangesOf = (/** @type {string} */ text) => {
   }
 };
 
+/** Whether a commit is `tip`, or came before it. */
+const cameBefore = (/** @type {Git} */ git, /** @type {string} */ commit, /** @type {string} */ tip) => git(["rev-list", "--count", `${tip}..${commit}`], { allowFail: true }) === "0";
+
+/**
+ * What is wrong with a tag as a signed release of a history: none when it is one. `on` is a commit of the history
+ * that is trusted (the branch's newest, or the checked-out commit): the tag's commit must be that commit or one
+ * before it. Then the tag's own list of keys is one that history held, so it says who may have signed: the tag's
+ * release.json must be signed by one of those keys, and the tag's code must be the code it signs (tagProblems).
+ *
+ * A tag anyone put on other code, whatever it is named and whatever keys and signature it brings, is not one.
+ * @returns {string[]}
+ */
+export function releaseTagProblems(/** @type {string} */ root, /** @type {Git} */ git, /** @type {string} */ tag, /** @type {{ on: string, env?: NodeJS.ProcessEnv }} */ o) {
+  const commit = git(["rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`], { allowFail: true });
+  if (!commit) return [`${tag} names no commit.`];
+  const tip = git(["rev-parse", "--verify", "--quiet", `${o.on}^{commit}`], { allowFail: true });
+  if (!tip || !cameBefore(git, commit, tip)) return [`${tag} isn't on a commit of this history.`];
+  const shown = git(["show", `${commit}:${RELEASE_FILE}`], { allowFail: true });
+  if (!parseRelease(shown)) return [`${tag} holds no release.json that reads.`];
+  // git's answer comes without the file's last line end.
+  const text = `${shown}\n`;
+  const signature = git(["show", `${commit}:${SIGNATURE_FILE}`], { allowFail: true });
+  const keys = parseKeys(git(["show", `${commit}:${KEYS_FILE}`], { allowFail: true })).map((k) => k.key);
+  const own = keyChangesOf(git(["show", `${commit}:${KEY_CHANGES_FILE}`], { allowFail: true }));
+  /** @type {string[]} */
+  const problems = [];
+  if (!signature || !believe({ release: text, signature, keys: own }, { keys, own })) problems.push(`${tag}'s release.json isn't signed by a key that ${tag} trusts.`);
+  problems.push(...tagProblems(root, git, tag, { believed: text, env: o.env }));
+  return problems;
+}
+
 /**
  * This checkout's own release, held against the keys that were trusted when it was made: the keys and the key changes
  * of its own tag, not today's (a key replaced since then signed it rightly). None when there is no release yet, or

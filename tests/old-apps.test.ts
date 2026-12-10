@@ -1,10 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { hostStarter, oldApps, ownReleaseVersion, plan, releaseTags, TWO_INSTALL_SCRIPTS } from "../scripts/old-apps.mjs";
-import { gitIn, NEEDED_JOBS } from "../scripts/release.mjs";
+import { KEYS_FILE, keysText, newKeyPair, parseRelease, privateKeyOf, releaseText, signText, textSha256 } from "../scripts/lib/release.mjs";
+import { tagProblems, treeFilesSha256 } from "../scripts/lib/release-files.mjs";
+import { hostStarter, LAST, oldApps, ownReleaseVersion, plan, realRelease, releaseTags, TWO_INSTALL_SCRIPTS } from "../scripts/old-apps.mjs";
+import { gitIn, NEEDED_JOBS, release, withVersion, type GitHub } from "../scripts/release.mjs";
 import { tempDir } from "./helpers/temp-dir";
 
 // Many git commands in throwaway repositories: slow on a busy machine.
@@ -14,6 +16,9 @@ vi.setConfig({ testTimeout: 120_000 });
  * Old apps keep working (scripts/old-apps.mjs), against a throwaway repository whose releases hold small stand-ins for
  * the two-install scripts. The Fuobe they are given is a stand-in too: an address and a password, counted, that says
  * whether an app used it. The real starter of that Fuobe is run too, with a stand-in for the server it starts.
+ *
+ * Most tests tag plain commits and count every such tag as a release (`real` answers that nothing is wrong with it).
+ * "only signed releases" makes real ones, with the release script and keys made here, and lets the real check decide.
  */
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: path.join(tempDir("fuobe-old-apps-gitconfig-"), "none"), GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" };
@@ -51,6 +56,65 @@ function makeRepo() {
   return { root, git, write, tag };
 }
 
+/**
+ * A repository with real releases: a checkout, a bare one that stands for GitHub's, a key made here, and the release
+ * script itself for each release.
+ */
+function signedRepo() {
+  const root = tempDir("fuobe-old-apps-signed-");
+  const remote = tempDir("fuobe-old-apps-remote-");
+  execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", remote], { env: ENV });
+  const git = gitIn(root, ENV);
+  git(["init", "--quiet", "-b", "main"]);
+  git(["config", "core.autocrlf", "false"]);
+  git(["remote", "add", "origin", remote]);
+  const key = newKeyPair();
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  const commit = (message: string) => {
+    git(["add", "-A"]);
+    git(["commit", "--quiet", "-m", message]);
+    return git(["rev-parse", "HEAD"]);
+  };
+  const hub: GitHub = { checks: () => ({ green: true, why: "" }), hasRelease: () => false, release: () => {}, deploy: () => {} };
+  const make = (version: string) => release({ root, version, notes: "One. | Two. | Three.", env: ENV, secret: key.secret, hub, now: new Date("2026-01-31T09:00:00Z"), nodeVersion: "22.23.4", say: () => {}, tmp: root });
+  /** A release of main: these files in a commit, pushed, then the release script. */
+  const releaseOf = (version: string, files: Record<string, string> = {}) => {
+    for (const [file, text] of Object.entries({ "note.txt": `${version}\n`, ...files })) write(file, text);
+    commit(`Work for ${version}`);
+    git(["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+    make(version);
+  };
+  /**
+   * What anyone who can push a tag could make: a commit beside main with these files and a list of keys of its
+   * maker's own, a release.json for that code signed with the maker's key, and the tag. It checks against itself.
+   * `like` is a release whose other lines it copies.
+   */
+  const strangersRelease = (version: string, like: string, files: Record<string, string>) => {
+    const stranger = newKeyPair();
+    git(["checkout", "--quiet", "--detach"]);
+    write(KEYS_FILE, keysText([{ name: "working", key: stranger.key }]));
+    for (const [file, text] of Object.entries(files)) write(file, text);
+    const from = commit("Something else");
+    const pkg = withVersion(fs.readFileSync(path.join(root, "package.json"), "utf8"), version);
+    const text = releaseText({ ...parseRelease(git(["show", `${like}:release.json`]))!, version, commit: from, packageSha256: textSha256(pkg), filesSha256: treeFilesSha256(root, from, { "package.json": pkg }, ENV) });
+    write("package.json", pkg);
+    write("release.json", text);
+    write("release.json.sig", `${signText(text, privateKeyOf(stranger.secret))}\n`);
+    commit(`Release ${version}`);
+    git(["tag", "-a", `v${version}`, "-m", `Fuobe ${version}`]);
+    git(["checkout", "--quiet", "main"]);
+  };
+  write("package.json", `{\n  "name": "fuobe",\n  "version": "0.1.0",\n  "packageManager": "pnpm@10.34.9"\n}\n`);
+  write(KEYS_FILE, keysText([{ name: "working", key: key.key }]));
+  write("src/server/db.ts", "export const TABLES = `CREATE TABLE IF NOT EXISTS settings (key TEXT)`;\n");
+  commit("Start");
+  git(["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+  return { root, git, write, commit, releaseOf, strangersRelease };
+}
+
 function check(root: string, o: Partial<Parameters<typeof oldApps>[0]> = {}, used: (version: string) => boolean | Promise<boolean> = () => true) {
   const lines: string[] = [];
   const hosts = { started: 0, stopped: 0, asked: [] as string[] };
@@ -78,6 +142,8 @@ function check(root: string, o: Partial<Parameters<typeof oldApps>[0]> = {}, use
       };
     },
     install: (dir) => void installed.push(path.basename(dir)),
+    // The tags of these throwaway repositories are plain commits: each counts as a release, unless a test says not.
+    real: () => [],
     ...o,
   }).finally(() => {
     if (before === undefined) delete process.env.OLD_APPS_SAID;
@@ -274,25 +340,98 @@ describe("old apps keep working", () => {
     const said = ran.stdout.trim().split("\n").map((l) => l.trimEnd());
     let releases: ReturnType<typeof plan> | null = null;
     let why = "";
+    const left: string[] = [];
     try {
-      releases = plan(git);
+      releases = plan(git, LAST, { real: realRelease(process.cwd(), git), left: (tag, wrong) => left.push(`${tag}: left out, it isn't a release of this history (${wrong})`) });
     } catch (e) {
       why = (e as Error).message;
     }
     if (!releases) {
       // A checkout without the tag of its own release (a test job fetches no tag): it says so, and fails.
       expect(why).toMatch(/isn't here\. This check needs every tag: fetch them all\.$/);
-      expect(said).toEqual([why]);
+      expect(said).toEqual([...left, why]);
       expect(ran.status).toBe(1);
       return;
     }
-    const lines = releases.map((r) => (r.scripts.length ? `${r.tag}: ${r.scripts.join(", ")}` : `${r.tag}: no two-install script in this release.`));
+    const lines = [...left, ...releases.map((r) => (r.scripts.length ? `${r.tag}: ${r.scripts.join(", ")}` : `${r.tag}: no two-install script in this release.`))];
     if (!releases.length) lines.push("No releases yet.");
     else if (!releases.some((r) => r.scripts.length)) lines.push("No release has a two-install script yet.");
     expect(said).toEqual(lines);
     expect(ran.status).toBe(0);
     // No release yet is said only by a commit that holds no release.json.
     if (!releases.length) expect(ownReleaseVersion(git)).toBeNull();
+  });
+});
+
+describe("only signed releases of this history are looked at", () => {
+  it("a tag named like a release that isn't one runs nothing, takes no place among the last releases, and fails nothing", async () => {
+    const repo = signedRepo();
+    repo.releaseOf("0.2.0", { [TWO_INSTALL_SCRIPTS[0]]: standIn("0.2.0") });
+    // A commit of main that is no release, tagged like one: it holds the release.json of 0.2.0.
+    repo.write("note.txt", "between\n");
+    repo.commit("Between two releases");
+    repo.git(["tag", "-a", "v98.0.0", "-m", "Fuobe 98.0.0"]);
+    repo.releaseOf("0.3.0", { [TWO_INSTALL_SCRIPTS[0]]: standIn("0.3.0") });
+    // A commit beside main with a script that fails, tagged like a release (a tag with words, and a plain one).
+    repo.git(["checkout", "--quiet", "--detach"]);
+    repo.write(TWO_INSTALL_SCRIPTS[0], standIn("99.0.0", false));
+    repo.commit("Beside main");
+    repo.git(["tag", "-a", "v99.0.0", "-m", "Fuobe 99.0.0"]);
+    repo.git(["tag", "v96.0.0"]);
+    repo.git(["checkout", "--quiet", "main"]);
+    // And one that brings its own keys, release.json and signature: it checks against itself.
+    repo.strangersRelease("97.0.0", "v0.3.0", { [TWO_INSTALL_SCRIPTS[0]]: standIn("97.0.0", false) });
+    expect(tagProblems(repo.root, repo.git, "v97.0.0", { env: ENV })).toEqual([]);
+    expect(repo.git(["tag", "--list", "v*"]).split("\n")).toHaveLength(6);
+
+    const c = check(repo.root, { real: undefined, last: 2 });
+    const result = await c.done;
+    expect(result.failed).toEqual([]);
+    expect(result.releases).toEqual([
+      { tag: "v0.3.0", scripts: [TWO_INSTALL_SCRIPTS[0]] },
+      { tag: "v0.2.0", scripts: [TWO_INSTALL_SCRIPTS[0]] },
+    ]);
+    expect(result.ran).toEqual([`v0.3.0 ${TWO_INSTALL_SCRIPTS[0]}`, `v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}`]);
+    expect(c.heard().map((h) => h.version)).toEqual(["0.3.0", "0.2.0"]);
+    expect(c.installed).toEqual(["v0.3.0", "v0.2.0"]);
+    expect(c.lines.slice(0, 4)).toEqual([
+      "v99.0.0: left out, it isn't a release of this history (v99.0.0 isn't on a commit of this history.)",
+      "v98.0.0: left out, it isn't a release of this history (v98.0.0's release.json names 0.2.0.)",
+      "v97.0.0: left out, it isn't a release of this history (v97.0.0 isn't on a commit of this history.)",
+      "v96.0.0: left out, it isn't a release of this history (v96.0.0 isn't on a commit of this history.)",
+    ]);
+    expect(c.lines.at(-1)).toBe("\nEvery release's app works with this Fuobe (2 runs).");
+  });
+
+  it("with no release among the tags it says No releases yet, and starts nothing", async () => {
+    const repo = signedRepo();
+    repo.git(["tag", "-a", "v9.0.0", "-m", "Fuobe 9.0.0"]);
+    const c = check(repo.root, { real: undefined });
+    expect(await c.done).toEqual({ releases: [], ran: [], failed: [] });
+    expect(c.lines).toEqual(["v9.0.0: left out, it isn't a release of this history (v9.0.0 holds no release.json that reads.)", "No releases yet."]);
+    expect(c.hosts.started).toBe(0);
+  });
+
+  it("a release signed by a key its commit doesn't trust isn't one", async () => {
+    const repo = signedRepo();
+    repo.releaseOf("0.2.0", { [TWO_INSTALL_SCRIPTS[0]]: standIn("0.2.0") });
+    // The release commit made again by hand, on the same parent, signed by someone else: on no commit of main.
+    const text = `${repo.git(["show", "v0.2.0:release.json"])}\n`;
+    repo.git(["checkout", "--quiet", "--detach", "v0.2.0"]);
+    repo.write("release.json.sig", `${signText(text, privateKeyOf(newKeyPair().secret))}\n`);
+    repo.git(["add", "-A"]);
+    repo.git(["commit", "--quiet", "--amend", "-m", "Release 0.2.0"]);
+    const real = realRelease(repo.root, repo.git, ENV);
+    repo.git(["tag", "-f", "-a", "v0.2.0", "-m", "Fuobe 0.2.0"]);
+    // Seen from that commit itself, the tag is on its history: the signature is what fails.
+    expect(real("v0.2.0")).toEqual(["v0.2.0's release.json isn't signed by a key that v0.2.0 trusts."]);
+    // And this commit holds that release.json: its own tag must be the release, so the check fails.
+    const c = check(repo.root, { real: undefined });
+    expect((await c.done).failed).toEqual(["This commit's release.json names 0.2.0, and the tag v0.2.0 here isn't that release: v0.2.0's release.json isn't signed by a key that v0.2.0 trusts."]);
+    expect(c.hosts.started).toBe(0);
+    // From main, where the tag is beside the history, it isn't on it.
+    repo.git(["checkout", "--quiet", "main"]);
+    expect(real("v0.2.0")).toEqual(["v0.2.0 isn't on a commit of this history."]);
   });
 });
 

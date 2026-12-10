@@ -6,8 +6,9 @@
 #   archive for a week. It holds only compiled code from this public repository: no node_modules, data or env.
 # - test: no secrets. Runs the whole test suite in shards, beside the build.
 # - old-apps: no secrets. The last five releases' Fuobe, each run against this commit's Fuobe as the one it is linked
-#   to, with that release's own two-install scripts (scripts/old-apps.mjs). It passes with "No releases yet." until
-#   there is one.
+#   to, with that release's own two-install scripts (scripts/old-apps.mjs). A release is a tag v<version> that checks
+#   as a signed release of this commit's history; any other tag of such a name is left out. It passes with "No
+#   releases yet." until there is one.
 # - deploy: once build, test and old-apps all pass, only for main of this repository (a push, or a manual run with
 #   "deploy" ticked), in the "production"
 #   environment, whose secrets only it can read. It runs no code from the repository: it downloads the archive,
