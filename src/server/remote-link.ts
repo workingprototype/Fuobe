@@ -653,16 +653,20 @@ export function dropCode(who: Who): void {
 /**
  * Sign out: the link ends on the linked Fuobe, and its tokens are forgotten here. The other side ends a link whose
  * refresh token is sent a second time, so the token is used once and then sent again. Whatever the other side
- * answers, nothing of the link is kept here.
+ * answers, nothing of the link is kept here. `last`: what is still said there as the person before the link ends
+ * (their going runs are stopped), with a call that is theirs.
  */
-export async function signOut(who: Who, host: string): Promise<void> {
+export async function signOut(who: Who, host: string, last?: (call: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>): Promise<void> {
   const row = linkRow(who, host);
   const refresh = row?.refresh ? open(row.refresh, context(who, host, "refresh")) : null;
   forgetLink(who);
   if (!refresh) return;
   try {
     const first = await tokenCall(host, { grant_type: "refresh_token", refresh_token: refresh });
-    if (first.ok) await tokenCall(host, { grant_type: "refresh_token", refresh_token: refresh });
+    if (!first.ok) return;
+    const access = first.tokens.access_token;
+    if (last) await last((path, init) => hostFetch(host, path, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), "X-Fuobe-Install": installId(), Authorization: `Bearer ${access}` } })).catch(() => {});
+    await tokenCall(host, { grant_type: "refresh_token", refresh_token: refresh });
   } catch {
     // Not answered: the link there ends by itself when its tokens run out.
   }

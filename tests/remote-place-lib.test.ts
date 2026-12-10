@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MOVES_SHOWN_KEY,
   REMOTE_WORDS,
   accountOn,
   autoLabel,
@@ -7,11 +8,14 @@ import {
   codePageWords,
   continueOn,
   decideRemotePlace,
+  firstShow,
   hostNameOf,
   leadWords,
   linkedLink,
+  notLinkedNow,
   reconnecting,
   requestIdFor,
+  resultTooLarge,
   retryDelayMs,
   runOnWords,
   signInTo,
@@ -154,14 +158,50 @@ describe("the words people read", () => {
     expect(codePageWords("https://studio.example/link/code")).toBe("Open studio.example/link/code on any device and type it there.");
     expect(autoQuestion("Fuobe")).toContain("run on Fuobe automatically");
     expect(autoLabel("Fuobe")).toContain("Run on Fuobe automatically");
+    expect(resultTooLarge("Fuobe")).toBe("This result is larger than this install keeps. It's in your account on Fuobe.");
+    expect(notLinkedNow("Fuobe")).toBe("This run went to Fuobe, which isn't linked here now. What it makes is in your account there.");
   });
 
   it("say nothing of a price, a plan or a limit, and blame nobody", () => {
-    const all = [...Object.values(REMOTE_WORDS), leadWords("X"), signedInAs("X"), reconnecting("X"), continueOn("X"), accountOn("X"), runOnWords("X"), signInTo("X"), autoQuestion("X"), autoLabel("X"), codePageWords("https://x/link/code")];
+    const all = [...Object.values(REMOTE_WORDS), leadWords("X"), signedInAs("X"), reconnecting("X"), continueOn("X"), accountOn("X"), runOnWords("X"), signInTo("X"), autoQuestion("X"), autoLabel("X"), codePageWords("https://x/link/code"), resultTooLarge("X"), notLinkedNow("X")];
     for (const words of all) {
       expect(words).not.toMatch(/\b(free|price|plan|credit|upgrade|boost|limit|quota|pay|paid|\$)\b/i);
       expect(words).not.toMatch(/failed|error|wrong|invalid|can't reach|unable/i);
       expect(words).not.toMatch(/\p{Extended_Pictographic}/u);
     }
+  });
+});
+
+describe("a run whose move waits for the person", () => {
+  const store = () => {
+    const kept = new Map<string, string>();
+    return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+  };
+
+  it("is shown once in a browser, whichever tab asks first", () => {
+    const s = store();
+    expect(firstShow("run-1", s)).toBe(true);
+    expect(firstShow("run-1", s)).toBe(false);
+    expect(firstShow("run-2", s)).toBe(true);
+    expect(JSON.parse(s.kept.get(MOVES_SHOWN_KEY)!)).toEqual(["run-1", "run-2"]);
+  });
+
+  it("keeps the last few runs only, and reads over what isn't a list", () => {
+    const s = store();
+    for (let i = 0; i < 60; i++) expect(firstShow(`run-${i}`, s)).toBe(true);
+    const kept = JSON.parse(s.kept.get(MOVES_SHOWN_KEY)!) as string[];
+    expect(kept).toHaveLength(40);
+    expect(kept.at(-1)).toBe("run-59");
+    s.kept.set(MOVES_SHOWN_KEY, '{"not":"a list"}');
+    expect(firstShow("run-x", s)).toBe(true);
+    s.kept.set(MOVES_SHOWN_KEY, "not json");
+    expect(firstShow("run-y", s)).toBe(false);
+  });
+
+  it("with nowhere to keep that it was shown, nothing opens by itself", () => {
+    expect(firstShow("run-1", null)).toBe(false);
+    expect(firstShow("run-1", undefined)).toBe(false);
+    const full = { getItem: () => null, setItem: () => { throw new Error("full"); } };
+    expect(firstShow("run-1", full)).toBe(false);
   });
 });

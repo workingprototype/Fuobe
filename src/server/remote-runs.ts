@@ -13,13 +13,17 @@ import type {
 import type { BillingRefusalDetail } from "@/lib/hosted";
 import {
   REMOTE_WORDS,
+  notLinkedNow,
   reconnecting,
   requestIdFor,
+  resultTooLarge,
   retryDelayMs,
 } from "@/lib/remote-place";
 import {
   accountTotalBytes,
   accountUsage,
+  diskFloorBytes,
+  diskFreeBytes,
   filesFullMessage,
 } from "./account-files";
 import { db } from "./db";
@@ -36,6 +40,7 @@ import {
   accountOfWho,
   forgetLink,
   linked,
+  signOut,
   remoteCall,
   remoteDb,
   remotePlaceName,
@@ -971,11 +976,14 @@ async function tick(): Promise<void> {
   try {
     const d = remoteDb();
     const now = Date.now();
+    // Only the runs of the Fuobe that is linked now are followed: no other address is ever called.
+    const host = remoteUrl();
+    if (!host) return stopRunner();
     const due = d
       .prepare(
-        "SELECT id, state FROM remote_runs WHERE state != 'ended' AND next_at <= ? ORDER BY next_at LIMIT 40",
+        "SELECT id, state FROM remote_runs WHERE state != 'ended' AND host = ? AND next_at <= ? ORDER BY next_at LIMIT 40",
       )
-      .all(now) as { id: string; state: RunState }[];
+      .all(host, now) as { id: string; state: RunState }[];
     await Promise.all(
       due.map(async ({ id }) => {
         // The turn is taken first: a second process on the same database leaves the run to this one.
@@ -996,15 +1004,17 @@ async function tick(): Promise<void> {
     );
     for (const { id } of d
       .prepare(
-        "SELECT id FROM remote_runs WHERE state = 'going' AND run_id IS NOT NULL LIMIT 24",
+        "SELECT id FROM remote_runs WHERE state = 'going' AND host = ? AND run_id IS NOT NULL LIMIT 24",
       )
-      .all() as { id: string }[])
+      .all(host) as { id: string }[])
       openStream(id);
     // Nothing left to follow: the timer stops until the next run.
     if (
       !d
-        .prepare("SELECT 1 FROM remote_runs WHERE state != 'ended' LIMIT 1")
-        .get()
+        .prepare(
+          "SELECT 1 FROM remote_runs WHERE state != 'ended' AND host = ? LIMIT 1",
+        )
+        .get(host)
     )
       stopRunner();
   } catch (e) {
@@ -1060,10 +1070,15 @@ export function ensureRemoteRunner(): void {
  * At start: the runs that were going when this server stopped are followed again. Those whose request may have
  * reached the linked Fuobe before the stop are found in its list of this app's runs (`GET /api/v1/runs?after=`), by the
  * id they were asked with. Nothing is asked of anyone while there is no such run.
+ *
+ * A run that went to a Fuobe this install doesn't link to any more (the setting was emptied or names another) is no
+ * longer followed: its tile says where it went, and nothing is asked of that address.
  */
 export async function resumeRemoteRuns(): Promise<void> {
+  if (!remoteTablesExist()) return;
   const host = remoteUrl();
-  if (!host || !remoteTablesExist()) return;
+  leaveOthers(host);
+  if (!host) return;
   const d = remoteDb();
   const open_ = d
     .prepare(
@@ -1075,6 +1090,25 @@ export async function resumeRemoteRuns(): Promise<void> {
   d.prepare("UPDATE remote_runs SET next_at = 0 WHERE state != 'ended'").run();
   for (const who of open_) await findRuns(who, host).catch(() => {});
   ensureRemoteRunner();
+}
+
+/** The runs that went to another address than `host` (null: any) end here, with where they went. */
+function leaveOthers(host: string | null): void {
+  const d = remoteDb();
+  const gone = d
+    .prepare(
+      "SELECT id, host FROM remote_runs WHERE state != 'ended' AND host != ?",
+    )
+    .all(host ?? "") as { id: string; host: string }[];
+  for (const run of gone) {
+    updateLive(run.id, {
+      status: "failed",
+      error: notLinkedNow(remotePlaceName(run.host)),
+      completed_at: Date.now(),
+      message: null,
+    });
+    setRun(run.id, { state: "ended", line_json: null, held_json: null });
+  }
 }
 
 /** The runs of this app the linked Fuobe lists, matched to the rows here that have no run yet. */
@@ -1376,12 +1410,33 @@ export function forgetRuns(who: Who): void {
     remoteDb().prepare("DELETE FROM remote_runs WHERE who = ?").run(who);
 }
 
-/** A deleted account's link, pick and runs here go with it (nothing is asked of the linked Fuobe). */
+/**
+ * A deleted account's link, pick and runs here go with it. Its runs that were going on the linked Fuobe are stopped
+ * there and its link ended there, when that Fuobe answers; nothing of it is kept here either way.
+ */
 export function clearRemote(accountId: string): void {
   if (!remoteTablesExist()) return;
   const who: Who = `account:${accountId}`;
+  const d = remoteDb();
+  const host = remoteUrl();
+  const going = host
+    ? (d
+        .prepare(
+          "SELECT run_id FROM remote_runs WHERE who = ? AND host = ? AND state != 'ended' AND run_id IS NOT NULL LIMIT 50",
+        )
+        .pluck()
+        .all(who, host) as string[])
+    : [];
   forgetRuns(who);
-  forgetLink(who);
   forgetBalance(who);
-  remoteDb().prepare("DELETE FROM remote_picks WHERE who = ?").run(who);
+  d.prepare("DELETE FROM remote_picks WHERE who = ?").run(who);
+  if (!host) return forgetLink(who);
+  // (The link's tokens are forgotten here before anything is asked there.)
+  void signOut(who, host, async (call) => {
+    for (const id of going) {
+      if (!RUN_ID.test(id)) continue;
+      const res = await call(`/api/v1/runs/${id}/cancel`, { method: "POST" });
+      await res.body?.cancel().catch(() => {});
+    }
+  }).catch(() => {});
 }

@@ -84,6 +84,30 @@ export const leadWords = (placeName: string): string => `Use ${placeName}`;
 export const signedInAs = (name: string): string => `Signed in as ${name}`;
 export const signedInTo = (placeName: string): string => (placeName ? `Signed in to ${placeName}` : "Signed in");
 export const reconnecting = (placeName: string): string => `Reconnecting to ${placeName}`;
+/** Where a browser keeps the runs whose move to the linked Fuobe it showed already (the last few). */
+export const MOVES_SHOWN_KEY = "fuobe.linked.moves";
+
+/**
+ * Is this the first time this browser shows a run's move (Generation.moveAsks)? True once for a run, in whichever tab
+ * asks first; false with nowhere to keep that.
+ */
+export function firstShow(id: string, storage: Pick<Storage, "getItem" | "setItem"> | null | undefined): boolean {
+  if (!storage) return false;
+  try {
+    const kept: unknown = JSON.parse(storage.getItem(MOVES_SHOWN_KEY) ?? "[]");
+    const seen = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === "string") : [];
+    if (seen.includes(id)) return false;
+    storage.setItem(MOVES_SHOWN_KEY, JSON.stringify([...seen, id].slice(-40)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A result the linked Fuobe made that weighs more than this install keeps. */
+export const resultTooLarge = (placeName: string): string => `This result is larger than this install keeps. It's in your account on ${placeName}.`;
+/** A run that went to a Fuobe this install doesn't link to any more. */
+export const notLinkedNow = (placeName: string): string => `This run went to ${placeName}, which isn't linked here now. What it makes is in your account there.`;
 export const continueOn = (hostName: string): string => `Continue on ${hostName}`;
 export const accountOn = (hostName: string): string => `Your account on ${hostName}`;
 export const signInTo = (placeName: string): string => `Sign in to ${placeName}`;

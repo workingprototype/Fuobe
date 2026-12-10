@@ -23,11 +23,13 @@ process.env.FUOBE_REMOTE_URL = OTHER;
 const auth = await import("@/server/auth");
 const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
+const { getGeneration } = await import("@/server/generations");
 const link = await import("@/server/remote-link");
 const place = await import("@/server/remote-place");
 const runs = await import("@/server/remote-runs");
 const { remoteTurn } = await import("@/server/remote-turn");
 const { servesOthers } = await import("@/server/serves-others");
+const { notLinkedNow } = await import("@/lib/remote-place");
 const route = await import("@/app/api/link/route");
 const callback = await import("@/app/api/link/callback/route");
 const status = await import("@/app/api/status/route");
@@ -142,4 +144,24 @@ describe("an install others run on", () => {
       expect(asked).toEqual([]);
     });
   }
+
+  it("at start, a run that was going on the other Fuobe ends here with where it went, and nothing is asked of it", async () => {
+    const d = link.remoteDb();
+    const id = `gone-${crypto.randomUUID().slice(0, 8)}`;
+    const now = Date.now();
+    db()
+      .prepare(
+        `INSERT INTO generations (id, batch_id, feature, preset_id, model_id, engine, provider, op, kind, status, progress, message, prompt, request_json, outputs_json, error, cost_usd, favorite, created_at, updated_at, completed_at)
+         VALUES (?, NULL, 'image', NULL, 'oss-z-image-turbo', 'open', 'remote', 't2i', 'image', 'queued', NULL, NULL, 'a kite', ?, '[]', NULL, NULL, 0, ?, ?, NULL)`,
+      )
+      .run(id, JSON.stringify({ ...IMAGE, place: "remote" }), now, now);
+    d.prepare("INSERT INTO remote_runs (id, who, host, request_id, run_id, state, body_json, tries, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'going', '{}', 0, 0, ?, ?)").run(id, link.OWNER, OTHER, `req-${id}`, "ab".repeat(10), now, now);
+    asked.length = 0;
+    process.env.FUOBE_HOSTED_RUNS = "1";
+    await runs.resumeRemoteRuns();
+    expect(getGeneration(id)).toMatchObject({ status: "failed", error: notLinkedNow("other.example") });
+    expect(d.prepare("SELECT state FROM remote_runs WHERE id = ?").pluck().get(id)).toBe("ended");
+    expect(globalThis.__fuobeRemoteRunner).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
 });
