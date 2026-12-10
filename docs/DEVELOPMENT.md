@@ -12,7 +12,7 @@
 ## Checks and scripts
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test   # TypeScript, ESLint, Vitest (465 files, 6362 tests; with uv, also the harness's Python metric tests)
+pnpm typecheck && pnpm lint && pnpm test   # TypeScript, ESLint, Vitest (with uv, also the harness's Python metric tests)
 pnpm build                                  # production build
 pnpm gen:catalog                            # regenerate cloud models, studio packs, LoRA map, LoRA library, AI Influencer options, Fuobe Soul's looks, Soul ID's trainers and icon map from docs/research/*.json
 pnpm dev:clean                              # clear the Turbopack cache if the dev server gets stuck reloading or serves stale CSS
