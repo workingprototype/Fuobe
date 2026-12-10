@@ -517,7 +517,8 @@ export function HomeView({
             </IntentLink>
           )}
         </div>
-        {!guide && nothingConnected && !status?.viewer && (
+        {/* (Signed in to a linked Fuobe: runs go there, so nothing is said to be missing.) */}
+        {!guide && nothingConnected && !status?.viewer && !(status?.remote && status.remote.state !== "none") && (
           <p className="mt-4 text-[13px] text-muted-foreground">
             {/* Placeholders on (Settings, for a tour): say so; otherwise a run asks for a GPU or a key. */}
             {placeholdersOn(status?.demoMode) ? (

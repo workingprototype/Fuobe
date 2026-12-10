@@ -49,8 +49,6 @@ const KNOWN = new Set([
   "src/components/gpu/computer-runner.tsx",
   "src/components/gpu/connect-choice.tsx",
   "src/components/gpu/connect-gpu.tsx",
-  "src/components/gpu/use-site-run.ts",
-  "src/components/gpu/where-runs-go.tsx",
   "src/components/gpu/your-gpu.tsx",
   "src/components/guest-prompt.tsx",
   "src/components/keys/cloud-panel.tsx",

@@ -189,7 +189,7 @@ export function GetStarted({
           <p className="mt-1 text-[13px] text-muted-foreground">
             {lead
               ? "The quickest way to make the real thing:"
-              : status && nothingConnected(status)
+              : status && nothingConnected(status) && !remote
                 ? "Nothing is connected yet. Connect a model to make the real thing:"
                 : "The ways to make things with Fuobe. Connect another one, or check one you set up:"}
           </p>

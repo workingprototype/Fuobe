@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useStatus, type StatusInfo } from "@/lib/api";
+import { useHydrated, useStatus, type StatusInfo } from "@/lib/api";
 import { copyWithToast } from "@/lib/clipboard";
 import { refreshPriceChecks } from "@/lib/hosted";
 import { LINK_EVENT, REMOTE_WORDS, accountOn, codePageWords, leadWords, linkedLink, signInTo, signedInAs, signedInTo, type LinkEventDetail, type RemoteCode, type RemoteStatus } from "@/lib/remote-place";
@@ -68,7 +68,10 @@ export async function signInWithBrowser(request?: { url: string; body: string })
 
 /** The linked Fuobe as the status gives it (undefined: none is linked to this install, or the status isn't here yet). */
 export function useRemote(): StatusInfo["remote"] {
-  return useStatus().data?.remote;
+  const hydrated = useHydrated();
+  const remote = useStatus().data?.remote;
+  // (The server renders without the status: the page reads as it did there until it has hydrated.)
+  return hydrated ? remote : undefined;
 }
 
 /**

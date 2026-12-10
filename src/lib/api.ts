@@ -1395,8 +1395,10 @@ function useEngineSlot(): EngineSlot {
   const runOn = v?.runOn;
   const email = me?.account?.email;
   const cached = useSyncExternalStore(noopSubscribe, readCachedSlot, () => null);
-  // Runs go to a linked Fuobe: the switch starts on Open source, as where open models run without a GPU of one's own.
-  const linkedRuns = !hosted && kind !== "guest" && !!status.data?.remote?.runs;
+  // Signed in to a linked Fuobe: the switch starts on Open source, as where open models run without a GPU of one's
+  // own. It stays the same switch whichever place the person then picks for their runs.
+  const remote = status.data?.remote;
+  const linkedRuns = !hosted && kind !== "guest" && !!remote && (remote.runs || remote.state !== "none");
   const facts: SlotFacts = { known, viewer: kind ? { kind, hosted: hosted || linkedRuns, runOn } : undefined, email, cached, ownerPlace: !v && (!!status.data?.ownerPlace || linkedRuns) };
   const slot = engineSlot(facts);
   const remember = slotToCache(facts, slot);
