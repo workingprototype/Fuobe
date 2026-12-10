@@ -61,6 +61,7 @@ const ROUTES: Route[] = [
   { match: /^\/api\/v1\/button$/, load: () => import("@/app/api/v1/button/route") },
   { match: /^\/api\/v1\/link\/device$/, load: () => import("@/app/api/v1/link/device/route") },
   { match: /^\/api\/v1\/link\/token$/, load: () => import("@/app/api/v1/link/token/route") },
+  { match: /^\/api\/v1\/link\/revoke$/, load: () => import("@/app/api/v1/link/revoke/route") },
   { match: /^\/api\/v1\/uploads$/, load: () => import("@/app/api/v1/uploads/route") },
   { match: /^\/api\/v1\/uploads\/check$/, load: () => import("@/app/api/v1/uploads/check/route") },
   { match: /^\/api\/v1\/runs$/, load: () => import("@/app/api/v1/runs/route") },

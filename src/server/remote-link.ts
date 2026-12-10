@@ -657,22 +657,31 @@ export function dropCode(who: Who): void {
 // Sign out
 
 /**
- * Sign out: the link ends on the linked Fuobe, and its tokens are forgotten here. The other side ends a link whose
- * refresh token is sent a second time, so the token is used once and then sent again. Whatever the other side
- * answers, nothing of the link is kept here. `last`: what is still said there as the person before the link ends
- * (their going runs are stopped), with a call that is theirs.
+ * Sign out: the link ends on the linked Fuobe (`POST /api/v1/link/revoke`, with a token of the link), and its tokens
+ * are forgotten here. Whatever the other side answers, nothing of the link is kept here. `last`: what is still said
+ * there as the person before the link ends (their going runs are stopped), with a call that is theirs.
  */
 export async function signOut(who: Who, host: string, last?: (call: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>): Promise<void> {
   const row = linkRow(who, host);
-  const refresh = row?.refresh ? open(row.refresh, context(who, host, "refresh")) : null;
+  let refresh = row?.refresh ? open(row.refresh, context(who, host, "refresh")) : null;
+  let access = row?.access && row.access_until > Date.now() ? open(row.access, context(who, host, "access")) : null;
   forgetLink(who);
-  if (!refresh) return;
+  if (!refresh && !access) return;
   try {
-    const first = await tokenCall(host, { grant_type: "refresh_token", refresh_token: refresh });
-    if (!first.ok) return;
-    const access = first.tokens.access_token;
-    if (last) await last((path, init) => hostFetch(host, path, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), "X-Fuobe-Install": installId(), Authorization: `Bearer ${access}` } })).catch(() => {});
-    await tokenCall(host, { grant_type: "refresh_token", refresh_token: refresh });
+    if (last) {
+      // The person's access token ran out: one renewal, for the calls that are still theirs to make.
+      if (!access && refresh) {
+        const renewed = await tokenCall(host, { grant_type: "refresh_token", refresh_token: refresh });
+        if (renewed.ok) {
+          access = renewed.tokens.access_token;
+          refresh = renewed.tokens.refresh_token;
+        }
+      }
+      const token = access;
+      if (token) await last((path, init) => hostFetch(host, path, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), "X-Fuobe-Install": installId(), Authorization: `Bearer ${token}` } })).catch(() => {});
+    }
+    const res = await hostFetch(host, "/api/v1/link/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: refresh ?? access }) });
+    await res.body?.cancel().catch(() => {});
   } catch {
     // Not answered: the link there ends by itself when its tokens run out.
   }

@@ -333,10 +333,33 @@ describe("sign out", () => {
   it("ends the link on the linked Fuobe and forgets everything of it here", async () => {
     await signInWithCode();
     expect(apps.listGrants(accountId)).toHaveLength(1);
+    host.reset();
     await link.signOut(OWNER, HOST);
     expect(link.linkView(OWNER, HOST).state).toBe("none");
     expect(row()).toBeUndefined();
     expect(apps.listGrants(accountId)).toHaveLength(0);
+    // Ended by the one call that is for it, with no renewal first.
+    expect(host.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/link/revoke"]);
+  });
+
+  it("with something still to say as the person, says it first: with the token it has, or one renewal when that ran out", async () => {
+    const said = async (call: (path: string, init?: RequestInit) => Promise<Response>) => {
+      expect((await call("/api/v1/account")).status).toBe(200);
+    };
+    await signInWithCode();
+    host.reset();
+    await link.signOut(OWNER, HOST, said);
+    expect(host.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/v1/account", "POST /api/v1/link/revoke"]);
+    expect(apps.listGrants(accountId)).toHaveLength(0);
+    // The access token ran out: renewed once, the call made, and the link ended with the new token.
+    await signInWithCode();
+    remoteDb().prepare("UPDATE remote_links SET access_until = 0 WHERE who = ?").run(OWNER);
+    host.reset();
+    await link.signOut(OWNER, HOST, said);
+    expect(host.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/link/token", "GET /api/v1/account", "POST /api/v1/link/revoke"]);
+    expect(host.callsOf("GET", "/api/v1/account")[0].headers["x-fuobe-install"]).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(apps.listGrants(accountId)).toHaveLength(0);
+    expect(row()).toBeUndefined();
   });
 
   it("forgets the link here even when the linked Fuobe isn't answering", async () => {
