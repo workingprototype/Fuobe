@@ -5,21 +5,27 @@ import { isVersion, parseRelease, type SignedRelease } from "../../scripts/lib/r
 import { ownRelease } from "./app-version";
 import { db } from "./db";
 import { getSetting } from "./settings";
+import { knownUpdateId } from "./update-id";
 
 /**
  * What this Fuobe answers a Fuobe that asks it for the newest version (GET /api/v1/site with `v`, `install` and
  * `changed`): the release it was built from, with its signature, or the version the asker already has.
  *
- * It keeps one row per install id that asked: its version, whether its files were changed, and when it first and last
+ * It keeps one row per id that asked: its version, whether its files were changed, and when it first and last
  * asked. Nothing else: no address, no account. A row not seen for 90 days is cleared. Kept in a table of its own, made
  * here when first used (no numbered migration).
+ *
+ * The rows can't be filled up and frozen by one caller: a caller may add only a few new ids a day (the route counts
+ * them, in memory), and when the table is full a new id takes the place of the row that asked longest ago.
  */
 
 const DAY = 86_400_000;
 /** Days a row stays after its install last asked. */
 export const INSTALL_KEEP_DAYS = 90;
-/** The most rows kept: past it a new install id is answered and not written down. */
+/** The most rows kept: at it, a new id takes the place of the row that asked longest ago. */
 export const MAX_INSTALLS = 200_000;
+/** New ids one caller may add in a day (an install has one). */
+export const NEW_INSTALLS_A_DAY = 5;
 /** An install id is 8 to 64 letters, digits and . _ + : - (an opaque string from another app). */
 const MIN_INSTALL_ID = 8;
 
@@ -57,16 +63,31 @@ export function readCheck(url: URL): AppCheck | null {
   return { version: v as string, install: id && id.length >= MIN_INSTALL_ID ? id : null, changed: url.searchParams.get("changed") === "1" };
 }
 
-/** Write down that an install asked: its version and whether its files were changed now, and when. */
-export function noteInstall(check: AppCheck, now = Date.now()): void {
-  if (!check.install) return;
+/** Whether a check is this Fuobe asking itself (its own address is its linked Fuobe): it isn't written down or told. */
+export function ownCheck(check: AppCheck): boolean {
+  return !!check.install && check.install === knownUpdateId();
+}
+
+/**
+ * Write down that an install asked: its version and whether its files were changed now, and when. An id that is new
+ * here is added only when `mayAdd` says so (the caller's count of new ids for the day; asked only for a new id), and
+ * in a full table it takes the place of the row that asked longest ago. Returns whether a row was written.
+ */
+export function noteInstall(check: AppCheck, o: { now?: number; mayAdd?: () => boolean; max?: number } = {}): boolean {
+  if (!check.install) return false;
+  const now = o.now ?? Date.now();
   const d = table();
   const changed = check.changed ? 1 : 0;
   const updated = d.prepare("UPDATE app_installs SET version = ?, changed = ?, last_asked = ? WHERE install_id = ?").run(check.version, changed, now, check.install);
-  if (updated.changes > 0) return;
-  const { n } = d.prepare("SELECT COUNT(*) AS n FROM app_installs").get() as { n: number };
-  if (n >= MAX_INSTALLS) return;
-  d.prepare("INSERT OR IGNORE INTO app_installs (install_id, version, changed, first_asked, last_asked) VALUES (?, ?, ?, ?, ?)").run(check.install, check.version, changed, now, now);
+  if (updated.changes > 0) return true;
+  if (o.mayAdd && !o.mayAdd()) return false;
+  d.transaction(() => {
+    const { n } = d.prepare("SELECT COUNT(*) AS n FROM app_installs").get() as { n: number };
+    const over = n - (o.max ?? MAX_INSTALLS) + 1;
+    if (over > 0) d.prepare("DELETE FROM app_installs WHERE install_id IN (SELECT install_id FROM app_installs ORDER BY last_asked ASC, install_id ASC LIMIT ?)").run(over);
+    d.prepare("INSERT OR IGNORE INTO app_installs (install_id, version, changed, first_asked, last_asked) VALUES (?, ?, ?, ?, ?)").run(check.install, check.version, changed, now, now);
+  })();
+  return true;
 }
 
 /**

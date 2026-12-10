@@ -1,15 +1,19 @@
 import "server-only";
-import { compareVersions, verifyRelease, type Release, type SignedRelease } from "../../scripts/lib/release.mjs";
-import { appCommit, appVersion, treeChanged, trustedReleaseKeys } from "./app-version";
+import { compareVersions, type Release, type SignedRelease } from "../../scripts/lib/release.mjs";
+import { appCommit, appVersion, treeChanged } from "./app-version";
 import { db } from "./db";
-import { installId } from "./install-id";
+import { believeRelease } from "./release-trust";
 import { remoteUrl } from "./remote-url";
+import { updateId } from "./update-id";
 
 /**
  * Whether a newer Fuobe is out. Once a day, and when the server starts, an install with a linked Fuobe (remoteUrl) asks
- * it: GET /api/v1/site?v=<its version>&install=<its install id>&changed=0|1. Nothing else is sent. The answer's
- * `newest` is a release.json with its signature: the install believes it only when a key in its own release-keys.pub
- * signed it. No answer: it asks again the next day, and says nothing. An install with no linked Fuobe asks nobody.
+ * it: GET /api/v1/site?v=<its version>&install=<an id>&changed=0|1. Nothing else is sent. The id is one made for this
+ * question alone (update-id.ts), not the install id a linked app's calls carry. The answer's `newest` is a
+ * release.json with its signature: the install believes it only when a key it trusts signed it (release-trust.ts).
+ * No answer: it asks again the next day, and says nothing. An install with no linked Fuobe asks nobody.
+ *
+ * A server that was started again within the hour of its last ask doesn't ask at its start: the daily ask is enough.
  */
 
 const DAY = 86_400_000;
@@ -19,8 +23,13 @@ const TIMEOUT_MS = 15_000;
 /** The most of an answer that is read. */
 const MAX_ANSWER_BYTES = 262_144;
 
+/** A server started again this soon after its last ask doesn't ask at its start. */
+const START_GAP_MS = 3_600_000;
+
 const NEWEST_KEY = "update.newest";
 const ASKED_KEY = "update.askedAt";
+/** When it last tried, answered or not. */
+const TRIED_KEY = "update.triedAt";
 
 const readKey = (key: string) => (db().prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
 const writeKey = (key: string, value: string) => void db().prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
@@ -69,8 +78,9 @@ export async function checkForUpdate(o: { fetch?: typeof fetch; changed?: () => 
   const version = appVersion();
   let body: { newest?: unknown };
   try {
+    writeKey(TRIED_KEY, String(Date.now()));
     const changed = await (o.changed ?? treeChanged)();
-    const res = await (o.fetch ?? fetch)(checkUrl(remote, { version, install: installId(), changed }), {
+    const res = await (o.fetch ?? fetch)(checkUrl(remote, { version, install: updateId(), changed }), {
       method: "GET",
       headers: { accept: "application/json" },
       redirect: "error",
@@ -93,8 +103,7 @@ export async function checkForUpdate(o: { fetch?: typeof fetch; changed?: () => 
     clearKey(NEWEST_KEY);
     return "current";
   }
-  const { keys, have } = trustedReleaseKeys();
-  const release = verifyRelease(body.newest, keys, have);
+  const release = believeRelease(body.newest);
   if (!release) return "ignored";
   if (compareVersions(release.version, version) <= 0) {
     clearKey(NEWEST_KEY);
@@ -115,8 +124,7 @@ export function newerRelease(): Release | null {
   } catch {
     return null;
   }
-  const { keys, have } = trustedReleaseKeys();
-  const release = verifyRelease(stored, keys, have);
+  const release = believeRelease(stored);
   return release && compareVersions(release.version, appVersion()) > 0 ? release : null;
 }
 
@@ -149,11 +157,23 @@ declare global {
   var __fuobeUpdateCheck: { timer: ReturnType<typeof setInterval>; first: ReturnType<typeof setTimeout> } | undefined;
 }
 
-/** Ask a few seconds after the server starts, then once a day (once per process). */
-export function ensureUpdateCheck(check: () => Promise<unknown> = checkForUpdate): void {
+/** Whether this install tried within the last hour (a server that keeps starting again doesn't ask at each start). */
+export function triedLately(now = Date.now()): boolean {
+  try {
+    const tried = Number(readKey(TRIED_KEY));
+    return Number.isFinite(tried) && tried > 0 && now - tried < START_GAP_MS && tried <= now;
+  } catch {
+    return false;
+  }
+}
+
+/** Ask a few seconds after the server starts (unless it asked within the hour), then once a day (once per process). */
+export function ensureUpdateCheck(check: () => Promise<unknown> = checkForUpdate, lately: () => boolean = triedLately): void {
   if (globalThis.__fuobeUpdateCheck) return;
   const run = () => void check().catch(() => {});
-  const first = setTimeout(run, START_DELAY_MS);
+  const first = setTimeout(() => {
+    if (!lately()) run();
+  }, START_DELAY_MS);
   first.unref?.();
   const timer = setInterval(run, DAY);
   timer.unref?.();

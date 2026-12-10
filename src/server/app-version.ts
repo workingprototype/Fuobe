@@ -106,24 +106,27 @@ export function appCommit(now = Date.now()): string | null {
   return commit;
 }
 
-/** Whether tracked files differ from the commit. False when git can't say (no checkout, no git). */
+/**
+ * Whether tracked files differ from the commit. False when git can't say (no checkout, no git). It only reads: git is
+ * told to take no lock, so a git command the person runs at the same moment is never in its way.
+ */
 export function treeChanged(): Promise<boolean> {
   return new Promise((resolve) => {
     try {
-      execFile("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: process.cwd(), timeout: 15_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => resolve(!error && stdout.trim().length > 0));
+      execFile("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"], { cwd: process.cwd(), timeout: 15_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => resolve(!error && stdout.trim().length > 0));
     } catch {
       resolve(false);
     }
   });
 }
 
-/** The keys this install trusts for releases, and how many changes of that list it already holds. */
-export function trustedReleaseKeys(): { keys: string[]; have: number } {
-  const dir = releaseDir();
-  return { keys: parseKeys(read(path.join(/*turbopackIgnore: true*/ dir, KEYS_FILE))).map((k) => k.key), have: ownKeyChanges().length };
+/** The keys in this install's own release-keys.pub: the list after the changes its own files hold. */
+export function ownReleaseKeys(): string[] {
+  return parseKeys(read(path.join(/*turbopackIgnore: true*/ releaseDir(), KEYS_FILE))).map((k) => k.key);
 }
 
-function ownKeyChanges(): KeyChange[] {
+/** The changes of the trusted keys this install's own files hold (release-keys.changes.json), oldest first. */
+export function ownKeyChanges(): KeyChange[] {
   const text = read(path.join(/*turbopackIgnore: true*/ releaseDir(), KEY_CHANGES_FILE));
   if (text === null) return [];
   try {

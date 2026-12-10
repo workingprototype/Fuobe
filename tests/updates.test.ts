@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -34,6 +36,8 @@ const { resetRates } = await import("@/server/rate");
 const { getSetting, setSetting } = await import("@/server/settings");
 const version = await import("@/server/app-version");
 const { installId } = await import("@/server/install-id");
+const { knownUpdateId, updateId } = await import("@/server/update-id");
+const trust = await import("@/server/release-trust");
 const { remoteUrl } = await import("@/server/remote-url");
 const check = await import("@/server/update-check");
 const offers = await import("@/server/update-offers");
@@ -59,7 +63,7 @@ const spare = pair();
 const stranger = pair();
 
 const releaseOf = (v: string) =>
-  releaseText({ version: v, commit: "c".repeat(40), date: "2026-01-31T09:00:00Z", node: "22.0.0", pnpm: "10.34.9", database: false, notes: ["Sign in from your own Fuobe.", "Your library on every device.", "One press to update."], minFrom: "0.0.1", packageSha256: "d".repeat(64) });
+  releaseText({ version: v, commit: "c".repeat(40), date: "2026-01-31T09:00:00Z", node: "22.0.0", pnpm: "10.34.9", database: false, notes: ["Sign in from your own Fuobe.", "Your library on every device.", "One press to update."], minFrom: "0.0.1", packageSha256: "d".repeat(64), filesSha256: "e".repeat(64) });
 
 /** What the files of the install hold: the answering side reads release.json, the asking side release-keys.pub. */
 function setFiles(o: { release?: string | null; signature?: string | null; trusted?: string[]; changes?: unknown } = {}) {
@@ -72,12 +76,20 @@ function setFiles(o: { release?: string | null; signature?: string | null; trust
   version.forgetAppFiles();
 }
 
-/** The asker's fetch: the answering Fuobe's own route. Every request is written down. */
+/**
+ * The asker's fetch: the answering Fuobe's own route. Every request is written down. Both sides share this process's
+ * settings, so the asker's own id is put away while the other side answers: it is another install's.
+ */
 const sent: Request[] = [];
 const viaRoute: typeof fetch = async (input, init) => {
   const request = new Request(input as string, { ...init, headers: { ...(init?.headers as Record<string, string>), host: "host.test:3471" } });
   sent.push(request.clone());
-  return site.GET(request);
+  db().prepare("UPDATE settings SET key = 'asker.update.id' WHERE key = 'update.id'").run();
+  try {
+    return await site.GET(request);
+  } finally {
+    db().prepare("UPDATE settings SET key = 'update.id' WHERE key = 'asker.update.id'").run();
+  }
 };
 const ask = (o: Parameters<typeof check.checkForUpdate>[0] = {}) => check.checkForUpdate({ fetch: viaRoute, changed: async () => false, ...o });
 const siteGet = (query = "") => site.GET(new Request(`${HOST}/api/v1/site${query}`, { headers: { host: "host.test:3471" } }));
@@ -157,6 +169,20 @@ describe("the install id and the linked Fuobe", () => {
     expect(db().prepare("SELECT value FROM settings WHERE key = 'install.id'").get()).toEqual({ value: id });
   });
 
+  it("the id it asks for the newest version with is another one: made at the first ask, kept, and not worked out from the install id", () => {
+    expect(knownUpdateId()).toBeNull();
+    const id = updateId();
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(updateId()).toBe(id);
+    expect(knownUpdateId()).toBe(id);
+    expect(id).not.toBe(installId());
+    // A new one is as random as the first: nothing ties it to the install id, which stays as it was.
+    const install = installId();
+    db().prepare("DELETE FROM settings WHERE key = 'update.id'").run();
+    expect(updateId()).not.toBe(id);
+    expect(installId()).toBe(install);
+  });
+
   it("the address is an origin; empty, or this install's own, means off", () => {
     process.env.FUOBE_REMOTE_URL = "https://Example.com/some/page?x=1";
     expect(remoteUrl()).toBe("https://example.com");
@@ -188,7 +214,9 @@ describe("the check", () => {
     const url = new URL(sent[0].url);
     expect(`${url.origin}${url.pathname}`).toBe(`${HOST}/api/v1/site`);
     expect([...url.searchParams.keys()]).toEqual(["v", "install", "changed"]);
-    expect(Object.fromEntries(url.searchParams)).toEqual({ v: OWN, install: installId(), changed: "0" });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ v: OWN, install: updateId(), changed: "0" });
+    // The id a linked app's calls carry is not sent.
+    expect(sent[0].url).not.toContain(installId());
     expect(sent[0].method).toBe("GET");
     // No account, cookie or token goes with it, and it follows no redirect.
     expect([...sent[0].headers.keys()].sort()).toEqual(["accept", "host"]);
@@ -197,10 +225,39 @@ describe("the check", () => {
     expect(check.updateState().askedAt).toBeGreaterThan(Date.now() - 60_000);
   });
 
+  it("over a real connection it sends the three things in the address and nothing of its own: no cookie, token, account or install id", async () => {
+    const seen: { url: string; method: string; headers: http.IncomingHttpHeaders }[] = [];
+    const server = http.createServer((q, r) => {
+      seen.push({ url: q.url ?? "", method: q.method ?? "", headers: q.headers });
+      r.setHeader("content-type", "application/json");
+      r.end(JSON.stringify({ api: ["v1"], linking: true, signIn: [] }));
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    process.env.FUOBE_REMOTE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      // The real fetch, with nothing of the test's in between.
+      expect(await check.checkForUpdate({ changed: async () => true })).toBe("current");
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+    expect(seen).toHaveLength(1);
+    expect(seen[0].method).toBe("GET");
+    expect(seen[0].url).toBe(`/api/v1/site?v=${OWN}&install=${updateId()}&changed=1`);
+    // Only what every fetch sends, the accept line, and the two lines that ask for an answer no cache kept.
+    const plain = ["accept", "accept-encoding", "accept-language", "cache-control", "connection", "host", "pragma", "sec-fetch-mode", "user-agent"];
+    for (const name of Object.keys(seen[0].headers)) expect(plain, name).toContain(name);
+    expect(seen[0].headers.accept).toBe("application/json");
+    for (const name of ["cookie", "authorization", "referer", "origin", "x-fuobe-install", "from"]) expect(seen[0].headers[name], name).toBeUndefined();
+    // The program's name, with no version of Fuobe, folder or machine in it.
+    expect(String(seen[0].headers["user-agent"] ?? "")).toMatch(/^(node|undici)?$/);
+    const all = JSON.stringify(seen[0]);
+    for (const own of [installId(), "updates@example.com", dir, files, ROOT]) expect(all).not.toContain(own);
+  });
+
   it("the changed flag is 1 for an install whose files differ from its commit", async () => {
     await ask({ changed: async () => true });
     expect(new URL(sent[0].url).searchParams.get("changed")).toBe("1");
-    expect(rows()).toMatchObject([{ install_id: installId(), version: OWN, changed: 1 }]);
+    expect(rows()).toMatchObject([{ install_id: updateId(), version: OWN, changed: 1 }]);
     await ask({ changed: async () => false });
     expect(rows()).toMatchObject([{ changed: 0 }]);
   });
@@ -250,6 +307,57 @@ describe("the check", () => {
     expect(await ask({ fetch: answer([forged], stranger) })).toBe("ignored");
     expect(await ask({ fetch: answer(undefined, next) })).toBe("ignored");
     expect(check.newerRelease()).toBeNull();
+  });
+
+  it("keeps the changes of the trusted keys it checked: an answer that leaves them out, or puts another in their place, is not believed", async () => {
+    const next = pair();
+    const thief = pair();
+    const text = releaseOf(NEWER);
+    const later = releaseOf(`${major}.${minor + 2}.0`);
+    const change = { keys: [next.key, spare.key], signature: spare.sign(keysStatement(1, [next.key, spare.key])) };
+    /** The working key leaked: its holder signs another first change, to a list of their own. */
+    const competing = { keys: [thief.key], signature: working.sign(keysStatement(1, [thief.key])) };
+    const answer = (keys: unknown, by: ReturnType<typeof pair>, release = text): typeof fetch => async () => Response.json({ api: ["v1"], linking: true, signIn: [], newest: { release, signature: by.sign(release), keys } });
+    const kept = () => (db().prepare("SELECT value FROM settings WHERE key = 'update.keyChanges'").get() as { value: string } | undefined)?.value ?? null;
+
+    // Before it ever read the change it believes the working key, as its files say.
+    expect(await ask({ fetch: answer(undefined, working) })).toBe("newer");
+    expect(kept()).toBeNull();
+    // It reads the change, signed by the spare, and keeps it.
+    expect(await ask({ fetch: answer([change], next) })).toBe("newer");
+    expect(JSON.parse(kept()!)).toEqual([change]);
+    expect(trust.keyState()).toMatchObject({ keys: [working.key, spare.key], own: [], known: [change] });
+
+    // From now on the key that was taken away is not believed: with the change left out, with the change, or with
+    // another change in its place. What the install knew stays as it was.
+    expect(await ask({ fetch: answer(undefined, working, later) })).toBe("ignored");
+    expect(await ask({ fetch: answer(undefined, next, later) })).toBe("ignored");
+    expect(await ask({ fetch: answer([change], working, later) })).toBe("ignored");
+    expect(await ask({ fetch: answer([competing], thief, later) })).toBe("ignored");
+    expect(await ask({ fetch: answer([competing, change], thief, later) })).toBe("ignored");
+    expect(check.newerRelease()?.version).toBe(NEWER);
+    expect(JSON.parse(kept()!)).toEqual([change]);
+
+    // The new key, with the change beside it, is believed. So is a longer list that goes on from the kept one.
+    expect(await ask({ fetch: answer([change], next, later) })).toBe("newer");
+    const last = pair();
+    const second = { keys: [last.key, spare.key], signature: next.sign(keysStatement(2, [last.key, spare.key])) };
+    expect(await ask({ fetch: answer([change, second], last, later) })).toBe("newer");
+    expect(JSON.parse(kept()!)).toEqual([change, second]);
+    // A shorter list than the kept one is not, though it was right once.
+    expect(await ask({ fetch: answer([change], next, later) })).toBe("ignored");
+    expect(JSON.parse(kept()!)).toEqual([change, second]);
+
+    // It is kept with the install's settings: a server that starts again reads it there.
+    version.forgetAppFiles();
+    expect(trust.keyState().known).toEqual([change, second]);
+
+    // The install's own files now hold both changes (it was updated): the copy is put away, the files stand.
+    setFiles({ trusted: [last.key, spare.key], changes: [change, second] });
+    expect(trust.believeRelease({ release: later, signature: last.sign(later), keys: [change, second] })?.version).toBe(`${major}.${minor + 2}.0`);
+    expect(kept()).toBeNull();
+    expect(trust.believeRelease({ release: later, signature: last.sign(later) })).toBeNull();
+    expect(trust.believeRelease({ release: later, signature: last.sign(later), keys: [competing, second] })).toBeNull();
   });
 
   it("a version that isn't newer than its own is nothing new, and what it knew is put away", async () => {
@@ -328,6 +436,33 @@ describe("the check", () => {
   });
 });
 
+describe("a server that starts again", () => {
+  it("doesn't ask at its start within the hour of its last ask, answered or not; the daily ask still runs", async () => {
+    expect(check.triedLately()).toBe(false);
+    expect(await ask()).toBe("newer");
+    expect(check.triedLately()).toBe(true);
+    expect(check.triedLately(Date.now() + 59 * 60_000)).toBe(true);
+    expect(check.triedLately(Date.now() + 61 * 60_000)).toBe(false);
+    // A try that got no answer counts too: a server that keeps starting again asks once.
+    db().prepare("DELETE FROM settings WHERE key LIKE 'update.%'").run();
+    expect(await ask({ fetch: async () => Promise.reject(new TypeError("fetch failed")) })).toBe("no-answer");
+    expect(check.triedLately()).toBe(true);
+
+    vi.useFakeTimers();
+    const run = vi.fn(async () => "current");
+    check.ensureUpdateCheck(run);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(run).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    check.stopUpdateCheck();
+    // More than an hour after the last try, the start asks again.
+    check.ensureUpdateCheck(run);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("serving the check", () => {
   it("an app that sends none of the three gets the answer it got before", async () => {
     const plain = await siteGet();
@@ -403,29 +538,79 @@ describe("serving the check", () => {
     expect((await siteGet()).status).toBe(200);
   });
 
-  it("stops writing new ids down at its ceiling, and still answers", async () => {
+  it("at its ceiling a new id takes the place of the row that asked longest ago: the rows never grow, and never freeze", async () => {
+    // A full table: row i last asked at time i, so bulk-install-1 asked longest ago.
     db().exec(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ${offers.MAX_INSTALLS})
-      INSERT INTO app_installs SELECT 'bulk-install-' || i, '0.1.0', 0, 1, 1 FROM c`);
+      INSERT INTO app_installs SELECT 'bulk-install-' || i, '0.1.0', 0, i, i FROM c`);
+    const has = (id: string) => !!db().prepare("SELECT 1 FROM app_installs WHERE install_id = ?").get(id);
+    const count = () => (db().prepare("SELECT COUNT(*) AS n FROM app_installs").get() as { n: number }).n;
     const r = await siteGet(`?v=${OWN}&install=install-new-0001`);
     expect(r.status).toBe(200);
     expect((await r.json()).appVersion).toBe(NEWER);
-    expect(db().prepare("SELECT COUNT(*) AS n FROM app_installs").get()).toEqual({ n: offers.MAX_INSTALLS });
-    // One that is already there is still brought up to date.
-    await siteGet("?v=0.3.0&install=bulk-install-7");
-    expect(db().prepare("SELECT version FROM app_installs WHERE install_id = 'bulk-install-7'").get()).toEqual({ version: "0.3.0" });
+    expect(count()).toBe(offers.MAX_INSTALLS);
+    expect(has("install-new-0001")).toBe(true);
+    expect(has("bulk-install-1")).toBe(false);
+    expect(has("bulk-install-2")).toBe(true);
+    // One that is already there is brought up to date in its place, and so is no longer the oldest.
+    await siteGet("?v=0.3.0&install=bulk-install-2");
+    expect(db().prepare("SELECT version FROM app_installs WHERE install_id = 'bulk-install-2'").get()).toEqual({ version: "0.3.0" });
+    await siteGet(`?v=${OWN}&install=install-new-0002`);
+    expect(count()).toBe(offers.MAX_INSTALLS);
+    expect(has("bulk-install-2")).toBe(true);
+    expect(has("bulk-install-3")).toBe(false);
+    // A table that somehow holds more than the ceiling comes back down to it.
+    expect(offers.noteInstall({ version: "0.1.0", install: "install-new-0003", changed: false }, { max: offers.MAX_INSTALLS - 10 })).toBe(true);
+    expect(count()).toBe(offers.MAX_INSTALLS - 10);
+  });
+
+  it("a caller adds only a few new ids a day, is still answered after that, and its known ids are still kept up to date", async () => {
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const from = (address: string, id: string, v = OWN) => site.GET(new Request(`${HOST}/api/v1/site?v=${v}&install=${id}`, { headers: { host: "host.test:3471", "x-forwarded-for": address } }));
+      for (let i = 0; i < offers.NEW_INSTALLS_A_DAY + 4; i++) {
+        const r = await from("203.0.113.7", `install-flood-${String(i).padStart(4, "0")}`);
+        expect(r.status).toBe(200);
+        expect((await r.json()).appVersion).toBe(NEWER);
+      }
+      expect(rows().map((r) => r.install_id)).toEqual(Array.from({ length: offers.NEW_INSTALLS_A_DAY }, (_, i) => `install-flood-000${i}`));
+      // An id it already added is still written to.
+      await from("203.0.113.7", "install-flood-0000", "0.9.0");
+      expect(rows()[0]).toMatchObject({ install_id: "install-flood-0000", version: "0.9.0" });
+      // Another caller has its own count.
+      await from("198.51.100.9", "install-other-0001");
+      expect(rows().map((r) => r.install_id)).toContain("install-other-0001");
+      // A day later the first caller may add again.
+      vi.useFakeTimers({ now: Date.now() + 25 * 3_600_000, toFake: ["Date"] });
+      await from("203.0.113.7", "install-flood-later");
+      expect(rows().map((r) => r.install_id)).toContain("install-flood-later");
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
+
+  it("a Fuobe that asks itself is not written down and is told nothing of versions", async () => {
+    const own = updateId();
+    const r = await siteGet(`?v=${OWN}&install=${own}&changed=0`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(Object.keys(await r.json()).sort()).toEqual(["api", "linking", "signIn"]);
+    expect(rows()).toEqual([]);
+    // Any other id is another install.
+    await siteGet(`?v=${OWN}&install=${own.split("").reverse().join("")}`);
+    expect(rows()).toHaveLength(1);
   });
 
   it("rows not seen for 90 days are cleared", () => {
     const now = Date.parse("2026-06-01T00:00:00Z");
     const day = 86_400_000;
-    offers.noteInstall({ version: "0.1.0", install: "install-old-0001", changed: false }, now - 91 * day);
-    offers.noteInstall({ version: "0.1.0", install: "install-edge-0002", changed: false }, now - 90 * day + 1000);
-    offers.noteInstall({ version: "0.1.0", install: "install-back-0003", changed: false }, now - 200 * day);
-    offers.noteInstall({ version: "0.2.0", install: "install-back-0003", changed: false }, now - day);
+    offers.noteInstall({ version: "0.1.0", install: "install-old-0001", changed: false }, { now: now - 91 * day });
+    offers.noteInstall({ version: "0.1.0", install: "install-edge-0002", changed: false }, { now: now - 90 * day + 1000 });
+    offers.noteInstall({ version: "0.1.0", install: "install-back-0003", changed: false }, { now: now - 200 * day });
+    offers.noteInstall({ version: "0.2.0", install: "install-back-0003", changed: false }, { now: now - day });
     expect(offers.clearOldInstalls(now)).toBe(1);
     expect(rows().map((r) => r.install_id)).toEqual(["install-back-0003", "install-edge-0002"]);
     // The daily sweep does the same from the server's start.
-    offers.noteInstall({ version: "0.1.0", install: "install-old-0004", changed: false }, Date.now() - 91 * day);
+    offers.noteInstall({ version: "0.1.0", install: "install-old-0004", changed: false }, { now: Date.now() - 91 * day });
     globalThis.__fuobeInstallSweep = undefined;
     offers.ensureInstallSweep();
     offers.ensureInstallSweep();
@@ -523,10 +708,10 @@ describe("the admin API", () => {
 
   it("the installs: counts by version and by day, and the rows a page at a time", async () => {
     const day = (d: string) => Date.parse(`${d}T12:00:00Z`);
-    offers.noteInstall({ version: "0.1.0", install: "install-aaaa-1111", changed: false }, day("2026-03-01"));
-    offers.noteInstall({ version: "0.2.0", install: "install-aaaa-1111", changed: true }, day("2026-03-03"));
-    offers.noteInstall({ version: "0.2.0", install: "install-bbbb-2222", changed: false }, day("2026-03-02"));
-    offers.noteInstall({ version: "0.10.0", install: "install-cccc-3333", changed: false }, day("2026-03-03"));
+    offers.noteInstall({ version: "0.1.0", install: "install-aaaa-1111", changed: false }, { now: day("2026-03-01") });
+    offers.noteInstall({ version: "0.2.0", install: "install-aaaa-1111", changed: true }, { now: day("2026-03-03") });
+    offers.noteInstall({ version: "0.2.0", install: "install-bbbb-2222", changed: false }, { now: day("2026-03-02") });
+    offers.noteInstall({ version: "0.10.0", install: "install-cccc-3333", changed: false }, { now: day("2026-03-03") });
     const first = await installsRoute.GET(req(`${INSTALLS}?limit=2`, { cookie: owner }));
     expect(first.status).toBe(200);
     expect(first.headers.get("cache-control")).toBe("no-store");
