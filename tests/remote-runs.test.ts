@@ -325,7 +325,7 @@ describe("what the linked Fuobe answers a run with", () => {
     expect(started.kind).toBe("refused");
     if (started.kind !== "refused") return;
     expect(remoteRows()).toBe(before);
-    const card = place.cardDetail(HOST, started.refusal.card, { code: started.refusal.code, error: started.refusal.error });
+    const card = place.cardDetail(OWNER, HOST, started.refusal.card, { code: started.refusal.code, error: started.refusal.error });
     expect(card).toEqual({
       code: "action-needed",
       error: "Do this, then run it again.",
@@ -337,31 +337,57 @@ describe("what the linked Fuobe answers a run with", () => {
 
   it("no card and an address to go on at: one button that opens it there", () => {
     const hostName = new URL(HOST).host;
-    expect(place.cardDetail(HOST, undefined, { code: "action-needed", error: "A step waits.", continueUrl: `${HOST}/continue/abc` })).toEqual({
+    expect(place.cardDetail(OWNER, HOST, undefined, { code: "action-needed", error: "A step waits.", continueUrl: `${HOST}/continue/abc` })).toEqual({
       code: "action-needed",
       error: "A step waits.",
       action: { label: `Continue on ${hostName}`, url: `${HOST}/continue/abc` },
     });
     // An address that isn't the linked Fuobe's own is never opened.
-    expect(place.cardDetail(HOST, undefined, { code: "action-needed", continueUrl: "https://elsewhere.example/x" })).toBeNull();
-    expect(place.cardDetail(HOST, undefined, { code: "action-needed", accountUrl: `${HOST}/settings#account` })?.action).toEqual({ label: `Continue on ${hostName}`, url: `${HOST}/settings#account` });
+    expect(place.cardDetail(OWNER, HOST, undefined, { code: "action-needed", continueUrl: "https://elsewhere.example/x" })).toBeNull();
+    expect(place.cardDetail(OWNER, HOST, undefined, { code: "action-needed", accountUrl: `${HOST}/settings#account` })?.action).toEqual({ label: `Continue on ${hostName}`, url: `${HOST}/settings#account` });
   });
 
   it("a changed price: the card offers the run again, with the new value kept here and sent back as it is", () => {
     const shown = { v: 2, sealed: "by the other side" };
-    const card = place.cardDetail(HOST, { title: "The price changed", text: "It is different now.", lines: [{ text: "as the other side words it", sub: "its second line" }], shown }, { code: "action-needed" });
+    const card = place.cardDetail(OWNER, HOST, { title: "The price changed", text: "It is different now.", lines: [{ text: "as the other side words it", sub: "its second line" }], shown }, { code: "action-needed" });
     expect(card).toMatchObject({ code: "price-changed", title: "The price changed", quote: { allowed: true, text: "as the other side words it", sub: "its second line" } });
     const name = card!.quote!.priceVersion;
     expect(name.startsWith(place.SHOWN_MARK)).toBe(true);
     // The page holds a name, never the value.
     expect(name).not.toContain("sealed");
-    expect(place.shownFor(name)).toEqual(shown);
-    expect(place.shownFor("linked:made-up")).toBeUndefined();
-    expect(place.shownFor("v7")).toBeUndefined();
+    expect(place.shownFor(OWNER, name)).toEqual(shown);
+    expect(place.shownFor(OWNER, "linked:made-up")).toBeUndefined();
+    expect(place.shownFor(OWNER, "v7")).toBeUndefined();
+  });
+
+  it("the value kept is the person's own: the name gives nothing to anyone else", () => {
+    const shown = { v: 3, sealed: "for the owner" };
+    const name = place.cardDetail(OWNER, HOST, { lines: [{ text: "as the other side words it" }], shown }, { code: "action-needed" })!.quote!.priceVersion;
+    expect(place.shownFor(OWNER, name)).toEqual(shown);
+    expect(place.shownFor("account:someone-else", name)).toBeUndefined();
+    expect(place.shownFor(`account:${accountId}`, name)).toBeUndefined();
+  });
+
+  it("a value that comes with no line to show isn't kept: nothing goes back that the person didn't read", async () => {
+    const shown = { v: 4, sealed: "with nothing to read" };
+    // A card with the value and no line isn't a card to run again from.
+    expect(place.cardDetail(OWNER, HOST, { shown }, { code: "action-needed" })).toBeNull();
+    expect(place.cardDetail(OWNER, HOST, { title: "A step", shown, lines: [] }, { code: "action-needed" })).toEqual({ code: "action-needed", error: "", title: "A step" });
+    // Nobody to show it to (a run that goes on in the background): never kept.
+    expect(place.cardDetail(null, HOST, { lines: [{ text: "a line" }], shown }, { code: "action-needed" })).toBeNull();
+    // The check before Run: the same.
+    host.answer = (c) => (c.path === "/api/v1/runs/check" ? { status: 200, body: { run: true, lines: [], shown } } : undefined);
+    const bare = await place.remoteCheck(OWNER, HOST, { feature: "image", modelId: "oss-z-image-turbo", prompt: "x" });
+    expect(bare).toMatchObject({ there: true, check: { quote: { allowed: true, priceVersion: "", text: "" } } });
+    host.answer = (c) => (c.path === "/api/v1/runs/check" ? { status: 200, body: { run: true, lines: [{ text: "its line" }], shown } } : undefined);
+    const lined = await place.remoteCheck(OWNER, HOST, { feature: "image", modelId: "oss-z-image-turbo", prompt: "x" });
+    const quote = "there" in lined && lined.there ? lined.check.quote : undefined;
+    expect(quote?.text).toBe("its line");
+    expect(place.shownFor(OWNER, quote?.priceVersion)).toEqual(shown);
   });
 
   it("a button the linked Fuobe gave is pressed there, under its own key", async () => {
-    const card = place.cardDetail(HOST, { text: "Tell me when.", button: { key: "notify.me", label: "Tell me", text: "Noted." } }, { code: "action-needed" });
+    const card = place.cardDetail(OWNER, HOST, { text: "Tell me when.", button: { key: "notify.me", label: "Tell me", text: "Noted." } }, { code: "action-needed" });
     expect(card?.offer).toEqual({ key: "linked:notify.me", label: "Tell me", text: "Noted." });
     host.answer = (c) => (c.path === "/api/v1/button" ? { status: 200, body: { ok: true, text: "Thanks, noted." } } : undefined);
     expect(await place.pressButton(OWNER, HOST, "linked:notify.me")).toEqual({ ok: true, text: "Thanks, noted." });

@@ -382,7 +382,7 @@ function waitingFor(id: string, words: string): void {
 /** A run's answer from the linked Fuobe, written to its row here. Returns the state to go on in. */
 async function apply(run: RunRow, r: HostRun): Promise<RunState> {
   if (r.state === "waiting") {
-    const card = cardDetail(run.host, r.card, {
+    const card = cardDetail(run.who, run.host, r.card, {
       code: "held",
       continueUrl: r.continueUrl,
     });
@@ -779,8 +779,8 @@ function failWith(run: RunRow, refusal: RemoteRefusal): void {
       ? REMOTE_WORDS.update
       : refusal.code === "not-here"
         ? (refusal.label ?? refusal.error)
-        : (cardDetail(run.host, refusal.card, { code: refusal.code })?.error ??
-          refusal.error);
+        : (cardDetail(null, run.host, refusal.card, { code: refusal.code })
+            ?.error ?? refusal.error);
   updateLive(run.id, {
     status: "failed",
     error: words || FAILED,

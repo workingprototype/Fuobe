@@ -100,7 +100,7 @@ export async function remoteTurn(i: {
       if ("away" in check) return json(200, { ...open_, line: { place: 0, etaSeconds: null, held: "service", paused: true, note: reconnecting(place) } });
       const r = check.refusal;
       if (r.code === "update-app") return json(200, { ...plan, place: "pool", quote: { allowed: false, amount: 0, priceVersion: "", text: REMOTE_WORDS.update } });
-      const card = cardDetail(host, r.card, { code: r.code || "action-needed", error: r.error, accountUrl: r.accountUrl });
+      const card = cardDetail(who, host, r.card, { code: r.code || "action-needed", error: r.error, accountUrl: r.accountUrl });
       if (card) return json(200, { ...plan, place: "pool", quote: { allowed: false, amount: 0, priceVersion: "", text: card.title ?? card.error, ...(card.title && card.error && { sub: card.error }), ...(card.action && { action: card.action }), ...(card.offer && { offer: card.offer }) } });
       return json(200, open_);
     } catch (e) {
@@ -111,7 +111,7 @@ export async function remoteTurn(i: {
 
   if (decision === "sign-in") return json(409, { error: signInTo(place), code: "link-sign-in" }, { [LINK_HEADER]: "sign-in" });
   const b = (i.body ?? {}) as { shown?: { priceVersion?: unknown } };
-  const shown = shownFor(headerShown(i.request.headers)) ?? shownFor(b.shown?.priceVersion);
+  const shown = shownFor(who, headerShown(i.request.headers)) ?? shownFor(who, b.shown?.priceVersion);
   const started = await startRemoteRun({ who, host, request: i.req, ...(shown !== undefined && { shown }) });
   if (started.kind === "made") {
     const { card } = started;
@@ -125,7 +125,7 @@ export async function remoteTurn(i: {
     if (i.wish !== "pool" && (await i.own())) return null;
     return setupAnswer(i.viewer, r) ?? json(409, { error: r.error || REMOTE_WORDS.update, code: "not-here" });
   }
-  const card = cardDetail(host, r.card, { code: r.code || "action-needed", error: r.error, accountUrl: r.accountUrl });
+  const card = cardDetail(who, host, r.card, { code: r.code || "action-needed", error: r.error, accountUrl: r.accountUrl });
   if (card) return json(r.status >= 400 && r.status < 600 ? r.status : 409, { ...card }, { [BILLING_HEADER]: card.code });
   return json(r.status >= 400 && r.status < 600 ? r.status : 409, { error: r.error || reconnecting(place), ...(r.code && { code: r.code }) }, r.retryAfterS ? { "Retry-After": String(Math.ceil(r.retryAfterS)) } : {});
 }

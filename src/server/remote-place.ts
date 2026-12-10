@@ -56,7 +56,7 @@ export function runsThere(who: Who, host: string): boolean {
 declare global {
   var __fuobeRemoteAway: Map<string, number> | undefined;
   var __fuobeRemoteCatalogs: Map<string, { at: number; etag?: string; catalog: RemoteCatalog }> | undefined;
-  var __fuobeRemoteShown: Map<string, { at: number; shown: unknown }> | undefined;
+  var __fuobeRemoteShown: Map<string, { at: number; who: Who; shown: unknown }> | undefined;
   var __fuobeRemoteBalances: Map<string, { at: number; balance: HostedBalance | null }> | undefined;
 }
 
@@ -225,10 +225,13 @@ export function catalogTakes(catalog: RemoteCatalog | null, req: { modelId?: str
 // Before Run
 
 const SHOWN_KEEP_MS = 30 * 60_000;
-/** A value the linked Fuobe gave to send back with a run, kept for half an hour under a random name the page holds. */
+/**
+ * A value the linked Fuobe gave a person to send back with a run, kept for half an hour under a random name their page
+ * holds. It is theirs alone: the name gives nothing to anyone else.
+ */
 export const SHOWN_MARK = "linked:";
 
-function keepShown(shown: unknown): string {
+function keepShown(who: Who, shown: unknown): string {
   const kept = (globalThis.__fuobeRemoteShown ??= new Map());
   const now = Date.now();
   for (const [k, v] of kept) {
@@ -236,15 +239,18 @@ function keepShown(shown: unknown): string {
     kept.delete(k);
   }
   const name = `${SHOWN_MARK}${crypto.randomBytes(12).toString("base64url")}`;
-  kept.set(name, { at: now, shown });
+  kept.set(name, { at: now, who, shown });
   return name;
 }
 
-/** The value kept under a name the page sent back (the `priceVersion` of what it showed): undefined once it is gone. */
-export function shownFor(name: unknown): unknown {
+/**
+ * The value kept for a person under a name their page sent back (the `priceVersion` of what it showed): undefined once
+ * it is gone, and for a name kept for someone else.
+ */
+export function shownFor(who: Who, name: unknown): unknown {
   if (typeof name !== "string" || !name.startsWith(SHOWN_MARK)) return undefined;
   const hit = globalThis.__fuobeRemoteShown?.get(name);
-  return hit && Date.now() - hit.at < SHOWN_KEEP_MS ? hit.shown : undefined;
+  return hit && hit.who === who && Date.now() - hit.at < SHOWN_KEEP_MS ? hit.shown : undefined;
 }
 
 interface Line {
@@ -274,8 +280,11 @@ const buttonOf = (v: unknown): { key: string; text: string; label: string } | un
   return { key: `${SHOWN_MARK}${b.key}`, label, text: text(b.text, 600) ?? "" };
 };
 
-/** The lines beside Run as the page's price slot reads them, with the value to send back kept under a name. */
-function quoteOf(host: string, a: { run: boolean; lines?: unknown; link?: unknown; button?: unknown; shown?: unknown; needs?: unknown }, label?: string): HostedQuote {
+/**
+ * The lines beside Run as the page's price slot reads them, with the value to send back kept under a name. A value
+ * that came with no line to show isn't kept: what goes back with a run is what the person read.
+ */
+function quoteOf(who: Who, host: string, a: { run: boolean; lines?: unknown; link?: unknown; button?: unknown; shown?: unknown; needs?: unknown }, label?: string): HostedQuote {
   const lines = linesOf(a.lines);
   const first = lines[0];
   const setup = a.run ? undefined : setupOf(a.needs);
@@ -284,7 +293,7 @@ function quoteOf(host: string, a: { run: boolean; lines?: unknown; link?: unknow
   return {
     allowed: a.run,
     amount: 0,
-    priceVersion: a.run && a.shown !== undefined && a.shown !== null ? keepShown(a.shown) : "",
+    priceVersion: a.run && first && a.shown !== undefined && a.shown !== null ? keepShown(who, a.shown) : "",
     text: first?.text ?? (a.run ? "" : (label ?? "")),
     ...(first?.sub && { sub: first.sub }),
     ...(action && { action }),
@@ -325,7 +334,7 @@ export async function remoteCheck(who: Who, host: string, body: Record<string, u
     const a = ((await res.json().catch(() => null)) ?? {}) as Record<string, unknown>;
     const run = a.run !== false;
     const lines = linesOf(a.lines);
-    const quote = quoteOf(host, { run, lines: a.lines, link: a.link, button: a.button, shown: a.shown, needs: a.needs });
+    const quote = quoteOf(who, host, { run, lines: a.lines, link: a.link, button: a.button, shown: a.shown, needs: a.needs });
     // A second line is the line's own note (said under the toolbar).
     const line = run ? lineOf(a.line, lines[1]?.text) : undefined;
     return { there: true, check: { place: "pool", quote, ...(line && { line }) } };
@@ -346,9 +355,10 @@ export async function remoteCheck(who: Who, host: string, body: Record<string, u
 /**
  * The card the linked Fuobe sent with an answer, as the page's own card reads it: its title, words, links and button
  * as they are, every address a page of that Fuobe or an https one. A run that can be sent again as it is carries the
- * lines to show and the value to send back. With no card and an address, one button that opens it.
+ * lines to show and the value to send back, kept for `who` (a value with no line to show, or with nobody to show it
+ * to, isn't kept). With no card and an address, one button that opens it.
  */
-export function cardDetail(host: string, card: unknown, o: { error?: string; code: string; continueUrl?: unknown; accountUrl?: unknown } = { code: "action-needed" }): Omit<BillingRefusalDetail, "runAgain" | "runFresh" | "runOwn"> | null {
+export function cardDetail(who: Who | null, host: string, card: unknown, o: { error?: string; code: string; continueUrl?: unknown; accountUrl?: unknown } = { code: "action-needed" }): Omit<BillingRefusalDetail, "runAgain" | "runFresh" | "runOwn"> | null {
   const c = (card ?? {}) as Record<string, unknown>;
   const title = text(c.title, 80);
   const words = text(c.text, 1000);
@@ -359,7 +369,7 @@ export function cardDetail(host: string, card: unknown, o: { error?: string; cod
   const link = linkOf(host, c.link);
   const offer = buttonOf(c.button);
   const lines = linesOf(c.lines);
-  const again = c.shown !== undefined && c.shown !== null;
+  const again = !!who && lines.length > 0 && c.shown !== undefined && c.shown !== null;
   const open_ = hostPage(host, o.continueUrl) ?? hostPage(host, o.accountUrl);
   const action = link ?? (open_ ? { label: continueOn(hostNameOf(host)), url: open_ } : undefined);
   if (!title && !words && !links.length && !action && !offer && !again) return null;
@@ -371,7 +381,7 @@ export function cardDetail(host: string, card: unknown, o: { error?: string; cod
     ...(links.length && { links }),
     ...(action && { action }),
     ...(offer && { offer }),
-    ...(again && { quote: { allowed: true, amount: 0, priceVersion: keepShown(c.shown), text: lines[0]?.text ?? "", ...(lines[0]?.sub && { sub: lines[0].sub }) } }),
+    ...(again && { quote: { allowed: true, amount: 0, priceVersion: keepShown(who, c.shown), text: lines[0].text, ...(lines[0].sub && { sub: lines[0].sub }) } }),
   };
 }
 
