@@ -47,7 +47,7 @@ export function useUpdates(): { data: UpdateInfo | undefined } {
  */
 export function WhatsNew({ update, open, onOpenChange, opener }: { update: NewerVersion; open: boolean; onOpenChange: (open: boolean) => void; opener?: RefObject<HTMLButtonElement | null> }) {
   const day = releaseDay(update.date);
-  const commands = updateCommands(update.version).join("\n");
+  const commands = updateCommands(update.version);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -73,15 +73,21 @@ export function WhatsNew({ update, open, onOpenChange, opener }: { update: Newer
             </li>
           ))}
         </ul>
-        <DialogFooter className="flex-col items-stretch gap-2 sm:flex-col sm:justify-start">
+        <DialogFooter className="min-w-0 flex-col items-stretch gap-2 sm:flex-col sm:justify-start">
           <p id="update-by-hand" className="text-[13px] leading-relaxed text-muted-foreground">
             To update, run these two commands in Fuobe&rsquo;s folder, then start Fuobe again.
           </p>
-          <div className="flex items-start gap-2">
-            <pre aria-labelledby="update-by-hand" tabIndex={0} className="min-w-0 flex-1 overflow-x-auto rounded-lg border bg-background px-3 py-2 font-mono text-[13px] leading-relaxed focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-              {commands}
+          {/* Copy sits under the commands on a narrow screen, beside them from sm. A command longer than its box goes
+              on in a second line, set in from the first, so each command still reads as one. */}
+          <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row">
+            <pre aria-labelledby="update-by-hand" tabIndex={0} className="w-full min-w-0 flex-1 overflow-x-auto rounded-lg border bg-background px-3 py-2 font-mono text-[13px] leading-relaxed whitespace-pre-wrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+              {commands.map((command) => (
+                <code key={command} className="block pl-[2ch] -indent-[2ch] font-[inherit]">
+                  {command}
+                </code>
+              ))}
             </pre>
-            <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => void copyWithToast(commands, "Commands copied")}>
+            <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => void copyWithToast(commands.join("\n"), "Commands copied")}>
               <Copy /> Copy
             </Button>
           </div>

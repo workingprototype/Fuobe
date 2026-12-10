@@ -315,6 +315,9 @@ try {
         const words = width < 400 ? `Update · ${NEWER}` : LABEL;
         check(`${at}: it reads "${words}", and its name is "${LABEL}"`, facts?.reads === words && facts?.name === LABEL, JSON.stringify(facts?.reads));
         if (shots) await p.screenshot({ path: path.join(shots, `bar-${width}-${scheme}.png`), clip: { x: 0, y: 0, width, height: 120 } });
+        // The page under the panel has finished loading before the press: the panel marks the rest of the page as
+        // behind it, and a part that React takes over after that writes a note about the marks.
+        await p.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
         await b.click().catch(() => {});
         const d = p.getByRole("dialog");
         await d.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
@@ -328,6 +331,8 @@ try {
           const c = copy?.getBoundingClientRect();
           const q = pre?.getBoundingClientRect();
           return {
+            // Each command is whole in its box: nothing of it is to the side of what shows.
+            whole: !!pre && pre.scrollWidth <= pre.clientWidth + 1 && !!q && q.left >= r.left && q.right <= r.right,
             inside: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5,
             sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             wide: el.scrollWidth - el.clientWidth,
@@ -335,7 +340,7 @@ try {
             apart: !!c && !!q && (q.right <= c.left + 0.5 || q.bottom <= c.top + 0.5),
           };
         });
-        check(`${at}: the panel is inside the page, with nothing cut off or over anything`, !!fit && fit.inside && fit.sideways <= 0 && fit.wide <= 0 && fit.copyInside && fit.apart, JSON.stringify(fit));
+        check(`${at}: the panel is inside the page, with nothing cut off or over anything`, !!fit && fit.inside && fit.sideways <= 0 && fit.wide <= 0 && fit.whole && fit.copyInside && fit.apart, JSON.stringify(fit));
         if (shots) await p.screenshot({ path: path.join(shots, `panel-${width}-${scheme}.png`) });
         await p.keyboard.press("Escape");
         await p.goto(`${APP}/settings#updates`, { waitUntil: "domcontentloaded" });
