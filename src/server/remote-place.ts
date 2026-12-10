@@ -83,6 +83,7 @@ export function remoteStatus(request: Request, viewer: RequestViewer, own: boole
   return {
     placeName: remotePlaceName(host),
     hostName: hostNameOf(host),
+    origin: host,
     state: link.state,
     ...(link.state !== "none" && link.name && { name: link.name }),
     ...(link.state === "linked" && link.accountUrl && { accountUrl: link.accountUrl }),

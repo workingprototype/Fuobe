@@ -8,6 +8,7 @@ import { useRailStills } from "@/components/use-rail-stills";
 import { PresetPreview, usePreviewPlayback } from "@/components/preset-preview";
 import { CONNECT_GPU_EVENT, signInHref, useHydrated, useIsOwner, useStatus } from "@/lib/api";
 import { placeOf } from "@/lib/place-name";
+import { leadWords } from "@/lib/remote-place";
 import { copyWithToast } from "@/lib/clipboard";
 import type { PresetCardData } from "@/lib/preset-cards";
 import type { AutoPlay } from "@/lib/preview-playback";
@@ -243,9 +244,11 @@ export function StartSteps() {
       action:
         viewer?.kind === "account" ? (
           done("You’re signed in")
+        ) : owner && status?.remote && status.remote.state !== "none" ? (
+          done("You’re signed in")
         ) : owner ? (
           <IntentLink href="/settings#get-started" className={link}>
-            Connect ComfyUI or add a key <ArrowRight className="size-3.5" />
+            {status?.remote ? leadWords(status.remote.placeName) : "Connect ComfyUI or add a key"} <ArrowRight className="size-3.5" />
           </IntentLink>
         ) : (
           <a href={signInHref("signup")} className={link}>

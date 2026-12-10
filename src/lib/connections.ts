@@ -173,6 +173,8 @@ export interface ConnectionState {
   ownerGpu?: OwnerGpuView;
   /** Hosted runs are on and the owner's open models run on the same workers: their name (GET /api/status). */
   ownerPlace?: string;
+  /** Another Fuobe is linked to this install: where the person's sign-in to it stands (GET /api/status). */
+  remote?: { state: "none" | "linked" | "again" };
 }
 
 /** The owner's computer, as its Fuobe tab last said (the same view as an account's "this computer"). */
@@ -243,7 +245,8 @@ export function nothingConnected(s: ConnectionState): boolean {
 
 /** The first-run guide shows until something is connected or it was put away. Unknown status: not yet. */
 export function showFirstRun(s: ConnectionState | undefined): boolean {
-  return !!s && !s.onboarded && nothingConnected(s);
+  // (Signed in to a linked Fuobe: runs go there, so there is nothing to set up first.)
+  return !!s && !s.onboarded && nothingConnected(s) && !(s.remote && s.remote.state !== "none");
 }
 
 /** What Home's Start runs in a mode: the studio's default model on each engine, the providers that host it, and one run's price on the paid one. */

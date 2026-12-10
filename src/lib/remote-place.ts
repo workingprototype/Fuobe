@@ -38,6 +38,8 @@ export interface RemoteStatus {
   placeName: string;
   /** Its name as an address ("fuobe.com"), for links that open it. */
   hostName: string;
+  /** Its address: a link it gives to one of its own pages is opened as given. */
+  origin: string;
   state: RemoteLinkState;
   /** Signed in: the name "Signed in as" shows. */
   name?: string;
@@ -71,10 +73,16 @@ export const REMOTE_WORDS = {
   againTitle: "Sign in again to keep going",
   againText: "Your draft and your waiting runs stay as they are, and go on once you're signed in.",
   update: "This needs a newer version of Fuobe. Update the app, then run it again.",
+  library: "Everything you make is in your Library.",
+  draftStays: "Your draft stays as it is, and the run starts once you're signed in.",
+  codeEnded: "That code has run out. Get a new one to keep going.",
+  notNow: "Sign-in wasn't finished. You can sign in any time.",
+  startAgain: "Start the sign-in once more to keep going.",
 } as const;
 
-export const useWords = (placeName: string): string => `Use ${placeName}`;
+export const leadWords = (placeName: string): string => `Use ${placeName}`;
 export const signedInAs = (name: string): string => `Signed in as ${name}`;
+export const signedInTo = (placeName: string): string => (placeName ? `Signed in to ${placeName}` : "Signed in");
 export const reconnecting = (placeName: string): string => `Reconnecting to ${placeName}`;
 export const continueOn = (hostName: string): string => `Continue on ${hostName}`;
 export const accountOn = (hostName: string): string => `Your account on ${hostName}`;
@@ -99,6 +107,17 @@ export function retryDelayMs(tries: number, retryAfterS?: number | null): number
 /** The id this app gives a run it asks the linked Fuobe for: the local run's id, in the shape that Fuobe takes. */
 export const requestIdFor = (generationId: string): string => `run_${generationId}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64).padEnd(8, "0");
 
+/** A link the linked Fuobe gave, kept when it is one of its own pages (`origin`) or a plain https one. */
+export function linkedLink(url: string | undefined, origin: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    return (origin && u.origin === origin) || u.protocol === "https:" ? u.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The header an answer carries when the linked Fuobe asks for a sign-in ("sign-in": first; "again": once more). */
 export const LINK_HEADER = "x-fuobe-link";
 /** Fired for such an answer (watchGuestRefusals): the sign-in card opens, and the run goes on after it. */
@@ -107,6 +126,10 @@ export interface LinkEventDetail {
   again: boolean;
   /** The same run sent again once signed in (absent: it is kept and goes on by itself). */
   run?: () => Promise<boolean>;
+  /** That run as its address and body, kept while the browser is away at the sign-in page. */
+  request?: { url: string; body: string };
+  /** Open on the code way. */
+  code?: boolean;
 }
 
 /**

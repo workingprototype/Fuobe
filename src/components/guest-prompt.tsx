@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ConnectChoice } from "@/components/gpu/connect-choice";
+import { UseLinkedFuobe } from "@/components/link/linked-fuobe";
+import { REMOTE_WORDS, runOnWords } from "@/lib/remote-place";
 import type { FindReason } from "@/components/gpu/computer-runner";
 import { takeGpuRetry } from "@/hooks/use-gpu";
 import { KeyInstead } from "@/components/keys/your-keys";
@@ -72,7 +74,12 @@ export function GuestPrompt() {
     setOpen(false);
     setRetry(null);
   }, []);
-  const viewer = useStatus().data?.viewer;
+  const status = useStatus().data;
+  const viewer = status?.viewer;
+  // A linked Fuobe the person hasn't signed in to: it leads, and their own GPU is the smaller way under it (opened once,
+  // it stays open for this card).
+  const [ownOpen, setOwnOpen] = useState(false);
+  const linkedLead = status?.remote && status.remote.state !== "linked" && !viewer?.hosted && !setup && !reason && needs === "gpu" && action === "run" ? status.remote : undefined;
   // A studio that runs open-source models only takes no keys: its cards offer the GPU alone.
   const keysAllowed = (viewer?.kind !== "account" || viewer.paidAllowed !== false) && !gpuOnly;
   const qc = useQueryClient();
@@ -137,6 +144,7 @@ export function GuestPrompt() {
       // starts the last run again.
       const r = d.action === "run" ? takeGpuRetry() : null;
       if (!show("gpu")) return;
+      setOwnOpen(false);
       setRetry(r);
       setReason(d.reason);
       setAction(d.action ?? "connect");
@@ -183,7 +191,9 @@ export function GuestPrompt() {
                   {keyOnly ? <KeyRound className="size-5" /> : <Cpu className="size-5" />}
                 </div>
                 <DialogTitle>
-                  {reason
+                  {linkedLead && !ownOpen
+                    ? runOnWords(linkedLead.placeName)
+                    : reason
                     ? TITLES[reason]
                     : keyOnly
                       ? "Add an API key to run this"
@@ -194,7 +204,9 @@ export function GuestPrompt() {
                           : TITLES[action]}
                 </DialogTitle>
                 <DialogDescription>
-                  {keyOnly ? (
+                  {linkedLead && !ownOpen ? (
+                    REMOTE_WORDS.draftStays
+                  ) : keyOnly ? (
                     "This model runs in the cloud with your own fal.ai or Replicate key. Runs are billed to your account with them."
                   ) : !reason && action === "upload" ? (
                     keysAllowed ? (
@@ -224,8 +236,9 @@ export function GuestPrompt() {
                 )}
               </DialogHeader>
               {/* No key yet: "Add a key" opens here, over the studio (this card makes room). */}
-              {keysAllowed && <KeyInstead onOpen={close} />}
-              {!keyOnly && <ConnectChoice fromRun={!!retry} kind={retry?.kind} reason={reason} look={look} onStart={start} onNotNow={() => setRetry(null)} />}
+              {linkedLead && <UseLinkedFuobe remote={linkedLead} {...(!ownOpen && { onOwn: () => setOwnOpen(true) })} />}
+              {keysAllowed && (!linkedLead || ownOpen) && <KeyInstead onOpen={close} />}
+              {!keyOnly && (!linkedLead || ownOpen) && <ConnectChoice fromRun={!!retry} kind={retry?.kind} reason={reason} look={look} onStart={start} onNotNow={() => setRetry(null)} />}
               {/* The owner's refused run a fal.ai or Replicate key would run: the key right here, and the run starts once it's saved. */}
               {ownerRun && needs !== "gpu" && <OwnerKey alone={keyOnly} onConnected={start} />}
             </>

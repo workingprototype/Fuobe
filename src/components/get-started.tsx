@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConnectField, useSettings } from "@/components/connect-field";
 import { OwnerComputerLine, OwnerServerComfy } from "@/components/gpu/connect-choice";
+import { UseLinkedFuobe } from "@/components/link/linked-fuobe";
+import { useOpenState } from "@/components/ui/disclosure";
 import { openConnect, useComputerSupport } from "@/components/gpu/open-connect";
 import { unsupportedWords } from "@/components/gpu/this-computer";
 import { usePagePlace } from "@/components/gpu/use-local-comfy";
@@ -172,6 +174,10 @@ export function GetStarted({
     }
   };
   const connected = (what: string) => (r: { detail: string }) => toast.success(`${what} connected`, { description: r.detail });
+  // A linked Fuobe the person hasn't signed in to leads; the ways to set up one's own are one tap under it (remembered).
+  const remote = status?.remote;
+  const lead = !!remote && remote.state !== "linked";
+  const [ownOpen, setOwnOpen] = useOpenState("get-started-own", false);
 
   return (
     <section className={cn("w-full animate-fade-up rounded-2xl border bg-muted/40 p-4 text-left sm:p-5", className)} aria-labelledby={titleId}>
@@ -181,9 +187,11 @@ export function GetStarted({
             Get started
           </h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {status && nothingConnected(status)
-              ? "Nothing is connected yet. Connect a model to make the real thing:"
-              : "The ways to make things with Fuobe. Connect another one, or check one you set up:"}
+            {lead
+              ? "The quickest way to make the real thing:"
+              : status && nothingConnected(status)
+                ? "Nothing is connected yet. Connect a model to make the real thing:"
+                : "The ways to make things with Fuobe. Connect another one, or check one you set up:"}
           </p>
         </div>
         <Button variant="ghost" size="sm" className="-mt-1 -mr-2 shrink-0 text-muted-foreground" disabled={hiding} onClick={() => void hide()} aria-label="Hide the setup guide">
@@ -191,7 +199,8 @@ export function GetStarted({
         </Button>
       </div>
 
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
+      {lead && <UseLinkedFuobe remote={remote} onOwn={() => setOwnOpen(!ownOpen)} className="mt-4" />}
+      <div className={cn("mt-4 grid gap-3 md:grid-cols-2", lead && !ownOpen && "hidden")} data-own-setup>
         {mode !== "open" && (
           <GuideCard icon={Cloud} title="Use paid models" cost={prices ? `Pay per run with your own key: ${prices}` : "Pay per run with your own key"}>
             <p className="text-[13px] leading-relaxed text-muted-foreground">The Fuobe Originals hosted on open weights, plus Nano Banana, Seedance, Kling, Veo and many more, through one fal.ai key. A Replicate token works too (Settings).</p>

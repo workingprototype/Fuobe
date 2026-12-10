@@ -32,6 +32,7 @@ import { fetchWithin, READ_LIMIT_MS } from "./fetch-within";
 import { cursorAfter, filterToSearch, type AssetUse, type FeedFilter, type Folder } from "./library";
 import { isLimitKind, limitNext, limitWordsAt } from "./limit-words";
 import { markRefusalShown, refusalShown, responseError, type NextStep } from "./refusals";
+import { LINK_EVENT, LINK_HEADER, type LinkEventDetail, type RemoteStatus } from "./remote-place";
 import { OWN_SETUP_HEADER, PLACE_ASK_HEADER, RUN_PLACE_HEADER, RUN_SHOWN_HEADER, RUNS_CHANGED_EVENT, shownHeader, SIGN_IN_CODE } from "./guest-access";
 import type { PoolRules } from "./pool-rules";
 import { HoldFilesCtx } from "./held-files";
@@ -1117,6 +1118,29 @@ export interface StatusInfo {
    * owner's engine switch says Open source runs free there, and starts on it. Never with `viewer`.
    */
   ownerPlace?: string;
+  /**
+   * Another Fuobe is linked to this install (src/lib/remote-place.ts): where this person's own sign-in to it stands, its
+   * name, and whether their runs go there. Absent while none is linked.
+   */
+  remote?: RemoteStatus;
+}
+
+/** A viewer as the run surfaces read it (`linked`: the place its runs may go to is the linked Fuobe). */
+export type RunViewer = NonNullable<StatusInfo["viewer"]> & { linked?: true };
+
+/**
+ * The viewer a run surface reads for where runs go. On an install with a linked Fuobe the person signed in to, that
+ * Fuobe is the place beside their own GPU or key: read in the shape the surfaces know for a place that isn't their own
+ * (its name, their pick, whether it goes first), and marked `linked`. Anyone else: the status's own viewer.
+ */
+export function runViewer(s: StatusInfo | undefined): RunViewer | undefined {
+  const r = s?.remote;
+  if (!s || !r || r.state === "none" || s.viewer?.hosted || s.viewer?.kind === "guest") return s?.viewer;
+  const comfy = !!s.providers?.comfyui?.configured;
+  const { runOn: _runOn, prefer: _prefer, ...base } = s.viewer ?? { kind: "account" as const, gpu: ownGpuOf(s) ?? { connected: comfy, online: comfy } };
+  void _runOn;
+  void _prefer;
+  return { ...base, hosted: true, placeName: r.placeName, ...(r.runs && { prefer: "pool" as const }), ...(r.pick && { runOn: r.pick === "own" ? ("gpu" as const) : ("site" as const) }), linked: true };
 }
 
 /** The viewer's own GPU for the status strip and the header pill: an account's, or the owner's computer. */
@@ -1371,7 +1395,9 @@ function useEngineSlot(): EngineSlot {
   const runOn = v?.runOn;
   const email = me?.account?.email;
   const cached = useSyncExternalStore(noopSubscribe, readCachedSlot, () => null);
-  const facts: SlotFacts = { known, viewer: kind ? { kind, hosted, runOn } : undefined, email, cached, ownerPlace: !v && !!status.data?.ownerPlace };
+  // Runs go to a linked Fuobe: the switch starts on Open source, as where open models run without a GPU of one's own.
+  const linkedRuns = !hosted && kind !== "guest" && !!status.data?.remote?.runs;
+  const facts: SlotFacts = { known, viewer: kind ? { kind, hosted: hosted || linkedRuns, runOn } : undefined, email, cached, ownerPlace: !v && (!!status.data?.ownerPlace || linkedRuns) };
   const slot = engineSlot(facts);
   const remember = slotToCache(facts, slot);
   useEffect(() => {
@@ -1948,6 +1974,15 @@ function inspectResponse(res: Response, input: RequestInfo | URL, init: RequestI
         );
       })
       .catch(() => {});
+  }
+  // A run for the linked Fuobe that waits for a sign-in: the sign-in card opens. Not signed in yet: the same run is sent
+  // once signed in. Signed out meanwhile: the run is kept and goes on by itself.
+  const link = res.headers.get(LINK_HEADER);
+  if (link && method === "POST" && (res.status === 409 || res.status === 201)) {
+    if (res.status === 409) markRefusalShown(res);
+    const run = res.status === 409 && resendable(input, init) ? () => sendRunAgain(input, init, {}) : undefined;
+    const request = run && typeof init?.body === "string" && init.body.length < 200_000 ? { url: requestPath(input), body: init.body } : undefined;
+    window.dispatchEvent(new CustomEvent<LinkEventDetail>(LINK_EVENT, { detail: { again: link === "again", ...(run && { run }), ...(request && { request }) } }));
   }
   // A run that named no place, whose account's own GPU didn't answer: offered on this studio's GPUs, never moved there
   // by itself.

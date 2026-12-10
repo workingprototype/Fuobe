@@ -18,6 +18,8 @@ import { AUTH_CHANNEL, takeNotice, type ViewerInfo } from "@/lib/api";
 /** The GPU pre-flight's guided fix: loaded after the page, listening for "fuobe:gpu-setup". */
 // A run the billing service refused (only on a studio that set one up): loaded when it is needed.
 const BillingCard = dynamic(() => import("@/components/billing-card").then((m) => m.BillingCard), { ssr: false });
+// The sign-in to a linked Fuobe: a card that opens on an event, or when the browser comes back from its sign-in page.
+const LinkedSignInCard = dynamic(() => import("@/components/link/linked-fuobe").then((m) => m.LinkedSignInCard), { ssr: false });
 const GuidedFixHost = dynamic(() => import("@/components/gpu/guided-fix").then((m) => m.GuidedFixHost), { ssr: false });
 /** "Use the ComfyUI on this computer": runs the person's jobs from this browser while it's open. */
 const ComputerRunnerHost = dynamic(() => import("@/components/gpu/computer-runner").then((m) => m.ComputerRunnerHost), { ssr: false });
@@ -74,6 +76,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <AddKeyPrompt />
           <CloudPanel />
           <BillingCard />
+          <LinkedSignInCard />
           <GuidedFixHost />
           <ComputerRunnerHost />
         </TooltipProvider>
