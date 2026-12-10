@@ -63,6 +63,21 @@ describe("a changed price", () => {
     expect(events.some((e) => e.type === RUNS_CHANGED_EVENT)).toBe(true);
   });
 
+  it("a studio's run that says its price in its body is sent again with the new price there too, so the two agree", async () => {
+    page();
+    const quote = { allowed: true, amount: 9, priceVersion: "v9", text: "9 units" };
+    server = (url, init) => (new Headers(init?.headers).get(RUN_SHOWN_HEADER) ? answer(201, { items: [] }) : answer(409, { error: "The price is now 9 units.", quote }, { [BILLING_HEADER]: "price-changed" }));
+    const body = JSON.stringify({ feature: "image", prompt: "a fox", requestId: "press-1", shown: { amount: 7, priceVersion: "v7" } });
+    await window.fetch("/api/generations", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    await settle();
+    const card = events.find((e) => e.type === BILLING_EVENT)?.detail as BillingRefusalDetail;
+    expect(await card.runAgain!()).toBe(true);
+    const again = sent.at(-1)!;
+    expect(JSON.parse(decodeURIComponent(new Headers(again.init?.headers).get(RUN_SHOWN_HEADER)!))).toEqual({ amount: 9, priceVersion: "v9" });
+    // The price the card showed, in the body as in the header; everything else as it was first sent.
+    expect(JSON.parse(String(again.init?.body))).toEqual({ feature: "image", prompt: "a fox", requestId: "press-1", shown: { amount: 9, priceVersion: "v9" } });
+  });
+
   it("any other refusal, or a body that can't be sent twice, offers nothing to send again", async () => {
     page();
     server = () => answer(402, { error: "Not enough." }, { [BILLING_HEADER]: "balance" });

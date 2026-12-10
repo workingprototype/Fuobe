@@ -483,7 +483,8 @@ export const RUN_PLACE_HEADER = "x-fuobe-place";
 
 /**
  * The price a run's client showed before Run, as a header (`{ amount, priceVersion }` as URI-encoded JSON): for a tool
- * whose body has no field for it, and for a run sent again at a changed price. A body's own `shown` wins.
+ * whose body has no field for it, and for a run sent again at a changed price. A run whose body says its own `shown`
+ * too counts a price only when both say the same one (src/server/hosted-run.ts readWishes).
  */
 export const RUN_SHOWN_HEADER = "x-fuobe-shown";
 

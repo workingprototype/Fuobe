@@ -1840,13 +1840,16 @@ function againAt(input: RequestInfo | URL, init: RequestInit | undefined, place:
 
 /**
  * A run sent again as it was first sent, with headers added (a changed price shown, or this studio's GPUs asked for):
- * every tool reads them (RUN_SHOWN_HEADER, RUN_PLACE_HEADER), whatever its body. True when it started.
+ * every tool reads them (RUN_SHOWN_HEADER, RUN_PLACE_HEADER), whatever its body. A body that says its own price shown
+ * says the new one too (the server takes a price only when both say the same). True when it started.
  */
 export async function sendRunAgain(input: RequestInfo | URL, init: RequestInit | undefined, add: Record<string, string>): Promise<boolean> {
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
   for (const [k, v] of Object.entries(add)) headers.set(k, v);
+  const shown = add[RUN_SHOWN_HEADER];
+  const body = shown !== undefined && typeof init?.body === "string" ? withShownBody(init.body, shown) : init?.body;
   try {
-    const res = await window.fetch(input instanceof Request ? input.url : input, { ...init, method: init?.method ?? "POST", headers });
+    const res = await window.fetch(input instanceof Request ? input.url : input, { ...init, method: init?.method ?? "POST", headers, ...(body !== init?.body && { body }) });
     if (res.ok) {
       window.dispatchEvent(new Event(RUNS_CHANGED_EVENT));
       return true;
@@ -1856,6 +1859,18 @@ export async function sendRunAgain(input: RequestInfo | URL, init: RequestInit |
     toast.error("That didn't start. Try again.");
   }
   return false;
+}
+
+/** A JSON body whose own `shown` is set to the price a RUN_SHOWN_HEADER value carries; any other body as it is. */
+function withShownBody(body: string, header: string): string {
+  try {
+    const price = JSON.parse(decodeURIComponent(header)) as { amount?: unknown; priceVersion?: unknown };
+    const o = JSON.parse(body) as unknown;
+    if (!o || typeof o !== "object" || Array.isArray(o) || !Object.hasOwn(o, "shown")) return body;
+    return JSON.stringify({ ...o, shown: { amount: price.amount, priceVersion: price.priceVersion } });
+  } catch {
+    return body;
+  }
 }
 
 /** A body a run can be sent again with (a string: a form or a stream is read once). */

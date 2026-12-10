@@ -132,12 +132,26 @@ async function send(call: () => Promise<Response>): Promise<Response> {
 }
 
 describe("the place and the price shown, from a run's headers", () => {
-  it("a body's own fields win; a header fills in what the body leaves out; a broken header is ignored", () => {
+  it("a body's own place wins; a header fills in what the body leaves out; a broken header is ignored", () => {
     const h = new Headers({ [access.RUN_PLACE_HEADER]: "pool", [access.RUN_SHOWN_HEADER]: access.shownHeader({ amount: 3, priceVersion: "v3" }) });
     expect(hostedRun.readWishes({}, h)).toEqual({ wish: "pool", shown: { amount: 3, priceVersion: "v3" } });
-    expect(hostedRun.readWishes({ place: "own", shown: { amount: 1, priceVersion: "v1" } }, h)).toEqual({ wish: "own", shown: { amount: 1, priceVersion: "v1" } });
+    expect(hostedRun.readWishes({ place: "own", shown: { amount: 3, priceVersion: "v3" } }, h)).toEqual({ wish: "own", shown: { amount: 3, priceVersion: "v3" } });
+    expect(hostedRun.readWishes({ shown: { amount: 1, priceVersion: "v1" } })).toEqual({ wish: undefined, shown: { amount: 1, priceVersion: "v1" } });
     expect(hostedRun.readWishes({}, new Headers({ [access.RUN_PLACE_HEADER]: "elsewhere", [access.RUN_SHOWN_HEADER]: "%7Bnot json" }))).toEqual({ wish: undefined, shown: null });
     expect(hostedRun.readWishes(null)).toEqual({ wish: undefined, shown: null });
+  });
+
+  it("a price said in both the body and a header counts only when the two are the same price", () => {
+    const header = (amount: number, priceVersion: string) => new Headers({ [access.RUN_SHOWN_HEADER]: access.shownHeader({ amount, priceVersion }) });
+    // Two prices that differ: neither is taken, so the run is asked about at the price now, never run at one of them.
+    expect(hostedRun.readWishes({ shown: { amount: 1, priceVersion: "v1" } }, header(3, "v3")).shown).toBeNull();
+    expect(hostedRun.readWishes({ shown: { amount: 9, priceVersion: "v3" } }, header(3, "v3")).shown).toBeNull();
+    expect(hostedRun.readWishes({ shown: { amount: 3, priceVersion: "v1" } }, header(3, "v3")).shown).toBeNull();
+    // One of the two that can't be read: no price shown either.
+    expect(hostedRun.readWishes({ shown: { amount: "3" } }, header(3, "v3")).shown).toBeNull();
+    expect(hostedRun.readWishes({ shown: { amount: 3, priceVersion: "v3" } }, new Headers({ [access.RUN_SHOWN_HEADER]: "%7Bnot json" })).shown).toBeNull();
+    // The same price twice is that price.
+    expect(hostedRun.readWishes({ shown: { amount: 3, priceVersion: "v3" } }, header(3, "v3")).shown).toEqual({ amount: 3, priceVersion: "v3" });
   });
 
   it("a tool's run reads them when its route passed none: the price shown, and its own GPU asked for", async () => {
@@ -160,6 +174,24 @@ describe("the place and the price shown, from a run's headers", () => {
     expect(await toolRun.toolPriceCheck(json("/api/x?preview=1", "POST", {}, "gpu", { [access.RUN_PLACE_HEADER]: "own" }), () => steps)).toBeNull();
     const own = await toolRun.toolPriceCheck(json("/api/x?preview=1", "POST", {}, "gpu", { [access.RUN_PLACE_HEADER]: "pool" }), () => steps);
     expect(own?.place).toBe("pool");
+  });
+
+  it("a tool's run whose body and header say two prices runs at neither: the header alone is never taken instead", async () => {
+    hostedOn();
+    const steps = [{ request: { feature: "image", modelId: "oss-z-image-turbo", prompt: "a fox by a lake" } }];
+    const account = auth.accountById(ids.none)!;
+    const start = () => createGenerations(steps[0].request);
+    // The body says an older price than the header (the price now): the route reads both, as its tools do.
+    const sent = json("/api/x", "POST", { shown: { amount: fake.price.amount - 1, priceVersion: "v-old" } }, "none", shownHeaders());
+    const wishes = await toolRun.toolWishes(sent);
+    expect(wishes.shown).toBeNull();
+    const before = reserves();
+    const r = await toolRun.runAccountTool(sent, account, { tool: "test", files: [], plan: () => steps, start, ...wishes });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(((await r.response.json()) as { code: string }).code).toBe("price-changed");
+    // What was asked of the service: no price shown, never the header's.
+    expect(reserves() - before).toBe(1);
+    expect((fake.calls_of("/v1/reserve").at(-1)?.body as { shown?: unknown }).shown).toEqual({ amount: 0, priceVersion: "" });
   });
 });
 

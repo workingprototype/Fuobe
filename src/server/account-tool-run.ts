@@ -423,9 +423,10 @@ function errorResponse(e: unknown): Response {
  */
 export async function runAccountTool<T>(request: Request, account: Account, asked: AccountToolRun<T>): Promise<AccountToolResult<T>> {
   const id = account.id;
-  // The place and price the route didn't pass come from the request's headers (a tool that reads its body itself).
+  // The place and price the route didn't pass come from the request's headers (a tool that reads its body itself). A
+  // price the route passed as none (toolWishes: the body and the header said two) stays none.
   const sent = headerWishes(request);
-  const run: AccountToolRun<T> = { ...asked, place: asked.place ?? sent.place, shown: asked.shown ?? sent.shown };
+  const run: AccountToolRun<T> = { ...asked, place: asked.place ?? sent.place, shown: asked.shown !== undefined ? asked.shown : sent.shown };
   const no = (response: Response): AccountToolResult<T> => ({ ok: false, response });
   // A run made only on this install's GPUs, that can't go there (hosted runs off, its own GPU first): as before.
   if (run.poolOnly && !poolMayTake(account, run.place)) return no(ownGpuTool());

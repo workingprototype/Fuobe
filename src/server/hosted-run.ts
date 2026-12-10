@@ -78,11 +78,31 @@ export { poolCardRefuses };
 /** What the client asked for: its own GPU, or this install's (a preference the server checks). */
 export type PlaceWish = "own" | "pool" | undefined;
 
-/** The client's preference and the price it showed, read from the body beside the request (never part of it). */
+/**
+ * The client's preference and the price it showed, read from the body beside the request (never part of it), or from
+ * the request's headers (RUN_PLACE_HEADER, RUN_SHOWN_HEADER) for a run whose body has no field for them. A body's own
+ * place wins.
+ *
+ * `shown` is the price the person saw before the run was sent (before Run, or on the card's "Run at this price"): the
+ * most the run may be charged. A run that says it in its body and in a header says one price: when the two differ, or
+ * one can't be read, the run has no price shown (and is asked about at the price now, which the person sees first). One
+ * of two prices is never picked.
+ */
 export function readWishes(body: unknown, headers?: Headers): { wish: PlaceWish; shown: { amount: number; priceVersion: string } | null } {
   const b = (body ?? {}) as { place?: unknown; shown?: unknown };
   const wish = placeWish(b.place) ?? placeWish(headers?.get(RUN_PLACE_HEADER));
-  return { wish, shown: shownPrice(b.shown) ?? shownPrice(headerJson(headers?.get(RUN_SHOWN_HEADER))) };
+  return { wish, shown: agreedShown(b.shown, headers?.get(RUN_SHOWN_HEADER)) };
+}
+
+const samePrice = (a: { amount: number; priceVersion: string }, b: { amount: number; priceVersion: string }): boolean => a.amount === b.amount && a.priceVersion === b.priceVersion;
+
+/** The price a run says it showed: its body's or its header's, the same in both when it says it in both, else none. */
+function agreedShown(inBody: unknown, header: string | null | undefined): { amount: number; priceVersion: string } | null {
+  const fromBody = inBody === undefined || inBody === null ? undefined : shownPrice(inBody);
+  const fromHeader = !header ? undefined : shownPrice(headerJson(header));
+  if (fromBody === undefined) return fromHeader ?? null;
+  if (fromHeader === undefined) return fromBody;
+  return fromBody && fromHeader && samePrice(fromBody, fromHeader) ? fromBody : null;
 }
 
 const placeWish = (v: unknown): PlaceWish => (v === "own" || v === "pool" ? v : undefined);

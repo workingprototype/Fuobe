@@ -164,7 +164,9 @@ counted once. Its price check answers `{ place: "pool", quote, line }` beside th
 go to this install's GPUs, and the tool's own answer is then priced as a run there (so an account with no GPU of its
 own is priced, not asked to connect one). A tool whose body has no field for the place or the price shown reads them
 from the request's headers: `x-fuobe-place` (`own` or `pool`) and `x-fuobe-shown` (`{ amount, priceVersion }` as
-URI-encoded JSON). A field in the body wins.
+URI-encoded JSON). A place in the body wins. A run that says its price shown in both its body and the header says
+one price: when the two differ, or one of them can't be read, the run has no price shown, so it is never run at one
+of two prices.
 
 A tool makes its own requests, so each of its steps is priced as it asks. A step that asks for more outputs at once
 than `outputsPerRun` allows (or Fuobe's own cap of 4) is refused before Run with words that say how many a run there
@@ -281,8 +283,10 @@ by `requestId` a minute after it gave up, so the reserve comes first. A resend o
 
 `shown` is the price the person saw before pressing Run. A service must never charge more than it: when the price would
 be higher, it refuses with `price-changed` and the new quote, and the person sees the new price before running again.
-The card that shows it offers "Run at this price": the same run is sent again with the new price in `x-fuobe-shown`, so
-a run started without a price check (a result's Upscale, a retry, Run again) runs at the price the person accepted.
+The card that shows it offers "Run at this price": the same run is sent again with the new price in `x-fuobe-shown`
+(and in the body's own `shown`, for a run whose body has one), so a run started without a price check (a result's
+Upscale, a retry, Run again) runs at the price the person accepted. A run sent with no price shown, or with two prices
+that differ, is reserved with the empty one (`{ amount: 0, priceVersion: "" }`).
 
 A reserve's `text` is shown on the result once it succeeded ("7 units"). A run that fails or is removed says "Not
 charged" only when its reserve answer set an amount aside (`amount` above 0). `maxWaitMs` is how long the run may wait
