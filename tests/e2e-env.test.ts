@@ -52,6 +52,11 @@ describe("a server started for a test", () => {
     }
   });
 
+  it.each(starting.map((s) => [s.file, s] as const))("%s listens on this computer only", (_file, s) => {
+    // Next's own default is every address: a server a test starts is never open to the network.
+    for (const start of s.starts) expect(start).toMatch(/"-H", "(?:127\.0\.0\.1|localhost)"/);
+  });
+
   it("no other file starts the server through a package script", () => {
     // `pnpm dev`, `pnpm start` and `next dev` as a command would take this process's environment as it is.
     const COMMAND = /(?:spawn|spawnSync|exec|execSync|execFile|execFileSync)\(\s*(?:`|"|')(?:pnpm(?:\.cmd)?|npm|npx|next)(?:`|"|')?[^)]{0,120}\b(?:dev|start)\b/;

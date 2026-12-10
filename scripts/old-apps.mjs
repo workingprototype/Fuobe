@@ -170,7 +170,7 @@ export function hostStarter(o) {
     const data = path.join(o.work, `host-data-${++n}`);
     fs.mkdirSync(data, { recursive: true });
     const log = fs.openSync(path.join(o.work, `host-${n}.log`), "a");
-    const child = spawn(process.execPath, [path.join(o.root, "node_modules", "next", "dist", "bin", "next"), o.mode === "build" ? "start" : "dev", "-p", String(o.port)], {
+    const child = spawn(process.execPath, [path.join(o.root, "node_modules", "next", "dist", "bin", "next"), o.mode === "build" ? "start" : "dev", "-p", String(o.port), "-H", "127.0.0.1"], {
       cwd: o.root,
       env: serverEnv({ FUOBE_DATA_DIR: data, FUOBE_PASSWORD: password, FUOBE_PUBLIC_SIGNUP: "1", FUOBE_ACCOUNT_APPS: "1" }),
       stdio: ["ignore", log, log],

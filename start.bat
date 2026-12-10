@@ -1,10 +1,17 @@
 @echo off
 rem Starts Fuobe. Double-click it, or run "start.bat dev" for the dev server (hot reload).
-rem Set PORT to use a port other than 3000.
+rem Fuobe answers on this computer only. Add "network" ("start.bat network", "start.bat dev network") to open it
+rem to other devices on your network too. Set PORT to use a port other than 3000.
 setlocal
 cd /d "%~dp0"
 title Fuobe
 if not defined PORT set PORT=3000
+set "MODE=start"
+set "NET="
+for %%a in (%*) do (
+  if /i "%%~a"=="dev" set "MODE=dev"
+  if /i "%%~a"=="network" set "NET=:network"
+)
 
 where node >nul 2>nul
 if errorlevel 1 (
@@ -35,9 +42,9 @@ set WANT=%PORT%
 for /f %%p in ('node scripts\free-port.mjs %PORT%') do set PORT=%%p
 if not "%PORT%"=="%WANT%" echo Port %WANT% is in use by another app, using %PORT% instead.
 
-if /i "%~1"=="dev" (
+if "%MODE%"=="dev" (
   call :open
-  call pnpm dev -p %PORT%
+  call pnpm dev%NET% -p %PORT%
   goto :eof
 )
 
@@ -49,7 +56,8 @@ if not errorlevel 1 (
 
 call :open
 echo Fuobe is running at http://localhost:%PORT%  -  close this window or press Ctrl+C to stop.
-call pnpm start -p %PORT%
+if defined NET echo Other devices on your network can open it at this computer's address, port %PORT%.
+call pnpm start%NET% -p %PORT%
 goto :eof
 
 :open

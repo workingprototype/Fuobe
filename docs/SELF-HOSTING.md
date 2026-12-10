@@ -25,6 +25,8 @@ For a production server, run `pnpm build && pnpm start` (add `-p <port>` to pick
 
 On Windows, double-click `start.bat` instead: it installs pnpm and dependencies when they're missing, rebuilds when the source changed, starts the production server and opens the browser (`start.bat dev` runs the dev server; set `PORT` for another port; if it's taken, the next free one is used).
 
+`pnpm dev`, `pnpm start` and `start.bat` answer on this computer only (`127.0.0.1`). To reach Fuobe from other devices on your network, set a password first ([Security](#security)), then start it with `pnpm dev:network` or `pnpm start:network` (`start.bat network`, or `start.bat dev network`), which listen on every address. To listen on one address, add it to the usual command: `pnpm start -H 192.168.1.20`. Behind a reverse proxy on the same machine, the usual `pnpm start` is enough: point the proxy at `http://127.0.0.1:<port>`.
+
 ## Engine mode and connections
 
 Open **Settings** and pick an **Engine mode**:
@@ -63,7 +65,7 @@ Keys (and Assist connectors' URLs and tokens) are stored in a local SQLite datab
 
 ## Security
 
-Before you open Fuobe to a network, set a password (**Settings → Security**, or `FUOBE_PASSWORD`): every page and API call then needs a sign-in or an API token (`Authorization: Bearer fuobe_…`), which you create on the same page for scripts and MCP clients:
+Fuobe answers on this computer only until you start it for the network ([Install and start](#install-and-start)). Before you open Fuobe to a network, set a password (**Settings → Security**, or `FUOBE_PASSWORD`): every page and API call then needs a sign-in or an API token (`Authorization: Bearer fuobe_…`), which you create on the same page for scripts and MCP clients:
 
 ```bash
 claude mcp add --transport http fuobe http://localhost:3000/api/mcp --header "Authorization: Bearer fuobe_…"

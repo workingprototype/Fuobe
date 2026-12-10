@@ -215,6 +215,8 @@ pnpm install
 pnpm dev          # http://localhost:3000  (production: pnpm build && pnpm start)
 ```
 
+`pnpm dev` and `pnpm start` answer on this computer only (`127.0.0.1`). To open Fuobe to the other devices on your network, set a password first (see [Self-hosting and security](#self-hosting-and-security)), then run `pnpm dev:network` or `pnpm start:network` instead (`start.bat network` on Windows). To listen on one address of your own, add it: `pnpm start -H 192.168.1.20`.
+
 Open **Settings → Engine mode** and connect what you have: a ComfyUI server, a fal.ai or Replicate key, or nothing at all. With nothing connected, a run asks you to connect one. To give a tour without keys or a GPU, turn on **Settings → Show placeholder results (for a tour)**: every run then makes a labelled placeholder.
 
 **Requirements:** Windows, macOS or Linux · Node 22+ · pnpm · for the open engine, a GPU running ComfyUI (24 GB of VRAM covers almost every workflow). On Windows, `start.bat` installs and starts everything for you.
@@ -237,7 +239,7 @@ Choose **Open source only** and Fuobe runs every generation on open weights thro
 
 ## Self-hosting and security
 
-Fuobe keeps your keys, settings and results on your machine (in `data/` by default). Before you open it to a network, set a password in **Settings → Security** (or `FUOBE_PASSWORD`). Every page and API call then needs a sign-in or an API token. Share links are the one exception.
+Fuobe keeps your keys, settings and results on your machine (in `data/` by default), and answers on this computer only until you start it with `pnpm start:network`. Before you open it to a network, set a password in **Settings → Security** (or `FUOBE_PASSWORD`). Every page and API call then needs a sign-in or an API token. Share links are the one exception.
 
 [Security and environment variables →](docs/SELF-HOSTING.md#security) · [Public sign-up and guest browsing →](docs/public-signup.md)
 

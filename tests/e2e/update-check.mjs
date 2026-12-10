@@ -93,7 +93,7 @@ fs.writeFileSync(path.join(dirs.appFiles, KEYS_FILE), keysText([{ name: "working
 const started = new Map();
 function start(name, dir, port, env) {
   const log = fs.openSync(path.join(data, `e2e-${name}.log`), "a");
-  const child = spawn(process.execPath, [path.join(dir, "node_modules", "next", "dist", "bin", "next"), "dev", "-p", String(port)], {
+  const child = spawn(process.execPath, [path.join(dir, "node_modules", "next", "dist", "bin", "next"), "dev", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: dir,
     env: serverEnv({ NEXT_TELEMETRY_DISABLED: "1", COMFYUI_URL: "http://127.0.0.1:9", ...env }),
     stdio: ["ignore", log, log],

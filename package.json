@@ -6,11 +6,13 @@
     "fuobe": "bin/fuobe.mjs"
   },
   "scripts": {
-    "dev": "next dev",
-    "dev:clean": "rm -rf .next && next dev",
+    "dev": "next dev -H 127.0.0.1",
+    "dev:clean": "rm -rf .next && next dev -H 127.0.0.1",
+    "dev:network": "next dev",
     "build": "node scripts/build-worker.mjs && next build",
     "build:worker": "node scripts/build-worker.mjs",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1",
+    "start:network": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "test:e2e:comfyui": "node tests/e2e/comfyui-selftest.mjs",

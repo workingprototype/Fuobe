@@ -503,13 +503,13 @@ const freePort = () =>
 /** A stand-in for the server's program: it writes down how it was started, and answers /api/version. */
 const NEXT_STAND_IN = `const fs = require("node:fs");
 const http = require("node:http");
-const [mode, flag, port] = process.argv.slice(2);
+const [mode, flag, port, hostFlag, host] = process.argv.slice(2);
 const e = process.env;
-fs.appendFileSync("started.jsonl", JSON.stringify({ mode, flag, port, built: fs.existsSync("built") ? fs.readFileSync("built", "utf8") : "", data: e.FUOBE_DATA_DIR, password: e.FUOBE_PASSWORD, signup: e.FUOBE_PUBLIC_SIGNUP, apps: e.FUOBE_ACCOUNT_APPS, remote: e.FUOBE_REMOTE_URL, telemetry: e.NEXT_TELEMETRY_DISABLED }) + "\\n");
+fs.appendFileSync("started.jsonl", JSON.stringify({ mode, flag, port, hostFlag, host, built: fs.existsSync("built") ? fs.readFileSync("built", "utf8") : "", data: e.FUOBE_DATA_DIR, password: e.FUOBE_PASSWORD, signup: e.FUOBE_PUBLIC_SIGNUP, apps: e.FUOBE_ACCOUNT_APPS, remote: e.FUOBE_REMOTE_URL, telemetry: e.NEXT_TELEMETRY_DISABLED }) + "\\n");
 http.createServer((req, res) => {
   res.writeHead(req.url === "/api/version" ? 200 : 404, { "content-type": "application/json" });
   res.end("{}");
-}).listen(Number(port));
+}).listen(Number(port), host);
 `;
 
 describe("the Fuobe it starts for a script", () => {
@@ -520,7 +520,7 @@ describe("the Fuobe it starts for a script", () => {
     const { packageManager } = JSON.parse(fs.readFileSync("package.json", "utf8")) as { packageManager?: string };
     fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "stand-in", private: true, ...(packageManager && { packageManager }), scripts: { build: "node build.cjs" } }));
     fs.writeFileSync(path.join(root, "build.cjs"), `require("node:fs").appendFileSync("built", "b");\n`);
-    const started = () => fs.readFileSync(path.join(root, "started.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { mode: string; flag: string; port: string; built: string; data: string; password: string; signup: string; apps: string; remote: string; telemetry: string });
+    const started = () => fs.readFileSync(path.join(root, "started.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { mode: string; flag: string; port: string; hostFlag: string; host: string; built: string; data: string; password: string; signup: string; apps: string; remote: string; telemetry: string });
     return { root, started };
   }
   const answers = (url: string) => fetch(`${url}/api/version`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
@@ -554,6 +554,8 @@ describe("the Fuobe it starts for a script", () => {
 
       const runs = started();
       expect(runs.map((r) => [r.mode, r.flag, r.port])).toEqual([["dev", "-p", String(port)], ["dev", "-p", String(port)]]);
+      // On this computer only.
+      expect(runs.map((r) => [r.hostFlag, r.host])).toEqual([["-H", "127.0.0.1"], ["-H", "127.0.0.1"]]);
       expect(runs.map((r) => r.data)).toEqual([path.join(work, "host-data-1"), path.join(work, "host-data-2")]);
       expect(runs.map((r) => r.password)).toEqual([one.password, two.password]);
       expect(one.password).not.toBe(two.password);
