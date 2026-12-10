@@ -797,3 +797,32 @@ describe("what the owner reads of updates", () => {
     expect(count).toBe(121);
   });
 });
+
+describe("whether an app used a Fuobe, read from its data folder (the old-apps check)", () => {
+  it("is no until a linked app is there, or an app of that version asked it for the newest version", async () => {
+    const { hostUsed } = await import("../scripts/old-apps.mjs");
+    const apps = await import("@/server/account-apps");
+    apps.revokeAllGrants();
+    // Nothing of either kind: a Fuobe nobody reached. A folder with no database at all says the same.
+    expect(await hostUsed(dir, OLDER)).toBe(false);
+    expect(await hostUsed(tempDir("fuobe-updates-empty-"), OLDER)).toBe(false);
+
+    // An app asked for the newest version, as every Fuobe does of the one it is linked to.
+    expect((await site.GET(req(`/api/v1/site?v=${OLDER}&install=${"a1".repeat(16)}&changed=0`))).status).toBe(200);
+    expect(await hostUsed(dir, OLDER)).toBe(true);
+    // Another release's app didn't.
+    expect(await hostUsed(dir, NEWER)).toBe(false);
+    db().prepare("DELETE FROM app_installs").run();
+    expect(await hostUsed(dir, OLDER)).toBe(false);
+
+    // An app was linked (the typed-code way), whatever its version says.
+    const who = auth.createAccount("old-apps@example.com", "long enough").id;
+    const start = apps.startDevice({ appName: "An older Fuobe", appVersion: null, installId: null });
+    const device = apps.deviceForUserCode(start!.userCode);
+    expect(apps.decideDevice(device!.id, who, true)).toBe(true);
+    expect(apps.pollDevice(start!.deviceCode, () => true)).toMatchObject({ state: "tokens" });
+    expect(await hostUsed(dir, NEWER)).toBe(true);
+    apps.revokeAllGrants();
+    expect(await hostUsed(dir, NEWER)).toBe(false);
+  });
+});
