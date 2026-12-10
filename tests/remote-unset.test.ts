@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { tempDir } from "./helpers/temp-dir";
 
 /**
- * An install that sets nothing (FUOBE_REMOTE_URL unset: what every install that upgrades gets). The address that comes
+ * An install that sets nothing (FUOBE_REMOTE_URL unset: what an install gets when it moves to a newer version). The address that comes
  * with the app is shown by its own name, and nothing is sent to it, made for it or kept for it until a person here
  * presses Sign in. Signed in, its name is read for that person. An install that is being worked on links to nothing.
  *
