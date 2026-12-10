@@ -4,9 +4,8 @@ import type { BillingRefusalDetail, HostedBalance, HostedCheck, HostedLine, Host
 import type { OwnSetup } from "@/lib/own-setup";
 import { continueOn, hostNameOf, type RemotePick, type RemoteStatus } from "@/lib/remote-place";
 import type { RequestViewer } from "./auth";
-import { hostedRunsOn } from "./hosted-switch";
 import { RemoteError, hostPage, linkView, openableUrl, readRemoteSite, remoteCall, remoteDb, remotePlaceName, remoteTablesExist, whoOf, type Who } from "./remote-link";
-import { remoteUrlFor } from "./remote-url";
+import { remoteUrlFor, remoteUrlWritten } from "./remote-url";
 
 /**
  * The linked Fuobe as a place runs go (remote-url.ts, remote-link.ts): who it runs for, what it takes, and what it
@@ -21,8 +20,6 @@ import { remoteUrlFor } from "./remote-url";
 export function remoteFor(request: Request, viewer: RequestViewer): { host: string; who: Who } | null {
   const who = whoOf(viewer);
   if (!who) return null;
-  // An install whose own GPUs run for its accounts is that place for them already.
-  if (viewer.kind === "account" && hostedRunsOn()) return null;
   const host = remoteUrlFor(request);
   return host ? { host, who } : null;
 }
@@ -70,15 +67,16 @@ export const remoteAway = (host: string): boolean => !!globalThis.__fuobeRemoteA
 
 /**
  * What the status says of the linked Fuobe for a viewer (GET /api/status `remote`): read from what is kept, with no
- * call. Its name is asked for in the background when it is a while old. `own`: something of the person's own is
- * connected here.
+ * call. Its name is asked for in the background when it is a while old: of an address whoever runs this install wrote,
+ * and of the one that comes with the app only for a person who signed in to it (before that it is named by its
+ * address, and nothing is asked of it or kept for it). `own`: something of the person's own is connected here.
  */
 export function remoteStatus(request: Request, viewer: RequestViewer, own: boolean): RemoteStatus | undefined {
   const at = remoteFor(request, viewer);
   if (!at) return undefined;
   const { host, who } = at;
-  void readRemoteSite(host).catch(() => {});
   const link = linkView(who, host);
+  if (remoteUrlWritten() || link.state !== "none") void readRemoteSite(host).catch(() => {});
   const picked = remotePick(who);
   return {
     placeName: remotePlaceName(host),

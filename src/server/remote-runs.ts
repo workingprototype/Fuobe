@@ -51,7 +51,6 @@ import {
   setupOf,
   type RemoteRefusal,
 } from "./remote-place";
-import { hostedRunsOn } from "./hosted-switch";
 import { withoutStamp } from "./run-stamp";
 import { remoteUrl } from "./remote-url";
 import { onShutdown } from "./shutdown";
@@ -1287,7 +1286,6 @@ export async function moveFailedRun(
 ): Promise<boolean> {
   const host = remoteUrl();
   if (!host || !remoteTablesExist()) return false;
-  if (account && hostedRunsOn()) return false;
   const who: Who = account ? `account:${account}` : OWNER;
   if (remotePick(who).auto !== "on" || !linked(who, host)) return false;
   const row = db()

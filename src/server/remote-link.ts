@@ -158,9 +158,9 @@ const APP_VERSION = (() => {
   return (build ? `${version}+${build}` : version).slice(0, 40);
 })();
 
-/** What this app says of itself with every call: its version and commit, and this install's id. */
+/** What this app says of itself with every call: its version and commit. A call as a signed-in person adds this install's id (remoteCall). */
 export const appVersion = (): string => APP_VERSION;
-export const appHeaders = (): Record<string, string> => ({ "X-Fuobe-App-Version": APP_VERSION, "X-Fuobe-Install": installId() });
+const appHeaders = (): Record<string, string> => ({ "X-Fuobe-App-Version": APP_VERSION });
 
 /** How long a call may take before it counts as not answered. */
 export const REMOTE_TIMEOUT_MS = 20_000;
@@ -207,7 +207,7 @@ export function remotePlaceName(host: string): string {
 
 /**
  * Ask the linked Fuobe what it offers before sign-in (`GET /api/v1/site`), at most every ten minutes: its name is
- * kept. Never throws: with no answer, what was kept stays.
+ * kept. The call says this app's version and nothing of this install. Never throws: with no answer, what was kept stays.
  */
 export async function readRemoteSite(host: string, o: { fresh?: boolean } = {}): Promise<{ placeName: string; linking: boolean | null }> {
   const d = remoteDb();
@@ -438,7 +438,7 @@ export async function remoteCall(who: Who, host: string, path: string, init: Req
   const { once, ...rest } = init;
   for (let attempt = 0; ; attempt++) {
     const token = await accessToken(who, host, { fresh: attempt > 0 });
-    const res = await hostFetch(host, path, { ...rest, headers: { ...(rest.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } });
+    const res = await hostFetch(host, path, { ...rest, headers: { ...(rest.headers as Record<string, string> | undefined), "X-Fuobe-Install": installId(), Authorization: `Bearer ${token}` } });
     if (res.status !== 401) return res;
     await res.body?.cancel().catch(() => {});
     // (A body that is a stream can't be sent a second time: its caller tries again.)

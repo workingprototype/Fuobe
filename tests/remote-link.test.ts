@@ -9,6 +9,9 @@ import { tempDir } from "./helpers/temp-dir";
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+// The Fuobe these tests link to is this same process (tests/helpers/linked-host.ts), so the rule that an install others
+// run on links to none is set aside here. Its own tests: tests/remote-off.test.ts.
+vi.mock("@/server/serves-others", () => ({ servesOthers: () => false }));
 vi.setConfig({ testTimeout: 60_000 });
 
 process.env.FUOBE_DATA_DIR = tempDir("fuobe-remote-link-");
@@ -84,13 +87,16 @@ describe("what the linked Fuobe says of itself", () => {
     }
   });
 
-  it("every call says which app and which install it is, and none goes anywhere but the linked address", async () => {
+  it("every call says which app it is, a call as the signed-in person says which install, and none goes anywhere but the linked address", async () => {
     await signInWithCode();
     await link.readAccount(OWNER, HOST);
     expect(host.calls.length).toBeGreaterThan(3);
+    expect(host.calls.some((c) => c.bearer)).toBe(true);
     for (const c of host.calls) {
       expect(c.headers["x-fuobe-app-version"], c.path).toBe(link.appVersion());
-      expect(c.headers["x-fuobe-install"], c.path).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+      // (A sign-in names the install in what it sends; the header goes only with the person's own calls.)
+      if (c.bearer) expect(c.headers["x-fuobe-install"], c.path).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+      else expect(c.headers, c.path).not.toHaveProperty("x-fuobe-install");
     }
     await expect(link.hostFetch(HOST, "https://elsewhere.example/api/v1/site")).rejects.toMatchObject({ kind: "unreachable" });
     await expect(link.hostFetch(HOST, "//elsewhere.example/api/v1/site")).rejects.toMatchObject({ kind: "unreachable" });

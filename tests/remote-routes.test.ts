@@ -9,6 +9,9 @@ import { tempDir } from "./helpers/temp-dir";
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+// The Fuobe these tests link to is this same process (tests/helpers/linked-host.ts), so the rule that an install others
+// run on links to none is set aside here. Its own tests: tests/remote-off.test.ts.
+vi.mock("@/server/serves-others", () => ({ servesOthers: () => false }));
 vi.setConfig({ testTimeout: 60_000 });
 
 process.env.FUOBE_DATA_DIR = tempDir("fuobe-remote-routes-");
@@ -143,15 +146,15 @@ describe("who gets what", () => {
     expect(apps.listGrants(there)).toHaveLength(0);
   });
 
-  it("an install that takes its accounts' runs on its own GPUs keeps that place for them: only the owner links", async () => {
-    process.env.FUOBE_HOSTED_RUNS = "1";
-    try {
-      expect((await get("/api/link", accountCookie)).status).toBe(404);
-      expect((await post({ action: "start", way: "code" }, accountCookie)).status).toBe(404);
-      expect((await get("/api/link", ownerCookie)).status).toBe(200);
-    } finally {
-      delete process.env.FUOBE_HOSTED_RUNS;
+  it("where runs go is kept once signed in: before that nothing is kept for the linked Fuobe", async () => {
+    for (const body of [{ action: "pick", pick: "linked" }, { action: "pick", pick: "own" }, { action: "auto", auto: "on" }]) {
+      const res = await post(body, ownerCookie);
+      expect(res.status, JSON.stringify(body)).toBe(409);
+      expect(res.body).toMatchObject({ code: "link-sign-in" });
     }
+    expect((await get("/api/link", ownerCookie)).body.remote).not.toHaveProperty("pick");
+    expect((await get("/api/link", ownerCookie)).body.remote).not.toHaveProperty("auto");
+    expect(host.calls.filter((c) => c.path !== "/api/v1/site")).toHaveLength(0);
   });
 });
 

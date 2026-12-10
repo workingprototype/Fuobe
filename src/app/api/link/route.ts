@@ -6,7 +6,7 @@ import { accountGpu, requestViewer, type RequestViewer } from "@/server/auth";
 import { siteOrigin } from "@/server/oauth";
 import { probeComfy } from "@/server/providers/comfyui";
 import { hit } from "@/server/rate";
-import { RemoteError, canRedirect, dropCode, linked, pollCode, readAccount, readRemoteSite, signOut, startBrowserLink, startCode, waitingCode } from "@/server/remote-link";
+import { RemoteError, canRedirect, dropCode, linkView, linked, pollCode, readAccount, readRemoteSite, signOut, startBrowserLink, startCode, waitingCode } from "@/server/remote-link";
 import { forgetBalance, pressButton, remoteBalance, remoteFor, remoteStatus, setRemotePick } from "@/server/remote-place";
 import { resumeAfterSignIn } from "@/server/remote-runs";
 
@@ -22,7 +22,7 @@ import { resumeAfterSignIn } from "@/server/remote-runs";
  * - `poll`: was the code typed yet; `cancel-code`: drop it.
  * - `sign-out`: end the link there and forget it here.
  * - `pick`: where runs go (`linked`, `own`, or null for none); `auto`: the answer to moving a run there when the
- *   person's own GPU can't finish it.
+ *   person's own GPU can't finish it. Both once signed in (409 before).
  * - `button`: a press of a button the linked Fuobe gave.
  *
  * The owner has one link; with public sign-up each account has its own, and a guest has none (404). While no other
@@ -112,10 +112,10 @@ export async function POST(request: Request): Promise<Response> {
         await signOut(who, host);
         return done();
       case "pick":
-        setRemotePick(who, { pick: a.pick });
-        return done();
       case "auto":
-        setRemotePick(who, { auto: a.auto });
+        // A pick goes with a sign-in: before the first one, nothing is kept for the linked Fuobe.
+        if (linkView(who, host).state === "none") return answer(409, { error: "Sign in first.", code: "link-sign-in" });
+        setRemotePick(who, a.action === "pick" ? { pick: a.pick } : { auto: a.auto });
         return done();
       case "button": {
         if (!linked(who, host)) return answer(409, { error: "Sign in first.", code: "link-sign-in" });

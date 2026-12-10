@@ -2,13 +2,19 @@ import "server-only";
 import net from "node:net";
 import { hostKind } from "@/lib/page-place";
 import { selfAddresses } from "./remote-fetch";
+import { servesOthers } from "./serves-others";
 
 /**
- * The Fuobe this install links to (FUOBE_REMOTE_URL), as an origin. Unset: REMOTE_URL_DEFAULT. Empty: none.
+ * The Fuobe this install links to (FUOBE_REMOTE_URL), as an origin. Unset: REMOTE_URL_DEFAULT on an install that runs
+ * for use (NODE_ENV production), none on one that is being worked on. Empty: none.
  *
  * `null` means linking is off, and the app is as it is without it: nothing is shown, asked or stored for it. It is
- * null when the setting is empty or isn't an address (https, or http on this computer or a private network), and when
- * the address is this install's own: an install never links to itself.
+ * null when the setting is empty or isn't an address (https, or http on this computer or a private network), when
+ * the address is this install's own (an install never links to itself), and on an install others run on
+ * (serves-others.ts), whatever the setting says.
+ *
+ * While the setting is unset, nothing is sent to the default address until a person here signs in to it
+ * (`remoteUrlWritten`): no call, no id of this install, nothing kept for it.
  *
  * An address is this install's own when
  * - FUOBE_ALLOWED_ORIGINS lists its host ("www." counts as the same site);
@@ -21,7 +27,7 @@ export const REMOTE_URL_DEFAULT = "https://fuobe.com";
 /** The setting as an origin, whoever asks; null when it is empty or isn't an address. */
 export function remoteUrlSetting(): string | null {
   const raw = process.env.FUOBE_REMOTE_URL;
-  const s = (raw === undefined ? REMOTE_URL_DEFAULT : raw).trim();
+  const s = (raw === undefined ? (process.env.NODE_ENV === "production" ? REMOTE_URL_DEFAULT : "") : raw).trim();
   if (!s || s.length > 300) return null;
   let u: URL;
   try {
@@ -33,6 +39,20 @@ export function remoteUrlSetting(): string | null {
   if (u.protocol === "https:") return u.origin;
   // Plain http only where nothing public is crossed: this computer, a private network, a local name.
   return u.protocol === "http:" && hostKind(u.hostname) !== "public" ? u.origin : null;
+}
+
+/** Did whoever runs this install write the address (FUOBE_REMOTE_URL is set), or is it the one that comes with the app? */
+export const remoteUrlWritten = (): boolean => process.env.FUOBE_REMOTE_URL !== undefined;
+
+/** An IP address as compared: an IPv6 one in its one short form, whichever way it was written. */
+function sameForm(ip: string): string {
+  const bare = ip.toLowerCase().split("%")[0];
+  if (!net.isIPv6(bare)) return bare;
+  try {
+    return new URL(`http://[${bare}]`).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return bare;
+  }
 }
 
 /** A host as written in a header or a setting ("Studio.example:443", "https://studio.example", "[::1]:3000"): its name and port. */
@@ -77,7 +97,11 @@ export function ownAddress(origin: string, hosts: readonly (string | null | unde
   const here = (process.env.PORT ?? "").trim();
   if (here && here === port) {
     if (name === "localhost" || name.endsWith(".localhost")) return true;
-    if (net.isIP(name) && (hostKind(name) === "loopback" || selfAddresses().has(name))) return true;
+    if (net.isIP(name)) {
+      if (hostKind(name) === "loopback") return true;
+      const ip = sameForm(name);
+      for (const own of selfAddresses()) if (sameForm(own) === ip) return true;
+    }
   }
   return false;
 }
@@ -90,6 +114,7 @@ export const requestHosts = (request: Request): (string | null)[] => [request.he
  * for work no request asked for).
  */
 export function remoteUrl(hosts: readonly (string | null | undefined)[] = []): string | null {
+  if (servesOthers()) return null;
   const origin = remoteUrlSetting();
   return origin && !ownAddress(origin, hosts) ? origin : null;
 }

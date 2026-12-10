@@ -5,8 +5,9 @@ import { tempDir } from "./helpers/temp-dir";
 
 /**
  * The address of the linked Fuobe (FUOBE_REMOTE_URL) and this install's id. The address is an origin or nothing: unset
- * it is the default, empty it is off, and an address that is this install's own is off too, since an install never
- * links to itself.
+ * it is the default on an install that runs for use and nothing on one being worked on, empty it is off, and an
+ * address that is this install's own is off too, since an install never links to itself. An install others run on
+ * links to none.
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
@@ -14,18 +15,21 @@ vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typ
 const dir = tempDir("fuobe-remote-url-");
 process.env.FUOBE_DATA_DIR = dir;
 
-const { REMOTE_URL_DEFAULT, ownAddress, remoteUrl, remoteUrlFor, remoteUrlSetting } = await import("@/server/remote-url");
+const { REMOTE_URL_DEFAULT, ownAddress, remoteUrl, remoteUrlFor, remoteUrlSetting, remoteUrlWritten } = await import("@/server/remote-url");
 const { installId } = await import("@/server/install-id");
 
-const KEYS = ["FUOBE_REMOTE_URL", "FUOBE_ALLOWED_ORIGINS", "FUOBE_SELF_ADDRESSES", "PORT", "FUOBE_PASSWORD", "FUOBE_PUBLIC_SIGNUP"] as const;
+const KEYS = ["FUOBE_REMOTE_URL", "FUOBE_ALLOWED_ORIGINS", "FUOBE_SELF_ADDRESSES", "PORT", "FUOBE_PASSWORD", "FUOBE_PUBLIC_SIGNUP", "FUOBE_HOSTED_RUNS", "FUOBE_ACCOUNT_APPS"] as const;
 const before: Record<string, string | undefined> = {};
 beforeEach(() => {
   for (const k of KEYS) {
     before[k] = process.env[k];
     delete process.env[k];
   }
+  globalThis.__fuobeSelfAddresses = undefined;
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
+  globalThis.__fuobeSelfAddresses = undefined;
   for (const k of KEYS) {
     if (before[k] === undefined) delete process.env[k];
     else process.env[k] = before[k];
@@ -35,10 +39,25 @@ afterEach(() => {
 const at = (host: string, forwarded?: string) => new Request(`http://${host}/api/status`, { headers: { host, ...(forwarded && { "x-forwarded-host": forwarded }) } });
 
 describe("FUOBE_REMOTE_URL", () => {
-  it("is https://fuobe.com when it isn't set", () => {
+  it("is https://fuobe.com when it isn't set, on an install that runs for use", () => {
+    vi.stubEnv("NODE_ENV", "production");
     expect(REMOTE_URL_DEFAULT).toBe("https://fuobe.com");
     expect(remoteUrlSetting()).toBe("https://fuobe.com");
     expect(remoteUrl()).toBe("https://fuobe.com");
+    expect(remoteUrlWritten()).toBe(false);
+  });
+
+  it("not set on an install that is being worked on, links to nothing", () => {
+    for (const env of ["development", "test"]) {
+      vi.stubEnv("NODE_ENV", env);
+      expect(remoteUrlSetting(), env).toBeNull();
+      expect(remoteUrl(), env).toBeNull();
+      expect(remoteUrlFor(at("localhost:3000")), env).toBeNull();
+    }
+    // An address that was written is linked to wherever the install runs.
+    process.env.FUOBE_REMOTE_URL = "https://studio.example.org";
+    expect(remoteUrl()).toBe("https://studio.example.org");
+    expect(remoteUrlWritten()).toBe(true);
   });
 
   it("set empty, links to nothing", () => {
@@ -71,6 +90,32 @@ describe("FUOBE_REMOTE_URL", () => {
       process.env.FUOBE_REMOTE_URL = bad;
       expect(remoteUrl(), bad).toBeNull();
     }
+  });
+});
+
+describe("an install others run on links to none", () => {
+  it("with its GPUs running for its accounts, or with apps linking to it: whoever asks, whatever address it was reached at", () => {
+    for (const [key, value] of [["FUOBE_HOSTED_RUNS", "1"], ["FUOBE_ACCOUNT_APPS", "1"], ["FUOBE_ACCOUNT_APPS", " 1 "]] as const) {
+      process.env[key] = value;
+      for (const set of [undefined, "https://fuobe.example", "http://localhost:3441"]) {
+        if (set === undefined) delete process.env.FUOBE_REMOTE_URL;
+        else process.env.FUOBE_REMOTE_URL = set;
+        vi.stubEnv("NODE_ENV", "production");
+        expect(remoteUrl(), `${key} ${set}`).toBeNull();
+        for (const host of ["fuobe.example", "other.fuobe.example", "203.0.113.7", "internal-name:3000", "localhost:3000"]) {
+          expect(remoteUrlFor(at(host)), `${key} ${set} ${host}`).toBeNull();
+          expect(remoteUrlFor(at("127.0.0.1:3000", host)), `${key} ${set} forwarded ${host}`).toBeNull();
+        }
+      }
+      delete process.env[key];
+    }
+    // Neither set: the address is linked to.
+    process.env.FUOBE_REMOTE_URL = "https://fuobe.example";
+    expect(remoteUrlFor(at("other.fuobe.example"))).toBe("https://fuobe.example");
+    // (Any other value of the switches is off, as they read it themselves.)
+    process.env.FUOBE_HOSTED_RUNS = "0";
+    process.env.FUOBE_ACCOUNT_APPS = "0";
+    expect(remoteUrl()).toBe("https://fuobe.example");
   });
 });
 
@@ -169,7 +214,29 @@ describe("an install never links to itself", () => {
     expect(remoteUrl()).toBe("http://10.20.30.41:3441");
   });
 
+  it("an IPv6 address of this machine is its own however it is written", () => {
+    process.env.PORT = "3441";
+    for (const [mine, set] of [
+      ["fd00::5", "http://[fd00::5]:3441"],
+      ["fd00:0:0:0:0:0:0:5", "http://[fd00::5]:3441"],
+      ["FD00:0000:0000:0000:0000:0000:0000:0005", "http://[fd00::5]:3441"],
+      ["fd00::5", "http://[fd00:0:0:0:0:0:0:5]:3441"],
+      ["2001:db8::1:0:0:1", "http://[2001:db8:0:0:1::1]:3441"],
+    ]) {
+      globalThis.__fuobeSelfAddresses = undefined;
+      process.env.FUOBE_SELF_ADDRESSES = mine;
+      process.env.FUOBE_REMOTE_URL = set;
+      expect(remoteUrl(), `${mine} ${set}`).toBeNull();
+    }
+    // Another machine's address, and this machine at another port, are linked to.
+    process.env.FUOBE_REMOTE_URL = "http://[fd00::6]:3441";
+    expect(remoteUrl()).toBe("http://[fd00::6]:3441");
+    process.env.FUOBE_REMOTE_URL = "http://[fd00::5]:3442";
+    expect(remoteUrl()).toBe("http://[fd00::5]:3442");
+  });
+
   it("another Fuobe's address is linked to, whatever this install's own is", () => {
+    vi.stubEnv("NODE_ENV", "production");
     process.env.FUOBE_ALLOWED_ORIGINS = "https://studio.example";
     process.env.PORT = "3000";
     expect(remoteUrlFor(at("studio.example"))).toBe("https://fuobe.com");

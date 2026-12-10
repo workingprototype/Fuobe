@@ -16,6 +16,9 @@ import { tempDir } from "./helpers/temp-dir";
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+// The Fuobe these tests link to is this same process (tests/helpers/linked-host.ts), so the rule that an install others
+// run on links to none is set aside here. Its own tests: tests/remote-off.test.ts.
+vi.mock("@/server/serves-others", () => ({ servesOthers: () => false }));
 vi.setConfig({ testTimeout: 90_000 });
 
 process.env.FUOBE_DATA_DIR = tempDir("fuobe-remote-runs-");
