@@ -277,7 +277,9 @@ describe("old apps keep working", () => {
     // 0.1.0 failed once and passed; 0.2.0 failed both times (it would pass a third run, which it doesn't get).
     expect(result.failed).toEqual([`v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}`]);
     expect(c.heard().map((h) => h.version)).toEqual(["0.2.0", "0.2.0", "0.1.0", "0.1.0"]);
-    expect(c.lines).toContain(`v0.1.0 ${TWO_INSTALL_SCRIPTS[0]} failed once and passed when it was run again.`);
+    // On GitHub Actions the line is a warning there (it starts with ::warning::).
+    const warning = process.env.GITHUB_ACTIONS ? "::warning::" : "";
+    expect(c.lines).toContain(`${warning}v0.1.0 ${TWO_INSTALL_SCRIPTS[0]} failed once and passed when it was run again.`);
     expect(c.lines).toContain(`v0.1.0 ${TWO_INSTALL_SCRIPTS[0]}: passed`);
     expect(c.hosts).toEqual({ started: 4, stopped: 4, asked: ["0.1.0"] });
 
