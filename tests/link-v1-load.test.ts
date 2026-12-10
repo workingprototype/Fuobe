@@ -139,7 +139,7 @@ describe("the check of files an account already has", () => {
   });
 
   it("checks at the same moment read each file once, not once for each check", async () => {
-    const files = [];
+    const files: { sha256: string; size: number }[] = [];
     for (let i = 0; i < 5; i++) files.push(await browserFile(64));
     const N = 40;
     const { value, reads } = await reading(() => Promise.all(Array.from({ length: N }, (_, i) => check([files[i % 5]]))));
@@ -153,7 +153,7 @@ describe("the check of files an account already has", () => {
   });
 
   it("one account's files are read one at a time, however many checks ask", async () => {
-    const files = [];
+    const files: { sha256: string; size: number }[] = [];
     for (let i = 0; i < 6; i++) files.push(await browserFile(100 + i));
     const { value, reads, most } = await reading(() => Promise.all(files.map((f) => check([{ sha256: "f".repeat(64), size: f.size }]))));
     expect(value.every((r) => r.status === 200)).toBe(true);
@@ -163,13 +163,13 @@ describe("the check of files an account already has", () => {
 
   it("one check still reads only so many files, and an account with many reads waiting gets no more", async () => {
     const size = 300;
-    const files = [];
+    const files: { sha256: string; size: number }[] = [];
     for (let i = 0; i < 20; i++) files.push(await browserFile(size - TINY_PNG.byteLength));
     expect(new Set(files.map((f) => f.size))).toEqual(new Set([size]));
     const one = await reading(() => check([{ sha256: "f".repeat(64), size }]));
     expect(one.reads).toBe(16);
     // Sixty sizes asked by sixty checks at once: the account's line of reads never grows past its cap.
-    const sizes = [];
+    const sizes: number[] = [];
     for (let i = 0; i < 40; i++) sizes.push((await browserFile(400 + i)).size);
     const many = await reading(() => Promise.all(sizes.map((s) => check([{ sha256: "f".repeat(64), size: s }]))));
     expect(many.value.every((r) => r.status === 200)).toBe(true);
