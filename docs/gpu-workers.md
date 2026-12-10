@@ -1388,14 +1388,26 @@ route through a proxy or a CDN that is bad at times), give the worker a second a
 another way. Set it in `worker.json` yourself; the studio can never set it:
 
 ```json
-"studioDirect": { "url": "https://<origin-ip>:<port>", "servername": "studio.example.com" }
+"studioDirect": {
+  "url": "https://<origin-ip>:<port>",
+  "servername": "<the name its certificate is made for>",
+  "ca": "direct-ca.pem",
+  "cert": "direct-pc.pem",
+  "key": "direct-pc.key"
+}
 ```
 
 - `url` is `https://` with an address and a port only (no path). Only the worker routes (`/api/gpu/computer/*`) must
   answer there.
-- `servername` is the studio's own name. The worker sends it as the TLS name and as the `Host` header, and the
-  certificate there must be valid for that name and come from an authority that Node trusts. The worker never skips
-  this check. Without `servername`, the worker uses the main address's name.
+- `servername` is the name the certificate at that address is made for. The worker sends it as the TLS name and as
+  the `Host` header, and the certificate must be valid for it. Without `servername`, the worker uses the main
+  address's name.
+- `ca` (optional) is the certificate of the only authority the certificate there may come from. Without it, the
+  authorities Node trusts. The worker never skips this check.
+- `cert` and `key` (optional, together) are this PC's own certificate and its key (PEM, without a passphrase), for
+  an address that asks each caller for a certificate (mutual TLS). Keep the key file readable by the worker's user only.
+- A relative path is from the worker's home folder (where `worker.json` is). The files are read once, at start: a new
+  certificate takes effect at the worker's next start.
 
 The worker calls its main address. When the main address can't be reached 3 times within 2 minutes (a call that does
 not connect, fails on the network, or takes too long: what makes the log say "Can't reach the studio"), every later
@@ -1406,7 +1418,11 @@ quick reads of `/api/version`. When all three answer within 5 seconds, it goes b
 studio by its main address again." Otherwise it tries again 30 minutes later. If the second address fails too, it
 tries the main address again within a minute. Calls to any other address (model downloads, storage) never change.
 Without `studioDirect`, nothing changes. A setting it can't use is said in the log at start, and the worker then
-uses its main address only.
+uses its main address only. If the second address refuses this PC's certificate, the log says so once. A call that a kept connection
+dropped goes again only when it does the same however often it arrives (GET, HEAD, PUT), never a POST.
+
+The studio answers 429 to worker calls from a network that sent more than 30 worker tokens matching no worker within a
+minute, before it looks any token up (only behind a trusted proxy, where it can tell networks apart).
 
 ## Tests
 
@@ -1422,7 +1438,8 @@ uses its main address only.
   `tests/worker-disk-pause.test.ts`, `tests/worker-spill.test.ts`, `tests/worker-studio-direct.test.ts`,
   `tests/worker-studio-direct-run.test.ts`). The second-address tests call stand-in studios on free local ports with
   certificates made at run time by a test authority: the certificate is checked against the studio's name (another
-  name and another authority are refused), the change of address and the way back on a test clock, and the running
+  name and another authority are refused), a port that asks for the PC's own certificate takes the right one and
+  refuses none or another authority's in the handshake, a POST a dropped connection lost is never sent twice, the change of address and the way back on a test clock, and the running
   worker with and without the setting. The drive-full tests run the worker with a
   stand-in drive: under the floor it takes no new job and the job in hand finishes, a drive over the floor but under
   the gap keeps it paused, the drive is read again after each job, and with room again it takes the job. A worker in
