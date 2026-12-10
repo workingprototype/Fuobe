@@ -708,6 +708,14 @@ describe("the release workflow", () => {
     expect(job("dry-run")).not.toMatch(/secrets\.|environment:|contents: write/);
     for (const line of text.split("\n").filter((l) => /\b(echo|printf|cat|tee)\b/.test(l))) expect(line).not.toContain("FUOBE_RELEASE_KEY");
     expect(text).not.toMatch(/set -x|ACTIONS_STEP_DEBUG/);
+    // One step holds it, and that step starts the script and nothing else (the script hands it to no program).
+    const steps = job("release").split(/\n {6}- name: /).slice(1);
+    const holding = steps.filter((step) => step.includes("FUOBE_RELEASE_KEY"));
+    expect(holding).toHaveLength(1);
+    const commands = holding[0].slice(holding[0].indexOf("run: |")).split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) expect(command).toMatch(/^(if \[ "\$SCHEDULED" = "true" \]; then|else|fi|node scripts\/release\.mjs .*)$/);
+    expect(steps.some((step) => step.includes("git config user.name") && !step.includes("secrets."))).toBe(true);
   });
 
   it("passes what was typed as values, runs the script with no packages installed, and pins its actions", () => {
