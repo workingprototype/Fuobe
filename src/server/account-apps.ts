@@ -67,6 +67,11 @@ export interface AppGrant {
   scopes: AppScope[];
   createdAt: number;
   lastUsedAt: number | null;
+  /**
+   * Which app this is across its links (appKeyOf): the same for every link of one install of an app to one account,
+   * so its request ids (link-runs.ts) stay its own when it signs in again. Set when the link is made.
+   */
+  appKey: string;
 }
 
 interface GrantRow {
@@ -79,7 +84,17 @@ interface GrantRow {
   scopes_json: string;
   created_at: number;
   last_used_at: number | null;
+  app_key: string | null;
 }
+
+/**
+ * The key of an app across its links: one install of an app (its address, none for a typed code, and the install id
+ * it named when it was linked) on one account, as a link that takes the place of an earlier one is matched
+ * (createGrant). An app that named no install can't be told from another app at the same address: its key is its
+ * link's own id. (db.ts makes the same key for links made before keys were kept.)
+ */
+export const appKeyOf = (grantId: string, accountId: string, appAddress: string | null, installId: string | null): string =>
+  installId ? JSON.stringify([accountId, appAddress ?? "", installId]) : grantId;
 
 function scopesOf(json: string): AppScope[] {
   try {
@@ -100,6 +115,7 @@ const grantFrom = (r: GrantRow): AppGrant => ({
   scopes: scopesOf(r.scopes_json),
   createdAt: r.created_at,
   lastUsedAt: r.last_used_at,
+  appKey: r.app_key ?? r.id,
 });
 
 /** The tokens an app is given: the only time either is seen. */
@@ -196,8 +212,9 @@ function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
       .all(accountId, app.installId, app.appAddress ?? "") as string[];
     for (const id of earlier) endGrant(id);
   }
+  const id = newId();
   const row: GrantRow = {
-    id: newId(),
+    id,
     account_id: accountId,
     app_name: app.appName,
     app_address: app.appAddress,
@@ -206,9 +223,10 @@ function createGrant(accountId: string, app: AppFacts, now: number): AppTokens {
     scopes_json: JSON.stringify(APP_SCOPES),
     created_at: now,
     last_used_at: null,
+    app_key: appKeyOf(id, accountId, app.appAddress, app.installId),
   };
   d.prepare(
-    "INSERT INTO account_app_grants (id, account_id, app_name, app_address, app_version, install_id, scopes_json, created_at) VALUES (@id, @account_id, @app_name, @app_address, @app_version, @install_id, @scopes_json, @created_at)",
+    "INSERT INTO account_app_grants (id, account_id, app_name, app_address, app_version, install_id, scopes_json, created_at, app_key) VALUES (@id, @account_id, @app_name, @app_address, @app_version, @install_id, @scopes_json, @created_at, @app_key)",
   ).run(row);
   const extra = d
     .prepare("SELECT id FROM account_app_grants WHERE account_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC, rowid DESC LIMIT -1 OFFSET ?")

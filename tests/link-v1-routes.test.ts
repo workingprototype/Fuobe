@@ -588,6 +588,50 @@ describe("runs", () => {
     expect((await json<{ run: Run }>(beas)).run.id).not.toBe(run.id);
   });
 
+  it("a request id stays the same request after the app signs in again: the same install gets its run, no other app meets it", async () => {
+    const apps = await import("@/server/account-apps");
+    const cay = auth.createAccount("relink@example.com", "long enough");
+    const first = await linkApp(cay.id, { installId: "relink-install" });
+    const requestId = rid();
+    const made = await call.start({ ...IMAGE, requestId }, { bearer: first.accessToken });
+    expect(made.status).toBe(201);
+    const run = (await json<{ run: Run }>(made)).run;
+    await done(run.id, { bearer: first.accessToken });
+    const rows = rowsOf(cay.id);
+    // Linked again (the earlier link of the same install ends), and again after signing out: the same id is that run.
+    const again = await linkApp(cay.id, { installId: "relink-install" });
+    expect(apps.listGrants(cay.id).map((g) => g.id)).not.toContain(first.grant.id);
+    const resent = await call.start({ ...IMAGE, requestId }, { bearer: again.accessToken });
+    expect(resent.status).toBe(200);
+    expect((await json<{ run: Run }>(resent)).run.id).toBe(run.id);
+    expect(apps.endOwnGrant(again.grant.id)).toBe(true);
+    const third = await linkApp(cay.id, { installId: "relink-install" });
+    const late = await call.start({ ...IMAGE, prompt: "something else", requestId }, { bearer: third.accessToken });
+    expect(late.status).toBe(200);
+    expect((await json<{ run: Run }>(late)).run.id).toBe(run.id);
+    expect(rowsOf(cay.id)).toBe(rows);
+    // Its list goes on with the runs it asked for before.
+    expect((await json<{ runs: Run[] }>(await call.list("", { bearer: third.accessToken }))).runs.map((r) => r.id)).toEqual([run.id]);
+
+    // Another install of an app on the same account: the same id is its own request, and the first run isn't in its list.
+    const other = await linkApp(cay.id, { installId: "relink-other" });
+    const theirs = await call.start({ ...IMAGE, requestId }, { bearer: other.accessToken });
+    expect(theirs.status).toBe(201);
+    const theirRun = (await json<{ run: Run }>(theirs)).run;
+    expect(theirRun.id).not.toBe(run.id);
+    expect((await json<{ runs: Run[] }>(await call.list("", { bearer: other.accessToken }))).runs.map((r) => r.id)).toEqual([theirRun.id]);
+    expect((await json<{ runs: Run[] }>(await call.list("", { bearer: third.accessToken }))).runs.map((r) => r.id)).toEqual([run.id]);
+    await done(theirRun.id, { bearer: other.accessToken });
+
+    // An app that names no install of its own can't be told from another app: its ids are its link's alone.
+    const bare = await linkApp(cay.id, { installId: null });
+    const bareRun = await call.start({ ...IMAGE, requestId }, { bearer: bare.accessToken });
+    expect(bareRun.status).toBe(201);
+    await done((await json<{ run: Run }>(bareRun)).run.id, { bearer: bare.accessToken });
+    const bareAgain = await linkApp(cay.id, { installId: null });
+    expect((await call.start({ ...IMAGE, requestId }, { bearer: bareAgain.accessToken })).status).toBe(201);
+  });
+
   it("a request the route doesn't take, a model this Fuobe doesn't know, and a run that goes elsewhere each say so", async () => {
     const before = rowsOf(ann.id);
     for (const body of [{ ...IMAGE }, { ...IMAGE, requestId: "short" }, { ...IMAGE, requestId: "has spaces in it" }, [], "text"]) {
@@ -769,9 +813,9 @@ describe("runs", () => {
   it("an app's runs are read along their indexes, from where the last read stopped", async () => {
     const links = await import("@/server/link-runs");
     const plan = (sql: string, ...args: unknown[]) => (db().prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail);
-    // A page of the list starts at its cursor, within the app's own rows.
-    const list = plan(links.LINK_RUN_SQL.list, "g", 1, "x", "a", 51);
-    expect(list[0]).toMatch(/^SEARCH linked_runs USING INDEX linked_runs_list \(grant_id=\? AND \(created_at,id\)>\(\?,\?\)\)$/);
+    // A page of the list starts at its cursor, within the app's own rows (by its key, across its links).
+    const list = plan(links.LINK_RUN_SQL.list, "k", 1, "x", "a", 51);
+    expect(list[0]).toMatch(/^SEARCH linked_runs USING INDEX linked_runs_app_list \(app_key=\? AND \(created_at,id\)>\(\?,\?\)\)$/);
     expect(list.join("\n")).not.toMatch(/TEMP B-TREE|SCAN (linked_runs|g|t)\b/);
     // A part of the walk that forgets gone runs starts where the last part stopped.
     const part = plan(links.LINK_RUN_SQL.part, 1, "x", 2, 500);
@@ -805,7 +849,7 @@ describe("runs", () => {
     const sweep = () => globalThis.__fuobeLinkRunsSweep!;
     // The step that makes a run (the claim and the rows kept with it) forgets nothing, whenever a walk last ran.
     globalThis.__fuobeLinkRunsSweep = undefined;
-    const ask = { accountId: cay.id, grantId: app.grant.id, requestId: rid() };
+    const ask = { accountId: cay.id, grantId: app.grant.id, appKey: app.grant.appKey, requestId: rid() };
     const asked = new Request(`${SITE}/api/generations`, { method: "POST" });
     links.askLinkRun(asked, ask);
     const first = left();

@@ -1212,6 +1212,23 @@ function addColumnOnce(db: Database.Database, table: string, column: string, typ
   if (!have) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }
 
+/**
+ * A linked app's request ids are its own across its links (link-runs.ts): kept by the app's key (account-apps.ts
+ * appKeyOf), which tables made before it don't have. Links made before take the key their install would get now, and
+ * runs asked for before take their link's key (the link's own id when it is gone, or when two old links of one install
+ * used the same request id: the first keeps it). Each step is done once; then there is nothing left to fill in.
+ */
+function linkApiKeys(db: Database.Database): void {
+  addColumnOnce(db, "account_app_grants", "app_key", "TEXT");
+  addColumnOnce(db, "linked_runs", "app_key", "TEXT");
+  db.exec(`UPDATE account_app_grants SET app_key = CASE WHEN install_id IS NULL OR install_id = '' THEN id ELSE json_array(account_id, COALESCE(app_address, ''), install_id) END WHERE app_key IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS linked_runs_app_request ON linked_runs(app_key, request_id);
+    CREATE INDEX IF NOT EXISTS linked_runs_app_list ON linked_runs(app_key, created_at, id);
+    DROP INDEX IF EXISTS linked_runs_list;
+    UPDATE OR IGNORE linked_runs SET app_key = (SELECT g.app_key FROM account_app_grants g WHERE g.id = linked_runs.grant_id) WHERE app_key IS NULL;
+    UPDATE linked_runs SET app_key = grant_id WHERE app_key IS NULL;`);
+}
+
 /** The settings row that says the choice below was made for this data folder (once, whatever it was). */
 export const FAILURE_DETAIL_CHOSEN = "runs.failureDetail.chosen";
 
@@ -1396,6 +1413,7 @@ function open(): Database.Database {
   db.exec("CREATE INDEX IF NOT EXISTS account_app_tokens_from ON account_app_tokens(from_hash) WHERE from_hash IS NOT NULL");
   // The linked apps' API: the runs an app asked for by its request id, and stored files' fingerprints.
   db.exec(LINK_API_TABLES);
+  linkApiKeys(db);
   // Runs kept before each row said which run it belongs to: said now, once.
   try {
     if (!db.prepare("SELECT 1 FROM linked_run_rows LIMIT 1").get() && db.prepare("SELECT 1 FROM linked_runs LIMIT 1").get()) {
@@ -1702,7 +1720,8 @@ const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
     install_id TEXT,
     scopes_json TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    last_used_at INTEGER
+    last_used_at INTEGER,
+    app_key TEXT
   );
   CREATE INDEX IF NOT EXISTS account_app_grants_account ON account_app_grants(account_id, created_at);
   CREATE TABLE IF NOT EXISTS account_app_tokens (
@@ -1749,9 +1768,10 @@ const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
 
 /**
  * The linked apps' API (link-runs.ts, file-fingerprints.ts). linked_runs: one row per run a linked app asked for. A
- * linked app's request id is there once (the unique key: the app's grant and its id), with the account and the rows
- * this Fuobe made for it (`generation_ids`: a JSON list of their ids, empty until they are made). An app's list goes by
- * `created_at` and `id`, within its own rows; the walk that forgets runs that are gone goes by them over every app's.
+ * linked app's request id is there once (the unique key: the app's key, the same across its links, and its id; see
+ * linkApiKeys), with the account, the grant that asked and the rows this Fuobe made for it (`generation_ids`: a JSON
+ * list of their ids, empty until they are made). An app's list goes by `created_at` and `id`, within its own rows; the
+ * walk that forgets runs that are gone goes by them over every app's.
  * linked_run_rows: which run each of those rows belongs to, so a run is found by one of its rows. file_fingerprints: the SHA-256 and size of a stored file, by its asset,
  * so an app asks which files an account already has before it sends them. Made empty on every install, and written
  * only while linked apps are on. Not a numbered migration.
@@ -1763,9 +1783,9 @@ const LINK_API_TABLES = `CREATE TABLE IF NOT EXISTS linked_runs (
     request_id TEXT NOT NULL,
     generation_ids TEXT,
     created_at INTEGER NOT NULL,
+    app_key TEXT,
     UNIQUE (grant_id, request_id)
   );
-  CREATE INDEX IF NOT EXISTS linked_runs_list ON linked_runs(grant_id, created_at, id);
   CREATE INDEX IF NOT EXISTS linked_runs_account ON linked_runs(account_id);
   CREATE INDEX IF NOT EXISTS linked_runs_at ON linked_runs(created_at, id);
   CREATE TABLE IF NOT EXISTS linked_run_rows (

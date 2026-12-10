@@ -10,12 +10,13 @@ import { parseSse } from "@/lib/generation-stream";
 export const SITE = "http://localhost:3000";
 const CALLBACK = "http://localhost:3412/api/link/callback";
 
-/** Link an app to an account, as an Allow press and the app's trade of its code do. */
-export async function linkApp(accountId: string, app: { name?: string; installId?: string } = {}) {
+/** Link an app to an account, as an Allow press and the app's trade of its code do (`installId: null`: it names none). */
+export async function linkApp(accountId: string, app: { name?: string; installId?: string | null } = {}) {
   const apps = await import("@/server/account-apps");
   const verifier = crypto.randomBytes(32).toString("base64url");
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
-  const code = apps.issueCode(accountId, { redirectUri: CALLBACK, address: "http://localhost:3412", challenge, state: "state-1", appName: app.name ?? "Fuobe", appVersion: "0.1.0", installId: app.installId ?? "install-a" });
+  const installId = app.installId === undefined ? "install-a" : app.installId;
+  const code = apps.issueCode(accountId, { redirectUri: CALLBACK, address: "http://localhost:3412", challenge, state: "state-1", appName: app.name ?? "Fuobe", appVersion: "0.1.0", installId });
   const traded = apps.tradeCode({ code, verifier, redirectUri: CALLBACK }, () => true);
   if (!traded.ok) throw new Error(`The link wasn't made: ${traded.why}`);
   return traded.tokens;
