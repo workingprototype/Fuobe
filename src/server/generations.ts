@@ -4781,6 +4781,8 @@ async function pollOne(r: Row): Promise<void> {
     if (saved && res.detail) recordRunEvent("gpu-run-failed", { run: r.id, ...(account && { account }), provider: r.provider, model: r.model_id, op: r.op ?? undefined, words: res.error, detail: cleanEngineText(res.detail) }, "warn");
     // (A run on this install's GPUs says nothing about the account's own GPU.)
     if (res.fix && !onPool) markStale(account ? `acct:${account}` : "install");
+    // The owner's own GPU couldn't make it, and they said yes to running on the linked Fuobe then: it is made there.
+    if (saved && !onPool && !account) void import("./remote-runs").then((m) => m.moveFailedRun(r.id, undefined)).catch(() => {});
     return;
   }
   // The Watermark Remover gave the original back (no clean repair was possible): no new result, the run says what to try.

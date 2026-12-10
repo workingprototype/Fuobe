@@ -479,6 +479,71 @@ describe("the files a run needs", () => {
   });
 });
 
+describe("a run the person's own GPU couldn't make", () => {
+  /** A run of the owner's own ComfyUI that failed, as its row reads. */
+  const failedOwn = (o: { modelId?: string; provider?: string; status?: string } = {}) => {
+    const id = `own-${crypto.randomUUID().slice(0, 8)}`;
+    const now = Date.now();
+    const request = { feature: "image", modelId: o.modelId ?? "oss-z-image-turbo", prompt: `a kite ${id}`, sourceName: "the owner" };
+    db()
+      .prepare(
+        `INSERT INTO generations (id, batch_id, feature, preset_id, model_id, engine, provider, op, kind, status, progress, message, prompt, request_json, outputs_json, error, cost_usd, favorite, created_at, updated_at, completed_at)
+         VALUES (?, NULL, 'image', NULL, ?, 'open', ?, 't2i', 'image', ?, NULL, NULL, ?, ?, '[]', 'Your GPU ran out of memory.', NULL, 0, ?, ?, ?)`,
+      )
+      .run(id, request.modelId, o.provider ?? "comfyui", o.status ?? "failed", request.prompt, JSON.stringify(request), now, now, now);
+    return id;
+  };
+  const movedTo = (id: string) => remoteDb().prepare("SELECT id FROM remote_runs WHERE moved_from = ?").pluck().get(id) as string | undefined;
+
+  it("is made on the linked Fuobe by itself once the person said yes, once, and its tile says where it went", async () => {
+    place.setRemotePick(OWNER, { auto: "on" });
+    try {
+      const id = failedOwn();
+      expect(await runs.moveFailedRun(id, undefined)).toBe(true);
+      const to = movedTo(id);
+      expect(to).toBeTruthy();
+      expect(getGeneration(id)).toMatchObject({ status: "failed", movedTo: to });
+      // Asked again (a second process, a second failure note): nothing more is made.
+      expect(await runs.moveFailedRun(id, undefined)).toBe(false);
+      expect(posts()).toHaveLength(1);
+      expect(posts()[0].body).toMatchObject({ feature: "image", modelId: "oss-z-image-turbo", requestId: requestIdFor(to!) });
+      expect(posts()[0].body).not.toHaveProperty("sourceName");
+      const done = await follow(to!);
+      expect(done).toMatchObject({ status: "succeeded", provider: "remote" });
+    } finally {
+      place.setRemotePick(OWNER, { auto: "off" });
+    }
+  });
+
+  it("stays where it is while the person hasn't said yes, for a run that didn't fail, and for one of another kind", async () => {
+    const id = failedOwn();
+    expect(await runs.moveFailedRun(id, undefined)).toBe(false);
+    place.setRemotePick(OWNER, { auto: "on" });
+    try {
+      expect(await runs.moveFailedRun(failedOwn({ status: "canceled" }), undefined)).toBe(false);
+      expect(await runs.moveFailedRun(failedOwn({ provider: "fal", modelId: "nano-banana-pro" }), undefined)).toBe(false);
+      expect(await runs.moveFailedRun("no-such-run", undefined)).toBe(false);
+      // Signed out: nothing is asked of the linked Fuobe.
+      link.forgetLink(OWNER);
+      expect(await runs.moveFailedRun(failedOwn(), undefined)).toBe(false);
+      expect(posts()).toHaveLength(0);
+    } finally {
+      place.setRemotePick(OWNER, { auto: "off" });
+    }
+  });
+
+  it("a run of Auto goes there as a run of Auto", async () => {
+    place.setRemotePick(OWNER, { auto: "on" });
+    try {
+      const id = failedOwn({ modelId: "oss-auto-image" });
+      expect(await runs.moveFailedRun(id, undefined)).toBe(true);
+      expect(posts().at(-1)?.body).toMatchObject({ modelId: "oss-auto-image" });
+    } finally {
+      place.setRemotePick(OWNER, { auto: "off" });
+    }
+  });
+});
+
 describe("the event stream", () => {
   it("is read as its events, whatever the chunks", () => {
     const whole = 'id: 3\nevent: run\ndata: {"a":1}\n\n: keep-alive\n\nid: 4\ndata: {"a":2}\n\nid: 5\ndata: {"par';

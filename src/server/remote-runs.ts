@@ -1185,25 +1185,9 @@ export async function startRemoteRun(input: {
       : undefined);
   const op = (request.op ?? model?.routes[0]?.op ?? "t2i") as Generation["op"];
   const kind = model ? outputKind(op, model) : "image";
-  const body: Record<string, unknown> = { ...request };
-  for (const k of [
-    "account",
-    "source",
-    "sourceName",
-    "place",
-    "hold",
-    "charge",
-    "charged",
-    "checkOutputs",
-    "waitMs",
-    "class",
-    "priority",
-    "boostMs",
-    "light",
-    "standalone",
-    "origin",
-    "askedOutputs",
-  ])
+  // What is sent is the run as asked: nothing this install keeps beside it.
+  const body: Record<string, unknown> = { ...withoutStamp(request) };
+  for (const k of ["account", "source", "sourceName", "askedOutputs"])
     delete body[k];
   const d = remoteDb();
   const made = asWho(who, () =>
@@ -1237,6 +1221,7 @@ export async function startRemoteRun(input: {
       return g;
     })(),
   );
+  if (input.movedFrom) readAgain(input.movedFrom);
   const first = stepRun(made.id, { inline: true });
   const result = await Promise.race([
     first,
@@ -1266,6 +1251,7 @@ export async function startRemoteRun(input: {
         "DELETE FROM generations WHERE id = ? AND provider = 'remote' AND status IN ('queued', 'running')",
       )
       .run(made.id);
+    if (input.movedFrom) readAgain(input.movedFrom);
     return { kind: "refused", refusal: result.refusal };
   }
   const run = rowOf(made.id);
@@ -1281,6 +1267,13 @@ export async function startRemoteRun(input: {
     ...(card && { card }),
     ...(result.kind === "sign-in" && { signIn: true as const }),
   };
+}
+
+/** A failed run whose move to the linked Fuobe began or wasn't taken: the pages that show it read it again. */
+function readAgain(id: string): void {
+  db()
+    .prepare("UPDATE generations SET updated_at = ? WHERE id = ?")
+    .run(Date.now(), id);
 }
 
 /**
