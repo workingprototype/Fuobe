@@ -1096,6 +1096,10 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
   with its access token as `Authorization: Bearer`, or with its access or refresh token as `token`
   in the body (JSON or a form). The answer is `{ ended }`: true when the link ended now. A token
   only ever ends the link it was given for.
+- An app's access token lasts an hour, and its refresh token (`POST /api/v1/link/token`) gives a new
+  pair once. A refresh token sent a second time ends the link, with one exception: when the answer
+  to its first use was lost, it may be sent again within 5 minutes, as long as neither token of the
+  lost answer was used. It then gives a new pair, and the lost pair stops working.
 - A linked app lasts as long as the sign-ins of its account. The account's new password, its new
   sign-in email, the owner signing the account out, and **Sign everyone out** each remove the
   account's linked apps; the app is then linked again. A new owner password in Settings leaves

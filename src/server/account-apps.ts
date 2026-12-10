@@ -11,6 +11,7 @@ import {
   DEVICE_S,
   normalizeUserCode,
   REFRESH_PREFIX,
+  REFRESH_RETRY_S,
   REFRESH_TOKEN_S,
   USER_CODE_ALPHABET,
   USER_CODE_LENGTH,
@@ -27,7 +28,10 @@ import { db } from "./db";
  *   version, its install id and its scopes. Removing it (the account's Remove, or the app ending its own link with
  *   any of its tokens) deletes it with its tokens, at once.
  * - Its tokens, by their SHA-256 only: an access token (an hour) and a refresh token. A refresh gives a new pair and
- *   ends the old refresh token; a refresh token sent a second time ends the whole grant.
+ *   ends the old refresh token; a refresh token sent a second time ends the whole grant. Except when the answer to its
+ *   use was lost: sent again within REFRESH_RETRY_S, while nothing that answer gave was used yet, it gives a new pair
+ *   and the pair the lost answer gave ends (each pair notes the refresh token it was given for, `from_hash`). An access
+ *   token's first use is noted, so "used yet" is known.
  * - Codes that wait: the code an Allow answers with (a minute, once), and a typed code with the code its app asks by
  *   (ten minutes). Rows go when their time has passed.
  *
@@ -161,13 +165,13 @@ function endGrant(id: string): boolean {
   return d.prepare("DELETE FROM account_app_grants WHERE id = ?").run(id).changes > 0;
 }
 
-/** Inside a transaction: a new pair of tokens for a grant. */
-function issueTokens(grant: AppGrant, now: number): AppTokens {
+/** Inside a transaction: a new pair of tokens for a grant. `fromHash`: the refresh token whose use it answers. */
+function issueTokens(grant: AppGrant, now: number, fromHash: string | null = null): AppTokens {
   const accessToken = `${ACCESS_PREFIX}${random()}`;
   const refreshToken = `${REFRESH_PREFIX}${random()}`;
-  const add = db().prepare("INSERT INTO account_app_tokens (hash, grant_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)");
-  add.run(sha256(accessToken), grant.id, "access", now, now + ACCESS_TOKEN_S * 1000);
-  add.run(sha256(refreshToken), grant.id, "refresh", now, now + REFRESH_TOKEN_S * 1000);
+  const add = db().prepare("INSERT INTO account_app_tokens (hash, grant_id, kind, created_at, expires_at, from_hash) VALUES (?, ?, ?, ?, ?, ?)");
+  add.run(sha256(accessToken), grant.id, "access", now, now + ACCESS_TOKEN_S * 1000, fromHash);
+  add.run(sha256(refreshToken), grant.id, "refresh", now, now + REFRESH_TOKEN_S * 1000, fromHash);
   return { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_S, refreshExpiresIn: REFRESH_TOKEN_S, grant };
 }
 
@@ -264,16 +268,28 @@ export function endAccountApps(accountId: string): number {
   });
 }
 
-/** The live grant an access token belongs to, or null (unknown, past its hour, or its grant was removed). */
+/**
+ * The live grant an access token belongs to, or null (unknown, past its hour, or its grant was removed). Its first use
+ * is noted (once: a renewal whose answer was lost may be asked for again only while nothing it gave was used).
+ */
 export function grantOfAccessToken(token: string, now = Date.now()): AppGrant | null {
   if (!ACCESS_SHAPE.test(token)) return null;
   // Found by its SHA-256 (the primary key): what is looked up is a hash, never the token.
+  const hash = sha256(token);
   const row = db()
     .prepare(
-      "SELECT g.* FROM account_app_tokens t JOIN account_app_grants g ON g.id = t.grant_id WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at > ?",
+      "SELECT g.*, t.used_at AS token_used_at FROM account_app_tokens t JOIN account_app_grants g ON g.id = t.grant_id WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at > ?",
     )
-    .get(sha256(token), now) as GrantRow | undefined;
-  return row ? grantFrom(row) : null;
+    .get(hash, now) as (GrantRow & { token_used_at: number | null }) | undefined;
+  if (!row) return null;
+  if (row.token_used_at === null) {
+    try {
+      db().prepare("UPDATE account_app_tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL").run(now, hash);
+    } catch (e) {
+      console.warn(`[fuobe] Couldn't note a linked app's token in use: ${(e as Error).message}`);
+    }
+  }
+  return grantFrom(row);
 }
 
 /**
@@ -381,9 +397,17 @@ export function grantOfRefreshToken(token: string | null | undefined): string | 
 
 export type RefreshRefusal = "invalid" | "expired" | "reused" | "account";
 
+/** How long after its use a refresh token may be sent again for an answer that was lost (REFRESH_RETRY_S). */
+export const REFRESH_RETRY_MS = REFRESH_RETRY_S * 1000;
+
 /**
- * A new pair of tokens for a refresh token, which ends with this use. One sent a second time ends its whole grant.
- * An account that is switched off gets nothing, and its refresh token is left as it is.
+ * A new pair of tokens for a refresh token, which ends with this use. One sent a second time ends its whole grant,
+ * except as a second try of a renewal whose answer was lost: within REFRESH_RETRY_MS of its use, while neither token
+ * that answer gave has been used, it gives a new pair, and the pair the lost answer gave ends (its access token at once;
+ * its refresh token is kept as used and given for nothing, so if it was got after all and is sent later, it ends the
+ * grant: a token that went two ways). So there is never more than one live pair, and a copy of a refresh token that
+ * is sent after its pair was used still ends the grant. An account that is switched off gets nothing, and its refresh
+ * token is left as it is.
  */
 export function refreshTokens(
   token: string | null | undefined,
@@ -402,14 +426,24 @@ export function refreshTokens(
     const grant = d.prepare("SELECT * FROM account_app_grants WHERE id = ?").get(row.grant_id) as GrantRow | undefined;
     if (!grant) return { ok: false, why: "invalid" } as const;
     if (row.used_at !== null) {
-      endGrant(grant.id);
-      return { ok: false, why: "reused", grantId: grant.id } as const;
+      // What its use gave: a lost answer's pair is there and was never used.
+      const gave = d.prepare("SELECT kind, used_at FROM account_app_tokens WHERE from_hash = ?").all(hash) as { kind: string; used_at: number | null }[];
+      const lost = now - row.used_at <= REFRESH_RETRY_MS && gave.some((t) => t.kind === "refresh") && gave.every((t) => t.used_at === null);
+      if (!lost) {
+        endGrant(grant.id);
+        return { ok: false, why: "reused", grantId: grant.id } as const;
+      }
+      if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
+      if (!accountLive(grant.account_id)) return { ok: false, why: "account" } as const;
+      d.prepare("DELETE FROM account_app_tokens WHERE from_hash = ? AND kind = 'access'").run(hash);
+      d.prepare("UPDATE account_app_tokens SET used_at = ?, from_hash = NULL WHERE from_hash = ? AND kind = 'refresh'").run(now, hash);
+    } else {
+      if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
+      if (!accountLive(grant.account_id)) return { ok: false, why: "account" } as const;
+      if (!d.prepare("UPDATE account_app_tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL").run(now, hash).changes) throw new Error("A refresh token was used twice at once");
     }
-    if (row.expires_at <= now) return { ok: false, why: "expired" } as const;
-    if (!accountLive(grant.account_id)) return { ok: false, why: "account" } as const;
-    if (!d.prepare("UPDATE account_app_tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL").run(now, hash).changes) throw new Error("A refresh token was used twice at once");
     d.prepare("UPDATE account_app_grants SET last_used_at = ? WHERE id = ?").run(now, grant.id);
-    return { ok: true, tokens: issueTokens(grantFrom({ ...grant, last_used_at: now }), now) } as const;
+    return { ok: true, tokens: issueTokens(grantFrom({ ...grant, last_used_at: now }), now, hash) } as const;
   });
 }
 

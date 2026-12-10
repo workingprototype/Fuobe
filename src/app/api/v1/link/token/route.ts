@@ -9,7 +9,9 @@ import { accountAppsOn, accountById } from "@/server/auth";
  * - `grant_type=authorization_code` with `code`, `code_verifier` and the same `redirect_uri`: the code an Allow answered
  *   with, traded once within its minute for an access token (an hour) and a refresh token.
  * - `grant_type=refresh_token` with `refresh_token`: a new pair. The old refresh token ends; one sent a second time ends
- *   the whole grant.
+ *   the whole grant, unless the answer to its first use was lost: sent again within 5 minutes, before either token of
+ *   that answer was used, it gives a new pair, and the pair that was lost ends (account-apps.ts refreshTokens). To end
+ *   its link, an app uses `POST /api/v1/link/revoke`.
  * - `grant_type=device_code` with `device_code`: asks whether a typed code was allowed yet. `pending`, `slow_down`,
  *   `denied`, `expired`, or the tokens.
  *

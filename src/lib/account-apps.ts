@@ -21,6 +21,11 @@ export const REFRESH_PREFIX = "fuobe_apr_";
 
 export const ACCESS_TOKEN_S = 60 * 60;
 export const REFRESH_TOKEN_S = 90 * 24 * 60 * 60;
+/**
+ * How long after a refresh token was used the app may send it again, when the answer to that use was lost: it gets a
+ * new pair, as long as nothing the lost answer gave has been used yet.
+ */
+export const REFRESH_RETRY_S = 5 * 60;
 /** How long the code an Allow answers with can be traded for tokens. */
 export const CODE_S = 60;
 /** How long a typed code can be used, and how often its app may ask whether it was. */

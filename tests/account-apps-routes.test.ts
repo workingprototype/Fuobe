@@ -294,6 +294,22 @@ describe("refresh", () => {
     for (const t of [pair.access_token, "", "fuobe_apr_nope"]) expect((await refresh(t)).status).toBe(401);
   });
 
+  it("a renewal whose answer was lost: the same refresh token sent again soon gives a new pair, and the app stays linked", async () => {
+    const { tokens } = await link(ann, { install_id: "install-lost" });
+    const refresh = (token: string) => routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: token } }));
+    const lost = (await (await refresh(tokens.refresh_token)).json()) as { access_token: string; refresh_token: string };
+    const again = await refresh(tokens.refresh_token);
+    expect(again.status).toBe(200);
+    const pair = (await again.json()) as { access_token: string; refresh_token: string; grant_id: string };
+    expect(pair.grant_id).toBe(tokens.grant_id);
+    expect(auth.requestViewer(req("/api/v1/runs", { bearer: pair.access_token }))).toMatchObject({ kind: "account", account: { id: ann.id } });
+    expect(auth.requestViewer(req("/api/v1/runs", { bearer: lost.access_token }))).toEqual({ kind: "guest" });
+    expect(apps.listGrants(ann.id).some((g) => g.id === tokens.grant_id)).toBe(true);
+    // The new pair is in use now: the old refresh token sent once more ends the link.
+    expect((await refresh(tokens.refresh_token)).status).toBe(401);
+    expect(apps.listGrants(ann.id).some((g) => g.id === tokens.grant_id)).toBe(false);
+  });
+
   it("asks for a grant type it knows", async () => {
     const res = await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "password", username: "ann@example.com", password: "long enough" } }));
     expect(res.status).toBe(400);

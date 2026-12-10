@@ -1206,6 +1206,12 @@ function forgetDroppedBranchMigrations(db: Database.Database): void {
   if (done(24) && !hasColumn("assets", "account_id") && has("trigger", "audit_log_no_delete")) forget(24);
 }
 
+/** A column added to a table that isn't a numbered migration's, when the table doesn't have it yet. */
+function addColumnOnce(db: Database.Database, table: string, column: string, type: string): void {
+  const have = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+  if (!have) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+
 /** The settings row that says the choice below was made for this data folder (once, whatever it was). */
 export const FAILURE_DETAIL_CHOSEN = "runs.failureDetail.chosen";
 
@@ -1384,6 +1390,10 @@ function open(): Database.Database {
   db.exec(STORAGE_TABLES);
   // Linked apps (account-apps.ts): empty unless FUOBE_ACCOUNT_APPS is on. Not a numbered migration either.
   db.exec(ACCOUNT_APP_TABLES);
+  // A pair of tokens notes the refresh token it was given for (account-apps.ts refreshTokens): a column tables made
+  // before it don't have yet.
+  addColumnOnce(db, "account_app_tokens", "from_hash", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS account_app_tokens_from ON account_app_tokens(from_hash) WHERE from_hash IS NOT NULL");
   // The linked apps' API: the runs an app asked for by its request id, and stored files' fingerprints.
   db.exec(LINK_API_TABLES);
   // Runs kept before each row said which run it belongs to: said now, once.
@@ -1701,7 +1711,8 @@ const ACCOUNT_APP_TABLES = `CREATE TABLE IF NOT EXISTS account_app_grants (
     kind TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    used_at INTEGER
+    used_at INTEGER,
+    from_hash TEXT
   );
   CREATE INDEX IF NOT EXISTS account_app_tokens_grant ON account_app_tokens(grant_id);
   CREATE INDEX IF NOT EXISTS account_app_tokens_expires ON account_app_tokens(expires_at);

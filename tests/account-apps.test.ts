@@ -332,6 +332,8 @@ describe("refresh", () => {
     const t = linked("refresh-2");
     const next = apps.refreshTokens(t.refreshToken, live);
     if (!next.ok) throw new Error("no refresh");
+    // The new pair was used: its answer reached the app, so the old refresh token sent again is someone else's copy.
+    expect(apps.grantOfAccessToken(next.tokens.accessToken)?.id).toBe(t.grant.id);
     expect(apps.refreshTokens(t.refreshToken, live)).toEqual({ ok: false, why: "reused", grantId: t.grant.id });
     expect(apps.grantOfAccessToken(next.tokens.accessToken)).toBeNull();
     expect(apps.grantOfAccessToken(t.accessToken)).toBeNull();
@@ -339,6 +341,76 @@ describe("refresh", () => {
     // The grant is gone, with every token it had.
     expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id = ?").get(t.grant.id)).toEqual({ n: 0 });
     expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ?").get(t.grant.id)).toEqual({ n: 0 });
+  });
+
+  describe("a renewal whose answer was lost", () => {
+    const grantLeft = (id: string) => (authDb().prepare("SELECT COUNT(*) AS n FROM account_app_grants WHERE id = ?").get(id) as { n: number }).n === 1;
+    const renew = (token: string, now?: number) => {
+      const r = apps.refreshTokens(token, live, now);
+      if (!r.ok) throw new Error(`no refresh: ${r.why}`);
+      return r.tokens;
+    };
+
+    it("the same refresh token sent again soon, before anything the first answer gave was used, gives a new pair", () => {
+      const t = linked("lost-1");
+      const lost = renew(t.refreshToken);
+      const got = renew(t.refreshToken);
+      expect(got.grant.id).toBe(t.grant.id);
+      expect(got.accessToken).not.toBe(lost.accessToken);
+      expect(got.refreshToken).not.toBe(lost.refreshToken);
+      // The pair the app never got works no more; the one it got does, and goes on as any pair does.
+      expect(apps.grantOfAccessToken(lost.accessToken)).toBeNull();
+      expect(apps.grantOfAccessToken(got.accessToken)?.id).toBe(t.grant.id);
+      expect(grantLeft(t.grant.id)).toBe(true);
+      expect(renew(got.refreshToken).grant.id).toBe(t.grant.id);
+    });
+
+    it("an answer lost twice still leaves the app linked", () => {
+      const t = linked("lost-2");
+      renew(t.refreshToken);
+      renew(t.refreshToken);
+      const got = renew(t.refreshToken);
+      expect(apps.grantOfAccessToken(got.accessToken)?.id).toBe(t.grant.id);
+      // Only the last pair is live: the lost answers' access tokens are gone (the first one, from the link, lasts its
+      // hour), and one refresh token wasn't used.
+      expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ? AND kind = 'access'").get(t.grant.id)).toEqual({ n: 2 });
+      expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ? AND kind = 'refresh' AND used_at IS NULL").get(t.grant.id)).toEqual({ n: 1 });
+    });
+
+    it("once the first answer's pair was used, or past the few minutes, the old token sent again ends the link", () => {
+      const a = linked("lost-used-access");
+      apps.grantOfAccessToken(renew(a.refreshToken).accessToken);
+      expect(apps.refreshTokens(a.refreshToken, live)).toEqual({ ok: false, why: "reused", grantId: a.grant.id });
+      expect(grantLeft(a.grant.id)).toBe(false);
+
+      const b = linked("lost-used-refresh");
+      renew(renew(b.refreshToken).refreshToken);
+      expect(apps.refreshTokens(b.refreshToken, live)).toEqual({ ok: false, why: "reused", grantId: b.grant.id });
+      expect(grantLeft(b.grant.id)).toBe(false);
+
+      const t0 = Date.now();
+      const c = linked("lost-late", account, t0);
+      renew(c.refreshToken, t0);
+      expect(apps.refreshTokens(c.refreshToken, live, t0 + apps.REFRESH_RETRY_MS + 1)).toEqual({ ok: false, why: "reused", grantId: c.grant.id });
+      expect(grantLeft(c.grant.id)).toBe(false);
+    });
+
+    it("the pair a second try took the place of, sent later, ends the link: a refresh token that went two ways", () => {
+      const t = linked("lost-two-ways");
+      const first = renew(t.refreshToken);
+      const second = renew(t.refreshToken);
+      expect(apps.refreshTokens(first.refreshToken, live)).toEqual({ ok: false, why: "reused", grantId: t.grant.id });
+      expect(apps.grantOfAccessToken(second.accessToken)).toBeNull();
+      expect(grantLeft(t.grant.id)).toBe(false);
+    });
+
+    it("an account switched off meanwhile gets nothing, and its link is left as it is", () => {
+      const t = linked("lost-off");
+      const lost = renew(t.refreshToken);
+      expect(apps.refreshTokens(t.refreshToken, () => false)).toEqual({ ok: false, why: "account" });
+      expect(grantLeft(t.grant.id)).toBe(true);
+      expect(apps.grantOfAccessToken(lost.accessToken)?.id).toBe(t.grant.id);
+    });
   });
 
   it("refuses an access token, an unknown token and one past its time", () => {
@@ -513,9 +585,14 @@ describe("two servers on one database", () => {
     expect(won.ok).toBe(true);
     expect(other).toBe("SQLITE_BUSY");
     expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ? AND kind = 'refresh' AND used_at IS NULL").get(t.grant.id)).toEqual({ n: 1 });
-    // Its turn: the token was used before, which ends the link (the app links again).
-    expect(onSecond(() => apps.refreshTokens(t.refreshToken, live))).toEqual({ ok: false, why: "reused", grantId: t.grant.id });
+    // Its turn: read as a second try of a renewal whose answer was lost (nothing the first gave was used yet), it gets a
+    // new pair, and the first one ends. Never two live pairs.
+    const late = onSecond(() => apps.refreshTokens(t.refreshToken, live));
+    expect(late.ok).toBe(true);
     if (won.ok) expect(apps.grantOfAccessToken(won.tokens.accessToken)).toBeNull();
+    expect(authDb().prepare("SELECT COUNT(*) AS n FROM account_app_tokens WHERE grant_id = ? AND kind = 'refresh' AND used_at IS NULL").get(t.grant.id)).toEqual({ n: 1 });
+    // The first pair's refresh token, sent afterwards, went two ways: that ends the link.
+    if (won.ok) expect(onSecond(() => apps.refreshTokens(won.tokens.refreshToken, live))).toEqual({ ok: false, why: "reused", grantId: t.grant.id });
   });
 });
 
