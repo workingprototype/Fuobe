@@ -5,7 +5,7 @@ import { CONNECT_GPU_HEADER, CONNECT_GPU_MESSAGE, GUEST_HEADER, GUEST_RUN_MESSAG
 import type { WantedFile } from "@/lib/relay";
 import { sniffMedia } from "@/lib/sniff";
 import { accountById, accountGpu, authEnabled, crossSite, hostAllowed, LoginGuard, publicSignup, requestViewer, validToken } from "../auth";
-import { hit } from "../rate";
+import { hit, peek } from "../rate";
 import { getSetting } from "../settings";
 import { RelayError, type Principal } from "./tasks";
 import { isSvgFile } from "../svg-file";
@@ -46,7 +46,8 @@ export function principalOf(request: Request): Principal | Response {
  * request can't change that.
  */
 function workerPrincipal(request: Request, auth: string, no: (status: number, error: string, extra?: Record<string, unknown>) => Response): Principal | Response {
-  const w = workerFromAuth(auth, { country: request.headers.get("cf-ipcountry"), network: callNetwork(request) });
+  const w = workerOfCall(request, auth, { country: request.headers.get("cf-ipcountry"), network: callNetwork(request) });
+  if (w instanceof Response) return w;
   if (!w) return no(401, "This ComfyUI isn't paired with this studio any more. Pair it again from Fuobe Connect.", { code: "worker-token" });
   const host = request.headers.get("host") ?? new URL(request.url).host;
   if (!authEnabled() && !hostAllowed(host)) return no(403, "Blocked a request for an address this studio isn't reached at.");
@@ -64,6 +65,31 @@ function workerPrincipal(request: Request, auth: string, no: (status: number, er
   if (!gpu) return no(403, CONNECT_GPU_MESSAGE, { code: "connect-gpu" });
   if (gpu.mode !== "computer") return no(409, "Your GPU is connected with a link, so the server runs it.", { code: "link-mode" });
   return w.principal as Principal;
+}
+
+/**
+ * Worker tokens that match no worker, from one network (callNetwork): past `limit` within `windowMs`, that network's
+ * next worker calls are answered 429 before any token is looked up. A worker whose token works is never counted. Not
+ * where the network is unknown (no trusted proxy): every caller looks the same there, and one stranger would hold up
+ * every worker.
+ */
+export const WORKER_TOKEN_MISSES = { limit: 30, windowMs: 60_000 };
+
+/**
+ * The worker a call's token belongs to (workerFromAuth), null when it belongs to none, or a 429 answer when the call's
+ * network sent too many tokens that belong to none (WORKER_TOKEN_MISSES).
+ */
+export function workerOfCall(request: Request, auth: string | null, seen?: Parameters<typeof workerFromAuth>[1]): WorkerRow | null | Response {
+  const net = callNetwork(request);
+  const key = net ? `worker-token-miss:${net}` : null;
+  const { limit, windowMs } = WORKER_TOKEN_MISSES;
+  if (key) {
+    const p = peek(key, limit, windowMs);
+    if (!p.ok) return Response.json({ error: "Too many at once. Fuobe tries again by itself." }, { status: 429, headers: { "Retry-After": String(p.retryAfterS), "Cache-Control": "no-store" } });
+  }
+  const w = workerFromAuth(auth, seen);
+  if (!w && key) hit(key, limit, windowMs);
+  return w;
 }
 
 /**

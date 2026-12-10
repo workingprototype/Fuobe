@@ -5,7 +5,8 @@ import { tempDir } from "./helpers/temp-dir";
  * Pool worker tokens: a lifetime (FUOBE_WORKER_TOKEN_DAYS, off by default) with the next token in the beat answer of a
  * worker that says it saves tokens, the old token stopping at the new one's first use, and the lifetime given to a worker
  * added before it was set; and alerts in the admin log when a token is used from a new country, a
- * new network, or two networks at once. The admin log and the worker's row never hold an address.
+ * new network, or two networks at once. The admin log and the worker's row never hold an address. Tokens that match no
+ * worker are limited per network, before any lookup.
  */
 
 const dir = tempDir("fuobe-worker-tokens-");
@@ -19,7 +20,9 @@ const { db } = await import("@/server/db");
 const { setSetting } = await import("@/server/settings");
 const pool = await import("@/server/computer/pool");
 const workers = await import("@/server/computer/workers");
-const { callNetwork } = await import("@/server/computer/http");
+const { callNetwork, principalOf, WORKER_TOKEN_MISSES } = await import("@/server/computer/http");
+const { resetRates } = await import("@/server/rate");
+const { POST: unpair } = await import("@/app/api/gpu/computer/unpair/route");
 
 const DAY = 24 * 60 * 60_000;
 const MIN = 60_000;
@@ -165,5 +168,41 @@ describe("where a pool worker's token is used from", () => {
     process.env.FUOBE_TRUST_PROXY = "1";
     expect(callNetwork(req)).toBe("203.0.113.0/24");
     expect(callNetwork(new Request("http://localhost/", { headers: { "x-forwarded-for": "2001:db8:1:2:3:4:5:6" } }))).toBe("2001:db8:1:2::/64");
+  });
+});
+
+describe("tokens that match no worker", () => {
+  const call = (token: string, from: string | null, path = "beat") =>
+    new Request(`http://localhost:3000/api/gpu/computer/${path}`, { method: "POST", headers: { host: "localhost:3000", authorization: bearer(token), ...(from && { "x-forwarded-for": from }) } });
+  const status = (r: unknown) => (r instanceof Response ? r.status : 200);
+  const made = () => `fuobe_wkr_${"x".repeat(42)}${++n % 10}`;
+
+  it("past the limit in a minute, that network's worker calls get 429 before any token is looked up; others go on", async () => {
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    const w = pool.addWorker(`misses-${++n}`);
+    const { limit } = WORKER_TOKEN_MISSES;
+    for (let i = 0; i < limit; i++) expect(status(principalOf(call(made(), "203.0.113.9")))).toBe(401);
+    const held = principalOf(call(made(), "203.0.113.77"));
+    expect(status(held)).toBe(429);
+    expect(Number((held as Response).headers.get("retry-after"))).toBeGreaterThan(0);
+    // The same network's real worker waits too (nothing is looked up), and so does its way to unpair.
+    expect(status(principalOf(call(w.token, "203.0.113.9")))).toBe(429);
+    expect((await unpair(call(made(), "203.0.113.9", "unpair"))).status).toBe(429);
+    // Another network is not held up.
+    expect(principalOf(call(w.token, "198.51.100.4"))).toBe(`pool:${row(w.id).pool}`);
+    expect(status(principalOf(call(made(), "198.51.100.4")))).toBe(401);
+    expect((await unpair(call(made(), "198.51.100.4", "unpair"))).status).toBe(404);
+  });
+
+  it("a worker whose token works is never counted, and nothing is counted without a trusted proxy", () => {
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    const w = pool.addWorker(`good-${++n}`);
+    for (let i = 0; i < 3 * WORKER_TOKEN_MISSES.limit; i++) expect(principalOf(call(w.token, "192.0.2.10"))).toBe(`pool:${row(w.id).pool}`);
+    delete process.env.FUOBE_TRUST_PROXY;
+    // Every caller looks the same then: one stranger must not hold up every worker.
+    for (let i = 0; i < 2 * WORKER_TOKEN_MISSES.limit; i++) expect(status(principalOf(call(made(), "192.0.2.10")))).toBe(401);
+    expect(principalOf(call(w.token, null))).toBe(`pool:${row(w.id).pool}`);
   });
 });
