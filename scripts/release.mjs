@@ -317,10 +317,10 @@ export const releaseBody = (/** @type {string[]} */ notes) => `${notes.map((n) =
 export const RELEASE_ENVIRONMENT = "release";
 
 /** The environment a process hands to the programs it starts: everything but the release key. */
-export function withoutKey(/** @type {NodeJS.ProcessEnv} */ env) {
+export function withoutKey(/** @type {Record<string, string | undefined>} */ env) {
   const rest = { ...env };
   delete rest.FUOBE_RELEASE_KEY;
-  return rest;
+  return /** @type {NodeJS.ProcessEnv} */ (rest);
 }
 
 /** GitHub through gh, for the repository the workflow runs in. */

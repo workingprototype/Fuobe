@@ -24,7 +24,7 @@ export function onThisComputer(/** @type {string} */ address) {
 /**
  * The environment for a server a test starts.
  * @param {Record<string, string | undefined>} [extra] what the script sets
- * @param {NodeJS.ProcessEnv} [base] the environment it starts from (this process's own)
+ * @param {Record<string, string | undefined>} [base] the environment it starts from (this process's own)
  * @returns {NodeJS.ProcessEnv}
  */
 export function serverEnv(extra = {}, base = process.env) {
@@ -33,5 +33,5 @@ export function serverEnv(extra = {}, base = process.env) {
       throw new Error(`${name} is ${value}: a server started for a test asks only addresses on this computer.`);
     }
   }
-  return { ...base, NEXT_TELEMETRY_DISABLED: "1", FUOBE_REMOTE_URL: "", ...extra };
+  return /** @type {NodeJS.ProcessEnv} */ ({ ...base, NEXT_TELEMETRY_DISABLED: "1", FUOBE_REMOTE_URL: "", ...extra });
 }
