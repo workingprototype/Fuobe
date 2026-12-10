@@ -115,7 +115,8 @@ const grantFrom = (r: GrantRow): AppGrant => ({
   scopes: scopesOf(r.scopes_json),
   createdAt: r.created_at,
   lastUsedAt: r.last_used_at,
-  appKey: r.app_key ?? r.id,
+  // A link written by a release from before keys were kept has none yet: the key the next start gives it (db.ts).
+  appKey: r.app_key ?? appKeyOf(r.id, r.account_id, r.app_address, r.install_id),
 });
 
 /** The tokens an app is given: the only time either is seen. */

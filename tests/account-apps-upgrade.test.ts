@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
@@ -73,5 +74,24 @@ describe("linked apps' tables made before", () => {
     expect(links.linkRunByRequest({ accountId: ACCOUNT, appKey: install, requestId: "dup" })?.id).toBe("run-dup-a");
     // Another account's same key and id: nothing.
     expect(links.linkRunByRequest({ accountId: "acct-2", appKey: install, requestId: "req-1" })).toBeNull();
+  });
+});
+
+describe("a link written without a key while an older release still runs on the same data", () => {
+  it("is served with the key the next start gives it, so its runs stay found", () => {
+    const token = `fuobe_app_${crypto.randomBytes(32).toString("base64url")}`;
+    db().prepare("INSERT INTO account_app_grants (id, account_id, app_name, app_address, install_id, scopes_json, created_at) VALUES ('g-older', ?, 'Fuobe', ?, 'install-z', '[]', 1)").run(ACCOUNT, ADDRESS);
+    db()
+      .prepare("INSERT INTO account_app_tokens (hash, grant_id, kind, created_at, expires_at) VALUES (?, 'g-older', 'access', ?, ?)")
+      .run(crypto.createHash("sha256").update(token).digest("hex"), Date.now(), Date.now() + 3_600_000);
+    const grant = apps.grantOfAccessToken(token);
+    expect(grant?.appKey).toBe(apps.appKeyOf("g-older", ACCOUNT, ADDRESS, "install-z"));
+    links.linkRunFor({ accountId: ACCOUNT, grantId: "g-older", appKey: grant!.appKey, requestId: "req-older" }, ["gen-1"]);
+    // The next start fills in the key: the same one.
+    globalThis.__fuobeDb!.close();
+    globalThis.__fuobeDb = undefined;
+    expect(db().prepare("SELECT app_key FROM account_app_grants WHERE id = 'g-older'").pluck().get()).toBe(grant!.appKey);
+    expect(apps.grantOfAccessToken(token)?.appKey).toBe(grant!.appKey);
+    expect(links.linkRunByRequest({ accountId: ACCOUNT, appKey: grant!.appKey, requestId: "req-older" })?.generationIds).toEqual(["gen-1"]);
   });
 });
