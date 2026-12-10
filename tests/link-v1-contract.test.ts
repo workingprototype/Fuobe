@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Generation } from "@/lib/catalog/types";
 import type { V1CatalogModel } from "@/lib/link-v1";
-import { listenOnFreePort } from "./helpers/fake-billing";
+import { listenOnFreePort, startFakeBilling, type FakeBilling } from "./helpers/fake-billing";
 import { startFakeComfy, TINY_PNG, type FakeComfy } from "./helpers/fake-comfy-runner";
 import { appRequest, linkApp, params, readEvents, until } from "./helpers/link-v1";
 import { tempDir } from "./helpers/temp-dir";
@@ -47,6 +47,7 @@ const auth = await import("@/server/auth");
 const apps = await import("@/server/account-apps");
 const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
+const billing = await import("@/server/billing");
 const v1 = await import("@/lib/link-v1");
 const lines = await import("@/lib/link-lines");
 const server = await import("@/server/link-v1");
@@ -201,13 +202,36 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   globalThis.__fuobeTestDiskFree = undefined;
-  for (const k of ["FUOBE_PUBLIC_SIGNUP", "FUOBE_ACCOUNT_APPS", "FUOBE_HOSTED_RUNS", "FUOBE_HOSTED_FREE"]) delete process.env[k];
+  for (const k of ["FUOBE_PUBLIC_SIGNUP", "FUOBE_ACCOUNT_APPS", "FUOBE_HOSTED_RUNS", "FUOBE_HOSTED_FREE", "FUOBE_BILLING_URL", "FUOBE_BILLING_TOKEN"]) delete process.env[k];
   await comfy.close();
+  await service?.close();
 });
 beforeEach(() => {
   resetRates();
   comfy.opts.delayMs = 0;
 });
+
+/**
+ * A stand-in for the service an install may set to speak for its runs: with it on, this Fuobe has lines to show beside
+ * Run and in the account menu, a value to send back, and cards. Its words are its own ("7 units").
+ */
+let service: FakeBilling | undefined;
+async function serviceOn(): Promise<FakeBilling> {
+  service ??= await startFakeBilling();
+  service.refuse = null;
+  service.quoteAnswer = null;
+  process.env.FUOBE_BILLING_URL = service.url;
+  process.env.FUOBE_BILLING_TOKEN = "test-billing-token";
+  delete process.env.FUOBE_HOSTED_FREE;
+  billing.resetBillingCache();
+  return service;
+}
+function serviceOff(): void {
+  delete process.env.FUOBE_BILLING_URL;
+  delete process.env.FUOBE_BILLING_TOKEN;
+  process.env.FUOBE_HOSTED_FREE = "1";
+  billing.resetBillingCache();
+}
 
 const app = (o: Parameters<typeof appRequest>[1] = {}) => ({ bearer: token, ...o });
 const start = (body: Record<string, unknown> = {}, o = app()) => routes.runs.POST(appRequest("/api/v1/runs", { ...o, body: { ...IMAGE, requestId: rid(), ...body } }));
@@ -506,6 +530,69 @@ describe("every answer is as recorded", () => {
     holds(await refusal.json(), "error");
   });
 
+  it("the same answers as the routes give them with a service set: before a run, the account menu, a button's press, and a run that isn't started as asked", async () => {
+    const svc = await serviceOn();
+    try {
+      const link = { label: "Open", url: "/account/somewhere" };
+      const offer = { key: "more.please", label: "Tell me", text: "A line with the button." };
+      const check = async () => {
+        const r = await routes.before.POST(appRequest("/api/v1/runs/check", app({ body: { ...IMAGE } })));
+        expect(r.status).toBe(200);
+        return json<import("@/lib/link-lines").V1Check>(r);
+      };
+      // Before a run, Run on: the lines, the place in line, the link, the button and the value to send back.
+      svc.quoteAnswer = { allowed: true, amount: 7, priceVersion: "v7", text: "7 units", sub: "from your test balance", etaS: 7, action: link, offer };
+      const on = await check();
+      holds(on, "check");
+      expect(Object.keys(on).sort()).toEqual(["button", "line", "lines", "link", "run", "shown"]);
+      expect(on).toMatchObject({ run: true, lines: [{ text: "7 units", sub: "from your test balance" }], link: { url: "http://localhost:3000/account/somewhere" }, button: offer });
+      // Run off: the words, the link and the button, and no value.
+      svc.quoteAnswer = { allowed: false, amount: 0, priceVersion: "", code: "limit", text: "Words for now.", action: link, offer };
+      billing.resetBillingCache();
+      const off = await check();
+      holds(off, "check");
+      expect(Object.keys(off).sort()).toEqual(["button", "lines", "link", "run"]);
+      expect(off.run).toBe(false);
+      // The account menu's lines.
+      const menu = await routes.balance.GET(appRequest("/api/v1/balance?zone=Asia/Kolkata", app()));
+      expect(menu.status).toBe(200);
+      const menuLines = await json<import("@/lib/link-lines").V1Balance>(menu);
+      holds(menuLines, "balance");
+      expect(menuLines.lines.length).toBeGreaterThan(0);
+      expect(Object.keys(menuLines).sort()).toEqual(["chip", "lines", "text"]);
+      // A press of the button: the line to show for it.
+      const pressed = await routes.button.POST(appRequest("/api/v1/button", app({ body: { key: offer.key } })));
+      expect(pressed.status).toBe(200);
+      const line = await pressed.json();
+      holds(line, "button-answer");
+      expect(line).toEqual({ text: expect.any(String) });
+      // A run sent with nothing from the check: the card with the lines to show and the value to send back.
+      svc.quoteAnswer = null;
+      billing.resetBillingCache();
+      const bare = await start();
+      expect(bare.status).toBe(values().codes["action-needed"]);
+      const again = await json<Refusal & { card: import("@/lib/link-lines").V1Card }>(bare);
+      holds(again, "error");
+      expect(Object.keys(again).sort()).toEqual(["card", "code", "error"]);
+      expect(Object.keys(again.card).sort()).toEqual(["lines", "shown"]);
+      answered.add("action-needed");
+      // A run the service says no to: its card, with its title, words, look, link and button.
+      svc.refuse = { code: "limit", text: "The service's own words.", title: "A title", tone: "info", action: link, offer };
+      const no = await start({ shown: again.card.shown });
+      expect(no.status).toBe(values().codes["action-needed"]);
+      const refusal = await json<Refusal & { card: import("@/lib/link-lines").V1Card }>(no);
+      holds(refusal, "error");
+      expect(Object.keys(refusal.card).sort()).toEqual(["button", "link", "text", "title", "tone"]);
+      // And with no link or button of its own, the account's page is where the person goes.
+      svc.refuse = { code: "limit", text: "The service's own words." };
+      const plain = await json<Refusal & { accountUrl?: string }>(await start({ shown: again.card.shown }));
+      holds(plain, "error");
+      expect(plain.accountUrl).toMatch(/^http:\/\/localhost:3000\//);
+    } finally {
+      serviceOff();
+    }
+  });
+
   it("every refusal: one shape, a recorded code, and that code's status", async () => {
     const refused = async (r: Response, code: string, status = values().codes[code]) => {
       expect(r.status, code).toBe(status);
@@ -593,6 +680,11 @@ interface RecordedRequest {
   bytes?: string;
   /** Something the test does first (a person's Allow in a browser). */
   before?: string;
+  /**
+   * Sent to a Fuobe with a service set to speak for its runs (a stand-in here): `$shown` is then the value its check
+   * before the run gives, and the run made is the one that value was set aside for.
+   */
+  service?: boolean;
   /** Parts of the answer kept for the requests after it. */
   keep?: Record<string, string>;
   /** What the request means: the status, the record its answer is held against, parts of the answer, and what was made. */
@@ -747,6 +839,15 @@ describe("every recorded request is still read, and means what it meant", () => 
       if (r.before) before[r.before]();
       // (The run still going is stopped by the record before the record makes runs of its own: those finish at once.)
       if (m.made) comfy.opts.delayMs = 0;
+      const svc = r.service ? await serviceOn() : null;
+      if (svc) {
+        // The value this Fuobe's check gives for this very run, as an app gets it just before it sends the run.
+        const { requestId: _requestId, shown: _shown, ...run } = filled(r.body) as Record<string, unknown>;
+        void [_requestId, _shown];
+        ctx.$shown = (await json<{ shown?: unknown }>(await routes.before.POST(appRequest("/api/v1/runs/check", app({ body: run }))))).shown;
+        expect(ctx.$shown, say).toBeTruthy();
+        expect((filled(r.body) as { shown?: unknown }).shown, say).toEqual(ctx.$shown);
+      }
       const rows = rowsOf();
       const res = await send(r);
       expect(res.status, say).toBe(m.status);
@@ -788,6 +889,12 @@ describe("every recorded request is still read, and means what it meant", () => 
         }
         // (One at a time: the account's runs at once have a limit of their own.)
         await done(id);
+      }
+      if (svc) {
+        // The value went with the run as it was sent: what was set aside for the run is what the value says.
+        if (m.made) expect((svc.calls_of("/v1/reserve").at(-1)?.body as { shown?: unknown } | undefined)?.shown, say).toEqual(ctx.$shown);
+        serviceOff();
+        ctx.$shown = undefined;
       }
       if (m.device) expect(apps.deviceForUserCode(String(ctx.$userCode))?.appName, say).toBe(m.device.appName);
       if (m.grant) {

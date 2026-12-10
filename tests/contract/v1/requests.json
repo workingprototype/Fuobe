@@ -188,6 +188,7 @@
     {
       "name": "run: with the value the check before it gave",
       "route": "POST /api/v1/runs",
+      "service": true,
       "body": {
         "requestId": "recorded-run-0003",
         "feature": "image",
