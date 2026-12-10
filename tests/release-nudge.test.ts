@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -106,11 +106,11 @@ describe("the card in the studio", () => {
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        createElement(CatalogProvider, {
-          catalog,
-          config: IMAGE_STUDIO,
-          children: createElement(StudioProvider, { config: IMAGE_STUDIO, initial: draft, children: createElement(ReleaseNudge, { studio: "image" }) }),
-        }),
+        createElement(
+          CatalogProvider,
+          { catalog, config: IMAGE_STUDIO } as ComponentProps<typeof CatalogProvider>,
+          createElement(StudioProvider, { config: IMAGE_STUDIO, initial: draft } as ComponentProps<typeof StudioProvider>, createElement(ReleaseNudge, { studio: "image" })),
+        ),
       ),
     );
     expect(html).toBe("");
