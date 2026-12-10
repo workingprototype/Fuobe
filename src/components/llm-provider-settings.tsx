@@ -187,7 +187,8 @@ export function LlmProviderSettings({ get, set }: { get: (n: string) => PublicSe
             Smart plans with
           </Label>
           <Select value={options.some((o) => o.value === plan) ? plan : "auto"} onValueChange={set("smartPlan")}>
-            <SelectTrigger id="setting-smart-plan" className="w-full sm:w-auto sm:min-w-56">
+            {/* On a phone a long choice takes a second line, so it shows whole. */}
+            <SelectTrigger id="setting-smart-plan" className="w-full max-sm:min-h-8 max-sm:py-1 max-sm:text-left max-sm:whitespace-normal max-sm:data-[size=default]:h-auto sm:w-auto sm:min-w-56">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
