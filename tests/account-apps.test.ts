@@ -395,6 +395,32 @@ describe("refresh", () => {
       expect(grantLeft(c.grant.id)).toBe(false);
     });
 
+    it("once the link was used after the first renewal, with any of its tokens, the old token sent again ends the link", () => {
+      // The access token from before the renewal, used before it and again after it.
+      const t0 = Date.now();
+      const a = linked("lost-then-used-old", account, t0);
+      expect(apps.grantOfAccessToken(a.accessToken, t0)?.id).toBe(a.grant.id);
+      renew(a.refreshToken, t0 + 1_000);
+      expect(apps.grantOfAccessToken(a.accessToken, t0 + 2_000)?.id).toBe(a.grant.id);
+      expect(apps.refreshTokens(a.refreshToken, live, t0 + 3_000)).toEqual({ ok: false, why: "reused", grantId: a.grant.id });
+      expect(grantLeft(a.grant.id)).toBe(false);
+
+      // The same token, first used only after the renewal.
+      const b = linked("lost-then-first-use", account, t0);
+      renew(b.refreshToken, t0 + 1_000);
+      expect(apps.grantOfAccessToken(b.accessToken, t0 + 2_000)?.id).toBe(b.grant.id);
+      expect(apps.refreshTokens(b.refreshToken, live, t0 + 3_000)).toEqual({ ok: false, why: "reused", grantId: b.grant.id });
+      expect(grantLeft(b.grant.id)).toBe(false);
+
+      // Used only before the renewal: the second try still works, and again after it.
+      const c = linked("lost-used-before", account, t0);
+      expect(apps.grantOfAccessToken(c.accessToken, t0)?.id).toBe(c.grant.id);
+      renew(c.refreshToken, t0 + 1_000);
+      renew(c.refreshToken, t0 + 2_000);
+      expect(renew(c.refreshToken, t0 + 3_000).grant.id).toBe(c.grant.id);
+      expect(grantLeft(c.grant.id)).toBe(true);
+    });
+
     it("the pair a second try took the place of, sent later, ends the link: a refresh token that went two ways", () => {
       const t = linked("lost-two-ways");
       const first = renew(t.refreshToken);
