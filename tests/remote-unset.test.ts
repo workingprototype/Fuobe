@@ -5,8 +5,9 @@ import { tempDir } from "./helpers/temp-dir";
 
 /**
  * An install that sets nothing (FUOBE_REMOTE_URL unset: what an install gets when it moves to a newer version). The address that comes
- * with the app is shown by its own name, and nothing is sent to it, made for it or kept for it until a person here
- * presses Sign in. Signed in, its name is read for that person. An install that is being worked on links to nothing.
+ * with the app is shown by its own name, and nothing of the link is sent to it, made for it or kept for it until a
+ * person here presses Sign in (the one question an install asks by itself, for the newest version, is the updates'
+ * own: tests/updates.test.ts). Signed in, its name is read for that person. An install that is being worked on links to nothing.
  *
  * The address is never called from these tests: every call this server makes is answered here.
  */
@@ -159,5 +160,18 @@ describe("FUOBE_REMOTE_URL unset", () => {
     }
     await settle();
     expect(asked).toEqual([]);
+  });
+
+  it("the self-hosting table says it in one row: what is sent, and when", () => {
+    const rows = fs.readFileSync(path.join(__dirname, "..", "docs", "SELF-HOSTING.md"), "utf8").split(/\r?\n/).filter((l) => l.startsWith("| `FUOBE_REMOTE_URL` |"));
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row).toContain("**What is sent, and when.**");
+    // The question for the newest version is the one thing an install that sets nothing sends before a sign-in.
+    expect(row).toContain("Apart from that question, while the setting is unset this server sends nothing to the default address, and keeps nothing for it, until someone here presses Sign in for it.");
+    expect(row).toContain("`FUOBE_HOSTED_RUNS=1` or `FUOBE_ACCOUNT_APPS=1`");
+    expect(row).toContain("a development server, `pnpm dev`, is linked to none unless this is set");
+    // It names no path of the other Fuobe.
+    expect(row).not.toMatch(/\/api\//);
   });
 });
