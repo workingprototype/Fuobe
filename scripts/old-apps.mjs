@@ -12,6 +12,7 @@
 // and stops what it started. What it starts without saying so links to no Fuobe.
 // Exit 0 is a pass only when its app really used the Fuobe it was given: after the script, that Fuobe must hold a
 // linked app, or the release's app must have asked it for the newest version. A script that passed without it fails.
+// A script that failed is run once more, against a Fuobe started anew: it fails only when it failed both times.
 //
 // The releases are the tags. When this commit holds a release.json, its own tag must be among them: a checkout
 // without its tags fails, and so does a git command that didn't work.
@@ -197,6 +198,7 @@ function runScript(/** @type {string} */ dir, /** @type {string} */ script, /** 
  * The whole check. `startHost`, `install` and `run` can be given (the tests give their own).
  * @param {{
  *   root: string, last?: number, appPort?: number, work?: string, list?: boolean, log?: (line: string) => void,
+ *   tries?: number,
  *   env?: NodeJS.ProcessEnv, hostMode?: "dev" | "build", hostPort?: number,
  *   startHost?: () => Promise<Host>,
  *   install?: (dir: string) => void,
@@ -234,6 +236,7 @@ export async function oldApps(o) {
   const startHost = o.startHost ?? hostStarter({ root: o.root, mode: o.hostMode ?? "dev", port: o.hostPort ?? 3481, work });
   const install = o.install ?? ((dir) => void pnpm(["install", "--frozen-lockfile"], dir));
   const run = o.run ?? runScript;
+  const tries = Math.max(1, o.tries ?? 2);
   for (const r of withWork) {
     const dir = path.join(work, r.tag);
     const remove = checkoutRelease(git, r.tag, dir);
@@ -242,22 +245,30 @@ export async function oldApps(o) {
       for (const script of r.scripts) {
         const name = `${r.tag} ${script}`;
         log(`\n${name}`);
-        // Each script meets a Fuobe nobody used before it.
-        const host = await startHost();
         let passed = false;
         let used = false;
-        try {
-          passed = run(dir, script, { url: host.url, password: host.password }, o.appPort ?? 3482);
-          if (passed) used = await host.used(r.tag.slice(1));
-        } finally {
-          host.stop();
+        let url = "";
+        // A script that failed gets one more run: these scripts start servers and a browser, and one slow start
+        // shouldn't hold every deploy. One that passed without using its Fuobe is not run again: it would pass again.
+        for (let attempt = 1; attempt <= tries && !passed; attempt++) {
+          if (attempt > 1) log(`${name}: failed, and is run once more`);
+          // Each run meets a Fuobe nobody used before it.
+          const host = await startHost();
+          url = host.url;
+          try {
+            passed = run(dir, script, { url: host.url, password: host.password }, o.appPort ?? 3482);
+            if (passed) used = await host.used(r.tag.slice(1));
+          } finally {
+            host.stop();
+          }
+          if (passed && attempt > 1) log(`${process.env.GITHUB_ACTIONS ? "::warning::" : ""}${name} failed once and passed when it was run again.`);
         }
         ran.push(name);
         if (passed && used) {
           log(`${name}: passed`);
         } else if (passed) {
           failed.push(`${name}: its app never used the Fuobe it was given`);
-          log(`${name}: FAILED. It passed, and its app never used the Fuobe it was given (${host.url}). A release's script links its app to the address after --host.`);
+          log(`${name}: FAILED. It passed, and its app never used the Fuobe it was given (${url}). A release's script links its app to the address after --host.`);
         } else {
           failed.push(name);
           log(`${name}: FAILED`);

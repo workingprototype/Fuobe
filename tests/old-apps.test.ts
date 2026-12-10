@@ -18,11 +18,15 @@ vi.setConfig({ testTimeout: 120_000 });
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: path.join(tempDir("fuobe-old-apps-gitconfig-"), "none"), GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" };
 
-/** A stand-in for a release's script: it writes down what it was given, and passes unless its release says not to. */
-const standIn = (version: string, passes = true) => `import fs from "node:fs";
+/**
+ * A stand-in for a release's script: it writes down what it was given, and passes unless its release says not to.
+ * `passes` as a number: it passes from that run on (2: it fails once, then passes).
+ */
+const standIn = (version: string, passes: boolean | number = true) => `import fs from "node:fs";
 const said = { version: ${JSON.stringify(version)}, args: process.argv.slice(2), remote: process.env.FUOBE_REMOTE_URL, host: process.env.FUOBE_E2E_HOST, password: process.env.FUOBE_E2E_HOST_PASSWORD, port: process.env.FUOBE_E2E_APP_PORT, cwd: process.cwd() };
 fs.appendFileSync(process.env.OLD_APPS_SAID, JSON.stringify(said) + "\\n");
-process.exit(${passes ? 0 : 1});
+const runs = fs.readFileSync(process.env.OLD_APPS_SAID, "utf8").split("\\n").filter((l) => l.includes(${JSON.stringify(JSON.stringify(version))})).length;
+process.exit(${typeof passes === "number" ? `runs >= ${passes} ? 0 : 1` : passes ? 0 : 1});
 `;
 
 function makeRepo() {
@@ -167,9 +171,12 @@ describe("old apps keep working", () => {
     const result = await c.done;
     expect(result.failed).toEqual([`v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}`]);
     expect(result.ran).toHaveLength(3);
-    expect(c.heard().map((h) => h.version)).toEqual(["0.3.0", "0.2.0", "0.1.0"]);
+    // The one that failed was run once more, against a Fuobe started anew, and failed again.
+    expect(c.heard().map((h) => h.version)).toEqual(["0.3.0", "0.2.0", "0.2.0", "0.1.0"]);
+    expect(c.heard().map((h) => h.host)).toEqual(["http://localhost:4001", "http://localhost:4002", "http://localhost:4003", "http://localhost:4004"]);
+    expect(c.lines).toContain(`v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}: failed, and is run once more`);
     // A script that failed isn't asked about: it failed already.
-    expect(c.hosts).toEqual({ started: 3, stopped: 3, asked: ["0.3.0", "0.1.0"] });
+    expect(c.hosts).toEqual({ started: 4, stopped: 4, asked: ["0.3.0", "0.1.0"] });
     expect(c.lines.at(-1)).toBe(`\n1 failed:\n  - v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}`);
     expect(fs.readdirSync(work).filter((d) => d.startsWith("v"))).toEqual([]);
     expect(repo.git(["worktree", "list", "--porcelain"]).match(/^worktree /gm)).toHaveLength(1);
@@ -193,6 +200,25 @@ describe("old apps keep working", () => {
     });
     expect((await d.done).failed).toEqual(["v0.1.0: it can't start"]);
     expect(d.hosts).toEqual({ started: 1, stopped: 1, asked: [] });
+  });
+
+  it("runs a script that failed once more, and passes it when it passes then", async () => {
+    const repo = makeRepo();
+    repo.tag("0.1.0", { [TWO_INSTALL_SCRIPTS[0]]: standIn("0.1.0", 2) });
+    repo.tag("0.2.0", { [TWO_INSTALL_SCRIPTS[0]]: standIn("0.2.0", 3) });
+    const c = check(repo.root);
+    const result = await c.done;
+    // 0.1.0 failed once and passed; 0.2.0 failed both times (it would pass a third run, which it doesn't get).
+    expect(result.failed).toEqual([`v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}`]);
+    expect(c.heard().map((h) => h.version)).toEqual(["0.2.0", "0.2.0", "0.1.0", "0.1.0"]);
+    expect(c.lines).toContain(`v0.1.0 ${TWO_INSTALL_SCRIPTS[0]} failed once and passed when it was run again.`);
+    expect(c.lines).toContain(`v0.1.0 ${TWO_INSTALL_SCRIPTS[0]}: passed`);
+    expect(c.hosts).toEqual({ started: 4, stopped: 4, asked: ["0.1.0"] });
+
+    // With one try only, the first failure is the answer.
+    const once = check(repo.root, { tries: 1 });
+    expect((await once.done).failed).toEqual([`v0.2.0 ${TWO_INSTALL_SCRIPTS[0]}`, `v0.1.0 ${TWO_INSTALL_SCRIPTS[0]}`]);
+    expect(once.hosts.started).toBe(2);
   });
 
   it("fails a script that passed without its app ever using the Fuobe it was given", async () => {

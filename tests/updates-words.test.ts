@@ -47,4 +47,22 @@ describe("the words of updates", () => {
     // The button and the section read /api/update only once the viewer is known to be the owner.
     expect(read("src/components/updates.tsx")).toMatch(/enabled: hydrated && owner/);
   });
+
+  it("the self-hosting table has a row for the linked Fuobe, with how to ask none, and one for the release files' folder", () => {
+    const rows = read("docs/SELF-HOSTING.md").split(/\r?\n/).filter((l) => l.startsWith("| `"));
+    const remote = rows.find((r) => r.startsWith("| `FUOBE_REMOTE_URL` |"));
+    expect(remote).toContain("default `https://fuobe.com`");
+    expect(remote).toContain("`FUOBE_REMOTE_URL=`");
+    expect(remote).toContain("asks none");
+    // What it says is sent is what is sent: the three parameters, by their plain names.
+    expect(remote).toContain("its own version, a random id it made for this question, and whether its files were changed, and nothing else");
+    expect(read("src/server/update-check.ts")).toMatch(/url\.searchParams\.set\("v"[\s\S]{0,200}"install"[\s\S]{0,200}"changed"/);
+    expect(rows.some((r) => r.startsWith("| `FUOBE_RELEASE_DIR` |"))).toBe(true);
+  });
+
+  it("the admin API page says how many rows are kept, as the code keeps them", () => {
+    const most = Number(/export const MAX_INSTALLS = ([\d_]+);/.exec(read("src/server/update-offers.ts"))?.[1].replaceAll("_", ""));
+    expect(most).toBeGreaterThan(0);
+    expect(read("docs/admin-api.md")).toContain(`At most ${most.toLocaleString("en-US")} rows are kept: a new one then takes the place of the one that asked longest ago`);
+  });
 });
