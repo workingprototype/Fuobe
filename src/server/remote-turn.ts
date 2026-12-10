@@ -3,7 +3,7 @@ import { getModel } from "@/lib/catalog";
 import { OPERATION_LABELS, type GenerationRequest } from "@/lib/catalog/types";
 import { CONNECT_GPU_HEADER, OWN_SETUP_HEADER, RUN_SHOWN_HEADER } from "@/lib/guest-access";
 import { ownSetupLabel } from "@/lib/own-setup";
-import { LINK_HEADER, REMOTE_WORDS, decideRemotePlace, reconnecting, signInTo } from "@/lib/remote-place";
+import { LINK_HEADER, REMOTE_WORDS, decideRemotePlace, reconnecting, runOnWords, signInTo } from "@/lib/remote-place";
 import { ADD_KEY_HEADER } from "@/lib/your-keys";
 import type { RequestViewer } from "./auth";
 import { BILLING_HEADER } from "./billing";
@@ -126,6 +126,9 @@ export async function remoteTurn(i: {
     return setupAnswer(i.viewer, r) ?? json(409, { error: r.error || REMOTE_WORDS.update, code: "not-here" });
   }
   const card = cardDetail(who, host, r.card, { code: r.code || "action-needed", error: r.error, accountUrl: r.accountUrl });
-  if (card) return json(r.status >= 400 && r.status < 600 ? r.status : 409, { ...card }, { [BILLING_HEADER]: card.code });
+  // A run sent with nothing shown (the offer on a failed run): the card is the first showing of its lines, not a change
+  // to them, and is headed by where the run would go.
+  const first = card?.code === "price-changed" && shown === undefined && !card.title;
+  if (card) return json(r.status >= 400 && r.status < 600 ? r.status : 409, { ...card, ...(first && { title: runOnWords(place) }) }, { [BILLING_HEADER]: card.code });
   return json(r.status >= 400 && r.status < 600 ? r.status : 409, { error: r.error || reconnecting(place), ...(r.code && { code: r.code }) }, r.retryAfterS ? { "Retry-After": String(Math.ceil(r.retryAfterS)) } : {});
 }

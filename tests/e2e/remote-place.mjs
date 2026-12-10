@@ -9,7 +9,8 @@
 // the browser and with a code, a picture run whose result lands in the copy's library, the account menu's lines, Cancel,
 // Sign out, the host stopped in the middle of a run and started again, the copy restarted in the middle of a run, the
 // app removed on the host in the middle of a run, a run the host holds with a card of its own, and a run the copy's own
-// GPU couldn't make handed over (asked for, by itself, and before signing in).
+// GPU couldn't make handed over (asked for, by itself, and before signing in; where the host shows a price first, at
+// the press on its card).
 //
 // Usage: node tests/e2e/remote-place.mjs --host-dir <second checkout> [--ports <host>,<copy>,<comfy>] [--data <dir>]
 //          [--shots <dir>] [--widths] [--only <stage,stage>]
@@ -611,7 +612,7 @@ await stage("hand-over", async () => {
   const firstBody = await firstRes.json().catch(() => null);
   const priced = tab.getByRole("dialog");
   const pricedWords = await until(async () => ((await priced.count()) ? flat(await priced.innerText()) : null), 20_000);
-  check("a price the person hasn't seen is shown first, in the linked Fuobe's words", firstRes.status() === 409 && firstBody?.code === "price-changed" && !!pricedWords?.includes("7 units"), `${firstRes.status()} ${JSON.stringify(firstBody).slice(0, 300)} ${pricedWords}`);
+  check("a price the person hasn't seen is shown first, in the linked Fuobe's words", firstRes.status() === 409 && firstBody?.code === "price-changed" && !!pricedWords?.startsWith(`Run on ${PLACE}`) && pricedWords.includes("7 units"), `${firstRes.status()} ${JSON.stringify(firstBody).slice(0, 300)} ${pricedWords}`);
   await shot(tab, "19b-price-card");
   const atPrice = posted(201);
   await priced.getByRole("button", { name: "Run at this price" }).click();
@@ -620,20 +621,50 @@ await stage("hand-over", async () => {
   check('its tile offers "Run on <place name>", and the run is made there', !!done?.outputs?.length && done.provider === "remote", `${second} ${(await runOf(second ?? "x"))?.status}`);
   check("at the price it showed", billing.calls_of("/v1/reserve").some((c) => c.body?.shown?.amount === 7 && c.body?.shown?.priceVersion === "v7" && String(c.body?.requestId ?? "").length > 0));
 
-  // A run the linked Fuobe takes as it is: made at the press, then the question.
+  const question = tab.getByText(`Next time, run on ${PLACE} automatically when your GPU can't?`);
+  check("a run that went through the card isn't followed by a question", (await question.count()) === 0);
+
+  /** A run the own GPU can't make, and its tile's offer. */
+  const failedRun = async (prompt) => {
+    const stop = ownGpuCant();
+    const run = await pressRun(tab, prompt);
+    const runId = run.body?.items?.[0]?.id;
+    await state(runId, "failed", 90_000);
+    stop();
+    return runId;
+  };
+  const remoteRunOf = async (prompt) => {
+    const list = (await api(COPY, "/api/generations?limit=12")).body;
+    return (list?.items ?? list?.generations ?? []).find((g) => g.provider === "remote" && g.prompt === prompt);
+  };
+
+  // Nothing to pay, and still something the linked Fuobe shows first: its card, never a run at the press.
   billing.price.amount = 0;
-  cant = ownGpuCant();
-  const again = await pressRun(tab, "one more kite the own GPU can't make");
-  const againId = again.body?.items?.[0]?.id;
-  await state(againId, "failed", 90_000);
-  cant();
+  const zeroId = await failedRun("a kite that shows its line first");
+  const offer0 = tile(tab, zeroId).getByRole("button", { name: `Run on ${PLACE}` });
+  await offer0.waitFor();
+  const zeroFirst = posted();
+  await offer0.click();
+  const zeroRes = await zeroFirst;
+  const zeroCard = tab.getByRole("dialog");
+  const zeroWords = await until(async () => ((await zeroCard.count()) ? flat(await zeroCard.innerText()) : null), 20_000);
+  check("a line the person hasn't read is shown first, whatever it says", zeroRes.status() === 409 && !!zeroWords?.startsWith(`Run on ${PLACE}`) && zeroWords.includes("0 units"), `${zeroRes.status()} ${zeroWords}`);
+  const zeroAt = posted(201);
+  await zeroCard.getByRole("button", { name: "Run at this price" }).click();
+  const zeroRun = (await (await zeroAt).json().catch(() => null))?.items?.[0]?.id;
+  check("and the run is made at the press on the card", (await runOf(zeroRun ?? "x"))?.provider === "remote", `${zeroRun}`);
+  if (zeroRun) await ended(zeroRun);
+  check("with no question after it", (await question.count()) === 0);
+
+  // A run the linked Fuobe has nothing to show for: made at the press, then the question.
+  billing.price.version = "";
+  const againId = await failedRun("one more kite the own GPU can't make");
   const offer2 = tile(tab, againId).getByRole("button", { name: `Run on ${PLACE}` });
   await offer2.waitFor();
   const direct = posted(201);
   await offer2.click();
   const directId = (await (await direct).json().catch(() => null))?.items?.[0]?.id;
-  check("a press on the offer makes the run there", (await runOf(directId ?? "x"))?.provider === "remote", `${directId}`);
-  const question = tab.getByText(`Next time, run on ${PLACE} automatically when your GPU can't?`);
+  check("where the linked Fuobe has nothing to show first, a press on the offer makes the run there", (await runOf(directId ?? "x"))?.provider === "remote", `${directId}`);
   const asked = await until(async () => (await question.count()) > 0, 20_000);
   check("then it asks whether to do so by itself next time", !!asked);
   await shot(tab, "20-question");
@@ -641,31 +672,34 @@ await stage("hand-over", async () => {
   check("a yes turns the switch on", !!(await until(async () => (await linkState())?.auto === "on", 20_000)), JSON.stringify(await linkState()));
   if (directId) await ended(directId);
 
-  cant = ownGpuCant();
-  const third = await pressRun(tab, "another kite the own GPU can't make");
-  const failed = third.body?.items?.[0]?.id;
-  await state(failed, "failed", 90_000);
-  cant();
+  const failed = await failedRun("another kite the own GPU can't make");
   const byItself = await until(async () => {
-    const list = (await api(COPY, "/api/generations?limit=8")).body;
-    const rows = list?.items ?? list?.generations ?? [];
-    return rows.find((g) => g.provider === "remote" && g.prompt === "another kite the own GPU can't make" && g.status === "succeeded");
+    const g = await remoteRunOf("another kite the own GPU can't make");
+    return g?.status === "succeeded" ? g : null;
   }, 120_000, 1500);
   check("with the switch on, the next such run goes to the linked Fuobe by itself", !!byItself?.outputs?.length, (await runOf(failed))?.status);
   await shot(tab, "21-moved");
 
-  // With the switch on and a price nobody saw, the run stays where it is with its offer.
+  // With the switch on and a price nobody saw: nothing is sent by itself, and the linked Fuobe's card opens.
   billing.price.amount = 7;
-  cant = ownGpuCant();
-  const kept = await pressRun(tab, "a kite that has a price there");
-  const keptId = kept.body?.items?.[0]?.id;
-  await state(keptId, "failed", 90_000);
-  cant();
-  await tile(tab, keptId).getByRole("button", { name: `Run on ${PLACE}` }).waitFor();
-  await new Promise((r) => setTimeout(r, 6000));
-  const rowsNow = (await api(COPY, "/api/generations?limit=8")).body;
-  check("a run with a price nobody saw is never moved by itself", !(rowsNow?.items ?? rowsNow?.generations ?? []).some((g) => g.provider === "remote" && g.prompt === "a kite that has a price there"));
+  billing.price.version = "v7";
+  const reservesBefore = billing.calls_of("/v1/reserve").length;
+  const keptId = await failedRun("a kite that has a price there");
+  const opened = tab.getByRole("dialog");
+  const openedWords = await until(async () => ((await opened.count()) ? flat(await opened.innerText()) : null), 60_000);
+  check("a run with a price nobody saw opens the linked Fuobe's card by itself", !!openedWords?.startsWith(`Run on ${PLACE}`) && openedWords.includes("7 units"), `${openedWords} ${JSON.stringify((await runOf(keptId))?.moveAsks)}`);
+  check("and nothing was made or set aside for it before a press", !(await remoteRunOf("a kite that has a price there")) && billing.calls_of("/v1/reserve").length === reservesBefore, `${billing.calls_of("/v1/reserve").length - reservesBefore} reserves`);
+  await shot(tab, "21b-price-card-by-itself");
+  const keptAt = posted(201);
+  await opened.getByRole("button", { name: "Run at this price" }).click();
+  const keptRun = (await (await keptAt).json().catch(() => null))?.items?.[0]?.id;
+  const keptDone = keptRun ? await ended(keptRun) : null;
+  check("the press on the card makes the run there, at the price it showed", !!keptDone?.outputs?.length && keptDone.provider === "remote" && billing.calls_of("/v1/reserve").slice(reservesBefore).some((c) => c.body?.shown?.amount === 7 && c.body?.shown?.priceVersion === "v7"), `${keptRun}`);
+  // The card opened once: the page read again shows the tile with its offer, and no card.
+  await open(tab, `${COPY}/image`, 4000);
+  check("the card opens once for a run", (await tab.getByRole("dialog").count()) === 0 && (await tile(tab, keptId).getByRole("button", { name: `Run on ${PLACE}` }).count()) > 0);
   billing.price.amount = 0;
+  billing.price.version = "";
 
   // Not signed in: the sign-in card comes first, and the run goes once signed in.
   await open(tab, `${COPY}/settings`, 2500);
@@ -692,6 +726,7 @@ await stage("hand-over", async () => {
   const fifth = (await (await resent).json().catch(() => null))?.items?.[0]?.id;
   const made = fifth ? await ended(fifth) : null;
   check("and the run is made on the linked Fuobe once signed in", !!made?.outputs?.length && made.provider === "remote", `${fifth}`);
+  billing.price.version = "v7";
 });
 
 if (widths) {

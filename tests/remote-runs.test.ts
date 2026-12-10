@@ -591,6 +591,24 @@ describe("a run the person's own GPU couldn't make", () => {
     }
   });
 
+  it("pressed on its tile with nothing shown before: the card is headed by where the run would go, and a changed price by that", async () => {
+    const { remoteTurn } = await import("@/server/remote-turn");
+    const shown = { v: 6, sealed: "what the run costs there" };
+    host.answer = (c) => (c.method === "POST" && c.path === "/api/v1/runs" ? { status: 409, body: { error: "", code: "price-changed", card: { text: "Its own words.", lines: [{ text: "as the other side words it" }], shown } } } : undefined);
+    const turn = (headers: Record<string, string> = {}) =>
+      remoteTurn({ request: new Request("http://localhost:3000/api/generations", { method: "POST", headers: { host: "localhost:3000", ...headers } }), viewer: { kind: "owner" }, req: { ...IMAGE, prompt: `a kite ${crypto.randomUUID()}` } as GenerationRequest, body: {}, wish: "pool", preview: false, own: () => true, planned: (fn) => fn() });
+    const first = await turn();
+    expect(first?.status).toBe(409);
+    expect(first?.headers.get("x-fuobe-billing")).toBe("price-changed");
+    const card = (await first!.json()) as { code: string; title?: string; error: string; quote: { priceVersion: string; text: string } };
+    expect(card).toMatchObject({ code: "price-changed", title: "Run on Ana's render box", error: "Its own words.", quote: { text: "as the other side words it" } });
+    expect(posts().at(-1)?.body).not.toHaveProperty("shown");
+    // The press on the card sends what it showed; an answer that the price is another one now is a change.
+    const again = await turn({ "x-fuobe-shown": encodeURIComponent(JSON.stringify({ amount: 0, priceVersion: card.quote.priceVersion })) });
+    expect(posts().at(-1)?.body).toMatchObject({ shown });
+    expect((await again!.json()) as object).not.toHaveProperty("title");
+  });
+
   it("a run of Auto goes there as a run of Auto", async () => {
     place.setRemotePick(OWNER, { auto: "on" });
     try {

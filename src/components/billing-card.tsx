@@ -65,6 +65,8 @@ export function BillingCard() {
   const safe = (url: string | undefined) => safeLink(url) ?? linkedLink(url, status?.remote?.origin);
   const link = safe(r?.action?.url);
   const changed = r?.code === "price-changed";
+  // A linked Fuobe's lines shown for the first time (nothing was shown before the press) come with their own heading.
+  const firstShown = changed && !!status?.remote && !status.viewer?.hosted ? r?.title : undefined;
   const info = r?.tone === "info";
   const waits = phase !== "none";
   const [sending, setSending] = useState(false);
@@ -110,7 +112,7 @@ export function BillingCard() {
           >
             {phase === "ready" ? <Check className="size-5" /> : info ? <Info className="size-5" /> : <Gauge className="size-5" />}
           </div>
-          <DialogTitle>{phase === "ready" ? "All set" : changed ? "The price changed" : (r?.title ?? "This run didn't start")}</DialogTitle>
+          <DialogTitle>{phase === "ready" ? "All set" : changed ? (firstShown ?? "The price changed") : (r?.title ?? "This run didn't start")}</DialogTitle>
           <DialogDescription>{phase === "ready" ? "Starting your run…" : r?.error}</DialogDescription>
           {changed && r?.quote?.text && (
             <p className="text-[13px] text-muted-foreground">
