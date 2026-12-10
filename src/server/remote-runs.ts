@@ -1312,7 +1312,8 @@ function readAgain(id: string): void {
 /**
  * A run that failed on the person's own GPU, made again on the linked Fuobe when they said yes to that (Settings, or the
  * question after their first "Run on …"): the same request, once. Nothing while no Fuobe is linked, the person isn't
- * signed in, or the answer is no. A run the linked Fuobe doesn't start leaves the failed run as it was.
+ * signed in, or the answer is no. A run the linked Fuobe doesn't start leaves the failed run as it was; one it would
+ * start once the person has read what it says of the run is noted for their page (remote-run-view.ts `moveAsks`).
  */
 export async function moveFailedRun(
   id: string,
@@ -1340,6 +1341,8 @@ export async function moveFailedRun(
   }
   if (getModel(request.modelId)?.engine !== "open") return false;
   try {
+    // Sent with nothing shown, since the person read nothing: a Fuobe that has something to show first answers with
+    // it, and the run waits here for their press.
     const started = await startRemoteRun({
       who,
       host,
@@ -1347,7 +1350,18 @@ export async function moveFailedRun(
       inlineMs: 15_000,
       movedFrom: id,
     });
-    return started.kind === "made";
+    if (started.kind === "made") return true;
+    const card = started.refusal.card as { shown?: unknown } | undefined;
+    if (card && card.shown !== undefined && card.shown !== null) {
+      const d = remoteDb();
+      const now = Date.now();
+      d.prepare("DELETE FROM remote_asks WHERE at < ?").run(now - 24 * 3600_000);
+      d.prepare(
+        "INSERT INTO remote_asks (id, who, at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at",
+      ).run(id, who, now);
+      readAgain(id);
+    }
+    return false;
   } catch {
     // Made already by another process (a run moves once), or the linked Fuobe couldn't be asked.
     return false;

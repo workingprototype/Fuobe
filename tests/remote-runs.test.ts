@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GenerationRequest } from "@/lib/catalog/types";
@@ -45,7 +46,10 @@ const storage = await import("@/server/storage");
 const link = await import("@/server/remote-link");
 const place = await import("@/server/remote-place");
 const runs = await import("@/server/remote-runs");
-const { REMOTE_WORDS, requestIdFor } = await import("@/lib/remote-place");
+const { scratchDir } = await import("@/server/file-store");
+const { accountTotalBytes, filesFullMessage } = await import("@/server/account-files");
+const { MOVE_ASKS_MS, remoteMoved } = await import("@/server/remote-run-view");
+const { REMOTE_WORDS, notLinkedNow, requestIdFor, resultTooLarge } = await import("@/lib/remote-place");
 const { OWNER, remoteDb } = link;
 
 const IMAGE: GenerationRequest = { feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse" } as GenerationRequest;
@@ -54,11 +58,12 @@ let HOST = "";
 let accountId = "";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function signIn() {
-  const code = await link.startCode(OWNER, HOST);
+/** Sign in to the linked Fuobe: the owner as Ana there, an account of this install as `as` (one link per account there and install). */
+async function signIn(who: string = OWNER, as = accountId) {
+  const code = await link.startCode(who, HOST);
   if ("refused" in code) throw new Error("no code");
-  apps.decideDevice(apps.deviceForUserCode(code.code)!.id, accountId, true);
-  expect(await link.pollCode(OWNER, HOST, Date.now() + 60_000)).toBe("linked");
+  apps.decideDevice(apps.deviceForUserCode(code.code)!.id, as, true);
+  expect(await link.pollCode(who, HOST, Date.now() + 60_000)).toBe("linked");
 }
 
 beforeAll(async () => {
@@ -556,6 +561,31 @@ describe("a run the person's own GPU couldn't make", () => {
       link.forgetLink(OWNER);
       expect(await runs.moveFailedRun(failedOwn(), undefined)).toBe(false);
       expect(posts()).toHaveLength(0);
+    } finally {
+      place.setRemotePick(OWNER, { auto: "off" });
+    }
+  });
+
+  it("a run the linked Fuobe would take once its lines are read isn't sent by itself: the person's page shows them first", async () => {
+    place.setRemotePick(OWNER, { auto: "on" });
+    try {
+      const shown = { v: 5, sealed: "what the run costs there" };
+      host.answer = (c) => (c.method === "POST" && c.path === "/api/v1/runs" ? { status: 409, body: { error: "", code: "price-changed", card: { lines: [{ text: "as the other side words it" }], shown } } } : undefined);
+      const id = failedOwn();
+      expect(await runs.moveFailedRun(id, undefined)).toBe(false);
+      // Asked with nothing shown (nobody read anything), and nothing was made of the answer.
+      expect(posts()).toHaveLength(1);
+      expect(posts()[0].body).not.toHaveProperty("shown");
+      expect(movedTo(id)).toBeUndefined();
+      // The failed run says so for a while, and its page takes it from there.
+      expect(getGeneration(id)).toMatchObject({ status: "failed", moveAsks: true });
+      expect(getGeneration(id)).not.toHaveProperty("movedTo");
+      expect(remoteMoved(id, Date.now() + MOVE_ASKS_MS + 1000)).toEqual({});
+      // An answer with nothing to read first leaves the run as it was.
+      host.answer = (c) => (c.method === "POST" && c.path === "/api/v1/runs" ? { status: 409, body: { error: "A step waits.", code: "action-needed", card: { title: "One quick step", text: "Do this first." } } } : undefined);
+      const other = failedOwn();
+      expect(await runs.moveFailedRun(other, undefined)).toBe(false);
+      expect(getGeneration(other)).not.toHaveProperty("moveAsks");
     } finally {
       place.setRemotePick(OWNER, { auto: "off" });
     }

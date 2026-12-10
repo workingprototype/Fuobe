@@ -16,11 +16,20 @@ export function remotePlaceOf(id: string): string {
   return host ? remotePlaceName(host) : "A linked Fuobe";
 }
 
-/** A run that failed on the person's own GPU and was made again on the linked Fuobe: the run made there. */
-export function remoteMoved(id: string): { movedTo: string } | Record<string, never> {
+/** How long a failed run says that its move waits for the person (ASKS below). */
+export const MOVE_ASKS_MS = 15 * 60_000;
+
+/**
+ * A run that failed on the person's own GPU and was made again on the linked Fuobe: the run made there (`movedTo`).
+ * One the linked Fuobe would take once the person has read what it says of the run (`moveAsks`, for a while after it
+ * failed): their page shows them that, and nothing is sent before their press.
+ */
+export function remoteMoved(id: string, now = Date.now()): { movedTo: string } | { moveAsks: true } | Record<string, never> {
   if (!remoteTablesExist()) return {};
   const to = remoteDb().prepare("SELECT id FROM remote_runs WHERE moved_from = ?").pluck().get(id) as string | undefined;
-  return to ? { movedTo: to } : {};
+  if (to) return { movedTo: to };
+  const asked = remoteDb().prepare("SELECT at FROM remote_asks WHERE id = ?").pluck().get(id) as number | undefined;
+  return asked && now - asked < MOVE_ASKS_MS ? { moveAsks: true } : {};
 }
 
 export function remoteRunView(id: string, status: string): RemoteRunView {

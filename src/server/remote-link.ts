@@ -91,6 +91,11 @@ const TABLES = `CREATE TABLE IF NOT EXISTS remote_links (
     updated_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS remote_runs_state ON remote_runs(state, next_at);
+  CREATE TABLE IF NOT EXISTS remote_asks (
+    id TEXT PRIMARY KEY,
+    who TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS remote_files (
     who TEXT NOT NULL,
     host TEXT NOT NULL,
@@ -334,6 +339,7 @@ export function forgetLink(who: Who): void {
   d.prepare("DELETE FROM remote_link_starts WHERE who = ?").run(who);
   d.prepare("DELETE FROM remote_link_codes WHERE who = ?").run(who);
   d.prepare("DELETE FROM remote_files WHERE who = ?").run(who);
+  d.prepare("DELETE FROM remote_asks WHERE who = ?").run(who);
 }
 
 // ---------------------------------------------------------------------------

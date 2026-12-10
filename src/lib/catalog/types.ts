@@ -1604,6 +1604,12 @@ export interface Generation {
   movedTo?: string;
   /** The same, while that run is being made (a moment): its card says where it is going, and the page keeps looking. */
   moving?: true;
+  /**
+   * A run that failed on the person's own GPU, which the linked Fuobe would take once they have read what it says of
+   * the run (src/server/remote-runs.ts moveFailedRun): their page shows them that once, and nothing is sent before
+   * their press.
+   */
+  moveAsks?: true;
   /** Ran on this install's GPUs (hosted runs), not the account's own. */
   place?: "pool";
   /** Asked for by a linked app (not from this site's own pages): which one. Its details say "Made from". */
