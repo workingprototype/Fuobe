@@ -2,14 +2,19 @@
 #
 # The steps are scripts/release.mjs (plain Node, no packages installed): it sets package.json's version, writes
 # release.json and its Ed25519 signature (release.json.sig), commits the three files to main, tags the commit
-# v<version> and makes the GitHub release with the same "what's new" lines. It stops with a plain sentence when the
+# v<version> and makes the GitHub release with the same "what's new" lines. Then it starts the "Build and deploy"
+# workflow for main with "deploy" ticked, so a server soon runs the commit that holds the new release.json: the push
+# is made with this workflow's own token, and such a push starts no run by itself, while a run asked for by name
+# does start. It stops with a plain sentence when the
 # commit's checks (the "Build and deploy" workflow: build, test, old-apps) aren't green, when the commit isn't the
 # newest of main, when release-keys.pub holds no key, or when the signing key isn't set or isn't one of those keys.
 #
 # - dry-run: no secrets. Everything except the commit, the tag and the release, on any branch; it signs with a key it
 #   makes for that run and forgets, and lists what a real run would stop on.
 # - release: the "release" environment, whose secret only it can read: FUOBE_RELEASE_KEY, the working key's private
-#   half as scripts/release-keys.mjs writes it. It is never printed. Only for main.
+#   half as scripts/release-keys.mjs writes it. It is never printed. Only for main. The environment is set up in the
+#   repository's settings so that only main can use it and a person approves each run; the script stops when GitHub
+#   says it isn't.
 #
 # On a timer too (Tuesdays), only while the repository variable FUOBE_WEEKLY_RELEASE is 1: the version is the last
 # one's with its last number one higher, the lines come from release-notes.txt, and the run ends quietly when that
@@ -106,9 +111,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
+    # actions: write starts the deploy of main once the release is pushed.
     permissions:
       contents: write
-      actions: read
+      actions: write
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

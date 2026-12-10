@@ -8,7 +8,8 @@
 # - old-apps: no secrets. The last five releases' Fuobe, each run against this commit's Fuobe as the one it is linked
 #   to, with that release's own two-install scripts (scripts/old-apps.mjs). It passes with "No releases yet." until
 #   there is one.
-# - deploy: once build, test and old-apps all pass, only for pushes to main of this repository, in the "production"
+# - deploy: once build, test and old-apps all pass, only for main of this repository (a push, or a manual run with
+#   "deploy" ticked), in the "production"
 #   environment, whose secrets only it can read. It runs no code from the repository: it downloads the archive,
 #   checks its sha256, and sends it over SSH. Its log says only whether the delivery worked.
 # The key only hands the file over. The server installs it only when GitHub's own record of this run's artifact
@@ -16,13 +17,21 @@
 #
 # Secrets (environment "production"): FUOBE_DEPLOY_TARGET (user@host:port), FUOBE_DEPLOY_KEY (private key),
 # FUOBE_DEPLOY_KNOWN_HOSTS (the server's host key line).
-# A manual run (workflow_dispatch) builds and checks any branch. It never deploys, and never cancels a push's run.
+# A manual run (workflow_dispatch) builds and checks any branch, and never cancels a push's run. It deploys only when
+# it is run on main with "deploy" ticked: the same build, checks and delivery as a push to main. The Release workflow
+# starts such a run for the commit it pushed (a push made with a workflow's own token starts no run by itself).
 name: Build and deploy
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy too (only on main): the same as a push to main"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -200,6 +209,10 @@ jobs:
           node-version: 22.23.4
           package-manager-cache: false
 
+      # The release this commit already holds: its release.json against the keys and the files of its own tag.
+      - name: The last release's files
+        run: node scripts/release.mjs --check
+
       - name: The releases and their scripts
         id: plan
         run: node scripts/old-apps.mjs --list
@@ -224,7 +237,9 @@ jobs:
 
   deploy:
     needs: [build, test, old-apps]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'workingprototype/Fuobe'
+    if: >-
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&
+      github.ref == 'refs/heads/main' && github.repository == 'workingprototype/Fuobe'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production

@@ -127,6 +127,7 @@ function main() {
       if (at < 0 || !rest[at + 1]) throw new Stop("Give the key that signs the change: node scripts/release-keys.mjs change --key <file>");
       const { place, keys } = signChange({ root, keyFile: rest[at + 1] });
       console.log(`Change ${place} is signed: ${keys.length} trusted ${keys.length === 1 ? "key" : "keys"} from now on. Commit ${KEYS_FILE} and ${KEY_CHANGES_FILE}.`);
+      console.log("An install that reads this change believes only a release signed with one of these keys: make the next release once it is on main.");
     } else if (command === "show") {
       const keys = parseKeys(read(path.join(root, KEYS_FILE)));
       if (!keys.length) console.log(`${KEYS_FILE} holds no key yet.`);

@@ -11,7 +11,12 @@ import crypto from "node:crypto";
  *   line ends as "\n" (canon), so a checkout that turned them into "\r\n" still checks.
  * - release-keys.pub: one key per line, a name and the key's 32 bytes in base64. Lines that start with # are notes.
  * - release-keys.changes.json: a list, oldest first. Each entry is a list of keys and a signature of keysStatement
- *   for its place in the list, made with a key that was trusted before it.
+ *   for its place in the list, made with a key that was trusted before it. The list only ever grows at its end.
+ *
+ * What a release.json signs of the code: the commit of main it was made from (`commit`), and a fingerprint of every
+ * file of the tagged commit except release.json and its signature (`filesSha256`, see filesDigest). A commit can't
+ * name itself, so the tag's commit is held by those two: it has that one parent, and its files have that fingerprint.
+ * scripts/lib/release-files.mjs checks both for a tag and for an unpacked archive.
  */
 
 export const RELEASE_FILE = "release.json";
@@ -20,7 +25,7 @@ export const KEYS_FILE = "release-keys.pub";
 export const KEY_CHANGES_FILE = "release-keys.changes.json";
 
 /** The fields of release.json, in the order they are written. */
-export const RELEASE_FIELDS = /** @type {const} */ (["version", "commit", "date", "node", "pnpm", "database", "notes", "minFrom", "packageSha256"]);
+export const RELEASE_FIELDS = /** @type {const} */ (["version", "commit", "date", "node", "pnpm", "database", "notes", "minFrom", "packageSha256", "filesSha256"]);
 
 /** The most a release.json, a signature and a list of key changes may hold. */
 export const MAX_RELEASE_BYTES = 16_384;
@@ -41,6 +46,8 @@ export const NOTE_MAX = 200;
  * @property {string[]} notes What's new: three to six plain lines.
  * @property {string} minFrom The oldest version that may update straight to it.
  * @property {string} packageSha256 The SHA-256 of the tagged commit's package.json (its text with "\n" line ends).
+ * @property {string} filesSha256 The fingerprint of the tagged commit's files (filesDigest): all but release.json and
+ *   release.json.sig.
  */
 
 /**
@@ -87,6 +94,42 @@ export const canon = (/** @type {string} */ text) => text.replace(/\r\n/g, "\n")
 /** The SHA-256 of a text file, whatever its line ends are. */
 export const textSha256 = (/** @type {string} */ text) => crypto.createHash("sha256").update(canon(text), "utf8").digest("hex");
 
+/** A file's bytes with each "\r\n" as "\n": what a file's fingerprint is made over, so a checkout or an archive that turned line ends still checks. */
+export function canonBytes(/** @type {Uint8Array} */ bytes) {
+  const src = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = src.indexOf("\r\n");
+  if (at < 0) return src;
+  const out = Buffer.allocUnsafe(src.length);
+  let from = 0;
+  let to = 0;
+  while (at >= 0) {
+    to += src.copy(out, to, from, at);
+    from = at + 1;
+    at = src.indexOf("\r\n", from);
+  }
+  to += src.copy(out, to, from);
+  return out.subarray(0, to);
+}
+
+/** The SHA-256 of a file's bytes, whatever its line ends are (the same as textSha256 of its text). */
+export const bytesSha256 = (/** @type {Uint8Array} */ bytes) => crypto.createHash("sha256").update(canonBytes(bytes)).digest("hex");
+
+/** The files a fingerprint of the files leaves out: they hold it, or sign what holds it. */
+export const UNSIGNED_FILES = [RELEASE_FILE, SIGNATURE_FILE];
+
+/**
+ * The fingerprint of a set of files: the SHA-256 of one line for each, "<its SHA-256>  <its path>\n", in the order
+ * of their paths (paths with "/", compared as text). release.json and release.json.sig are left out. A file's own
+ * SHA-256 is bytesSha256 of what it holds.
+ */
+export function filesDigest(/** @type {Iterable<readonly [string, string]>} */ files) {
+  const lines = [...files]
+    .filter(([file]) => !UNSIGNED_FILES.includes(file))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([file, sha]) => `${sha}  ${file}\n`);
+  return crypto.createHash("sha256").update(lines.join(""), "utf8").digest("hex");
+}
+
 const oneLine = (/** @type {unknown} */ s, /** @type {number} */ max) => typeof s === "string" && s.trim() === s && s.length >= 1 && s.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(s);
 
 /** What is wrong with a release's fields, in plain words: none when it can be written. */
@@ -104,6 +147,7 @@ export function releaseProblems(/** @type {Record<string, unknown>} */ r) {
   if (!isVersion(r.minFrom)) out.push("The oldest version that may update to it is three numbers.");
   else if (isVersion(r.version) && compareVersions(/** @type {string} */ (r.minFrom), /** @type {string} */ (r.version)) > 0) out.push("The oldest version that may update to it can't be newer than the release.");
   if (typeof r.packageSha256 !== "string" || !SHA256.test(r.packageSha256)) out.push("The fingerprint of package.json is 64 hex digits.");
+  if (typeof r.filesSha256 !== "string" || !SHA256.test(r.filesSha256)) out.push("The fingerprint of the files is 64 hex digits.");
   return out;
 }
 
@@ -231,17 +275,78 @@ export function trustedAfter(/** @type {readonly string[]} */ trusted, /** @type
   return now;
 }
 
+/** Whether two key changes are the same change. */
+const sameChange = (/** @type {KeyChange} */ a, /** @type {KeyChange} */ b) => a.signature === b.signature && a.keys.length === b.keys.length && a.keys.every((k, i) => k === b.keys[i]);
+
 /**
- * A signed release an install was handed, checked with the keys the install already trusts (`trusted`, and `have`: how
- * many key changes its own list already holds). The release's fields when the signature is by a trusted key; null for
- * anything else: no signature, another key, a changed text, a text that isn't a release.
+ * What an install knows of the trusted keys.
+ * @typedef {object} KeyState
+ * @property {readonly string[]} keys The keys in its own release-keys.pub.
+ * @property {readonly KeyChange[]} [own] The changes its own release-keys.changes.json holds: `keys` is the list after them.
+ * @property {readonly KeyChange[]} [known] The longest list of changes it ever checked, from the first on, as it kept it.
  */
-export function verifyRelease(/** @type {unknown} */ signed, /** @type {readonly string[]} */ trusted, have = 0) {
+
+/**
+ * The keys an install trusts once it has read the changes an answer offers (`offered`: the whole list from the first
+ * change on, or none), and the list of changes it should keep from now on.
+ *
+ * It starts from its own files. A list it kept earlier counts when it goes on from the files' own and each further
+ * change was signed by a key trusted just before it; else the files stand alone. The offered list must then hold every
+ * change the install already knows, the same ones in the same places, and each further change must be signed by a key
+ * trusted just before it. Null when it is shorter, differs, or holds a change nobody trusted signed: the install then
+ * believes nothing of that answer.
+ * @returns {{ trusted: string[], chain: KeyChange[] } | null}
+ */
+export function followKeys(/** @type {KeyState} */ state, /** @type {readonly KeyChange[]} */ offered = []) {
+  const own = state.own ?? [];
+  let trusted = [...state.keys];
+  /** @type {KeyChange[]} */
+  let chain = [...own];
+  const known = state.known ?? [];
+  if (known.length > own.length && own.every((c, i) => sameChange(c, known[i]))) {
+    for (let i = own.length; i < known.length; i++) {
+      if (!verifyText(keysStatement(i + 1, known[i].keys), known[i].signature, trusted)) break;
+      trusted = [...known[i].keys];
+      chain.push(known[i]);
+    }
+  }
+  if (!offered.length && !chain.length) return { trusted, chain };
+  if (offered.length < chain.length) return null;
+  for (let i = 0; i < chain.length; i++) if (!sameChange(offered[i], chain[i])) return null;
+  for (let i = chain.length; i < offered.length; i++) {
+    if (!verifyText(keysStatement(i + 1, offered[i].keys), offered[i].signature, trusted)) return null;
+    trusted = [...offered[i].keys];
+  }
+  if (offered.length > chain.length) chain = [...offered];
+  return { trusted, chain };
+}
+
+/**
+ * A signed release an install was handed, checked against what the install knows of the trusted keys. The release's
+ * fields and the list of key changes to keep when the signature is by a trusted key; null for anything else: no
+ * signature, another key, a changed text, a text that isn't a release, a list of key changes that is shorter than or
+ * differs from the one the install knows.
+ * @returns {{ release: Release, chain: KeyChange[] } | null}
+ */
+export function believe(/** @type {unknown} */ signed, /** @type {KeyState} */ state) {
   if (!signed || typeof signed !== "object") return null;
   const { release, signature, keys } = /** @type {{ release?: unknown, signature?: unknown, keys?: unknown }} */ (signed);
-  if (typeof release !== "string" || typeof signature !== "string" || !trusted.length) return null;
+  if (typeof release !== "string" || typeof signature !== "string" || !state.keys.length) return null;
   const parsed = parseRelease(release);
   const changes = parseKeyChanges(keys);
   if (!parsed || !changes) return null;
-  return verifyText(release, signature, trustedAfter(trusted, have, changes)) ? parsed : null;
+  const now = followKeys(state, changes);
+  if (!now || !verifyText(release, signature, now.trusted)) return null;
+  return { release: parsed, chain: now.chain };
+}
+
+/**
+ * The same check for a reader that holds only its keys and how many changes its list already took (`have`): the
+ * release's fields, or null. An install uses believe, which also holds every change it knows against the answer's.
+ */
+export function verifyRelease(/** @type {unknown} */ signed, /** @type {readonly string[]} */ trusted, have = 0) {
+  if (!signed || typeof signed !== "object") return null;
+  const changes = parseKeyChanges(/** @type {{ keys?: unknown }} */ (signed).keys);
+  if (!changes || (have > 0 && changes.length < have)) return null;
+  return believe(signed, { keys: trusted, own: changes.slice(0, Math.max(0, have)) })?.release ?? null;
 }

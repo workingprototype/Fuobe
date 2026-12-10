@@ -26,6 +26,7 @@ import {
   trustedAfter,
   verifyRelease,
 } from "./lib/release.mjs";
+import { ownReleaseProblems, tagProblems, treeFilesSha256 } from "./lib/release-files.mjs";
 
 /**
  * Makes a release of Fuobe from the commit that is checked out (.github/workflows/release.yml runs it; plain Node, no
@@ -42,6 +43,11 @@ import {
  *   --min-from <x.y.z>         the oldest version that may update straight to it (the last release's, when not given)
  *   --dry-run                  everything except the commit, the tag and the release; changes no file here
  *   --scheduled                a run on a timer: version "next", and it ends quietly when there is nothing new to say
+ *   --check                    only checks the release this checkout already holds: its release.json against the keys
+ *                              and the files of its own tag (a checkout with every tag)
+ *
+ * Once the commit and the tag are pushed it starts the deploy of main itself (the "Build and deploy" workflow, asked
+ * for main with its "deploy" switch on), so a server soon runs the commit that holds the new release.json.
  *
  * The signing key is read from the environment (FUOBE_RELEASE_KEY) and is never printed. A dry run signs with a key it
  * makes for itself and forgets.
@@ -98,13 +104,46 @@ export function withVersion(/** @type {string} */ text, /** @type {string} */ ve
   return out;
 }
 
-/** Whether the jobs of a run are all it takes: every needed job is there, and every check among them passed. */
+/** Whether a job is the needed job `name`: that name, or one of its runs side by side ("test (3)"). */
+const isJob = (/** @type {string} */ job, /** @type {string} */ name) => job === name || (job.startsWith(`${name} (`) && job.endsWith(")"));
+
+/**
+ * Whether the jobs of a run are all it takes: every needed job is there and passed (one that was skipped didn't), and
+ * no other check failed.
+ */
 export function greenJobs(/** @type {{ name: string, conclusion: string | null }[]} */ jobs) {
   const checks = jobs.filter((j) => !NOT_A_CHECK.test(j.name));
-  const missing = NEEDED_JOBS.filter((n) => !checks.some((j) => j.name === n || j.name.startsWith(`${n} `) || j.name.startsWith(`${n}(`)));
+  const missing = NEEDED_JOBS.filter((n) => !checks.some((j) => isJob(j.name, n)));
   if (missing.length) return { green: false, why: `no ${missing.join(", ")} job ran on this commit` };
-  const red = checks.filter((j) => j.conclusion !== "success" && j.conclusion !== "skipped");
+  const needed = (/** @type {string} */ job) => NEEDED_JOBS.some((n) => isJob(job, n));
+  const red = checks.filter((j) => j.conclusion !== "success" && (needed(j.name) || j.conclusion !== "skipped"));
   return red.length ? { green: false, why: `${red.map((j) => j.name).join(", ")} didn't pass` } : { green: true, why: "" };
+}
+
+/**
+ * The run that says how a commit's checks went: the newest finished run of the checks' workflow for it, started by a
+ * push or by hand (the run a release starts for its own commit).
+ */
+export function checksRun(/** @type {{ id: number, status: string, event: string, created_at?: string }[]} */ runs) {
+  return runs
+    .filter((r) => r.status === "completed" && (r.event === "push" || r.event === "workflow_dispatch"))
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+}
+
+/**
+ * What is wrong with the environment that holds the release key, from GitHub's own description of it and of the
+ * branches it lets in: none when only main can use it and a person must approve each use.
+ */
+export function environmentProblems(/** @type {unknown} */ environment, /** @type {unknown} */ policies) {
+  /** @type {string[]} */
+  const out = [];
+  const env = /** @type {{ protection_rules?: { type?: string, reviewers?: unknown[] }[], deployment_branch_policy?: { protected_branches?: boolean, custom_branch_policies?: boolean } | null }} */ (environment ?? {});
+  const reviewers = (env.protection_rules ?? []).some((r) => r?.type === "required_reviewers" && Array.isArray(r.reviewers) && r.reviewers.length > 0);
+  if (!reviewers) out.push("it has no required reviewer");
+  const names = (/** @type {{ branch_policies?: { name?: string, type?: string }[] }} */ (policies ?? {}).branch_policies ?? []).filter((p) => (p.type ?? "branch") === "branch").map((p) => p.name);
+  const mainOnly = env.deployment_branch_policy?.custom_branch_policies === true && names.length === 1 && names[0] === "main";
+  if (!mainOnly) out.push("its deployment branches aren't limited to main");
+  return out;
 }
 
 /** The last release in a checkout: its release.json, when there is one that reads. */
@@ -164,8 +203,25 @@ export function trustedKeys(/** @type {string} */ root, /** @type {Git} */ git, 
 }
 
 /**
+ * The lowest Node a release runs on: what package.json asks for (engines.node, such as ">=22.12.0"), or without it
+ * the Node that made the release and ran its checks, to its second number (22.23.4 gives 22.23.0).
+ */
+export function lowestNode(/** @type {string} */ packageText, /** @type {string} */ running) {
+  let asked;
+  try {
+    asked = /** @type {{ engines?: { node?: unknown } }} */ (JSON.parse(packageText)).engines?.node;
+  } catch {
+    asked = undefined;
+  }
+  const m = typeof asked === "string" ? /^\s*(?:>=|\^|~)?\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$/.exec(asked) : null;
+  if (m) return `${Number(m[1])}.${Number(m[2] ?? 0)}.${Number(m[3] ?? 0)}`;
+  const [major, minor] = running.replace(/^v/, "").split(".");
+  return `${Number(major) || 0}.${Number(minor) || 0}.0`;
+}
+
+/**
  * Everything a release holds, worked out from the checkout and what was asked. Changes nothing.
- * @param {{ root: string, git: Git, version: string, notes?: string, database?: string, minFrom?: string, scheduled?: boolean, now?: Date, nodeVersion?: string }} o
+ * @param {{ root: string, git: Git, version: string, notes?: string, database?: string, minFrom?: string, scheduled?: boolean, now?: Date, nodeVersion?: string, env?: NodeJS.ProcessEnv }} o
  */
 export function planRelease(o) {
   const { root, git } = o;
@@ -190,15 +246,23 @@ export function planRelease(o) {
   if (!["auto", "yes", "no"].includes(asked)) throw new Stop("--database is auto, yes or no.");
   const database = asked === "auto" ? !!lastTag && changesDatabase(git, lastTag, commit) : asked === "yes";
 
-  const minFrom = o.minFrom?.trim() || last?.minFrom || version;
   const pkgText = readText(path.join(root, "package.json"));
   if (pkgText === null) throw new Stop("package.json isn't here.");
+  // The first release: a Fuobe of the version package.json had until now may update straight to it.
+  const before = /^\s*"version"\s*:\s*"([^"]*)"/m.exec(pkgText)?.[1];
+  const minFrom = o.minFrom?.trim() || last?.minFrom || (isVersion(before) && compareVersions(/** @type {string} */ (before), version) <= 0 ? /** @type {string} */ (before) : version);
   const pnpm = /"packageManager"\s*:\s*"pnpm@(\d+\.\d+\.\d+)/.exec(pkgText)?.[1];
   if (!pnpm) throw new Stop("package.json names no pnpm version (packageManager).");
   const packageText = withVersion(pkgText, version);
-  const node = `${(o.nodeVersion ?? process.versions.node).split(".")[0]}.0.0`;
+  const node = lowestNode(pkgText, o.nodeVersion ?? process.versions.node);
   const date = `${(o.now ?? new Date()).toISOString().slice(0, 19)}Z`;
-  const release = { version, commit, date, node, pnpm, database, notes, minFrom, packageSha256: textSha256(packageText) };
+  let filesSha256;
+  try {
+    filesSha256 = treeFilesSha256(root, commit, { "package.json": packageText }, o.env);
+  } catch {
+    throw new Stop("The commit's files can't be read from git.");
+  }
+  const release = { version, commit, date, node, pnpm, database, notes, minFrom, packageSha256: textSha256(packageText), filesSha256 };
   const problems = releaseProblems(release);
   if (problems.length) throw new Stop(problems.join(" "));
   const { keys, changes } = trustedKeys(root, git, lastTag);
@@ -221,8 +285,22 @@ export function signRelease(/** @type {string} */ text, /** @type {string | unde
   return signature;
 }
 
+/**
+ * A line of what's new as GitHub shows it: the same plain words the app shows. Marks that would make a link, a
+ * picture, a heading or bold text are written so they show as themselves, and a name after @ calls nobody.
+ */
+export function plainLine(/** @type {string} */ line) {
+  return line
+    .replace(/[\\`*_{}[\]()#+!<>|~&]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : `\\${c}`))
+    .replace(/@/g, "@<!-- -->")
+    .replace(/:\/\//g, ":<!-- -->//")
+    .replace(/\bwww\./gi, (w) => `${w.slice(0, 3)}<!-- -->.`)
+    .replace(/^(\s*)(\d+)([.)])/, "$1$2\\$3")
+    .replace(/^(\s*)([-=])/, "$1\\$2");
+}
+
 /** The GitHub release's text: the lines of what's new. */
-export const releaseBody = (/** @type {string[]} */ notes) => `${notes.map((n) => `- ${n}`).join("\n")}\n`;
+export const releaseBody = (/** @type {string[]} */ notes) => `${notes.map((n) => `- ${plainLine(n)}`).join("\n")}\n`;
 
 /**
  * What a release needs of GitHub. Each call goes through the gh program with the workflow's own token.
@@ -230,17 +308,30 @@ export const releaseBody = (/** @type {string[]} */ notes) => `${notes.map((n) =
  * @property {(sha: string) => { green: boolean, why: string }} checks Whether the commit's checks passed.
  * @property {(tag: string) => boolean} hasRelease
  * @property {(tag: string, title: string, bodyFile: string) => void} release
+ * @property {(branch: string) => void} [deploy] Starts the deploy of that branch's newest commit.
+ * @property {() => string[] | null} [environment] What is wrong with the environment that holds the release key (none
+ *   when it is set up right); null when GitHub didn't say.
  */
+
+/** The environment that holds the release key (.github/workflows/release.yml). */
+export const RELEASE_ENVIRONMENT = "release";
+
+/** The environment a process hands to the programs it starts: everything but the release key. */
+export function withoutKey(/** @type {NodeJS.ProcessEnv} */ env) {
+  const rest = { ...env };
+  delete rest.FUOBE_RELEASE_KEY;
+  return rest;
+}
 
 /** GitHub through gh, for the repository the workflow runs in. */
 export function ghHub(/** @type {string} */ repo, /** @type {string} */ root) {
-  const gh = (/** @type {string[]} */ args) => execFileSync("gh", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  const gh = (/** @type {string[]} */ args) => execFileSync("gh", args, { cwd: root, env: withoutKey(process.env), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
   /** @type {GitHub} */
   const hub = {
     checks(sha) {
       try {
-        const runs = JSON.parse(gh(["api", `repos/${repo}/actions/workflows/${CHECKS_WORKFLOW}/runs?head_sha=${sha}&event=push&per_page=20`])).workflow_runs ?? [];
-        const run = runs.find((/** @type {{ status: string }} */ r) => r.status === "completed");
+        const runs = JSON.parse(gh(["api", `repos/${repo}/actions/workflows/${CHECKS_WORKFLOW}/runs?head_sha=${sha}&per_page=50`])).workflow_runs ?? [];
+        const run = checksRun(runs);
         if (!run) return { green: false, why: runs.length ? "its checks are still running" : "no checks ran on this commit" };
         const jobs = JSON.parse(gh(["api", `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`])).jobs ?? [];
         return greenJobs(jobs);
@@ -259,6 +350,20 @@ export function ghHub(/** @type {string} */ repo, /** @type {string} */ root) {
     release(tag, title, bodyFile) {
       gh(["release", "create", tag, "--repo", repo, "--title", title, "--notes-file", bodyFile, "--verify-tag"]);
     },
+    // A run asked for through the API starts, also when the workflow's own token asks: only runs that a push or
+    // another event of that token would start are held back.
+    deploy(branch) {
+      gh(["workflow", "run", CHECKS_WORKFLOW, "--repo", repo, "--ref", branch, "-f", "deploy=true"]);
+    },
+    environment() {
+      try {
+        const env = JSON.parse(gh(["api", `repos/${repo}/environments/${RELEASE_ENVIRONMENT}`]));
+        const policies = env?.deployment_branch_policy?.custom_branch_policies ? JSON.parse(gh(["api", `repos/${repo}/environments/${RELEASE_ENVIRONMENT}/deployment-branch-policies?per_page=100`])) : {};
+        return environmentProblems(env, policies);
+      } catch {
+        return null;
+      }
+    },
   };
   return hub;
 }
@@ -269,7 +374,19 @@ export function ghHub(/** @type {string} */ repo, /** @type {string} */ root) {
  */
 export function release(o) {
   const say = o.say ?? ((line) => console.log(line));
-  const git = gitIn(o.root, o.env);
+  // No program this starts is handed the release key.
+  const env = withoutKey(o.env ?? process.env);
+  const git = gitIn(o.root, env);
+  /** The deploy of the branch's newest commit, so a server soon runs the commit that holds the new release.json. */
+  const startDeploy = () => {
+    if (!o.hub.deploy) return;
+    try {
+      o.hub.deploy(branch);
+      say(`The deploy of ${branch} is started.`);
+    } catch {
+      say(`::warning::The deploy of ${branch} couldn't be started. Start it by hand: run the "Build and deploy" workflow on ${branch} with "deploy" ticked.`);
+    }
+  };
   const remote = o.remote ?? "origin";
   const branch = o.branch ?? "main";
   const wouldStop = [];
@@ -298,10 +415,11 @@ export function release(o) {
       fs.rmSync(body, { force: true });
     }
     say(`${asked} was tagged before: its GitHub release is made now.`);
+    startDeploy();
     return { release: tagged, tag: asked, dryRun: false, wouldStop };
   }
 
-  const plan = planRelease({ root: o.root, git, version: o.version, notes: o.notes, database: o.database, minFrom: o.minFrom, scheduled: o.scheduled, now: o.now, nodeVersion: o.nodeVersion });
+  const plan = planRelease({ root: o.root, git, version: o.version, notes: o.notes, database: o.database, minFrom: o.minFrom, scheduled: o.scheduled, now: o.now, nodeVersion: o.nodeVersion, env });
   const { tag } = plan;
   if (git(["rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], { allowFail: true })) throw new Stop(`The tag ${tag} is already here.`);
 
@@ -312,6 +430,12 @@ export function release(o) {
   need(() => {
     const c = o.hub.checks(plan.release.commit);
     if (!c.green) throw new Stop(`The checks of ${plan.release.commit.slice(0, 12)} aren't green (${c.why}). A release is made from a commit whose checks passed.`);
+  });
+
+  need(() => {
+    const wrong = o.hub.environment?.();
+    if (wrong === null) say(`GitHub didn't say how the "${RELEASE_ENVIRONMENT}" environment is set up: check that only main can use it and that it has a required reviewer.`);
+    else if (wrong?.length) throw new Stop(`The "${RELEASE_ENVIRONMENT}" environment holds the release key, and ${wrong.join(" and ")}. Set both in the repository's settings (Environments), then run this again.`);
   });
 
   let signature = "";
@@ -341,12 +465,21 @@ export function release(o) {
   git(["add", "--", "package.json", RELEASE_FILE, SIGNATURE_FILE]);
   git(["commit", "--quiet", "-m", `Release ${plan.release.version}`]);
   git(["tag", "-a", tag, "-m", `Fuobe ${plan.release.version}`]);
+  /** Nothing reached the remote: take the commit and the tag back, so a second run starts clean. */
+  const takeBack = () => {
+    git(["tag", "-d", tag], { allowFail: true });
+    git(["reset", "--quiet", "--hard", plan.release.commit], { allowFail: true });
+  };
+  // What an install checks before it brings the release in, checked here before anyone can fetch it.
+  const wrong = tagProblems(o.root, git, tag, { believed: plan.text, env });
+  if (wrong.length) {
+    takeBack();
+    throw new Stop(`The tag doesn't hold what release.json signs (${wrong[0]}) Nothing was released.`);
+  }
   try {
     git(["push", "--quiet", "--atomic", remote, `HEAD:refs/heads/${branch}`, `refs/tags/${tag}`]);
   } catch (e) {
-    // Nothing reached the remote: take the commit and the tag back, so a second run starts clean.
-    git(["tag", "-d", tag], { allowFail: true });
-    git(["reset", "--quiet", "--hard", plan.release.commit], { allowFail: true });
+    takeBack();
     throw new Stop(`The release commit couldn't be pushed to ${branch} (${/** @type {Error} */ (e).message}). Nothing was released.`);
   }
   const body = path.join(o.tmp ?? o.root, `.release-notes-${process.pid}.md`);
@@ -359,6 +492,7 @@ export function release(o) {
     fs.rmSync(body, { force: true });
   }
   say(`Released ${tag}.`);
+  startDeploy();
   return { release: plan.release, tag, dryRun: false, wouldStop, text: plan.text, signature };
 }
 
@@ -366,7 +500,7 @@ export function release(o) {
 export function parseArgs(/** @type {string[]} */ argv) {
   /** @type {Record<string, string | boolean>} */
   const out = {};
-  const flags = new Set(["dry-run", "scheduled"]);
+  const flags = new Set(["dry-run", "scheduled", "check"]);
   const values = new Set(["version", "notes", "database", "min-from"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -384,10 +518,29 @@ export function parseArgs(/** @type {string[]} */ argv) {
   return out;
 }
 
+/**
+ * The release a checkout already holds, checked against the keys and the files of its own tag: what it says, and
+ * whether it is right. For a checkout that has every tag.
+ */
+export function checkOwnRelease(/** @type {string} */ root, /** @type {NodeJS.ProcessEnv} */ env = process.env) {
+  const found = ownReleaseProblems(root, gitIn(root, env), { needTag: true, env });
+  if (found.problems.length) return { ok: false, lines: found.problems };
+  return { ok: true, lines: [found.version ? `release.json of ${found.version} checks against the keys and the files of v${found.version}.` : "No release yet."] };
+}
+
 function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  // The key is read once and taken out of the environment, so no program started from here is handed it.
+  const secret = process.env.FUOBE_RELEASE_KEY;
+  delete process.env.FUOBE_RELEASE_KEY;
   try {
     const args = parseArgs(process.argv.slice(2));
+    if (args.check === true) {
+      const result = checkOwnRelease(root);
+      for (const line of result.lines) console.log(result.ok ? line : `::error::${line}`);
+      if (!result.ok) process.exitCode = 1;
+      return;
+    }
     const scheduled = args.scheduled === true;
     const version = typeof args.version === "string" && args.version.trim() ? args.version.trim() : scheduled ? "next" : "";
     if (!version) throw new Stop("Give the version: --version 1.2.0");
@@ -401,7 +554,7 @@ function main() {
       minFrom: typeof args["min-from"] === "string" ? args["min-from"] : undefined,
       scheduled,
       dryRun: args["dry-run"] === true,
-      secret: process.env.FUOBE_RELEASE_KEY,
+      secret,
       hub: ghHub(repo, root),
       tmp: process.env.RUNNER_TEMP,
     });
@@ -411,9 +564,9 @@ function main() {
       return;
     }
     // One sentence: never a stack or an environment value, and never the key, whatever the message holds.
-    const secret = process.env.FUOBE_RELEASE_KEY?.trim();
+    const key = secret?.trim();
     const line = String(e instanceof Error ? e.message : e).split(/\r?\n/)[0].slice(0, 300);
-    console.log(`::error::${e instanceof Stop ? e.message : `The release stopped: ${secret ? line.split(secret).join("***") : line}`}`);
+    console.log(`::error::${e instanceof Stop ? e.message : `The release stopped: ${key ? line.split(key).join("***") : line}`}`);
     process.exitCode = 1;
   }
 }

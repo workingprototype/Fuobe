@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  believe,
+  bytesSha256,
   canon,
+  canonBytes,
   compareVersions,
+  filesDigest,
+  followKeys,
   isKey,
   isVersion,
   keysStatement,
@@ -39,6 +44,7 @@ const RELEASE = {
   notes: ["Sign in from your own Fuobe.", "Your library on every device.", "One press to update."],
   minFrom: "0.1.0",
   packageSha256: "b".repeat(64),
+  filesSha256: "c".repeat(64),
 };
 
 describe("a release's text", () => {
@@ -166,7 +172,10 @@ describe("a new list of trusted keys", () => {
     const forged = { keys: [stranger.key], signature: stranger.sign(keysStatement(1, [stranger.key])) };
     expect(trustedAfter(trusted, 0, [forged])).toEqual(trusted);
     expect(verifyRelease({ release: text, signature: stranger.sign(text), keys: [forged] }, trusted)).toBeNull();
-    expect(verifyRelease({ release: text, signature: working.sign(text), keys: [forged] }, trusted)).toEqual(RELEASE);
+    // Nothing of an answer that holds such a change is believed, whoever signed its release.
+    expect(verifyRelease({ release: text, signature: working.sign(text), keys: [forged] }, trusted)).toBeNull();
+    expect(followKeys({ keys: trusted }, [forged])).toBeNull();
+    expect(followKeys({ keys: trusted }, [first, forged])).toBeNull();
   });
 
   it("an install that missed several changes follows them in order", () => {
@@ -195,5 +204,104 @@ describe("a new list of trusted keys", () => {
     expect(parseKeyChanges([{ keys: first.keys, signature: "nope" }])).toBeNull();
     expect(parseKeyChanges(Array.from({ length: 40 }, () => first))).toBeNull();
     expect(verifyRelease({ release: text, signature: working.sign(text), keys: "x" }, trusted)).toBeNull();
+  });
+});
+
+describe("the changes of the trusted keys an install knows", () => {
+  const working = pair();
+  const spare = pair();
+  const next = pair();
+  const later = pair();
+  const trusted = [working.key, spare.key];
+  const text = releaseText(RELEASE);
+  const first = { keys: [next.key, spare.key], signature: spare.sign(keysStatement(1, [next.key, spare.key])) };
+  const second = { keys: [later.key, spare.key], signature: next.sign(keysStatement(2, [later.key, spare.key])) };
+  /** The working key leaked: whoever holds it signs another first change, to a list of their own. */
+  const thief = pair();
+  const competing = { keys: [thief.key], signature: working.sign(keysStatement(1, [thief.key])) };
+
+  it("starts from its own files, and keeps the longest list it checked", () => {
+    expect(followKeys({ keys: trusted })).toEqual({ trusted, chain: [] });
+    expect(followKeys({ keys: trusted }, [first])).toEqual({ trusted: first.keys, chain: [first] });
+    expect(followKeys({ keys: trusted }, [first, second])).toEqual({ trusted: second.keys, chain: [first, second] });
+    // What it kept counts from then on, with no change in the answer's place of it.
+    expect(followKeys({ keys: trusted, known: [first] }, [first])).toEqual({ trusted: first.keys, chain: [first] });
+    expect(followKeys({ keys: trusted, known: [first] }, [first, second])).toEqual({ trusted: second.keys, chain: [first, second] });
+    // Its own files hold the first change already (an install that updated): the list after it is the files' list.
+    expect(followKeys({ keys: first.keys, own: [first] }, [first, second])).toEqual({ trusted: second.keys, chain: [first, second] });
+    expect(followKeys({ keys: first.keys, own: [first], known: [first, second] }, [first, second])).toEqual({ trusted: second.keys, chain: [first, second] });
+  });
+
+  it("a key that was taken away stays away: an answer that leaves the change out is not believed", () => {
+    const state = { keys: trusted, known: [first] };
+    // Before it ever saw the change, the install believes the old key (it can't know better).
+    expect(believe({ release: text, signature: working.sign(text) }, { keys: trusted })?.release).toEqual(RELEASE);
+    // Once it has seen the change, an answer without it is refused, whoever signed the release.
+    expect(believe({ release: text, signature: working.sign(text) }, state)).toBeNull();
+    expect(believe({ release: text, signature: next.sign(text) }, state)).toBeNull();
+    expect(believe({ release: text, signature: working.sign(text), keys: [first] }, state)).toBeNull();
+    expect(believe({ release: text, signature: next.sign(text), keys: [first] }, state)).toEqual({ release: RELEASE, chain: [first] });
+    expect(followKeys(state, [])).toBeNull();
+  });
+
+  it("another list of changes in the place of the one it knows is not believed", () => {
+    const state = { keys: trusted, known: [first] };
+    expect(followKeys(state, [competing])).toBeNull();
+    expect(believe({ release: text, signature: thief.sign(text), keys: [competing] }, state)).toBeNull();
+    expect(followKeys(state, [competing, second])).toBeNull();
+    // The same for the changes its own files hold.
+    expect(followKeys({ keys: first.keys, own: [first] }, [competing])).toBeNull();
+    expect(followKeys({ keys: first.keys, own: [first] }, [])).toBeNull();
+    // A shorter list than the one it knows, too.
+    expect(followKeys({ keys: trusted, known: [first, second] }, [first])).toBeNull();
+  });
+
+  it("a kept list that doesn't go on from the files' own is dropped: the files stand", () => {
+    // The files moved on to another first change than the kept one.
+    const other = { keys: [later.key, spare.key], signature: spare.sign(keysStatement(1, [later.key, spare.key])) };
+    expect(followKeys({ keys: other.keys, own: [other], known: [first, second] }, [other])).toEqual({ trusted: other.keys, chain: [other] });
+    // A kept change that no trusted key signed ends the kept list there.
+    const bad = { keys: [thief.key], signature: thief.sign(keysStatement(2, [thief.key])) };
+    expect(followKeys({ keys: trusted, known: [first, bad] }, [first])).toEqual({ trusted: first.keys, chain: [first] });
+    // The files hold more than was kept: what was kept is behind them.
+    expect(followKeys({ keys: second.keys, own: [first, second], known: [first] }, [first, second])).toEqual({ trusted: second.keys, chain: [first, second] });
+  });
+
+  it("believe gives the release and the list to keep, or nothing", () => {
+    expect(believe({ release: text, signature: later.sign(text), keys: [first, second] }, { keys: trusted })).toEqual({ release: RELEASE, chain: [first, second] });
+    expect(believe({ release: text, signature: working.sign(text) }, { keys: [] })).toBeNull();
+    expect(believe({ release: text, signature: working.sign(text), keys: "x" }, { keys: trusted })).toBeNull();
+    expect(believe(null, { keys: trusted })).toBeNull();
+    expect(believe({ release: "{}", signature: working.sign("{}") }, { keys: trusted })).toBeNull();
+  });
+});
+
+describe("the fingerprint of a release's files", () => {
+  it("a file's own is over its bytes with every \\r\\n as \\n, the same as its text's", () => {
+    const lf = Buffer.from("one\ntwo\r\rthree\n");
+    const crlf = Buffer.from("one\r\ntwo\r\r\nthree\r\n");
+    expect(canonBytes(crlf).toString()).toBe("one\ntwo\r\nthree\n");
+    expect(canonBytes(Buffer.from("one\r\ntwo\rthree\r\n")).toString()).toBe("one\ntwo\rthree\n");
+    expect(canonBytes(lf)).toEqual(lf);
+    expect(canonBytes(Buffer.alloc(0))).toHaveLength(0);
+    expect(bytesSha256(Buffer.from("a\r\nb\r\n"))).toBe(bytesSha256(Buffer.from("a\nb\n")));
+    expect(bytesSha256(Buffer.from("a\r\nb\r\n"))).toBe(textSha256("a\nb\n"));
+    expect(bytesSha256(Buffer.from("a\nb\n"))).not.toBe(bytesSha256(Buffer.from("a\nB\n")));
+    // A view into a larger buffer reads only its own bytes.
+    expect(bytesSha256(Buffer.from("xxa\nb\nxx").subarray(2, 6))).toBe(textSha256("a\nb\n"));
+  });
+
+  it("is the same in any order, leaves out release.json and its signature, and changes with any file, name or content", () => {
+    const files: [string, string][] = [["src/b.ts", "2".repeat(64)], ["a.txt", "1".repeat(64)], ["package.json", "3".repeat(64)]];
+    const digest = filesDigest(files);
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(filesDigest([...files].reverse())).toBe(digest);
+    expect(filesDigest(new Map(files))).toBe(digest);
+    expect(filesDigest([...files, ["release.json", "9".repeat(64)], ["release.json.sig", "8".repeat(64)]])).toBe(digest);
+    expect(filesDigest([...files, ["docs/release.json", "9".repeat(64)]])).not.toBe(digest);
+    expect(filesDigest(files.slice(1))).not.toBe(digest);
+    expect(filesDigest(files.map(([f, h]) => [f === "a.txt" ? "A.txt" : f, h] as [string, string]))).not.toBe(digest);
+    expect(filesDigest(files.map(([f, h]) => [f, f === "a.txt" ? "4".repeat(64) : h] as [string, string]))).not.toBe(digest);
+    expect(releaseProblems({ ...RELEASE, filesSha256: "nope" })).toEqual(["The fingerprint of the files is 64 hex digits."]);
   });
 });

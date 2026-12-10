@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { KEY_CHANGES_FILE, KEYS_FILE, keysText, newKeyPair, parseKeys, parseRelease, textSha256, verifyRelease } from "../scripts/lib/release.mjs";
+import { believe, KEY_CHANGES_FILE, KEYS_FILE, keysText, newKeyPair, parseKeyChanges, parseKeys, parseRelease, privateKeyOf, releaseText, signText, textSha256, verifyRelease } from "../scripts/lib/release.mjs";
+import { folderFiles, folderProblems, ownReleaseProblems, tagProblems, treeFiles, treeFilesSha256 } from "../scripts/lib/release-files.mjs";
 import { makeKeys, signChange } from "../scripts/release-keys.mjs";
-import { changesDatabase, gitIn, greenJobs, notesOf, parseArgs, planRelease, release, releaseBody, Stop, withVersion, type GitHub } from "../scripts/release.mjs";
+import { changesDatabase, checkOwnRelease, checksRun, environmentProblems, gitIn, greenJobs, lowestNode, notesOf, parseArgs, plainLine, planRelease, release, releaseBody, Stop, withoutKey, withVersion, type GitHub } from "../scripts/release.mjs";
 import { tempDir } from "./helpers/temp-dir";
 
 // Many git commands in throwaway repositories: slow on a busy machine.
@@ -57,8 +58,9 @@ function makeRepo(o: { keys?: boolean } = {}): Repo {
   return { root, remote, git, working, spare, write, commit, push };
 }
 
-function hub(o: { green?: boolean; fail?: boolean } = {}) {
+function hub(o: { green?: boolean; fail?: boolean; noDeploy?: boolean; environment?: string[] | null } = {}) {
   const calls: { tag: string; title: string; body: string }[] = [];
+  const deploys: string[] = [];
   const state = { fail: o.fail ?? false };
   const h: GitHub = {
     checks: () => (o.green === false ? { green: false, why: "test (shard 3 of 8) didn't pass" } : { green: true, why: "" }),
@@ -67,8 +69,21 @@ function hub(o: { green?: boolean; fail?: boolean } = {}) {
       if (state.fail) throw new Error("gh: 502");
       calls.push({ tag, title, body: fs.readFileSync(bodyFile, "utf8") });
     },
+    deploy: (branch) => {
+      if (o.noDeploy) throw new Error("gh: 403");
+      deploys.push(branch);
+    },
+    ...(o.environment !== undefined && { environment: () => o.environment ?? null }),
   };
-  return { hub: h, calls, state };
+  return { hub: h, calls, deploys, state };
+}
+
+/** A release as an unpacked archive: the tag's files in a folder, with no git beside them. */
+function unpacked(repo: Repo, tag: string): string {
+  const dir = path.join(tempDir("fuobe-release-unpacked-"), "fuobe");
+  execFileSync("git", ["clone", "--quiet", "--depth", "1", "--branch", tag, `file://${repo.remote.replace(/\\/g, "/")}`, dir], { env: ENV, stdio: "ignore" });
+  fs.rmSync(path.join(dir, ".git"), { recursive: true, force: true });
+  return dir;
 }
 
 function run(repo: Repo, o: Partial<Parameters<typeof release>[0]> & { hub: GitHub }) {
@@ -96,7 +111,10 @@ describe("the release script", () => {
     const { result, said } = run(repo, { hub: h.hub, dryRun: true, secret: undefined });
     expect(result.dryRun).toBe(true);
     expect(result.wouldStop).toEqual([]);
-    expect(result.release).toMatchObject({ version: "0.2.0", commit: head, date: "2026-01-31T09:00:00Z", node: "22.0.0", pnpm: "10.34.9", database: false, minFrom: "0.2.0" });
+    // The oldest version that may update to the first release is the one package.json had until now.
+    expect(result.release).toMatchObject({ version: "0.2.0", commit: head, date: "2026-01-31T09:00:00Z", node: "22.23.0", pnpm: "10.34.9", database: false, minFrom: "0.1.0" });
+    // The files' fingerprint is the commit's files with the new package.json, worked out again here.
+    expect(result.release.filesSha256).toBe(treeFilesSha256(repo.root, head, { "package.json": before.replace('"0.1.0"', '"0.2.0"') }, ENV));
     expect(result.release.notes).toEqual(["Sign in from your own Fuobe.", "Your library on every device.", "One press to update."]);
     expect(parseRelease(result.text)).toEqual(result.release);
     // Signed and checked, with a key of the run's own: not one of the repository's.
@@ -134,7 +152,7 @@ describe("the release script", () => {
     const text = fs.readFileSync(path.join(repo.root, "release.json"), "utf8");
     const signature = fs.readFileSync(path.join(repo.root, "release.json.sig"), "utf8");
     const made = verifyRelease({ release: text, signature }, parseKeys(fs.readFileSync(path.join(repo.root, KEYS_FILE), "utf8")).map((k) => k.key));
-    expect(made).toMatchObject({ version: "0.2.0", commit: from, minFrom: "0.2.0", database: false });
+    expect(made).toMatchObject({ version: "0.2.0", commit: from, minFrom: "0.1.0", database: false });
     expect(signature).toMatch(/^[A-Za-z0-9+/]{86}==\n$/);
     // package.json: only the version line changed, and release.json holds the file's fingerprint.
     const pkg = fs.readFileSync(path.join(repo.root, "package.json"), "utf8");
@@ -150,7 +168,13 @@ describe("the release script", () => {
     expect(remote).toContain(`${repo.git(["rev-parse", "HEAD"])}\trefs/heads/main`);
     expect(remote).toContain("refs/tags/v0.2.0");
     expect(h.calls).toEqual([{ tag: "v0.2.0", title: "Fuobe 0.2.0", body: "- Sign in from your own Fuobe.\n- Your library on every device.\n- One press to update.\n" }]);
-    expect(said.at(-1)).toBe("Released v0.2.0.");
+    expect(said.slice(-2)).toEqual(["Released v0.2.0.", "The deploy of main is started."]);
+    // The deploy of main is started once, after the push: the pushed commit is the one that holds release.json.
+    expect(h.deploys).toEqual(["main"]);
+    // What an install checks of the tag holds, and the checkout's own release checks against its own tag.
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: text, env: ENV })).toEqual([]);
+    expect(ownReleaseProblems(repo.root, repo.git, { needTag: true, env: ENV })).toEqual({ version: "0.2.0", checked: true, problems: [] });
+    expect(made?.filesSha256).toBe(treeFilesSha256(repo.root, "v0.2.0", {}, ENV));
     // No line it says holds the key.
     expect(said.join("\n")).not.toContain(repo.working.secret);
     expect(fs.readdirSync(repo.root).filter((f) => f.startsWith(".release-notes"))).toEqual([]);
@@ -220,7 +244,8 @@ describe("the release script", () => {
     expect(stops(() => run(repo, { hub: h.hub })).message).toMatch(/v0\.2\.0 is tagged and pushed, and its GitHub release couldn't be made\. Run this again with the same version/);
     h.state.fail = false;
     const { said } = run(repo, { hub: h.hub });
-    expect(said).toEqual(["v0.2.0 was tagged before: its GitHub release is made now."]);
+    expect(said).toEqual(["v0.2.0 was tagged before: its GitHub release is made now.", "The deploy of main is started."]);
+    expect(h.deploys).toEqual(["main"]);
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].body).toContain("- One press to update.");
     const again = stops(() => run(repo, { hub: h.hub }));
@@ -237,7 +262,7 @@ describe("the release script", () => {
     repo.push();
     expect(stops(() => run(repo, { hub: hub().hub, version: "0.1.9" })).message).toBe("0.1.9 isn't newer than the last release, 0.2.0.");
     const second = run(repo, { hub: hub().hub, version: "next", notes: "A | B | C | D" }).result;
-    expect(second.release).toMatchObject({ version: "0.2.1", minFrom: "0.2.0", database: false, notes: ["A", "B", "C", "D"] });
+    expect(second.release).toMatchObject({ version: "0.2.1", minFrom: "0.1.0", database: false, notes: ["A", "B", "C", "D"] });
     repo.write("src/server/db.ts", "export const TABLES = `CREATE TABLE IF NOT EXISTS settings (key TEXT);\n  CREATE TABLE IF NOT EXISTS more (id TEXT)`;\n");
     repo.commit("A table");
     repo.push();
@@ -277,6 +302,13 @@ describe("the release script", () => {
     expect(notesOf(" a | b |  | c ")).toEqual(["a", "b", "c"]);
     expect(notesOf("- a\n* b\r\n# not a line\nc\n")).toEqual(["a", "b", "c"]);
     expect(releaseBody(["a", "b"])).toBe("- a\n- b\n");
+    expect(lowestNode('{ "engines": { "node": ">=22.12.0" } }', "22.23.4")).toBe("22.12.0");
+    expect(lowestNode('{ "engines": { "node": "^24" } }', "22.23.4")).toBe("24.0.0");
+    expect(lowestNode('{ "engines": { "node": "20 || 22" } }', "22.23.4")).toBe("22.23.0");
+    expect(lowestNode("{}", "v22.23.4")).toBe("22.23.0");
+    expect(lowestNode("not json", "22.23.4")).toBe("22.23.0");
+    expect(parseArgs(["--check"])).toEqual({ check: true });
+    expect(withoutKey({ A: "1", FUOBE_RELEASE_KEY: "secret" })).toEqual({ A: "1" });
     expect(withVersion('{\n  "name": "x",\n  "version": "0.1.0",\n  "dependencies": { "version": "9" }\n}\n', "1.0.0")).toBe('{\n  "name": "x",\n  "version": "1.0.0",\n  "dependencies": { "version": "9" }\n}\n');
     expect(() => withVersion("{}", "1.0.0")).toThrow(/no version line/);
     expect(parseArgs(["--version", "1.2.0", "--notes=a | b", "--dry-run", "--min-from", ""])).toEqual({ version: "1.2.0", notes: "a | b", "dry-run": true, "min-from": "" });
@@ -293,6 +325,92 @@ describe("the release script", () => {
     expect(greenJobs(ok.filter((j) => j.name !== "old-apps"))).toEqual({ green: false, why: "no old-apps job ran on this commit" });
     expect(greenJobs(ok.map((j) => (j.name === "build" ? { ...j, conclusion: null } : j))).green).toBe(false);
     expect(greenJobs([])).toEqual({ green: false, why: "no build, test, old-apps job ran on this commit" });
+  });
+
+  it("a needed check that was skipped didn't pass, and only a job of that very name is the needed one", () => {
+    const ok = [{ name: "build", conclusion: "success" }, { name: "test (1)", conclusion: "success" }, { name: "old-apps", conclusion: "success" }];
+    expect(greenJobs(ok.map((j) => (j.name === "old-apps" ? { ...j, conclusion: "skipped" } : j)))).toEqual({ green: false, why: "old-apps didn't pass" });
+    expect(greenJobs([{ name: "build", conclusion: "success" }, { name: "test (1)", conclusion: "skipped" }, { name: "old-apps", conclusion: "skipped" }])).toEqual({ green: false, why: "test (1), old-apps didn't pass" });
+    // Another job that was skipped is no failure.
+    expect(greenJobs([...ok, { name: "lint", conclusion: "skipped" }]).green).toBe(true);
+    expect(greenJobs([...ok, { name: "lint", conclusion: "cancelled" }])).toEqual({ green: false, why: "lint didn't pass" });
+    // "build x", "test(x)" and "tests" are other jobs.
+    expect(greenJobs([{ name: "build x", conclusion: "success" }, { name: "test(1)", conclusion: "success" }, { name: "tests", conclusion: "success" }, { name: "old-apps-more", conclusion: "success" }])).toEqual({ green: false, why: "no build, test, old-apps job ran on this commit" });
+  });
+
+  it("the run that speaks for a commit is its newest finished one, started by a push or by hand", () => {
+    const runs = [
+      { id: 1, status: "completed", event: "push", created_at: "2026-01-31T09:00:00Z" },
+      { id: 2, status: "completed", event: "workflow_dispatch", created_at: "2026-01-31T10:00:00Z" },
+      { id: 3, status: "in_progress", event: "push", created_at: "2026-01-31T11:00:00Z" },
+      { id: 4, status: "completed", event: "pull_request", created_at: "2026-01-31T12:00:00Z" },
+    ];
+    expect(checksRun(runs)?.id).toBe(2);
+    expect(checksRun(runs.slice(0, 1))?.id).toBe(1);
+    expect(checksRun(runs.slice(2))).toBeUndefined();
+    expect(checksRun([])).toBeUndefined();
+  });
+
+  it("what's new reaches GitHub as the plain words the app shows", () => {
+    expect(plainLine("Faster previews.")).toBe("Faster previews.");
+    expect(plainLine("See [the guide](https://example.com) and ![x](y)")).toBe("See \\[the guide\\]\\(https:<!-- -->//example.com\\) and \\!\\[x\\]\\(y\\)");
+    expect(plainLine("Thanks @someone and team@example.com")).toBe("Thanks @<!-- -->someone and team@<!-- -->example.com");
+    expect(plainLine("**bold** _it_ `code` # ~x~")).toBe("\\*\\*bold\\*\\* \\_it\\_ \\`code\\` \\# \\~x\\~");
+    expect(plainLine("<img src=x> & www.example.com")).toBe("&lt;img src=x&gt; &amp; www<!-- -->.example.com");
+    expect(plainLine("1. first")).toBe("1\\. first");
+    expect(releaseBody(["A [link](x)", "B"])).toBe("- A \\[link\\]\\(x\\)\n- B\n");
+  });
+
+  it("stops before it signs when the environment that holds the key isn't limited to main with a reviewer, and says so in a dry run", () => {
+    const repo = makeRepo();
+    const wrong = ["it has no required reviewer", "its deployment branches aren't limited to main"];
+    const stop = stops(() => run(repo, { hub: hub({ environment: wrong }).hub }));
+    expect(stop.message).toBe('The "release" environment holds the release key, and it has no required reviewer and its deployment branches aren\'t limited to main. Set both in the repository\'s settings (Environments), then run this again.');
+    expect(repo.git(["tag", "-l"])).toBe("");
+    const dry = run(repo, { hub: hub({ environment: wrong.slice(0, 1) }).hub, dryRun: true, secret: undefined });
+    expect(dry.result.wouldStop).toEqual(['The "release" environment holds the release key, and it has no required reviewer. Set both in the repository\'s settings (Environments), then run this again.']);
+    // GitHub didn't say: the release goes on, with a line to check it by hand.
+    const unknown = run(repo, { hub: hub({ environment: null }).hub });
+    expect(unknown.said[0]).toMatch(/GitHub didn't say how the "release" environment is set up/);
+    expect(unknown.result.tag).toBe("v0.2.0");
+    // Set up right: nothing is said of it.
+    const repo2 = makeRepo();
+    expect(run(repo2, { hub: hub({ environment: [] }).hub }).said.join("\n")).not.toMatch(/environment/);
+  });
+
+  it("reads GitHub's description of the environment: a required reviewer, and main as the only branch", () => {
+    const reviewers = { type: "required_reviewers", reviewers: [{ type: "User", reviewer: { login: "owner" } }] };
+    const env = { name: "release", protection_rules: [reviewers, { type: "branch_policy" }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
+    const main = { total_count: 1, branch_policies: [{ id: 1, name: "main", type: "branch" }] };
+    expect(environmentProblems(env, main)).toEqual([]);
+    expect(environmentProblems({ ...env, protection_rules: [{ type: "branch_policy" }] }, main)).toEqual(["it has no required reviewer"]);
+    expect(environmentProblems({ ...env, protection_rules: [{ type: "required_reviewers", reviewers: [] }] }, main)).toEqual(["it has no required reviewer"]);
+    expect(environmentProblems({ ...env, deployment_branch_policy: null }, {})).toEqual(["its deployment branches aren't limited to main"]);
+    expect(environmentProblems({ ...env, deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }, {})).toEqual(["its deployment branches aren't limited to main"]);
+    expect(environmentProblems(env, { branch_policies: [{ name: "main" }, { name: "release/*" }] })).toEqual(["its deployment branches aren't limited to main"]);
+    expect(environmentProblems(env, { branch_policies: [{ name: "v*", type: "tag" }, { name: "main", type: "branch" }] })).toEqual([]);
+    expect(environmentProblems({}, {})).toEqual(["it has no required reviewer", "its deployment branches aren't limited to main"]);
+    expect(environmentProblems(null, null)).toHaveLength(2);
+  });
+
+  it("a release is made though the deploy couldn't be started, with a line that says how to start it by hand", () => {
+    const repo = makeRepo();
+    const h = hub({ noDeploy: true });
+    const { result, said } = run(repo, { hub: h.hub });
+    expect(result.tag).toBe("v0.2.0");
+    expect(said.at(-1)).toBe('::warning::The deploy of main couldn\'t be started. Start it by hand: run the "Build and deploy" workflow on main with "deploy" ticked.');
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("no program it starts is handed the release key", () => {
+    const repo = makeRepo();
+    // A hook git runs at the commit writes down whether it was handed the key.
+    const hook = path.join(repo.root, ".git", "hooks", "post-commit");
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, '#!/bin/sh\nif [ -n "$FUOBE_RELEASE_KEY" ]; then echo handed > hook-said.txt; else echo clean > hook-said.txt; fi\n', { mode: 0o755 });
+    const { result } = run(repo, { hub: hub().hub, env: { ...ENV, FUOBE_RELEASE_KEY: repo.working.secret } });
+    expect(result.tag).toBe("v0.2.0");
+    expect(fs.readFileSync(path.join(repo.root, "hook-said.txt"), "utf8").trim()).toBe("clean");
   });
 });
 
@@ -364,6 +482,208 @@ describe("the keys of a release", () => {
   });
 });
 
+describe("the code a release signs", () => {
+  /** A commit made by hand on top of another, with these files changed, and the tag moved to it. */
+  function moveTag(repo: Repo, tag: string, onto: string, files: Record<string, string>, keep: string[] = ["package.json", "release.json", "release.json.sig"]) {
+    const kept = Object.fromEntries(keep.map((k) => [k, repo.git(["show", `${tag}:${k}`]) + "\n"]));
+    repo.git(["checkout", "--quiet", "--detach", onto]);
+    for (const [file, text] of Object.entries({ ...kept, ...files })) repo.write(file, text);
+    repo.git(["add", "-A"]);
+    repo.git(["commit", "--quiet", "--allow-empty", "-m", "Moved"]);
+    const made = repo.git(["rev-parse", "HEAD"]);
+    repo.git(["tag", "-f", "-a", tag, "-m", "moved", made]);
+    return made;
+  }
+
+  it("a tag holds what its release.json signs: its parent, the three files it changed, package.json and every file", () => {
+    const repo = makeRepo();
+    const { result } = run(repo, { hub: hub().hub });
+    const text = result.text!;
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: text, env: ENV })).toEqual([]);
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { env: ENV })).toEqual([]);
+    // Another release.json than the one the install believes.
+    const other = releaseText({ ...result.release, notes: ["x", "y", "z"] });
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: other, env: ENV })).toEqual(["v0.2.0's release.json isn't the one that was signed."]);
+    expect(tagProblems(repo.root, repo.git, "v9.9.9", { env: ENV })).toEqual(["v9.9.9 holds no release.json that reads."]);
+    // The same text with other line ends is the same release.json.
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: text.replace(/\n/g, "\r\n"), env: ENV })).toEqual([]);
+  });
+
+  it("a tag moved to other code is seen, though release.json, its signature and package.json are the signed ones", () => {
+    const repo = makeRepo();
+    const { result } = run(repo, { hub: hub().hub });
+    const text = result.text!;
+    const from = result.release.commit;
+    // On the right parent, with one more file changed.
+    moveTag(repo, "v0.2.0", from, { "src/server/db.ts": "export const TABLES = ``; // and something else\n" });
+    // The moved tag's release.json is the signed one, and its signature checks.
+    expect(repo.git(["show", "v0.2.0:release.json"])).toBe(text.trim());
+    expect(verifyRelease({ release: `${repo.git(["show", "v0.2.0:release.json"])}\n`, signature: repo.git(["show", "v0.2.0:release.json.sig"]) }, [repo.working.key])?.version).toBe("0.2.0");
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: text, env: ENV })).toEqual(["v0.2.0 changes more than the release's own files: src/server/db.ts.", "v0.2.0's files aren't the ones its release.json names."]);
+    // With a new file.
+    moveTag(repo, "v0.2.0", from, { "src/added.ts": "export {};\n" });
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: text, env: ENV })).toEqual(["v0.2.0 changes more than the release's own files: src/added.ts.", "v0.2.0's files aren't the ones its release.json names."]);
+    // With another package.json.
+    moveTag(repo, "v0.2.0", from, { "package.json": '{ "name": "fuobe", "version": "0.2.0", "scripts": { "postinstall": "x" } }\n' }, ["release.json", "release.json.sig"]);
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { believed: text, env: ENV })).toEqual(["v0.2.0's package.json isn't the one its release.json names.", "v0.2.0's files aren't the ones its release.json names."]);
+  });
+
+  it("a tag on another commit than the one after the signed commit is seen", () => {
+    const repo = makeRepo();
+    const { result } = run(repo, { hub: hub().hub });
+    const real = repo.git(["rev-parse", "v0.2.0^{commit}"]);
+    // A commit later than the release's own, with the same files: not the release's commit.
+    const later = moveTag(repo, "v0.2.0", real, {});
+    expect(later).not.toBe(real);
+    const problems = tagProblems(repo.root, repo.git, "v0.2.0", { believed: result.text, env: ENV });
+    expect(problems[0]).toBe(`v0.2.0's commit doesn't come straight after ${result.release.commit.slice(0, 12)}, the commit its release.json names.`);
+    // A tag named for another version than its release.json.
+    repo.git(["tag", "-a", "v0.9.0", "-m", "x", real]);
+    expect(tagProblems(repo.root, repo.git, "v0.9.0", { env: ENV })).toEqual(["v0.9.0's release.json names 0.2.0."]);
+  });
+
+  it("an unpacked archive of a release holds what its release.json signs, whatever its line ends are", () => {
+    const repo = makeRepo();
+    repo.write("docs/readme.txt", "one\ntwo\n");
+    repo.write("bin/data.bin", "\u0000\u0001binary\n");
+    repo.commit("More files");
+    repo.push();
+    const { result } = run(repo, { hub: hub().hub });
+    const dir = unpacked(repo, "v0.2.0");
+    expect(folderProblems(dir, { believed: result.text })).toEqual([]);
+    expect(folderProblems(dir)).toEqual([]);
+    // The same files, by name and fingerprint, as git holds for the tag.
+    expect([...folderFiles(dir)].sort()).toEqual([...treeFiles(repo.root, "v0.2.0", ENV)].sort());
+    // Line ends turned by an archive or a checkout change nothing.
+    fs.writeFileSync(path.join(dir, "docs/readme.txt"), "one\r\ntwo\r\n");
+    fs.writeFileSync(path.join(dir, "release.json"), result.text!.replace(/\n/g, "\r\n"));
+    expect(folderProblems(dir, { believed: result.text })).toEqual([]);
+    // One changed byte, one more file, one file fewer: each is seen.
+    fs.writeFileSync(path.join(dir, "docs/readme.txt"), "one\ntwo!\n");
+    expect(folderProblems(dir, { believed: result.text })).toEqual(["The folder's files aren't the ones its release.json names."]);
+    fs.writeFileSync(path.join(dir, "docs/readme.txt"), "one\ntwo\n");
+    expect(folderProblems(dir)).toEqual([]);
+    fs.writeFileSync(path.join(dir, "src/more.ts"), "export {};\n");
+    expect(folderProblems(dir)).toEqual(["The folder's files aren't the ones its release.json names."]);
+    fs.rmSync(path.join(dir, "src/more.ts"));
+    fs.rmSync(path.join(dir, "bin/data.bin"));
+    expect(folderProblems(dir)).toEqual(["The folder's files aren't the ones its release.json names."]);
+    fs.writeFileSync(path.join(dir, "bin/data.bin"), "\u0000\u0001binary\n");
+    fs.writeFileSync(path.join(dir, "package.json"), fs.readFileSync(path.join(dir, "package.json"), "utf8").replace("1.0.0", "6.6.6"));
+    expect(folderProblems(dir)).toEqual(["The folder's package.json isn't the one its release.json names.", "The folder's files aren't the ones its release.json names."]);
+    // Another release.json than the believed one, and a folder with none.
+    expect(folderProblems(dir, { believed: releaseText({ ...result.release, notes: ["x", "y", "z"] }) })[0]).toBe("The folder's release.json isn't the one that was signed.");
+    expect(folderProblems(tempDir("fuobe-release-empty-"))).toEqual(["The folder holds no release.json that reads."]);
+  });
+
+  it("many files and a large one are read from git in parts, with the same answer", () => {
+    const repo = makeRepo();
+    for (let i = 0; i < 40; i++) repo.write(`many/f${i}.txt`, `file ${i}\n`);
+    repo.write("many/same-a.txt", "same\n");
+    repo.write("many/same-b.txt", "same\n");
+    repo.write("big.bin", "x".repeat(300_000));
+    const head = repo.commit("Many");
+    const files = treeFiles(repo.root, head, ENV);
+    expect(files.size).toBe(46);
+    expect(files.get("many/f7.txt")).toBe(textSha256("file 7\n"));
+    expect(files.get("many/same-a.txt")).toBe(files.get("many/same-b.txt"));
+    expect(files.get("big.bin")).toBe(textSha256("x".repeat(300_000)));
+  });
+});
+
+describe("replacing a key, end to end, with the checks worked out for real", () => {
+  /** The checks of a commit as they are computed, not as a stand-in says: the checkout's own release against its own tag. */
+  const computed = (repo: Repo): GitHub => ({
+    ...hub().hub,
+    checks: () => {
+      const found = ownReleaseProblems(repo.root, repo.git, { needTag: true, env: ENV });
+      return found.problems.length ? { green: false, why: found.problems[0] } : { green: true, why: "" };
+    },
+  });
+  const read = (repo: Repo, file: string) => fs.readFileSync(path.join(repo.root, file), "utf8");
+  const answer = (repo: Repo) => ({ release: read(repo, "release.json"), signature: read(repo, "release.json.sig"), keys: fs.existsSync(path.join(repo.root, KEY_CHANGES_FILE)) ? JSON.parse(read(repo, KEY_CHANGES_FILE)) : undefined });
+
+  it("the documented steps keep main's checks green, the next release goes out, and installs follow", () => {
+    const repo = makeRepo();
+    const old = [repo.working.key, repo.spare.key];
+    run(repo, { hub: computed(repo) });
+    expect(checkOwnRelease(repo.root, ENV)).toEqual({ ok: true, lines: ["release.json of 0.2.0 checks against the keys and the files of v0.2.0."] });
+    const first = answer(repo);
+
+    // 1. A new working key; 2. its public line in release-keys.pub; 3. the spare signs the change; 4. commit both.
+    const folder = tempDir("fuobe-release-keys-");
+    const { made } = makeKeys({ root: repo.root, folder, name: "working" });
+    const nextSecret = fs.readFileSync(made[0].file, "utf8");
+    repo.write(KEYS_FILE, keysText([{ name: "working", key: made[0].key }, { name: "spare", key: repo.spare.key }]));
+    const spareFile = path.join(folder, "spare.key");
+    fs.writeFileSync(spareFile, `${repo.spare.secret}\n`);
+    signChange({ root: repo.root, keyFile: spareFile });
+    repo.commit("A new working key, signed by the spare");
+    repo.push();
+
+    // The last release.json is signed by the key that was replaced. Held against today's list it fails...
+    const today = parseKeys(read(repo, KEYS_FILE)).map((k) => k.key);
+    const changes = JSON.parse(read(repo, KEY_CHANGES_FILE));
+    expect(verifyRelease({ ...first, keys: changes }, today, changes.length)).toBeNull();
+    // ...and held against the keys of its own tag it checks: main stays green.
+    expect(ownReleaseProblems(repo.root, repo.git, { needTag: true, env: ENV })).toEqual({ version: "0.2.0", checked: true, problems: [] });
+    expect(checkOwnRelease(repo.root, ENV).ok).toBe(true);
+    expect(computed(repo).checks("")).toEqual({ green: true, why: "" });
+
+    // 5. The next release, signed by the new key, with the checks computed.
+    const third = run(repo, { hub: computed(repo), version: "0.3.0", secret: nextSecret }).result;
+    expect(third.tag).toBe("v0.3.0");
+    expect(checkOwnRelease(repo.root, ENV)).toEqual({ ok: true, lines: ["release.json of 0.3.0 checks against the keys and the files of v0.3.0."] });
+    expect(tagProblems(repo.root, repo.git, "v0.3.0", { believed: third.text, env: ENV })).toEqual([]);
+
+    // An install still on the old files follows the change and believes the release.
+    const heard = believe(answer(repo), { keys: old });
+    expect(heard?.release.version).toBe("0.3.0");
+    expect(heard?.chain).toHaveLength(1);
+    // From then on the replaced key is not believed by it, whatever an answer leaves out or puts in its place.
+    const known = heard!.chain;
+    const forged = releaseText({ ...third.release, version: "9.0.0" });
+    const stolen = signText(forged, privateKeyOf(repo.working.secret));
+    expect(believe({ release: forged, signature: stolen }, { keys: old })?.release.version).toBe("9.0.0");
+    expect(believe({ release: forged, signature: stolen }, { keys: old, known })).toBeNull();
+    expect(believe({ release: forged, signature: stolen, keys: known }, { keys: old, known })).toBeNull();
+    // An install on the new release holds the change in its own files.
+    expect(believe(answer(repo), { keys: today, own: changes })?.release.version).toBe("0.3.0");
+    expect(believe({ release: forged, signature: stolen }, { keys: today, own: changes })).toBeNull();
+
+    // A second replacement (the spare this time, signed by the new working key), and the release after it.
+    const spare2 = makeKeys({ root: repo.root, folder, name: "spare-two" }).made[0];
+    repo.write(KEYS_FILE, keysText([{ name: "working", key: made[0].key }, { name: "spare-two", key: spare2.key }]));
+    signChange({ root: repo.root, keyFile: made[0].file });
+    repo.commit("A new spare");
+    repo.push();
+    expect(checkOwnRelease(repo.root, ENV).ok).toBe(true);
+    expect(run(repo, { hub: computed(repo), version: "0.4.0", secret: nextSecret }).result.tag).toBe("v0.4.0");
+    const fourth = believe(answer(repo), { keys: old, known });
+    expect(fourth?.release.version).toBe("0.4.0");
+    expect(fourth?.chain).toHaveLength(2);
+  });
+
+  it("the computed checks are red for a release.json that isn't its tag's, or whose tag isn't here", () => {
+    const repo = makeRepo();
+    run(repo, { hub: computed(repo) });
+    // Signed by a key the tag doesn't trust.
+    const text = read(repo, "release.json");
+    repo.write("release.json.sig", `${signText(text, privateKeyOf(newKeyPair().secret))}\n`);
+    expect(checkOwnRelease(repo.root, ENV)).toEqual({ ok: false, lines: ["release.json isn't signed by a key that v0.2.0 trusts."] });
+    repo.git(["checkout", "--quiet", "--", "release.json.sig"]);
+    // A checkout without the tag: with every tag expected it is a failure, without it the check is left to another.
+    repo.git(["tag", "-d", "v0.2.0"]);
+    expect(checkOwnRelease(repo.root, ENV)).toEqual({ ok: false, lines: ["release.json names 0.2.0, and the tag v0.2.0 isn't here."] });
+    expect(ownReleaseProblems(repo.root, repo.git, { env: ENV })).toEqual({ version: "0.2.0", checked: false, problems: [] });
+    // And a new release stops on it.
+    repo.write("z.txt", "z\n");
+    repo.commit("Z");
+    repo.push();
+    expect(stops(() => run(repo, { hub: computed(repo), version: "0.3.0" })).message).toMatch(/release\.json names 0\.2\.0, and the tag v0\.2\.0 isn't here/);
+  });
+});
+
 describe("the release workflow", () => {
   const text = fs.readFileSync(path.resolve(__dirname, "..", ".github", "workflows", "release.yml"), "utf8");
   const job = (name: string) => {
@@ -397,23 +717,38 @@ describe("the release workflow", () => {
     expect(job("dry-run")).toContain("--dry-run");
     expect(job("release")).toContain("node scripts/release.mjs --scheduled");
   });
+
+  it("may start the deploy of main, which runs for a push or for a run by hand on main with deploy ticked", () => {
+    expect(job("release")).toMatch(/permissions:\n\s+contents: write\n\s+actions: write/);
+    expect(job("dry-run")).toMatch(/permissions:\n\s+contents: read\n\s+actions: read/);
+    const deploy = fs.readFileSync(path.resolve(__dirname, "..", ".github", "workflows", "deploy.yml"), "utf8").replace(/\r\n/g, "\n");
+    expect(deploy).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+deploy:[\s\S]*?type: boolean\n\s+default: false/);
+    expect(deploy).toContain("(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&\n      github.ref == 'refs/heads/main' && github.repository == 'workingprototype/Fuobe'");
+    // The old-apps job, which has every tag, checks the last release's own files.
+    expect(deploy).toContain("run: node scripts/release.mjs --check");
+  });
 });
 
 describe("this repository's own release files", () => {
   const root = path.resolve(__dirname, "..");
   const read = (f: string) => (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), "utf8") : null);
 
-  it("release-keys.pub holds only lines that read, and a release.json that is here checks against it", () => {
+  it("release-keys.pub holds only lines that read, and the list of its changes reads", () => {
     const keysFile = read(KEYS_FILE);
     expect(keysFile).not.toBeNull();
     const keys = parseKeys(keysFile);
     const lines = keysFile!.split(/\r?\n/).filter((l) => l.trim() && !l.startsWith("#"));
     expect(lines).toHaveLength(keys.length);
-    const release = read("release.json");
-    if (release === null) return;
     const changes = read(KEY_CHANGES_FILE);
-    const made = verifyRelease({ release, signature: read("release.json.sig") ?? "", ...(changes && { keys: JSON.parse(changes) }) }, keys.map((k) => k.key), changes ? JSON.parse(changes).length : 0);
-    expect(made).not.toBeNull();
-    expect(made!.version).toBe(JSON.parse(read("package.json")!).version);
+    if (changes !== null) expect(parseKeyChanges(JSON.parse(changes))).not.toBeNull();
+  });
+
+  it("a release.json that is here checks against the keys and the files of its own tag, not today's list", () => {
+    // A checkout without the tag (a shallow one) leaves it to one that has it: the old-apps job runs the same
+    // check with every tag (node scripts/release.mjs --check).
+    const found = ownReleaseProblems(root, gitIn(root));
+    expect(found.problems).toEqual([]);
+    if (found.version) expect(found.version).toBe(JSON.parse(read("package.json")!).version);
+    if (found.version === null) expect(checkOwnRelease(root)).toEqual({ ok: true, lines: ["No release yet."] });
   });
 });
