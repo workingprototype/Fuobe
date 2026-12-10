@@ -110,10 +110,10 @@ export function appCommit(now = Date.now()): string | null {
  * Whether tracked files differ from the commit. False when git can't say (no checkout, no git). It only reads: git is
  * told to take no lock, so a git command the person runs at the same moment is never in its way.
  */
-export function treeChanged(): Promise<boolean> {
+export function treeChanged(dir: string = process.cwd()): Promise<boolean> {
   return new Promise((resolve) => {
     try {
-      execFile("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"], { cwd: process.cwd(), timeout: 15_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => resolve(!error && stdout.trim().length > 0));
+      execFile("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"], { cwd: dir, timeout: 15_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => resolve(!error && stdout.trim().length > 0));
     } catch {
       resolve(false);
     }

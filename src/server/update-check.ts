@@ -79,7 +79,7 @@ export async function checkForUpdate(o: { fetch?: typeof fetch; changed?: () => 
   let body: { newest?: unknown };
   try {
     writeKey(TRIED_KEY, String(Date.now()));
-    const changed = await (o.changed ?? treeChanged)();
+    const changed = await (o.changed ? o.changed() : treeChanged());
     const res = await (o.fetch ?? fetch)(checkUrl(remote, { version, install: updateId(), changed }), {
       method: "GET",
       headers: { accept: "application/json" },

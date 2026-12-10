@@ -388,7 +388,9 @@ describe("the release script", () => {
     expect(environmentProblems({ ...env, deployment_branch_policy: null }, {})).toEqual(["its deployment branches aren't limited to main"]);
     expect(environmentProblems({ ...env, deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }, {})).toEqual(["its deployment branches aren't limited to main"]);
     expect(environmentProblems(env, { branch_policies: [{ name: "main" }, { name: "release/*" }] })).toEqual(["its deployment branches aren't limited to main"]);
-    expect(environmentProblems(env, { branch_policies: [{ name: "v*", type: "tag" }, { name: "main", type: "branch" }] })).toEqual([]);
+    // A rule for tags opens it to any commit a tag is put on.
+    expect(environmentProblems(env, { branch_policies: [{ name: "v*", type: "tag" }, { name: "main", type: "branch" }] })).toEqual(["its deployment branches aren't limited to main"]);
+    expect(environmentProblems(env, { branch_policies: [{ name: "main", type: "tag" }] })).toEqual(["its deployment branches aren't limited to main"]);
     expect(environmentProblems({}, {})).toEqual(["it has no required reviewer", "its deployment branches aren't limited to main"]);
     expect(environmentProblems(null, null)).toHaveLength(2);
   });

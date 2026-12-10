@@ -151,6 +151,39 @@ describe("the app knows its version", () => {
     expect(passed(proxy(req("/api/version")))).toBe(true);
   });
 
+  it("whether its files were changed is read without writing to the checkout: a git command of the person's is never in its way", async () => {
+    const repo = tempDir("fuobe-updates-repo-");
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(repo, "no-config"), GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" };
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8" });
+    git("init", "--quiet", "-b", "main");
+    git("config", "core.autocrlf", "false");
+    fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
+    git("add", "-A");
+    git("commit", "--quiet", "-m", "Start");
+    const index = () => fs.readFileSync(path.join(repo, ".git", "index")).toString("base64");
+    /** The file is written again with the same words: what git remembers of it is out of date. */
+    const touch = () => {
+      const later = new Date(Date.now() + 60_000 * (1 + Math.floor(Math.random() * 1000)));
+      fs.utimesSync(path.join(repo, "a.txt"), later, later);
+    };
+
+    expect(await version.treeChanged(repo)).toBe(false);
+    touch();
+    const before = index();
+    expect(await version.treeChanged(repo)).toBe(false);
+    // It took no lock and wrote nothing: git's own file is as it was.
+    expect(index()).toBe(before);
+    expect(fs.existsSync(path.join(repo, ".git", "index.lock"))).toBe(false);
+    // The same question asked the usual way does write it (so this test would see the difference).
+    git("status", "--porcelain", "--untracked-files=no");
+    expect(index()).not.toBe(before);
+
+    fs.writeFileSync(path.join(repo, "a.txt"), "two\n");
+    expect(await version.treeChanged(repo)).toBe(true);
+    // A folder that is no checkout: git can't say, so it isn't called changed.
+    expect(await version.treeChanged(tempDir("fuobe-updates-no-repo-"))).toBe(false);
+  });
+
   it("an install with its files in another folder reads its version there", () => {
     fs.writeFileSync(path.join(files, "package.json"), JSON.stringify({ version: "7.8.9" }));
     version.forgetAppFiles();
@@ -208,7 +241,7 @@ describe("the install id and the linked Fuobe", () => {
 });
 
 describe("the check", () => {
-  it("asks with its version, its install id and whether its files were changed, and nothing else", async () => {
+  it("asks with its version, the id it made for this question and whether its files were changed, and nothing else", async () => {
     expect(await ask()).toBe("newer");
     expect(sent).toHaveLength(1);
     const url = new URL(sent[0].url);

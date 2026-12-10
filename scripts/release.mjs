@@ -140,8 +140,9 @@ export function environmentProblems(/** @type {unknown} */ environment, /** @typ
   const env = /** @type {{ protection_rules?: { type?: string, reviewers?: unknown[] }[], deployment_branch_policy?: { protected_branches?: boolean, custom_branch_policies?: boolean } | null }} */ (environment ?? {});
   const reviewers = (env.protection_rules ?? []).some((r) => r?.type === "required_reviewers" && Array.isArray(r.reviewers) && r.reviewers.length > 0);
   if (!reviewers) out.push("it has no required reviewer");
-  const names = (/** @type {{ branch_policies?: { name?: string, type?: string }[] }} */ (policies ?? {}).branch_policies ?? []).filter((p) => (p.type ?? "branch") === "branch").map((p) => p.name);
-  const mainOnly = env.deployment_branch_policy?.custom_branch_policies === true && names.length === 1 && names[0] === "main";
+  // Every rule counts, a rule for tags too: a tag can be put on any commit, with any workflow file in it.
+  const rules = /** @type {{ branch_policies?: { name?: string, type?: string }[] }} */ (policies ?? {}).branch_policies ?? [];
+  const mainOnly = env.deployment_branch_policy?.custom_branch_policies === true && rules.length === 1 && rules[0].name === "main" && (rules[0].type ?? "branch") === "branch";
   if (!mainOnly) out.push("its deployment branches aren't limited to main");
   return out;
 }
