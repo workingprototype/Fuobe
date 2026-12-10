@@ -603,6 +603,146 @@ describe("a run the person's own GPU couldn't make", () => {
   });
 });
 
+describe("a result that is larger than there is room for", () => {
+  const parts = () => fs.readdirSync(scratchDir()).filter((f) => f.startsWith("linked-"));
+  const kept = () => storage.listAssets({ source: "generation" }).length;
+  const filePath = /^\/api\/v1\/files\//;
+
+  it("isn't started when it says so itself: the run says why, and nothing of it is kept", async () => {
+    const before = kept();
+    // A picture of the stand-in ComfyUI weighs more than this.
+    runs.REMOTE_RESULT.maxBytes = 20;
+    try {
+      const started = await start();
+      if (started.kind !== "made") throw new Error("not made");
+      const done = await follow(started.item.id);
+      expect(done).toMatchObject({ status: "failed", error: resultTooLarge("Ana's render box") });
+      expect(host.callsOf("GET", filePath).length).toBeGreaterThanOrEqual(1);
+      expect(parts()).toEqual([]);
+      expect(kept()).toBe(before);
+    } finally {
+      runs.REMOTE_RESULT.maxBytes = 8 * 2 ** 30;
+    }
+  });
+
+  it("is stopped while it comes in when it didn't say: what came of it is deleted", async () => {
+    const before = kept();
+    runs.REMOTE_RESULT.maxBytes = 4000;
+    // Sent in pieces with no size said first, and far past the room there is.
+    let served = 0;
+    const server = http.createServer((req, res) => {
+      res.writeHead(200, { "content-type": "image/png" });
+      const more = () => {
+        if (res.destroyed) return;
+        served += 1000;
+        if (served > 200_000) return void res.end();
+        res.write(Buffer.alloc(1000, 1), () => setTimeout(more, 2));
+      };
+      more();
+    });
+    const port = await listenOnFreePort(server);
+    const real = globalThis.fetch;
+    // (Only the result's own bytes are swapped: the address asked for is still the linked Fuobe's.)
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      return url.origin === HOST && filePath.test(url.pathname) ? real(`http://127.0.0.1:${port}/big`, { signal: init?.signal }) : real(input, init);
+    });
+    try {
+      const started = await start();
+      if (started.kind !== "made") throw new Error("not made");
+      const done = await follow(started.item.id);
+      expect(done).toMatchObject({ status: "failed", error: resultTooLarge("Ana's render box") });
+      // Stopped near the room there was, not read to its end.
+      expect(served).toBeLessThan(100_000);
+      expect(parts()).toEqual([]);
+      expect(kept()).toBe(before);
+    } finally {
+      vi.unstubAllGlobals();
+      runs.REMOTE_RESULT.maxBytes = 8 * 2 ** 30;
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it("an account's result never goes past the room its files have left", async () => {
+    const mine = auth.createAccount("room@example.com", "long enough").id;
+    const who = `account:${mine}`;
+    await signIn(who, auth.createAccount("room-there@example.com", "long enough").id);
+    // Its files are 30 bytes short of full.
+    db()
+      .prepare("INSERT INTO assets (id, kind, name, rel_path, content_type, size, source, generation_id, created_at, account_id) VALUES (?, 'image', 'kept', 'uploads/kept.png', 'image/png', ?, 'upload', NULL, ?, ?)")
+      .run(`kept-${mine}`, accountTotalBytes(mine) - 30, Date.now(), mine);
+    try {
+      const started = await start({ who });
+      if (started.kind !== "made") throw new Error("not made");
+      const done = await follow(started.item.id);
+      expect(done).toMatchObject({ status: "failed", error: filesFullMessage(mine) });
+      expect(parts()).toEqual([]);
+      expect(storage.listAssets({ source: "generation", accountId: mine })).toHaveLength(0);
+    } finally {
+      db().prepare("DELETE FROM assets WHERE id = ?").run(`kept-${mine}`);
+      link.forgetLink(who);
+    }
+  });
+});
+
+describe("what this install says of itself", () => {
+  it("its id goes only with a call as a signed-in person, never with the name read", async () => {
+    host.reset();
+    await link.readRemoteSite(HOST, { fresh: true });
+    const site = host.callsOf("GET", "/api/v1/site");
+    expect(site).toHaveLength(1);
+    expect(site[0].headers).not.toHaveProperty("x-fuobe-install");
+    expect(site[0].headers["x-fuobe-app-version"]).toBeTruthy();
+    await link.remoteCall(OWNER, HOST, "/api/v1/account");
+    expect(host.callsOf("GET", "/api/v1/account")[0].headers["x-fuobe-install"]).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+  });
+});
+
+describe("runs that are given up here", () => {
+  it("a deleted account's going runs are stopped on the linked Fuobe, and its link is ended there", async () => {
+    const mine = auth.createAccount("leaving@example.com", "long enough").id;
+    const there = auth.createAccount("leaving-there@example.com", "long enough").id;
+    const who = `account:${mine}`;
+    await signIn(who, there);
+    expect(apps.listGrants(there)).toHaveLength(1);
+    comfy.opts.delayMs = 4000;
+    const started = await start({ who });
+    if (started.kind !== "made") throw new Error("not made");
+    const id = started.item.id;
+    expect(rowOf(id)).toMatchObject({ state: "going" });
+    host.reset();
+    runs.clearRemote(mine);
+    // Nothing of it is kept here from that moment.
+    expect(rowOf(id)).toBeUndefined();
+    expect(link.linkView(who, HOST).state).toBe("none");
+    await vi.waitFor(() => expect(apps.listGrants(there)).toHaveLength(0), { timeout: 10_000 });
+    expect(host.callsOf("POST", /^\/api\/v1\/runs\/[a-f0-9]{20}\/cancel$/)).toHaveLength(1);
+  });
+
+  it("a run that went to a Fuobe this install doesn't link to any more ends here, and nothing is asked of that address", async () => {
+    comfy.opts.delayMs = 3000;
+    const started = await start();
+    if (started.kind !== "made") throw new Error("not made");
+    const id = started.item.id;
+    // The run as one that went to another address, before the setting was changed.
+    remoteDb().prepare("UPDATE remote_runs SET host = 'https://old.example', next_at = 0 WHERE id = ?").run(id);
+    const called: string[] = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      called.push(String(input instanceof Request ? input.url : input));
+      return real(input, init);
+    });
+    try {
+      await runs.resumeRemoteRuns();
+      expect(getGeneration(id)).toMatchObject({ status: "failed", error: notLinkedNow("old.example") });
+      expect(rowOf(id)).toMatchObject({ state: "ended" });
+      expect(called.filter((u) => u.includes("old.example"))).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("the event stream", () => {
   it("is read as its events, whatever the chunks", () => {
     const whole = 'id: 3\nevent: run\ndata: {"a":1}\n\n: keep-alive\n\nid: 4\ndata: {"a":2}\n\nid: 5\ndata: {"par';

@@ -483,13 +483,43 @@ const KINDS = new Set<MediaKind>([
   "model3d",
 ]);
 
+/** The most one result fetched from the linked Fuobe may weigh (tests make it smaller). */
+export const REMOTE_RESULT = { maxBytes: 8 * 2 ** 30 };
+/** The free space on this server's disk the owner's results never use (accounts keep the install's own floor free). */
+const OWNER_DISK_FLOOR_BYTES = 2 * 2 ** 30;
+
+/** A result that weighs more than there is room for here (`files`: than an account's files have left). */
+class TooLarge extends Error {
+  constructor(public files = false) {
+    super("too large");
+  }
+}
+
 /**
- * Fetch one stored file of the linked Fuobe into the scratch folder. A fetch that breaks off goes on from the bytes
- * it has (a byte range), up to a few times.
+ * How much one more result of a person may weigh here: never past REMOTE_RESULT.maxBytes or the disk's free floor, and
+ * for an account never past the room its files have left (`files`: that room is the least of them).
+ */
+function roomFor(who: Who): { bytes: number; files: boolean } {
+  const account = accountOfWho(who);
+  const floor = account
+    ? diskFloorBytes()
+    : Math.min(diskFloorBytes(), OWNER_DISK_FLOOR_BYTES);
+  const most = Math.min(REMOTE_RESULT.maxBytes, diskFreeBytes() - floor);
+  const own = account
+    ? accountTotalBytes(account) - accountUsage(account).total
+    : Infinity;
+  return { bytes: Math.max(0, Math.min(most, own)), files: own <= most };
+}
+
+/**
+ * Fetch one stored file of the linked Fuobe into the scratch folder, at most `room` bytes of it: a file that says it
+ * is larger isn't started, and one that turns out larger is stopped there and what came of it deleted (TooLarge). A
+ * fetch that breaks off goes on from the bytes it has (a byte range), up to a few times.
  */
 async function fetchFile(
   run: RunRow,
   url: string,
+  room: number,
 ): Promise<{ file: string; contentType: string; size: number }> {
   if (!FILE_PATH.test(url)) throw new Error("download");
   const file = path.join(
@@ -520,14 +550,25 @@ async function fetchFile(
       contentType =
         res.headers.get("content-type")?.split(";")[0].trim() || contentType;
       // The whole file came back: what was fetched before is replaced.
-      const out = fs.createWriteStream(file, {
-        flags: res.status === 206 && have > 0 ? "a" : "w",
-      });
+      const on = res.status === 206 && have > 0;
+      let size = on ? have : 0;
+      // The size it says first, when it says one.
+      const said = Number(res.headers.get("content-length") ?? "");
+      if (Number.isFinite(said) && said > 0 && size + said > room) {
+        await res.body?.cancel().catch(() => {});
+        throw new TooLarge();
+      }
+      const out = fs.createWriteStream(file, { flags: on ? "a" : "w" });
       try {
         const reader = res.body!.getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          size += value.length;
+          if (size > room) {
+            await reader.cancel().catch(() => {});
+            throw new TooLarge();
+          }
           if (!out.write(value))
             await new Promise<void>((r) => out.once("drain", () => r()));
         }
@@ -535,8 +576,9 @@ async function fetchFile(
           out.end((e?: Error | null) => (e ? reject(e) : resolve())),
         );
         return { file, contentType, size: fs.statSync(file).size };
-      } catch {
+      } catch (e) {
         await new Promise<void>((resolve) => out.end(() => resolve()));
+        if (e instanceof TooLarge) throw e;
         if (attempt >= 4) throw new Error("download");
       }
     }
@@ -555,13 +597,16 @@ async function save(run: RunRow, r: HostRun): Promise<void> {
     for (const id of kept) deleteAsset(id);
   };
   const keep = async (url: string, hint?: string) => {
-    const got = await fetchFile(run, url);
+    const room = roomFor(run.who);
+    const got = await fetchFile(run, url, room.bytes).catch((e) => {
+      throw e instanceof TooLarge ? new TooLarge(room.files) : e;
+    });
     try {
       if (
         account &&
         accountUsage(account).total + got.size > accountTotalBytes(account)
       )
-        throw new Error(filesFullMessage(account));
+        throw new TooLarge(true);
       const asset = asWho(run.who, () =>
         adoptFile({
           from: got.file,
@@ -612,11 +657,14 @@ async function save(run: RunRow, r: HostRun): Promise<void> {
     drop();
     // Not answered part way: the results stay there, and are fetched at the next try.
     if (e instanceof RemoteError) throw e;
+    // No room for it here: an account's files are full, or the result is larger than this install keeps.
     updateLive(run.id, {
       status: "failed",
-      error: /^Your files have reached/.test((e as Error).message)
-        ? (e as Error).message
-        : FAILED,
+      error: !(e instanceof TooLarge)
+        ? FAILED
+        : e.files && account
+          ? filesFullMessage(account)
+          : resultTooLarge(remotePlaceName(run.host)),
       completed_at: Date.now(),
       message: null,
     });
