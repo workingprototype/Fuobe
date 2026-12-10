@@ -19,6 +19,8 @@ import { ConnectField, useSettings, type PublicSetting } from "@/components/conn
 import { KeyAccountDetails } from "@/components/keys/key-account-details";
 import { goToHash, hashId, keepInView } from "@/components/use-hash-anchor";
 import { isPlainClick } from "@/lib/use-tapped-tab";
+import { WhereRunsGo } from "@/components/gpu/where-runs-go";
+import { LinkedAccount } from "@/components/link/linked-fuobe";
 import { GetStarted } from "@/components/get-started";
 import { AboutLinks } from "@/components/owner-settings";
 import { UpdatesSettings, useUpdates } from "@/components/updates";
@@ -614,6 +616,13 @@ export function SettingsForm({ prices }: { prices?: string }) {
     <div>
       <StatusStrip status={status} guideOpen={guideOpen} onGuide={() => setGuide(true)} />
       <JumpRow />
+      {/* A linked Fuobe: the sign-in to it, and where runs go once signed in. */}
+      {status?.remote && !(guideOpen && status.remote.state !== "linked") && (
+        <div id="linked-fuobe" className="scroll-mt-28 space-y-3 pt-6 md:scroll-mt-20">
+          <LinkedAccount className="sm:max-w-[36rem]" />
+          <WhereRunsGo />
+        </div>
+      )}
       {guideOpen && status && (
         <div id="get-started" className="scroll-mt-28 pt-6 md:scroll-mt-20">
           <GetStarted

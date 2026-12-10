@@ -14,6 +14,7 @@ import { adminRunById, type AdminRun } from "./account-admin";
 import { fileAccount } from "./account-library";
 import { accountGpu } from "./auth";
 import { db } from "./db";
+import { remotePlaceOf } from "./remote-run-view";
 import { exampleRel } from "./example-files";
 import { getGeneration, listGenerations } from "./generations";
 import type { OwnRunNote } from "./run-events";
@@ -298,12 +299,14 @@ function whereOf(run: AdminRun, raw: RawRow, gpu: ReturnType<typeof gpuNow>): Ru
   const note = obj(meta.ownRun) as Partial<OwnRunNote>;
   const heal = obj(meta.heal);
   // The owner's own run on ComfyUI ran on this install's GPUs.
-  const pool = run.place === "pool" || (run.whose === "owner" && run.provider === "comfyui");
+  // A run on a linked Fuobe is named by that Fuobe.
+  const linked = run.provider === "remote";
+  const pool = !linked && (run.place === "pool" || (run.whose === "owner" && run.provider === "comfyui"));
   const own = !pool && run.provider === "comfyui";
   const key = !pool && (run.provider === "fal" || run.provider === "replicate");
   const kind: RunPlaceKind = pool ? "site-gpus" : own ? "own-gpu" : key ? "own-key" : "unknown";
   const ownerKey = run.whose === "owner" ? (run.provider === "fal" ? "fal.ai" : run.provider === "replicate" ? "Replicate" : run.provider) : null;
-  const label = pool ? "This site's GPUs" : ownerKey ? ownerKey : own ? "Its own GPU" : key ? `Its own ${run.provider === "fal" ? "fal.ai key" : "Replicate token"}` : run.provider;
+  const label = linked ? remotePlaceOf(run.id) : pool ? "This site's GPUs" : ownerKey ? ownerKey : own ? "Its own GPU" : key ? `Its own ${run.provider === "fal" ? "fal.ai key" : "Replicate token"}` : run.provider;
   const hostKind = typeof note.hostKind === "string" && HOST_KINDS.has(note.hostKind as GpuHostKind) ? (note.hostKind as GpuHostKind) : undefined;
   const said = str(note.said);
   return {

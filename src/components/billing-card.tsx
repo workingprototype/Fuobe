@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useStatus } from "@/lib/api";
+import { runViewer, useStatus } from "@/lib/api";
+import { linkedLink } from "@/lib/remote-place";
 import { BILLING_EVENT, refreshPriceChecks, safeLink, useInterest, waitUntilReady, type BillingRefusalDetail } from "@/lib/hosted";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +60,10 @@ export function BillingCard() {
     });
     return () => stop.abort();
   }, [open, phase, r, qc]);
-  const link = safeLink(r?.action?.url);
+  const status = useStatus().data;
+  // A link a linked Fuobe gave to one of its own pages is opened as given too.
+  const safe = (url: string | undefined) => safeLink(url) ?? linkedLink(url, status?.remote?.origin);
+  const link = safe(r?.action?.url);
   const changed = r?.code === "price-changed";
   const info = r?.tone === "info";
   const waits = phase !== "none";
@@ -67,7 +71,7 @@ export function BillingCard() {
   const runAgain = changed ? r?.runAgain : undefined;
   // Hosted runs: the way to the account's own GPU says what it does. Connected: the same run, sent there now; else the
   // way to connect one. (Off hosted runs: as it always was.)
-  const viewer = useStatus().data?.viewer;
+  const viewer = runViewer(status);
   const hosted = !!viewer?.hosted && viewer.kind === "account";
   const runOwn = hosted && viewer.gpu.connected ? r?.runOwn : undefined;
   const sendAgain = async (send = runAgain) => {
@@ -81,7 +85,7 @@ export function BillingCard() {
   };
   /** A service link as a button: same-site in this tab, unless the card waits (a new tab keeps it), else a new tab. */
   const linkButton = (a: { label: string; url: string }, variant: "default" | "secondary", key?: string) => {
-    const href = safeLink(a.url);
+    const href = safe(a.url);
     if (!href) return null;
     const local = href.startsWith("/");
     return (

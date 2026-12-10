@@ -2,7 +2,7 @@
 
 import { RunOnList } from "@/components/studio/run-on";
 import { Switch } from "@/components/ui/switch";
-import { useStatus } from "@/lib/api";
+import { runViewer, useHydrated, useStatus, type RunViewer } from "@/lib/api";
 import { placeOf } from "@/lib/place-name";
 import { placeRows } from "@/lib/run-place";
 import { useSetRunOn } from "@/lib/run-on";
@@ -14,13 +14,18 @@ import { cn } from "@/lib/utils";
  * Settings → Your GPU, at the top while hosted runs are on: "Where your runs go", the same rows as the Run on list (this
  * studio's GPUs, the account's GPU, its key), kept for every device. With nothing of its own, one line instead. With a GPU
  * of its own, the switch for running on this studio's GPUs automatically when that GPU can't (src/server/site-fallback.ts).
- * Nothing while hosted runs are off (self-hosters keep today's page).
+ * Nothing while hosted runs are off (self-hosters keep today's page). The same block for a linked Fuobe the person
+ * signed in to: that Fuobe is the first row, by its name.
  */
 export function WhereRunsGo({ className }: { className?: string }) {
-  const v = useStatus().data?.viewer;
+  const status = useStatus().data;
+  const hydrated = useHydrated();
+  // (With a linked Fuobe the person signed in to, that Fuobe is the place beside their own: runViewer.)
+  const v: RunViewer | undefined = hydrated ? runViewer(status) : status?.viewer;
   const setRunOn = useSetRunOn();
   const setFallback = useSetSiteFallback();
   if (!v?.hosted || v.kind !== "account") return null;
+  const auto = v.linked ? status?.remote?.auto : v.siteFallback;
   const place = placeOf(v.placeName);
   const keys = v.paidAllowed === false ? [] : (v.keys ?? []);
   const provider = v.runKey && keys.includes(v.runKey) ? v.runKey : keys.includes("fal") ? "fal" : keys[0];
@@ -42,7 +47,7 @@ export function WhereRunsGo({ className }: { className?: string }) {
           {v.gpu?.connected && (
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-[13px] hover:bg-accent">
               <span>{siteFallbackLabel(place.text)}</span>
-              <Switch checked={v.siteFallback === "on"} disabled={setFallback.isPending} onCheckedChange={(on) => setFallback.mutate(on)} aria-label={siteFallbackLabel(place.text)} />
+              <Switch checked={auto === "on"} disabled={setFallback.isPending} onCheckedChange={(on) => setFallback.mutate(on)} aria-label={siteFallbackLabel(place.text)} />
             </label>
           )}
         </>

@@ -194,6 +194,8 @@ export interface HostedCheck {
 
 /** The price checks' cache key: every check starts with it, so one call asks them all again. */
 export const HOSTED_QUOTE_KEY = "hosted-quote";
+/** The query behind the account menu's lines of a linked Fuobe (src/components/link/linked-menu.tsx). */
+export const LINKED_BALANCE_KEY = "linked-balance";
 
 /**
  * How often the price check is asked again with no change to the draft: soon while it refuses the run (a limit, busy,
@@ -235,6 +237,8 @@ export function useHostedQuote(body: string | null) {
 /** Ask every price check again now: a run started or ended, so the runs going, the line and its wait have changed. */
 export function refreshPriceChecks(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: [HOSTED_QUOTE_KEY] });
+  // (The account menu's lines of a linked Fuobe follow the runs too.)
+  void qc.invalidateQueries({ queryKey: [LINKED_BALANCE_KEY] });
 }
 
 /**
@@ -301,7 +305,9 @@ export function quoteBody(req: GenerationRequest | null, place: RunOn | undefine
 export function useInterest() {
   return useMutation({
     mutationFn: async (key: string) => {
-      const res = await fetch("/api/billing/interest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+      // A button a linked Fuobe gave: its press goes back to it.
+      const linked = key.startsWith("linked:");
+      const res = await fetch(linked ? "/api/link" : "/api/billing/interest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(linked ? { action: "button", key } : { key }) });
       const b = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
       if (!res.ok) throw new Error(b.error ?? "Not available right now");
       return b.text ?? "Thanks.";

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { toast } from "sonner";
 import type { StatusInfo } from "./api";
 import type { Place } from "./place-name";
+import { linkedPlace, putLinkedAuto } from "./run-on";
 import { siteFallbackQuestion, type SiteFallback } from "./site-run";
 
 /**
@@ -17,6 +18,11 @@ export const SITE_FALLBACK_PATH = "/api/account/site-fallback";
 /** The answer as the page shows it at once, before the server answers. */
 export function noteSiteFallback(qc: QueryClient, value: SiteFallback | undefined): void {
   qc.setQueryData<StatusInfo>(["status"], (s) => {
+    if (s && linkedPlace(s)) {
+      const { auto: _auto, ...remote } = s.remote!;
+      void _auto;
+      return { ...s, remote: { ...remote, ...(value && { auto: value }) } };
+    }
     if (!s?.viewer) return s;
     const { siteFallback: _was, ...viewer } = s.viewer;
     void _was;
@@ -36,9 +42,15 @@ export async function putSiteFallback(on: boolean): Promise<SiteFallback | undef
 export function useSetSiteFallback() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (on: boolean) => putSiteFallback(on),
+    // (With a linked Fuobe as the other place, the answer is kept with the link.)
+    mutationFn: async (on: boolean): Promise<SiteFallback | undefined> => {
+      if (!linkedPlace(qc.getQueryData<StatusInfo>(["status"]))) return putSiteFallback(on);
+      await putLinkedAuto(on);
+      return on ? "on" : "off";
+    },
     onMutate: (on) => {
-      const was = qc.getQueryData<StatusInfo>(["status"])?.viewer?.siteFallback;
+      const s = qc.getQueryData<StatusInfo>(["status"]);
+      const was = linkedPlace(s) ? s?.remote?.auto : s?.viewer?.siteFallback;
       noteSiteFallback(qc, on ? "on" : "off");
       return { was };
     },

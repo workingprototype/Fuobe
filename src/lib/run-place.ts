@@ -333,6 +333,8 @@ export interface RunOnViewer {
   placeName?: string;
   runOn?: RunOnPick;
   gpu: { connected: boolean; online?: boolean; device?: string };
+  /** The place is a linked Fuobe: every word about a run there is its own (none is written here). */
+  linked?: boolean;
 }
 
 /** The footer under the list: a pick holds for later runs too. */
@@ -380,7 +382,7 @@ export function placeRows(
     if (key && item.cloud) on = "key";
     else if (!key) note = `Runs on ${place.text}. This one has no cloud version.`;
   } else if (!picked && gpu?.online && viewer.prefer !== "pool") on = "gpu";
-  const rows: RunOnRow[] = [{ id: "site", label: place.label, sub: [quote.text || "Free", quote.wait].filter(Boolean).join(" · "), selected: on === "site" }];
+  const rows: RunOnRow[] = [{ id: "site", label: place.label, sub: [quote.text || (viewer.linked ? "" : "Free"), quote.wait].filter(Boolean).join(" · "), selected: on === "site" }];
   if (gpu) {
     // "RTX 4090", not ComfyUI's whole device name.
     const device = deviceLabel(gpu.device).replace(/^NVIDIA\s+(GeForce\s+)?/i, "");

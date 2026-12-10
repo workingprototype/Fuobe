@@ -152,7 +152,7 @@ const TONE_TEXT: Record<NonNullable<BalanceRow["tone"]>, string> = { normal: "te
  * A line of the balance menu: the label and its words; with a bar, a note or a picture, a small block (the bar in its
  * tone, the note under it, the picture only from this site).
  */
-function BalanceLine({ row }: { row: BalanceRow }) {
+export function BalanceLine({ row }: { row: BalanceRow }) {
   const bar = typeof row.bar === "number" && Number.isFinite(row.bar) ? Math.min(100, Math.max(0, row.bar)) : null;
   const image = row.image && row.image.startsWith("/") && !row.image.startsWith("//") ? row.image : null;
   const tone = row.tone && row.tone in TONE_BAR ? row.tone : "normal";

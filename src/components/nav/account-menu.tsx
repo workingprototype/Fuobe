@@ -15,6 +15,7 @@ import { ExploreProgress } from "./explore-progress";
 import { useNavUi, useViewerKind } from "./nav-ui";
 import { useSearchPalette } from "./search-context";
 import { keepHighlight, MENU_HEADING, MENU_ROW_1, NavMenuItem, SHEET_HEADING, SHEET_ROW as SHEET_ROW_BASE } from "./nav-row";
+import { LinkedMenu } from "@/components/link/linked-menu";
 import { avatarDot, OwnerStatus, usePlaceholdersOn, useShownStatus, VisitorGpu } from "./status-chips";
 
 /*
@@ -120,6 +121,7 @@ function GpuSection({ kind, variant }: { kind: ViewerKind | undefined; variant: 
     return (
       <div className={cn("flex flex-col", item ? "gap-0.5" : "gap-1")}>
         <OwnerStatus item={item} />
+        <LinkedMenu item={item} />
         <ConnectedAccounts kind={kind} item={item} />
         {placeholders &&
           (item ? (
@@ -138,6 +140,7 @@ function GpuSection({ kind, variant }: { kind: ViewerKind | undefined; variant: 
     return (
       <>
         <VisitorGpu item={item} />
+        <LinkedMenu item={item} />
         <ConnectedAccounts kind={kind} item={item} />
       </>
     );

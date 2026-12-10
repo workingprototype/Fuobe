@@ -2,6 +2,7 @@
 
 import { ConnectChoice } from "@/components/gpu/connect-choice";
 import { PairedComfyUIs } from "@/components/gpu/fuobe-connect";
+import { LinkedAccount } from "@/components/link/linked-fuobe";
 import { WhereRunsGo } from "@/components/gpu/where-runs-go";
 import { useHashAnchor } from "@/components/use-hash-anchor";
 import { useHydrated, useStatus, useViewer } from "@/lib/api";
@@ -14,7 +15,10 @@ export function AccountGpuSection() {
   const hydrated = useHydrated();
   const account = useViewer().data?.account;
   // Hosted runs: runs already work without a GPU of one's own, so connecting one is optional.
-  const hosted = !!useStatus().data?.viewer?.hosted;
+  const status = useStatus().data;
+  const hosted = !!status?.viewer?.hosted;
+  // A linked Fuobe: the account's own sign-in to it, and where its runs go once signed in.
+  const linked = !hosted && !!status?.remote;
   const shown = hydrated && !!account;
   // A link to /settings#your-gpu arrives before this section exists: it is scrolled to once it does.
   useHashAnchor("your-gpu", shown);
@@ -32,6 +36,8 @@ export function AccountGpuSection() {
       <div className="min-w-0 space-y-4">
         {/* Hosted runs: where the account's runs go, first. */}
         {hosted && <WhereRunsGo />}
+        {linked && <LinkedAccount className="sm:max-w-[36rem]" />}
+        {linked && <WhereRunsGo />}
         <ConnectChoice />
         <PairedComfyUIs className="sm:max-w-[36rem]" />
       </div>

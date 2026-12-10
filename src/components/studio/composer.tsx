@@ -76,7 +76,7 @@ import { ExactOrbitControls } from "@/components/exact-orbit-controls";
 import { useFlyAround } from "@/components/fly-around-run";
 import { exactDefaults, takesExact, type ExactOrbit } from "@/lib/exact-orbit";
 import { placeOf } from "@/lib/place-name";
-import { askToSignUp, CONNECT_GPU_EVENT, engineForNextPage, enhance, helperSignIn, useClipFacts, useCreateGeneration, useElements, useEngine, useHydrated, useIsOwner, useLikelyVisitor, useNewestRun, useStatus, useViewer } from "@/lib/api";
+import { askToSignUp, runViewer, CONNECT_GPU_EVENT, engineForNextPage, enhance, helperSignIn, useClipFacts, useCreateGeneration, useElements, useEngine, useHydrated, useIsOwner, useLikelyVisitor, useNewestRun, useStatus, useViewer } from "@/lib/api";
 import { keyTurnedDown, keyTurnedDownWords, siteRunOf, siteRunRequest } from "@/lib/site-run";
 import { usePagePlace } from "@/components/gpu/use-page-place";
 import { applyMentions, elementsNote, type StudioElement } from "@/lib/catalog/elements";
@@ -952,7 +952,8 @@ export function Composer({ docked }: { docked: boolean }) {
   // studio's billing service, or free), asked again 300 ms after a change. Where the run goes, in one order: the
   // account's own pick (the Run on list, kept on the server for every device), else its own GPU while online unless
   // the studio puts its own GPUs first. A place named for one run only ("Run on …") is sent with that run.
-  const viewerInfo = status?.viewer;
+  // (With a linked Fuobe the person signed in to, that Fuobe is the place beside their own: runViewer.)
+  const viewerInfo = runViewer(status);
   const ownOnline = !!viewerInfo?.gpu.connected && !!viewerInfo.gpu.online;
   const runOnPicked = viewerInfo?.hosted ? viewerInfo.runOn : undefined;
   const setRunOn = useSetRunOn();
@@ -965,7 +966,7 @@ export function Composer({ docked }: { docked: boolean }) {
   // account's own GPU is online, so it answers for where the server would really send the run.
   const askPool = hostedHere && runOn === "pool";
   // The lengths and sizes made on this studio's GPUs now (read for any viewer whose runs may go there).
-  const capacity = useCapacity(!!viewerInfo?.hosted);
+  const capacity = useCapacity(!!status?.viewer?.hosted);
   const wantPrice = askPool ? quoteBody(signed.request, runPlace) : null;
   const priceBody = useSettled(wantPrice);
   const priceQuery = useHostedQuote(priceBody);
@@ -1302,7 +1303,7 @@ export function Composer({ docked }: { docked: boolean }) {
 
   // Route notice (route-notice.ts): shown on Run; nothing runs until "Run anyway" or "Use <provider>" is pressed.
   const usableRoute = (p: string) =>
-    !!status?.providers[p]?.configured && (viewerInfo?.kind !== "account" || (isCloudProvider(p) && (viewerInfo.usableKeys ?? viewerInfo.keys ?? []).includes(p)));
+    !!status?.providers[p]?.configured && (status.viewer?.kind !== "account" || (isCloudProvider(p) && (status.viewer.usableKeys ?? status.viewer.keys ?? []).includes(p)));
   const routeAsk = { params: signed.request.params, negativePrompt: signed.request.negativePrompt, prefer: signed.request.prefer };
   const routeCheck =
     planModel && op && !placeholdersOn(status?.demoMode)
@@ -1614,7 +1615,9 @@ export function Composer({ docked }: { docked: boolean }) {
   // On this studio's GPUs: the quote's words (none from the server: free, as the open engine always is).
   // An exact orbit runs as a fly-around: its own price.
   const exactPrice = exact ? fly.price : "";
-  const costText = exactPrice || (poolPrice ? (poolState?.refused ? poolState.text : hostedQuote?.text || ownCostText) : ownCostText);
+  // (On a linked Fuobe the words are its own, said with its name: none is written here.)
+  const linkedText = viewerInfo?.linked ? [hostedQuote?.text, sitePlace.label].filter(Boolean).join(" · ") : "";
+  const costText = exactPrice || (poolPrice ? (poolState?.refused ? poolState.text : linkedText || hostedQuote?.text || ownCostText) : ownCostText);
   const payerText = poolPrice ? "" : ownPayerText;
   // Hosted runs: the Run on list, for an account with a choice for this item (its GPU, or a key that runs its cloud
   // version): the price chip opens it ("Free ▾"). On the Cloud engine, for an account whose runs go to its key, so it
@@ -1647,7 +1650,7 @@ export function Composer({ docked }: { docked: boolean }) {
   // Hosted runs, runs going to the account's key: its key turned the last run down (out of credit, not accepted). Said
   // before the next press, with that run once on {Place} when it takes its open version.
   const newestRun = useNewestRun();
-  const turnedDown = viewerInfo?.hosted && viewerInfo.kind === "account" && engine === "cloud" && newestRun ? keyTurnedDown([newestRun]) : null;
+  const turnedDown = status?.viewer?.hosted && status.viewer.kind === "account" && engine === "cloud" && newestRun ? keyTurnedDown([newestRun]) : null;
   const siteAgain = turnedDown ? siteRunOf(turnedDown.run, true, viewerInfo?.pool) : null;
   const runOnTip =
     runOnRows?.on === "gpu"
