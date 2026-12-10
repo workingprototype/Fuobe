@@ -1,0 +1,33 @@
+{
+  "fixed": {
+    "works": "Works on any computer. Sign in once.",
+    "ownGpu": "Run on your own GPU (advanced)",
+    "useCode": "Use a code",
+    "signIn": "Sign in",
+    "signInAgain": "Sign in again",
+    "signOut": "Sign out",
+    "codeTitle": "Type this code",
+    "codeWaiting": "Waiting for the code to be typed.",
+    "newCode": "Get a new code",
+    "signInFirst": "Sign in to run this.",
+    "againTitle": "Sign in again to keep going",
+    "againText": "Your draft and your waiting runs stay as they are, and go on once you're signed in.",
+    "update": "This needs a newer version of Fuobe. Update the app, then run it again.",
+    "library": "Everything you make is in your Library.",
+    "draftStays": "Your draft stays as it is, and the run starts once you're signed in.",
+    "codeEnded": "That code has run out. Get a new one to keep going.",
+    "notNow": "Sign-in wasn't finished. You can sign in any time.",
+    "startAgain": "Start the sign-in once more to keep going."
+  },
+  "lead": "Use Ana's render box",
+  "signedInAs": "Signed in as an••••@example.com",
+  "signedInTo": "Signed in to Ana's render box",
+  "reconnecting": "Reconnecting to Ana's render box",
+  "continueOn": "Continue on render.example",
+  "accountOn": "Your account on render.example",
+  "signInTo": "Sign in to Ana's render box",
+  "codePage": "Open render.example/link/code on any device and type it there.",
+  "runOn": "Run on Ana's render box",
+  "autoQuestion": "Next time, run on Ana's render box automatically when your GPU can't?",
+  "autoLabel": "Run on Ana's render box automatically when your GPU can't"
+}
