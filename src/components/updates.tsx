@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpCircle, Copy, Loader2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,11 +18,15 @@ const UPDATE_KEY = ["update"] as const;
 /** How often an open page reads what the install knows of updates (the install itself asks once a day). */
 const EVERY_MS = 30 * 60_000;
 
-/** What the install knows of updates, for its owner only: nobody else asks, and nobody else is answered. */
-export function useUpdates() {
+/**
+ * What the install knows of updates, for its owner only: nobody else asks, and nobody else is answered. Nothing while
+ * the page takes over the server's HTML (a part of the page that does so late would else find the answer already
+ * there, and show what the server didn't send).
+ */
+export function useUpdates(): { data: UpdateInfo | undefined } {
   const hydrated = useHydrated();
   const owner = !!useViewer().data?.owner;
-  return useQuery({
+  const q = useQuery({
     queryKey: UPDATE_KEY,
     queryFn: async () => {
       const res = await fetch("/api/update", { cache: "no-store" });
@@ -34,15 +38,27 @@ export function useUpdates() {
     refetchInterval: EVERY_MS,
     retry: false,
   });
+  return { data: hydrated && owner ? q.data : undefined };
 }
 
-/** What's new in a newer version, ending with the two commands that update by hand. */
-export function WhatsNew({ update, open, onOpenChange }: { update: NewerVersion; open: boolean; onOpenChange: (open: boolean) => void }) {
+/**
+ * What's new in a newer version, ending with the two commands that update by hand. Closed, it gives the focus back to
+ * the button that opened it.
+ */
+export function WhatsNew({ update, open, onOpenChange, opener }: { update: NewerVersion; open: boolean; onOpenChange: (open: boolean) => void; opener?: RefObject<HTMLButtonElement | null> }) {
   const day = releaseDay(update.date);
   const commands = UPDATE_COMMANDS.join("\n");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" data-testid="whats-new">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        data-testid="whats-new"
+        onCloseAutoFocus={(e) => {
+          if (!opener?.current) return;
+          e.preventDefault();
+          opener.current.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="pr-8">What&rsquo;s new</DialogTitle>
           <DialogDescription>
@@ -77,15 +93,17 @@ export function WhatsNew({ update, open, onOpenChange }: { update: NewerVersion;
 
 /**
  * The top bar's "Update available · <version>", for the install's owner when a newer version is out. A press opens
- * what's new. The version is left to the button's name on a narrow bar.
+ * what's new. A bar under 400 px wide reads "Update · <version>"; the button's name is the whole line at every width.
  */
 export function UpdateButton({ className }: { className?: string }) {
   const newest = useUpdates().data?.newest;
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   if (!newest) return null;
   return (
     <>
       <button
+        ref={opener}
         type="button"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
@@ -97,17 +115,18 @@ export function UpdateButton({ className }: { className?: string }) {
         )}
       >
         <ArrowUpCircle aria-hidden className="size-3.5" />
-        <span className="sr-only min-[400px]:not-sr-only">Update available</span>
-        <span className="min-[400px]:sr-only">Update</span>
-        <span className="sr-only xl:not-sr-only">· {newest.version}</span>
+        <span className="max-[399px]:hidden">Update available</span>
+        <span className="min-[400px]:hidden">Update</span>
+        <span>· {newest.version}</span>
       </button>
-      <WhatsNew update={newest} open={open} onOpenChange={setOpen} />
+      <WhatsNew update={newest} open={open} onOpenChange={setOpen} opener={opener} />
     </>
   );
 }
 
 /** About's line: "Fuobe <version>" and the commit, as /api/version says them. */
 export function AppVersion() {
+  const hydrated = useHydrated();
   const q = useQuery({
     queryKey: ["app-version"],
     queryFn: async () => {
@@ -118,7 +137,7 @@ export function AppVersion() {
     staleTime: 5 * 60_000,
     retry: false,
   });
-  if (!q.data?.version) return null;
+  if (!hydrated || !q.data?.version) return null;
   const commit = shortCommit(q.data.commit);
   return (
     <p className="basis-full text-[13px] text-muted-foreground" data-testid="app-version">
@@ -154,6 +173,7 @@ export function UpdatesSettings() {
   const qc = useQueryClient();
   const update = useUpdates().data;
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const q = useQuery({
     queryKey: OFFER_KEY,
     queryFn: async () => {
@@ -196,10 +216,10 @@ export function UpdatesSettings() {
           </div>
           {update.newest && (
             <>
-              <Button type="button" size="sm" variant="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              <Button ref={opener} type="button" size="sm" variant="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
                 What&rsquo;s new
               </Button>
-              <WhatsNew update={update.newest} open={open} onOpenChange={setOpen} />
+              <WhatsNew update={update.newest} open={open} onOpenChange={setOpen} opener={opener} />
             </>
           )}
         </div>
