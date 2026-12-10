@@ -166,9 +166,10 @@ const reserves = () => svc.callsOf("/v1/reserve").map((c) => c.body as { request
 describe("a linked app's run meets the checks the account's own browser meets", () => {
   it("the service is asked the same things, for the same account", async () => {
     const p = await person();
-    const web = await byCookie(p.cookie, { ...IMAGE, requestId: rid() });
+    const { shown } = await checked(p.token);
+    const web = await byCookie(p.cookie, { ...IMAGE, shown, requestId: rid() });
     expect(web.status, JSON.stringify(await web.clone().json())).toBe(201);
-    const app = await byToken(p.token, { ...IMAGE, requestId: rid() });
+    const app = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
     expect(app.status, JSON.stringify(await app.clone().json())).toBe(201);
     const [first, second] = reserves();
     expect(reserves()).toHaveLength(2);
@@ -201,8 +202,9 @@ describe("a linked app's run meets the checks the account's own browser meets", 
   it("one request id is one ask of the service, however often the app sends it", async () => {
     const p = await person();
     const requestId = rid();
-    const both = await Promise.all([byToken(p.token, { ...IMAGE, requestId }), byToken(p.token, { ...IMAGE, requestId })]);
-    const again = await byToken(p.token, { ...IMAGE, requestId });
+    const { shown } = await checked(p.token);
+    const both = await Promise.all([byToken(p.token, { ...IMAGE, shown, requestId }), byToken(p.token, { ...IMAGE, shown, requestId })]);
+    const again = await byToken(p.token, { ...IMAGE, shown, requestId });
     expect([...both, again].map((r) => r.status).sort()).toEqual([200, 200, 201]);
     const ids = await Promise.all([...both, again].map(async (r) => (await json<{ run: Run }>(r)).run.id));
     expect(new Set(ids).size).toBe(1);
@@ -243,20 +245,21 @@ describe("a linked app's run meets the checks the account's own browser meets", 
   it("the app's runs and the browser's count together, and the next one is refused either way", async () => {
     const p = await person();
     // Two at once (the stand-in's rule): one from each.
-    expect((await byCookie(p.cookie, { ...IMAGE, requestId: rid() })).status).toBe(201);
-    expect((await byToken(p.token, { ...IMAGE, requestId: rid() })).status).toBe(201);
-    const web = await byCookie(p.cookie, { ...IMAGE, requestId: rid() });
+    const { shown } = await checked(p.token);
+    expect((await byCookie(p.cookie, { ...IMAGE, shown, requestId: rid() })).status).toBe(201);
+    expect((await byToken(p.token, { ...IMAGE, shown, requestId: rid() })).status).toBe(201);
+    const web = await byCookie(p.cookie, { ...IMAGE, shown, requestId: rid() });
     expect(web.status).toBe(429);
-    const app = await byToken(p.token, { ...IMAGE, requestId: rid() });
+    const app = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
     expect(app.status).toBe(429);
     expect(await app.json()).toEqual({ error: v1.V1_ERRORS["too-many"], code: "too-many" });
     expect(Number(app.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(rowsOf(p.id)).toBe(2);
     // And the other way round: two from the app leave no room for the browser's.
     const q = await person();
-    expect((await byToken(q.token, { ...IMAGE, requestId: rid() })).status).toBe(201);
-    expect((await byToken(q.token, { ...IMAGE, requestId: rid() })).status).toBe(201);
-    expect((await byCookie(q.cookie, { ...IMAGE, requestId: rid() })).status).toBe(429);
+    expect((await byToken(q.token, { ...IMAGE, shown, requestId: rid() })).status).toBe(201);
+    expect((await byToken(q.token, { ...IMAGE, shown, requestId: rid() })).status).toBe(201);
+    expect((await byCookie(q.cookie, { ...IMAGE, shown, requestId: rid() })).status).toBe(429);
   });
 
   it("while the service doesn't answer, neither makes a run, and the app is told to try later, with when", async () => {
@@ -299,32 +302,35 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     expect(account.accountUrl).toBe(`${SITE}/settings#account`);
   });
 
-  it("the same run sent with nothing from the check: nothing is made or set aside, and the answer has the lines and the value to send it again", async () => {
-    const q = await person();
-    svc.priced = true;
-    billing.resetBillingCache();
-    const bare = await byCookie(q.cookie, { ...IMAGE, requestId: rid() });
-    expect(bare.status).toBe(409);
-    const page = await json<{ error: string; quote: { text: string } }>(bare);
-    const requestId = rid();
-    const refused = await byToken(q.token, { ...IMAGE, requestId });
-    expect(refused.status).toBe(409);
-    expect(refused.headers.get("x-fuobe-billing")).toBeNull();
-    const body = await json<Refusal>(refused);
-    expect(Object.keys(body).sort()).toEqual(["card", "code", "error"]);
-    expect(body).toMatchObject({ error: v1.V1_ERRORS["action-needed"], code: "action-needed" });
-    // The card is this Fuobe's own: its words, the lines its page would show now, and the value the check gives.
-    expect(Object.keys(body.card!).sort()).toEqual(["lines", "shown", "text"]);
-    expect(body.card!.text).toBe(page.error);
-    expect(body.card!.lines).toEqual([{ text: page.quote.text }]);
-    expect(body.card!.shown).toEqual((await checked(q.token)).shown);
-    expect(svc.holdsOf(q.id)).toHaveLength(0);
-    expect(rowsOf(q.id)).toBe(0);
-    // Sent again as it was, with that value: the run is made, under the same id.
-    const again = await byToken(q.token, { ...IMAGE, requestId, shown: body.card!.shown });
-    expect(again.status, JSON.stringify(await again.clone().json())).toBe(201);
-    expect(svc.holdsOf(q.id)).toHaveLength(1);
-    expect(rowsOf(q.id)).toBe(1);
+  it("the direct path: a run that would start at once, sent with nothing from the check, makes and sets aside nothing, whatever the service's amount, and answers the card with the lines and the value", async () => {
+    // Once with the stand-in's amount at nothing, once above it.
+    for (const priced of [false, true]) {
+      const q = await person();
+      svc.priced = priced;
+      billing.resetBillingCache();
+      svc.calls.length = 0;
+      const requestId = rid();
+      const refused = await byToken(q.token, { ...IMAGE, requestId });
+      expect(refused.status, String(priced)).toBe(409);
+      expect(refused.headers.get("x-fuobe-billing")).toBeNull();
+      const body = await json<Refusal>(refused);
+      // The card is this Fuobe's own: the lines its check before Run shows now, and the value that check gives.
+      const before = await checked(q.token);
+      expect(before.run).toBe(true);
+      expect(before.shown).toBeTruthy();
+      expect(body, String(priced)).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: before.lines, shown: before.shown } });
+      // The service was asked what the run is, never to set anything aside; nothing was made.
+      expect(reserves(), String(priced)).toHaveLength(0);
+      expect(svc.holdsOf(q.id)).toHaveLength(0);
+      expect(rowsOf(q.id)).toBe(0);
+      expect(waitingOf(q.id)).toBe(0);
+      // Sent again as it was, with that value: the run is made, under the same id.
+      const again = await byToken(q.token, { ...IMAGE, requestId, shown: body.card!.shown });
+      expect(again.status, JSON.stringify(await again.clone().json())).toBe(201);
+      expect(reserves().map((r) => r.shown)).toEqual([body.card!.shown]);
+      expect(svc.holdsOf(q.id)).toHaveLength(1);
+      expect(rowsOf(q.id)).toBe(1);
+    }
   });
 });
 
@@ -551,21 +557,46 @@ describe("a run that is taken and held", () => {
     expect(inLine).toMatchObject({ state: "waiting", line: { place: expect.any(Number) } });
   });
 
-  it("a run the service would hold, sent with nothing from the check: it isn't taken; sent again with the card's value, it waits and then starts by itself", async () => {
+  it("the held path: a run the service would hold, sent with nothing from the check, isn't taken and nothing waits, whatever the service's amount; the answer is the direct path's; sent again with the card's value, it waits and then starts by itself", async () => {
+    const usual = { ...fake.price };
+    const HOLD = { code: "blocked", ...STEP, hold: true, tone: "info", action: { label: "Details", url: "/details" }, waitFor: { url: "/ready-yet", everyMs: 4000 } };
+    try {
+      // Once at the service's amount of nothing: the two paths answer alike there too.
+      fake.price = { amount: 0, version: "v-nothing" };
+      billing.resetBillingCache();
+      const o = await person();
+      const asked = fake.calls_of("/v1/reserve").length;
+      const direct = await json<Refusal>(await byToken(o.token, { ...IMAGE, requestId: rid() }));
+      fake.refuse = HOLD;
+      const heldAnswer = await byToken(o.token, { ...IMAGE, requestId: rid() });
+      expect(heldAnswer.status).toBe(409);
+      expect(await heldAnswer.json()).toEqual(direct);
+      expect(direct).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "0 units", sub: "from your test balance" }], shown: { amount: 0, priceVersion: "v-nothing" } } });
+      expect(fake.calls_of("/v1/reserve")).toHaveLength(asked);
+      expect(rowsOf(o.id) + waitingOf(o.id)).toBe(0);
+    } finally {
+      fake.price = usual;
+      fake.refuse = null;
+      billing.resetBillingCache();
+    }
     const p = await person();
-    fake.refuse = { code: "blocked", ...STEP, hold: true, tone: "info", action: { label: "Details", url: "/details" }, waitFor: { url: "/ready-yet", everyMs: 4000 } };
+    // The same run where it would start at once: what the direct path answers.
+    const direct = await json<Refusal>(await byToken(p.token, { ...IMAGE, requestId: rid() }));
+    fake.refuse = HOLD;
     const requestId = rid();
     const setAside = fake.holds.size;
+    const asked = fake.calls_of("/v1/reserve").length;
     const bare = await byToken(p.token, { ...IMAGE, requestId });
     expect(bare.status).toBe(409);
     const body = await json<Refusal>(bare);
-    expect(body).toMatchObject({ error: v1.V1_ERRORS["action-needed"], code: "action-needed" });
-    expect(body.card).toEqual({ ...STEP, tone: "info", link: { label: "Details", url: `${SITE}/details` }, lines: [{ text: "7 units", sub: "from your test balance" }], shown: (await checked(p.token)).shown });
+    expect(body).toEqual(direct);
+    expect(body).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "7 units", sub: "from your test balance" }], shown: (await checked(p.token)).shown } });
     expect(JSON.stringify(body)).not.toMatch(/ready-yet|waitFor/);
-    // Nothing was made, nothing waits, and the service set nothing aside.
+    // Nothing was made, nothing waits, and the service was never asked to set anything aside.
     expect(rowsOf(p.id)).toBe(0);
     expect(waitingOf(p.id)).toBe(0);
     expect(fake.holds.size).toBe(setAside);
+    expect(fake.calls_of("/v1/reserve")).toHaveLength(asked);
     // The same run again, with the value the card gave: taken and held, with its card.
     const again = await byToken(p.token, { ...IMAGE, requestId, shown: body.card!.shown });
     expect(again.status, JSON.stringify(await again.clone().json())).toBe(201);
@@ -587,20 +618,78 @@ describe("a run that is taken and held", () => {
     expect([...fake.holds.values()].slice(setAside).map((h) => h.amount)).toEqual([fake.price.amount]);
   });
 
+  it("a value that says nothing is no value: the empty one, one of the wrong kind and one too long are answered as none, on both paths", async () => {
+    const p = await person();
+    const none = await json<Refusal>(await byToken(p.token, { ...IMAGE, requestId: rid() }));
+    expect(none.card?.shown).toEqual({ amount: fake.price.amount, priceVersion: fake.price.version });
+    const NOTHING: unknown[] = [
+      { amount: 0, priceVersion: "" },
+      { amount: String(fake.price.amount), priceVersion: fake.price.version },
+      { amount: fake.price.amount },
+      { amount: -1, priceVersion: fake.price.version },
+      { amount: fake.price.amount, priceVersion: "x".repeat(201) },
+      { amount: fake.price.amount, priceVersion: 7 },
+      String(fake.price.amount),
+      [fake.price.amount, fake.price.version],
+      null,
+    ];
+    const setAside = fake.holds.size;
+    for (const path of ["direct", "held"]) {
+      fake.refuse = path === "held" ? { code: "blocked", ...STEP, hold: true } : null;
+      const asked = fake.calls_of("/v1/reserve").length;
+      for (const shown of NOTHING) {
+        const r = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+        expect(r.status, `${path} ${JSON.stringify(shown)}`).toBe(409);
+        expect(await r.json(), `${path} ${JSON.stringify(shown)}`).toEqual(none);
+      }
+      expect(fake.calls_of("/v1/reserve"), path).toHaveLength(asked);
+      expect(rowsOf(p.id) + waitingOf(p.id), path).toBe(0);
+      expect(fake.holds.size, path).toBe(setAside);
+    }
+    fake.refuse = null;
+    // A run the service says no to before Run: its words and its link, and no value to send back (there is none).
+    fake.quoteAnswer = { allowed: false, amount: 0, priceVersion: "", code: "limit", text: "Words for now.", sub: "A smaller line.", action: { label: "Open", url: "/account/somewhere" } };
+    billing.resetBillingCache();
+    const asked = fake.calls_of("/v1/reserve").length;
+    for (const shown of [undefined, { amount: 0, priceVersion: "" }]) {
+      const no = await byToken(p.token, { ...IMAGE, requestId: rid(), ...(shown && { shown }) });
+      expect(no.status).toBe(409);
+      expect(await no.json()).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { text: "Words for now.", link: { label: "Open", url: `${SITE}/account/somewhere` } } });
+    }
+    expect((await checked(p.token)).shown).toBeUndefined();
+    expect(fake.calls_of("/v1/reserve")).toHaveLength(asked);
+    expect(rowsOf(p.id) + waitingOf(p.id)).toBe(0);
+  });
+
   it("while the service is quiet, a run sent with nothing from the check isn't taken to wait for it; one sent with the check's value is", async () => {
     const was = { ...billing.RESERVE_INLINE };
     try {
       billing.RESERVE_INLINE.ms = 200;
       const p = await person();
-      const { shown } = await checked(p.token);
+      const { shown, lines } = await checked(p.token);
       const setAside = fake.holds.size;
       fake.down = "error";
+      // The last lines this Fuobe had for the run are what the person is shown, with their value: nothing is taken.
       const bare = await byToken(p.token, { ...IMAGE, requestId: rid() });
-      expect(bare.status).toBe(503);
-      expect(Number(bare.headers.get("retry-after"))).toBeGreaterThan(0);
-      expect((await json<Refusal>(bare)).code).toBe("try-later");
+      expect(bare.status).toBe(409);
+      expect(await bare.json()).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines, shown } });
       expect(rowsOf(p.id)).toBe(0);
       expect(waitingOf(p.id)).toBe(0);
+      // With no lines known for the run, there is nothing to show: the app is told to try later, with when.
+      const known = new Map(globalThis.__fuobeBillingQuotes);
+      globalThis.__fuobeBillingQuotes!.clear();
+      for (const nothing of [undefined, { amount: 0, priceVersion: "" }]) {
+        const blind = await byToken(p.token, { ...IMAGE, requestId: rid(), ...(nothing && { shown: nothing }) });
+        expect(blind.status).toBe(503);
+        expect(Number(blind.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect((await json<Refusal>(blind)).code).toBe("try-later");
+      }
+      // (This Fuobe's check has no value to give then, and never gives the empty one.)
+      expect((await checked(p.token)).shown).toBeUndefined();
+      for (const [k, v] of known) globalThis.__fuobeBillingQuotes!.set(k, v);
+      expect(rowsOf(p.id)).toBe(0);
+      expect(waitingOf(p.id)).toBe(0);
+      expect(fake.holds.size).toBe(setAside);
       // With the value the check gave before, the run is taken and waits for the service, as the account's own does.
       const kept = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
       expect(kept.status, JSON.stringify(await kept.clone().json())).toBe(201);

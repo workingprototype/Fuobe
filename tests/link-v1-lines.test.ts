@@ -123,6 +123,18 @@ describe("the card", () => {
     expect(cardOf(SITE, { text: "Words.", quote: { amount: 8, priceVersion: "v8", text: "8 units" } })).toEqual({ text: "Words.", lines: [{ text: "8 units" }], shown: { amount: 8, priceVersion: "v8" } });
   });
 
+  it("no value to send back for a run that isn't allowed, and never the empty value", () => {
+    // A run that isn't allowed: its lines, and nothing to send back.
+    expect(cardOf(SITE, { text: "Words.", quote: { allowed: false, amount: 0, priceVersion: "", text: "Not now." } })).toEqual({ text: "Words.", lines: [{ text: "Not now." }] });
+    expect(cardOf(SITE, { text: "Words.", quote: { allowed: false, amount: 8, priceVersion: "v8", text: "Not now." } })).toEqual({ text: "Words.", lines: [{ text: "Not now." }] });
+    // The empty value says nothing: it is never given, allowed or not, in a card or beside Run.
+    expect(shownOf({ allowed: true, amount: 0, priceVersion: "" })).toBeUndefined();
+    expect(cardOf(SITE, { text: "Words.", quote: { allowed: true, amount: 0, priceVersion: "", text: "" } })).toEqual({ text: "Words." });
+    expect(checkOf(SITE, { place: "pool", quote: { allowed: true, amount: 0, priceVersion: "", text: "" }, line: { place: 1 } }, { shown: true })).toEqual({ run: true, lines: [], line: { place: 1 } });
+    // A value at nothing with a version of its own is a value.
+    expect(shownOf({ allowed: true, amount: 0, priceVersion: "v0" })).toEqual({ amount: 0, priceVersion: "v0" });
+  });
+
   it("the part only this Fuobe's own page can use is never in it", () => {
     const card = cardOf(SITE, { text: "Words.", waitFor: { url: "/ready-yet", everyMs: 4000 } } as never);
     expect(card).toEqual({ text: "Words." });

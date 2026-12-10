@@ -18,6 +18,8 @@ import { siteOrigin } from "@/server/oauth";
  * holds answers the same way, with the card its own page opens for it (`card`) and the address to open
  * (`continueUrl`) when it has them. A run it doesn't start as asked answers with the card its own page would open:
  * when the run can be sent again as it is, the card has the lines to show and the `shown` to send back with it.
+ * Where the check gives a `shown`, a run sent without it (or with one that can't be read, or says nothing) is never
+ * made: it answers that card, the same whether the run would have started at once or waited.
  *
  * `GET`: the runs this app asked for, oldest first: `?after=<cursor>` goes on from an earlier answer's `cursor`,
  * `?count=` is how many at most, 1 to 100 (50). The answer is `{ runs, cursor, more }`.

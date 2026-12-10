@@ -166,12 +166,15 @@ export function linesOf(quote: unknown): V1Line[] {
   return [{ text, ...(sub && { sub }) }];
 }
 
-/** The value an app sends back with the run: what the run route reads beside a request, as it was given. */
+/**
+ * The value an app sends back with the run: what the run route reads beside a request, as it was given. None for a run
+ * that isn't allowed, and none when this Fuobe gave the empty value (it has nothing for the app to send back).
+ */
 export function shownOf(quote: unknown): V1Shown | undefined {
   const q = (quote ?? {}) as Quoted;
-  return typeof q.amount === "number" && Number.isFinite(q.amount) && q.amount >= 0 && typeof q.priceVersion === "string" && q.priceVersion.length <= 200
-    ? { amount: q.amount, priceVersion: q.priceVersion }
-    : undefined;
+  if (q.allowed === false) return undefined;
+  if (!(typeof q.amount === "number" && Number.isFinite(q.amount) && q.amount >= 0 && typeof q.priceVersion === "string" && q.priceVersion.length <= 200)) return undefined;
+  return q.amount === 0 && q.priceVersion === "" ? undefined : { amount: q.amount, priceVersion: q.priceVersion };
 }
 
 /** The place in line this Fuobe's own check before Run gives, for a run that would enter the line now. */
