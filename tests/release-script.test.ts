@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { believe, bytesSha256, isBinary, KEY_CHANGES_FILE, KEYS_FILE, keysText, newKeyPair, parseKeyChanges, parseKeys, parseRelease, privateKeyOf, releaseText, signText, textSha256, verifyRelease } from "../scripts/lib/release.mjs";
-import { folderFiles, folderProblems, ownReleaseProblems, tagProblems, treeFiles, treeFilesSha256 } from "../scripts/lib/release-files.mjs";
+import { folderFiles, folderProblems, ownReleaseProblems, releaseTagProblems, tagProblems, treeFiles, treeFilesSha256 } from "../scripts/lib/release-files.mjs";
 import { makeKeys, signChange } from "../scripts/release-keys.mjs";
 import { changesDatabase, checkOwnRelease, checksRun, environmentProblems, gitIn, greenJobs, lowestNode, notesOf, parseArgs, plainLine, planRelease, release, releaseBody, Stop, withoutKey, withVersion, type GitHub } from "../scripts/release.mjs";
 import { tempDir } from "./helpers/temp-dir";
@@ -251,6 +251,83 @@ describe("the release script", () => {
     const again = stops(() => run(repo, { hub: h.hub }));
     expect(again.message).toBe("0.2.0 is already released.");
     expect(again.quiet).toBe(true);
+  });
+
+  it("a tag of the asked version that is already there and isn't that release of main stops the run: no GitHub release, no deploy", () => {
+    const NOT_OURS = (why: string) => `The tag v0.2.0 is there, and it isn't the release 0.2.0 of main: ${why} Nothing was made of it. Look at who made the tag; to release, use a version that has no tag.`;
+    /** The release commit of 0.2.0 made by hand on the checked-out commit, signed with this key, and tagged. */
+    const byHand = (repo: Repo, secret: string) => {
+      const from = repo.git(["rev-parse", "HEAD"]);
+      const like = run(repo, { hub: hub().hub, dryRun: true, secret: undefined }).result.release;
+      const pkg = withVersion(fs.readFileSync(path.join(repo.root, "package.json"), "utf8"), "0.2.0");
+      const text = releaseText({ ...like, commit: from, packageSha256: textSha256(pkg), filesSha256: treeFilesSha256(repo.root, from, { "package.json": pkg }, ENV) });
+      repo.write("package.json", pkg);
+      repo.write("release.json", text);
+      repo.write("release.json.sig", `${signText(text, privateKeyOf(secret))}\n`);
+      repo.commit("Release 0.2.0");
+      repo.git(["tag", "-a", "v0.2.0", "-m", "Fuobe 0.2.0"]);
+    };
+    const nothingMade = (repo: Repo, why: string) => {
+      const main = execFileSync("git", ["ls-remote", repo.remote, "refs/heads/main"], { env: ENV, encoding: "utf8" });
+      const h = hub();
+      expect(stops(() => run(repo, { hub: h.hub })).message).toBe(NOT_OURS(why));
+      expect(h.calls).toEqual([]);
+      expect(h.deploys).toEqual([]);
+      expect(execFileSync("git", ["ls-remote", repo.remote, "refs/heads/main"], { env: ENV, encoding: "utf8" })).toBe(main);
+    };
+
+    // What anyone who can push a tag could make: a commit beside main with a list of keys of its maker's own, a
+    // release.json for that code signed with the maker's key, and the tag. It checks against itself in every way.
+    const repo = makeRepo();
+    const stranger = newKeyPair();
+    repo.git(["checkout", "--quiet", "--detach"]);
+    repo.write(KEYS_FILE, keysText([{ name: "working", key: stranger.key }]));
+    repo.write("src/added.ts", "export const added = true;\n");
+    repo.commit("Something else");
+    byHand(repo, stranger.secret);
+    repo.git(["push", "--quiet", "origin", "refs/tags/v0.2.0"]);
+    repo.git(["checkout", "--quiet", "main"]);
+    expect(tagProblems(repo.root, repo.git, "v0.2.0", { env: ENV })).toEqual([]);
+    expect(verifyRelease({ release: `${repo.git(["show", "v0.2.0:release.json"])}\n`, signature: repo.git(["show", "v0.2.0:release.json.sig"]) }, [stranger.key])?.version).toBe("0.2.0");
+    nothingMade(repo, "v0.2.0 isn't on a commit of this history.");
+    // The same in a checkout that never had the tag.
+    repo.git(["tag", "-d", "v0.2.0"]);
+    nothingMade(repo, "v0.2.0 isn't on a commit of this history.");
+    // And with another tag of that name here than the one that is there.
+    repo.git(["tag", "-d", "v0.2.0"]);
+    repo.git(["tag", "v0.2.0"]);
+    nothingMade(repo, "the tag here names another commit than the one on origin.");
+
+    // On main itself, with everything in place except a signature by a key main trusts.
+    const onMain = makeRepo();
+    byHand(onMain, newKeyPair().secret);
+    onMain.git(["push", "--quiet", "origin", "HEAD:refs/heads/main", "refs/tags/v0.2.0"]);
+    expect(tagProblems(onMain.root, onMain.git, "v0.2.0", { env: ENV })).toEqual([]);
+    nothingMade(onMain, "v0.2.0's release.json isn't signed by a key that v0.2.0 trusts.");
+
+    // A tag of that name on a commit of main that is no release.
+    const plain = makeRepo();
+    plain.git(["tag", "-a", "v0.2.0", "-m", "Fuobe 0.2.0"]);
+    plain.git(["push", "--quiet", "origin", "refs/tags/v0.2.0"]);
+    nothingMade(plain, "v0.2.0 holds no release.json that reads.");
+  });
+
+  it("a tag is a signed release of a history when it is on it, signed by a key its commit trusts, with the code it signs", () => {
+    const repo = makeRepo();
+    run(repo, { hub: hub().hub });
+    const main = repo.git(["rev-parse", "HEAD"]);
+    expect(releaseTagProblems(repo.root, repo.git, "v0.2.0", { on: "HEAD", env: ENV })).toEqual([]);
+    expect(releaseTagProblems(repo.root, repo.git, "v0.2.0", { on: main, env: ENV })).toEqual([]);
+    // Seen from a later commit of the same history too, and not from the commit before it.
+    repo.write("note.txt", "later\n");
+    const later = repo.commit("Later");
+    expect(releaseTagProblems(repo.root, repo.git, "v0.2.0", { on: later, env: ENV })).toEqual([]);
+    expect(releaseTagProblems(repo.root, repo.git, "v0.2.0", { on: `${main}^`, env: ENV })).toEqual(["v0.2.0 isn't on a commit of this history."]);
+    expect(releaseTagProblems(repo.root, repo.git, "v0.2.0", { on: "no-such-commit", env: ENV })).toEqual(["v0.2.0 isn't on a commit of this history."]);
+    expect(releaseTagProblems(repo.root, repo.git, "v9.9.9", { on: "HEAD", env: ENV })).toEqual(["v9.9.9 names no commit."]);
+    // A branch of that name is not the tag.
+    repo.git(["branch", "v9.9.9", main]);
+    expect(releaseTagProblems(repo.root, repo.git, "v9.9.9", { on: "HEAD", env: ENV })).toEqual(["v9.9.9 names no commit."]);
   });
 
   it("the next release: its version, what it keeps from the last one, and whether it changes the database", () => {

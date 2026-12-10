@@ -26,7 +26,7 @@ import {
   trustedAfter,
   verifyRelease,
 } from "./lib/release.mjs";
-import { ownReleaseProblems, tagProblems, treeFilesSha256 } from "./lib/release-files.mjs";
+import { ownReleaseProblems, releaseTagProblems, tagProblems, treeFilesSha256 } from "./lib/release-files.mjs";
 
 /**
  * Makes a release of Fuobe from the commit that is checked out (.github/workflows/release.yml runs it; plain Node, no
@@ -402,11 +402,24 @@ export function release(o) {
     }
   };
 
-  // A release that got as far as its tag and then stopped: only the GitHub release is left to make.
+  // A release that got as far as its tag and then stopped: only the GitHub release is left to make. The tag is
+  // there, and may be anyone's: nothing is made of it or started for it until it checks as the release it names, on
+  // a commit of the branch, signed by a key that commit trusts, with the code its release.json signs.
   const asked = o.version !== "next" && isVersion(o.version) ? `v${o.version}` : null;
   if (asked && !o.dryRun && git(["ls-remote", "--tags", remote, `refs/tags/${asked}`], { allowFail: true })) {
     if (o.hub.hasRelease(asked)) throw new Stop(`${o.version} is already released.`, true);
-    git(["fetch", "--quiet", remote, `refs/tags/${asked}:refs/tags/${asked}`]);
+    const notOurs = (/** @type {string} */ why) => new Stop(`The tag ${asked} is there, and it isn't the release ${o.version} of ${branch}: ${why} Nothing was made of it. Look at who made the tag; to release, use a version that has no tag.`);
+    const here = git(["rev-parse", "--verify", "--quiet", `refs/tags/${asked}^{commit}`], { allowFail: true });
+    const there = git(["ls-remote", remote, `refs/tags/${asked}`, `refs/tags/${asked}^{}`], { allowFail: true }).split("\n").map((l) => l.trim().split(/\s+/)).filter((p) => p[0]);
+    // The commit the remote's tag names (the line that ends ^{} for a tag with a message, else the tag's own line).
+    const remoteCommit = (there.find((p) => p[1]?.endsWith("^{}")) ?? there[0])?.[0] ?? "";
+    if (here && here !== remoteCommit) throw notOurs(`the tag here names another commit than the one on ${remote}.`);
+    if (!here) git(["fetch", "--quiet", remote, `refs/tags/${asked}:refs/tags/${asked}`]);
+    const tip = git(["ls-remote", remote, `refs/heads/${branch}`], { allowFail: true }).split(/\s+/)[0];
+    if (!tip) throw new Stop(`${remote} has no ${branch}.`);
+    if (!git(["cat-file", "-t", tip], { allowFail: true })) git(["fetch", "--quiet", remote, `refs/heads/${branch}`]);
+    const wrong = releaseTagProblems(o.root, git, asked, { on: tip, env });
+    if (wrong.length) throw notOurs(wrong[0]);
     const tagged = parseRelease(git(["show", `${asked}:${RELEASE_FILE}`], { allowFail: true }));
     if (tagged?.version !== o.version) throw new Stop(`The tag ${asked} is there and holds no release.json for ${o.version}.`);
     const body = path.join(o.tmp ?? o.root, `.release-notes-${process.pid}.md`);
