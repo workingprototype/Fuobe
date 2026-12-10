@@ -1381,6 +1381,33 @@ Worker calls come from programs, not browsers. If a bot check or a challenge is 
 that skips it for requests to `/api/gpu/computer/*` and `/api/gpu/pair/*`. The worker tokens still protect these
 routes.
 
+### A second address for the studio
+
+If the network between a worker's PC and the studio's main address is sometimes slow or drops calls (for example a
+route through a proxy or a CDN that is bad at times), give the worker a second address that reaches the same studio
+another way. Set it in `worker.json` yourself; the studio can never set it:
+
+```json
+"studioDirect": { "url": "https://<origin-ip>:<port>", "servername": "studio.example.com" }
+```
+
+- `url` is `https://` with an address and a port only (no path). Only the worker routes (`/api/gpu/computer/*`) must
+  answer there.
+- `servername` is the studio's own name. The worker sends it as the TLS name and as the `Host` header, and the
+  certificate there must be valid for that name and come from an authority that Node trusts. The worker never skips
+  this check. Without `servername`, the worker uses the main address's name.
+
+The worker calls its main address. When the main address can't be reached 3 times within 2 minutes (a call that does
+not connect, fails on the network, or takes too long: what makes the log say "Can't reach the studio"), every later
+call to the studio goes to the second address: beats, claims, inputs, results, reports and the text slot's calls. The
+log says "Reaching the studio by its direct address." An answer from the studio, even an error such as 502 or 503
+during a deploy, never counts. After 30 minutes, the worker tries the main address beside its calls, with three
+quick reads of `/api/version`. When all three answer within 5 seconds, it goes back, and the log says "Reaching the
+studio by its main address again." Otherwise it tries again 30 minutes later. If the second address fails too, it
+tries the main address again within a minute. Calls to any other address (model downloads, storage) never change.
+Without `studioDirect`, nothing changes. A setting it can't use is said in the log at start, and the worker then
+uses its main address only.
+
 ## Tests
 
 - `pnpm test` (`tests/workers-pool.test.ts`, `tests/workers-pairing.test.ts`, `tests/worker-program.test.ts`,
@@ -1392,7 +1419,11 @@ routes.
   `tests/worker-cpu-slot.test.ts`, `tests/fuobe-connect-nodes.test.ts`, `tests/model-variants.test.ts`,
   `tests/pool-model-variants.test.ts`, `tests/stream-needs.test.ts`, `tests/stream-oom-fallback.test.ts`,
   `tests/pool-first-pick.test.ts`, `tests/worker-build-loads.test.ts`, `tests/worker-ram-guard.test.ts`,
-  `tests/worker-disk-pause.test.ts`, `tests/worker-spill.test.ts`). The drive-full tests run the worker with a
+  `tests/worker-disk-pause.test.ts`, `tests/worker-spill.test.ts`, `tests/worker-studio-direct.test.ts`,
+  `tests/worker-studio-direct-run.test.ts`). The second-address tests call stand-in studios on free local ports with
+  certificates made at run time by a test authority: the certificate is checked against the studio's name (another
+  name and another authority are refused), the change of address and the way back on a test clock, and the running
+  worker with and without the setting. The drive-full tests run the worker with a
   stand-in drive: under the floor it takes no new job and the job in hand finishes, a drive over the floor but under
   the gap keeps it paused, the drive is read again after each job, and with room again it takes the job. A worker in
   that pause is no free worker for first pick or for making room, and it asks local ComfyUI work for no turn. The spill
