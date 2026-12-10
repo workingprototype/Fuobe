@@ -27,7 +27,7 @@ import { avatarDot, OwnerStatus, usePlaceholdersOn, useShownStatus, VisitorGpu }
  *   account Signed in as <email> · balance or their own GPU · its connected accounts (its own keys' balances, or Add a
  *           key) · explore · Settings, Your GPU, theme · Sign out
  *   owner   Your setup · cloud models, ComfyUI, mode, the owner's GPU · connected accounts (the studio's keys'
- *           balances) · Placeholders on · explore · Settings, theme
+ *           balances) · Placeholders on · explore · Settings, theme · Sign out (an install with a password)
  * The owner's status words exist only in the owner's branch: a guest's or an account's menu never says them.
  */
 
@@ -263,6 +263,9 @@ function Sep({ variant }: { variant: Variant }) {
  */
 export function AccountSections({ variant, onNavigate }: { variant: Variant; onNavigate?: () => void }) {
   const kind = useViewerKind();
+  const viewer = useViewer().data;
+  // The owner signs out only where a password signs them in.
+  const ownerSignedIn = kind === "owner" && !!viewer?.passwordSet;
   const body = (
     <>
       <Identity kind={kind} variant={variant} />
@@ -272,7 +275,7 @@ export function AccountSections({ variant, onNavigate }: { variant: Variant; onN
       <ExploreProgress variant={variant} />
       <Sep variant={variant} />
       <Links kind={kind} variant={variant} />
-      {kind === "account" && (
+      {(kind === "account" || ownerSignedIn) && (
         <>
           <Sep variant={variant} />
           <SignOut variant={variant} />

@@ -48,6 +48,7 @@ export async function GET(request: Request) {
       signedIn: owner || !!account,
       owner,
       publicSignup: open,
+      ...(owner && authEnabled() && { passwordSet: true }),
       ...(oauth.length && { oauth }),
       ...(account && {
         account: {

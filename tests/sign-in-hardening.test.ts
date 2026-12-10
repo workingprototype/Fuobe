@@ -232,4 +232,24 @@ describe("Sign out ends the session on the server", () => {
     jar.get.mockReturnValueOnce(undefined);
     expect((await logout.POST()).status).toBe(200);
   });
+
+  it("tells the owner, and only the owner, that the install has a password (the menu's Sign out)", async () => {
+    const read = async (cookie?: string) =>
+      (await (await me.GET(new Request("http://localhost:3000/api/auth/me", { headers: cookie ? { cookie: `${auth.SESSION_COOKIE}=${cookie}` } : {} }))).json()) as { owner: boolean; passwordSet?: true };
+    expect(await read(auth.createSession().value)).toMatchObject({ owner: true, passwordSet: true });
+    const account = auth.createAccount("menu@example.com", "menu password");
+    for (const visitor of [await read(auth.createSession(account.id).value), await read()]) {
+      expect(visitor.owner).toBe(false);
+      expect(visitor).not.toHaveProperty("passwordSet");
+    }
+    // No password: everyone is the owner, with nothing to sign out of.
+    auth.setPassword(null);
+    try {
+      const anyone = await read();
+      expect(anyone.owner).toBe(true);
+      expect(anyone).not.toHaveProperty("passwordSet");
+    } finally {
+      auth.setPassword("install password");
+    }
+  });
 });

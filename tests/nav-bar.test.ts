@@ -403,6 +403,20 @@ describe("the account menu's sections (as the phone's You sheet shows them)", ()
     expect(words(sheet())).not.toContain("Cloud models");
   });
 
+  it("gives the owner Sign out as its last row where the install has a password", () => {
+    state.hydrated = true;
+    state.viewer = { ...OWNER, passwordSet: true };
+    state.status = install();
+    const html = sheet();
+    expect(words(html)).toContain("Your setup");
+    expect(words(html).trim().endsWith("Sign out")).toBe(true);
+    expect(count(html, "Sign out")).toBe(1);
+    // An account's own row is the same one.
+    state.viewer = ACCOUNT;
+    state.status = install({ viewer: { kind: "account", gpu: { connected: false } } });
+    expect(/<button[^>]*>(?:(?!<\/button>).)*Sign out<\/button>/.exec(sheet())?.[0]).toBe(/<button[^>]*>(?:(?!<\/button>).)*Sign out<\/button>/.exec(html)?.[0]);
+  });
+
   it("shows only what anyone may see while the viewer is unknown", () => {
     state.status = install();
     const html = sheet();

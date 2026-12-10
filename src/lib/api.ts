@@ -1522,6 +1522,8 @@ export interface ViewerInfo {
   owner: boolean;
   /** Guests may browse and anyone may sign up. */
   publicSignup: boolean;
+  /** The install has a password (told to its owner only): the owner's menu offers Sign out. */
+  passwordSet?: true;
   /** Continue with Google or GitHub: the providers this studio set up (only while sign-up is open). */
   oauth?: OAuthProviderId[];
   account?: {
