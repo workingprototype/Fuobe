@@ -1,24 +1,28 @@
 import "server-only";
 import net from "node:net";
-import { hostKind } from "@/lib/page-place";
+import os from "node:os";
+import { hostKind, LOCAL_SUFFIXES } from "@/lib/page-place";
 import { selfAddresses } from "./remote-fetch";
 import { servesOthers } from "./serves-others";
 
 /**
- * The Fuobe this install links to (FUOBE_REMOTE_URL), as an origin. Unset: REMOTE_URL_DEFAULT on an install that runs
- * for use (NODE_ENV production), none on one that is being worked on. Empty: none.
+ * The Fuobe this install links to (FUOBE_REMOTE_URL), as an origin: the one its people can sign in to and run on
+ * (remote-place.ts), and the one it asks for the newest version (update-check.ts). Unset: REMOTE_URL_DEFAULT on an
+ * install that runs as a server (`next start`, NODE_ENV production), none on a server started for development
+ * (`next dev`) or by a test, which so sends nothing anywhere by itself. Empty: none.
  *
- * `null` means linking is off, and the app is as it is without it: nothing is shown, asked or stored for it. It is
- * null when the setting is empty or isn't an address (https, or http on this computer or a private network), when
- * the address is this install's own (an install never links to itself), and on an install others run on
- * (serves-others.ts), whatever the setting says.
+ * `null` means there is no linked Fuobe, and the app is as it is without one: nothing is shown, asked or stored for
+ * it. It is null when the setting is empty or isn't an address (https, or http on this computer or a private
+ * network), when the address is this install's own (an install never links to itself), and on an install others run
+ * on (serves-others.ts), whatever the setting says.
  *
- * While the setting is unset, nothing is sent to the default address until a person here signs in to it
+ * While the setting is unset, nothing of the link is sent to the default address until a person here signs in to it
  * (`remoteUrlWritten`): no call, no id of this install, nothing kept for it.
  *
  * An address is this install's own when
  * - FUOBE_ALLOWED_ORIGINS lists its host ("www." counts as the same site);
- * - its host is one of this machine's addresses (its interfaces, FUOBE_SELF_ADDRESSES, localhost) at this server's port;
+ * - its host is this machine (one of its addresses: its interfaces, FUOBE_SELF_ADDRESSES, localhost; or its own host
+ *   name) at this server's port;
  * - the request being answered came to that host (`host`: its Host and X-Forwarded-Host headers).
  */
 
@@ -53,6 +57,28 @@ function sameForm(ip: string): string {
   } catch {
     return bare;
   }
+}
+
+/**
+ * The names this machine goes by in an address: its host name, that name's first part, and the first part under the
+ * endings a home or office network gives its machines ("studio-pc", "studio-pc.local", "studio-pc.lan").
+ */
+function ownNames(): Set<string> {
+  const out = new Set<string>();
+  let full = "";
+  try {
+    full = os.hostname().trim().toLowerCase().replace(/\.$/, "");
+  } catch {
+    // No name to compare.
+  }
+  if (!full) return out;
+  const short = full.split(".")[0];
+  out.add(full);
+  if (short) {
+    out.add(short);
+    for (const end of LOCAL_SUFFIXES) out.add(`${short}${end}`);
+  }
+  return out;
 }
 
 /** A host as written in a header or a setting ("Studio.example:443", "https://studio.example", "[::1]:3000"): its name and port. */
@@ -101,7 +127,7 @@ export function ownAddress(origin: string, hosts: readonly (string | null | unde
       if (hostKind(name) === "loopback") return true;
       const ip = sameForm(name);
       for (const own of selfAddresses()) if (sameForm(own) === ip) return true;
-    }
+    } else if (ownNames().has(name)) return true;
   }
   return false;
 }

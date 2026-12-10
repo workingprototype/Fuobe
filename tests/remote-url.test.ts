@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "./helpers/temp-dir";
@@ -233,6 +234,39 @@ describe("an install never links to itself", () => {
     expect(remoteUrl()).toBe("http://[fd00::6]:3441");
     process.env.FUOBE_REMOTE_URL = "http://[fd00::5]:3442";
     expect(remoteUrl()).toBe("http://[fd00::5]:3442");
+  });
+
+  it("this machine's own host name is its own address, at this server's port", () => {
+    const named = vi.spyOn(os, "hostname");
+    try {
+      process.env.PORT = "3441";
+      named.mockReturnValue("Studio-PC");
+      // As the machine says it, in any case, under the endings a home network gives it, with a dot at the end or "www.".
+      for (const own of ["http://studio-pc:3441", "http://STUDIO-PC:3441", "http://studio-pc.local:3441", "http://studio-pc.lan:3441", "http://studio-pc.:3441", "https://studio-pc.home.arpa:3441"]) {
+        process.env.FUOBE_REMOTE_URL = own;
+        expect(ownAddress(own), own).toBe(true);
+        expect(remoteUrl(), own).toBeNull();
+        expect(remoteUrlFor(at("localhost:3441")), own).toBeNull();
+      }
+      // A machine with a full name: the whole name, and its first part.
+      named.mockReturnValue("studio-pc.corp.example");
+      for (const own of ["https://studio-pc.corp.example:3441", "http://studio-pc:3441"]) {
+        process.env.FUOBE_REMOTE_URL = own;
+        expect(remoteUrl(), own).toBeNull();
+      }
+      // Another machine, a name that only starts the same, and this machine at another port (another Fuobe on it) are linked to.
+      named.mockReturnValue("Studio-PC");
+      for (const other of ["http://render-pc:3441", "http://studio-pc-2:3441", "https://studio-pc.example.com:3441", "http://studio-pc:3442", "http://studio-pc"]) {
+        process.env.FUOBE_REMOTE_URL = other;
+        expect(remoteUrl(), other).toBe(new URL(other).origin);
+      }
+      // A machine that says no name.
+      named.mockReturnValue("");
+      process.env.FUOBE_REMOTE_URL = "http://studio-pc:3441";
+      expect(remoteUrl()).toBe("http://studio-pc:3441");
+    } finally {
+      named.mockRestore();
+    }
   });
 
   it("another Fuobe's address is linked to, whatever this install's own is", () => {
