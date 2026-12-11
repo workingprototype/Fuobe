@@ -107,6 +107,30 @@ describe("FUOBE_REMOTE_URL unset", () => {
     expect(globalThis.__fuobeRemoteRunner).toBeUndefined();
   });
 
+  it("what is shown for it asks nothing of it: a run's check, a run that names it, and a failed run's move, before Sign in", async () => {
+    const generations = await import("@/app/api/generations/route");
+    const { moveFailedRun } = await import("@/server/remote-runs");
+    const run = (body: Record<string, unknown>, cookie: string, preview = false) => {
+      const text = JSON.stringify({ feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse", ...body });
+      return generations.POST(ask(`/api/generations${preview ? "?preview=1" : ""}`, cookie, { method: "POST", headers: { origin: SITE, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }));
+    };
+    for (const cookie of [ownerCookie, accountCookie]) {
+      // The check beside Run, for the person's own place and for the linked one.
+      expect((await run({}, cookie, true)).status).toBeLessThan(500);
+      expect((await run({ place: "pool" }, cookie, true)).status).toBeLessThan(500);
+      // "Use fuobe.com" pressed with a run: it asks for the sign-in first, and sends nothing.
+      const pool = await run({ place: "pool" }, cookie);
+      expect(pool.status).toBe(409);
+      expect(pool.headers.get("x-fuobe-link")).toBe("sign-in");
+    }
+    expect(await moveFailedRun("any-run", undefined)).toBe(false);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(tables()).toEqual([]);
+    expect(idFile()).toBe(false);
+    expect(globalThis.__fuobeRemoteRunner).toBeUndefined();
+  });
+
   it("a press of Sign in is where it starts: the browser goes there, and the answer is traded for the link", async () => {
     const started = await post({ action: "start", way: "browser", back: "/settings" }, ownerCookie);
     expect(started.status).toBe(200);
