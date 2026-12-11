@@ -51,7 +51,13 @@ export function writeSite(folder, body) {
   const tmp = `${p}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(body)}\n`);
   // Held by another program the whole time: the write didn't happen, and the handshake must not count it as said.
-  if (!renameRetry(tmp, p)) throw new Error("site.json is in use by another program");
+  let done = false;
+  try {
+    done = renameRetry(tmp, p);
+  } finally {
+    if (!done) fs.rmSync(tmp, { force: true });
+  }
+  if (!done) throw new Error("site.json is in use by another program");
 }
 
 /**
