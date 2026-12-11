@@ -692,6 +692,31 @@ describe("a run sent with an API token (a script, the CLI, MCP)", () => {
   });
 });
 
+describe("a going run's preview picture", () => {
+  it("is fetched once for many looks at the same picture, and again once there is a new one", async () => {
+    const id = `preview-${crypto.randomUUID().slice(0, 8)}`;
+    const runId = crypto.randomBytes(10).toString("hex");
+    const line = (n: number) => JSON.stringify({ preview: `/api/v1/runs/${runId}/preview?at=${n}` });
+    remoteDb()
+      .prepare("INSERT INTO remote_runs (id, who, host, request_id, run_id, state, body_json, line_json, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'going', '{}', ?, ?, ?, ?)")
+      .run(id, OWNER, HOST, requestIdFor(id), runId, line(1), Date.now() + 3_600_000, Date.now(), Date.now());
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
+    host.answer = (c) => (c.path.startsWith(`/api/v1/runs/${runId}/preview?`) ? { status: 200, bytes: jpeg, headers: { "content-type": "image/jpeg" } } : undefined);
+    const looks = () => host.callsOf("GET", `/api/v1/runs/${runId}/preview`).length;
+    try {
+      const at = await Promise.all(Array.from({ length: 6 }, () => runs.remotePreview(id)));
+      for (const p of at) expect(p?.equals(jpeg)).toBe(true);
+      for (let i = 0; i < 3; i++) expect((await runs.remotePreview(id))?.equals(jpeg)).toBe(true);
+      expect(looks()).toBe(1);
+      remoteDb().prepare("UPDATE remote_runs SET line_json = ? WHERE id = ?").run(line(2), id);
+      expect((await runs.remotePreview(id))?.equals(jpeg)).toBe(true);
+      expect(looks()).toBe(2);
+    } finally {
+      remoteDb().prepare("UPDATE remote_runs SET state = 'ended' WHERE id = ?").run(id);
+    }
+  });
+});
+
 describe("a result cut off on its way here", () => {
   const files = /^\/api\/v1\/files\//;
   beforeEach(async () => {

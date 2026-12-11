@@ -851,6 +851,7 @@ function failWith(run: RunRow, refusal: RemoteRefusal): void {
 
 declare global {
   var __fuobeRemoteSteps: Map<string, Promise<StepResult>> | undefined;
+  var __fuobeRemotePreviews: Map<string, { at: number; picture: Promise<Buffer | null> }> | undefined;
   var __fuobeRemoteRunner:
     | {
         timer: NodeJS.Timeout;
@@ -1451,17 +1452,35 @@ export async function remotePreview(id: string): Promise<Buffer | null> {
     return null;
   }
   if (!at || !at.startsWith(`/api/v1/runs/${run.run_id}/preview?`)) return null;
+  // One fetch serves every look at the same picture for a few seconds (tabs, pages that ask again and again).
+  const kept = (globalThis.__fuobeRemotePreviews ??= new Map());
+  const now = Date.now();
+  for (const [k, v] of kept) if (now - v.at >= PREVIEW_KEEP_MS) kept.delete(k);
+  const key = `${id} ${at}`;
+  const hit = kept.get(key);
+  if (hit) return hit.picture;
+  const picture = fetchPreview(run, at);
+  kept.set(key, { at: now, picture });
+  while (kept.size > 16) kept.delete(kept.keys().next().value!);
+  return picture;
+}
+
+const PREVIEW_KEEP_MS = 4000;
+const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+
+async function fetchPreview(run: RunRow, at: string): Promise<Buffer | null> {
   try {
     const res = await remoteCall(run.who, run.host, at, { timeoutMs: 10_000 });
     if (
       !res.ok ||
-      !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")
+      !(res.headers.get("content-type") ?? "").startsWith("image/jpeg") ||
+      Number(res.headers.get("content-length") ?? 0) >= PREVIEW_MAX_BYTES
     ) {
       await res.body?.cancel().catch(() => {});
       return null;
     }
     const data = Buffer.from(await res.arrayBuffer());
-    return data.length > 0 && data.length < 8 * 1024 * 1024 ? data : null;
+    return data.length > 0 && data.length < PREVIEW_MAX_BYTES ? data : null;
   } catch {
     return null;
   }
