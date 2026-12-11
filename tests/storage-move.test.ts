@@ -25,7 +25,9 @@ const want = new Map<string, Buffer>();
 
 function seed(n: number, size = 3000): Asset[] {
   return Array.from({ length: n }, (_, i) => {
+    // No 0xFF byte: random bytes can otherwise hold an MPEG audio frame start and read as an MP3.
     const data = crypto.randomBytes(size + i);
+    for (let j = 0; j < data.length; j++) if (data[j] === 0xff) data[j] = 0;
     const a = storage.saveFile({ data, contentType: "image/png", source: i % 2 ? "upload" : "generation" });
     want.set(a.id, data);
     return a;
