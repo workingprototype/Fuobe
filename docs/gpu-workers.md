@@ -1422,7 +1422,9 @@ uses its main address only. If the second address refuses this PC's certificate,
 dropped goes again only when it does the same however often it arrives (GET, HEAD, PUT), never a POST.
 
 The studio answers 429 to worker calls from a network that sent more than 30 worker tokens matching no worker within a
-minute, before it looks any token up (only behind a trusted proxy, where it can tell networks apart).
+minute, before it looks any token up (only behind a trusted proxy, where it can tell networks apart). A worker whose
+token works is never held up by it: a token the studio made or matched within the last day goes on to its own check,
+also after a restart, so someone else on the same network can't stop that worker.
 
 ## Tests
 

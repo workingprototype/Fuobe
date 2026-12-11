@@ -120,6 +120,61 @@ export const isWorkerAuth = (header: string | null | undefined): boolean => !!he
 const touched = new Map<string, number>();
 
 /**
+ * Tokens that work (their SHA-256, as `token_hash` keeps them), so that a network sending many tokens that match no
+ * worker is held up (http.ts workerOfCall) and never a worker whose token works. A token counts from when it is made (a
+ * new worker, a pairing, a new or next token) and at each call that matches a worker, for `ms` after the last of those;
+ * at most `max` are kept, the longest unused going first. A token that stops matching (revoked, expired) is forgotten at
+ * its first call after. After a restart, the tokens of the workers used within `ms` are read back once.
+ */
+export const GOOD_WORKER_TOKENS = { max: 10_000, ms: 24 * 60 * 60_000 };
+
+declare global {
+  var __fuobeGoodWorkerTokens: { at: Map<string, number>; readFrom: object | null } | undefined;
+}
+
+const goodTokens = () => (globalThis.__fuobeGoodWorkerTokens ??= { at: new Map(), readFrom: null });
+
+function noteGoodToken(hash: string, now: number): void {
+  const { at } = goodTokens();
+  const was = at.get(hash) ?? 0;
+  at.delete(hash);
+  at.set(hash, Math.max(was, now));
+  while (at.size > GOOD_WORKER_TOKENS.max) at.delete(at.keys().next().value!);
+}
+
+/** After a restart (or with another database): the tokens of the workers used lately, read once. */
+function readGoodTokens(now: number): void {
+  const g = goodTokens();
+  const d = db();
+  if (g.readFrom === d) return;
+  g.readFrom = d;
+  const rows = d
+    .prepare("SELECT token_hash, next_token_hash, last_used_at FROM relay_workers WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?) AND last_used_at > ? ORDER BY last_used_at")
+    .all(now, now - GOOD_WORKER_TOKENS.ms) as { token_hash: string; next_token_hash: string | null; last_used_at: number }[];
+  for (const r of rows) {
+    noteGoodToken(r.token_hash, r.last_used_at);
+    if (r.next_token_hash) noteGoodToken(r.next_token_hash, r.last_used_at);
+  }
+}
+
+/**
+ * Did this Authorization header's worker token work lately (GOOD_WORKER_TOKENS)? It looks nothing up: only memory (once
+ * after a restart, the read-back of the workers used lately).
+ */
+export function tokenWorkedLately(header: string | null | undefined, now = Date.now()): boolean {
+  const m = BEARER_WORKER.exec((header ?? "").trim());
+  if (!m || !WORKER_TOKEN.test(m[1])) return false;
+  readGoodTokens(now);
+  const at = goodTokens().at.get(sha(m[1]));
+  return at !== undefined && now - at < GOOD_WORKER_TOKENS.ms;
+}
+
+/** Forget every token that worked (tests: a restart). */
+export function resetGoodWorkerTokens(): void {
+  globalThis.__fuobeGoodWorkerTokens = undefined;
+}
+
+/**
  * How long a pool worker's token lasts (FUOBE_WORKER_TOKEN_DAYS; unset or 0: it never expires, as before). With a
  * lifetime, the beat answer gives a worker that says it saves tokens (`canRotateToken`) its next token once half of it
  * is gone, and the old token stops the moment the new one is first used.
@@ -157,7 +212,11 @@ export function workerFromAuth(header: string | null | undefined, from: CallSour
   const hash = sha(m[1]);
   let row = db().prepare("SELECT * FROM relay_workers WHERE token_hash = ?").get(hash) as WorkerRow | undefined;
   if (!row) row = promoteNextToken(hash, now);
-  if (!row || row.revoked_at || (row.expires_at && row.expires_at <= now)) return null;
+  if (!row || row.revoked_at || (row.expires_at && row.expires_at <= now)) {
+    goodTokens().at.delete(hash);
+    return null;
+  }
+  noteGoodToken(hash, now);
   // A pool worker added before tokens had a lifetime gets one now, from its first call after: no token is left that
   // never expires and never changes.
   const life = row.kind === "pool" && !row.expires_at ? poolTokenMs() : 0;
@@ -197,6 +256,7 @@ export function offerNextToken(w: WorkerRow, now = Date.now()): { value: string;
   const value = newWorkerToken();
   const expiresAt = now + life;
   db().prepare("UPDATE relay_workers SET next_token_hash = ?, next_expires_at = ?, next_token_at = ? WHERE id = ? AND revoked_at IS NULL").run(sha(value), expiresAt, now, w.id);
+  noteGoodToken(sha(value), now);
   return { value, expiresAt };
 }
 
@@ -285,6 +345,7 @@ export function createWorker(w: { name: string; kind: WorkerKind; principal?: Pr
       w.kind === "personal" ? 0 : 1,
       "new",
     );
+  noteGoodToken(sha(token), now);
   return { id, token };
 }
 
@@ -301,6 +362,7 @@ export function rotateWorker(id: string, now = Date.now()): string | null {
     db()
       .prepare("UPDATE relay_workers SET token_hash = ?, next_token_hash = NULL, next_expires_at = NULL, next_token_at = NULL, expires_at = CASE WHEN kind = 'pool' AND ? > 0 THEN ? ELSE expires_at END WHERE id = ? AND revoked_at IS NULL")
       .run(sha(token), life, now + life, id).changes > 0;
+  if (ok) noteGoodToken(sha(token), now);
   return ok ? token : null;
 }
 
@@ -479,6 +541,7 @@ export function pollPairing(id: unknown, secret: unknown, now = Date.now()): Pol
     if (row.state !== "approved" || !row.worker_id) return { state: "gone" };
     const token = newWorkerToken();
     const ok = d.prepare("UPDATE relay_workers SET token_hash = ? WHERE id = ? AND token_hash = ? AND revoked_at IS NULL").run(sha(token), row.worker_id, `pending:${row.id}`).changes > 0;
+    if (ok) noteGoodToken(sha(token), now);
     return ok ? { state: "approved", token, workerId: row.worker_id, name: row.name, account: approverLabel(row.principal) } : { state: "gone" };
   })();
 }

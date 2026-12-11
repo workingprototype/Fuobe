@@ -9,7 +9,7 @@ import { hit, peek } from "../rate";
 import { getSetting } from "../settings";
 import { RelayError, type Principal } from "./tasks";
 import { isSvgFile } from "../svg-file";
-import { isWorkerAuth, workerFromAuth, type WorkerRow } from "./workers";
+import { isWorkerAuth, tokenWorkedLately, workerFromAuth, type WorkerRow } from "./workers";
 
 /**
  * What every "computer" route (src/app/api/gpu/computer) checks first: a person in a browser on this site (no API
@@ -69,15 +69,16 @@ function workerPrincipal(request: Request, auth: string, no: (status: number, er
 
 /**
  * Worker tokens that match no worker, from one network (callNetwork): past `limit` within `windowMs`, that network's
- * next worker calls are answered 429 before any token is looked up. A worker whose token works is never counted. Not
- * where the network is unknown (no trusted proxy): every caller looks the same there, and one stranger would hold up
- * every worker.
+ * next calls with a token that hasn't worked lately are answered 429 before any token is looked up. A worker whose token
+ * works is never counted and never held up (workers.ts tokenWorkedLately), so a stranger on its network can't stop it.
+ * Not where the network is unknown (no trusted proxy): every caller looks the same there, and one stranger would hold
+ * up every new worker.
  */
 export const WORKER_TOKEN_MISSES = { limit: 30, windowMs: 60_000 };
 
 /**
  * The worker a call's token belongs to (workerFromAuth), null when it belongs to none, or a 429 answer when the call's
- * network sent too many tokens that belong to none (WORKER_TOKEN_MISSES).
+ * network sent too many tokens that belong to none (WORKER_TOKEN_MISSES) and this token hasn't worked lately.
  */
 export function workerOfCall(request: Request, auth: string | null, seen?: Parameters<typeof workerFromAuth>[1]): WorkerRow | null | Response {
   const net = callNetwork(request);
@@ -85,7 +86,7 @@ export function workerOfCall(request: Request, auth: string | null, seen?: Param
   const { limit, windowMs } = WORKER_TOKEN_MISSES;
   if (key) {
     const p = peek(key, limit, windowMs);
-    if (!p.ok) return Response.json({ error: "Too many at once. Fuobe tries again by itself." }, { status: 429, headers: { "Retry-After": String(p.retryAfterS), "Cache-Control": "no-store" } });
+    if (!p.ok && !tokenWorkedLately(auth)) return Response.json({ error: "Too many at once. Fuobe tries again by itself." }, { status: 429, headers: { "Retry-After": String(p.retryAfterS), "Cache-Control": "no-store" } });
   }
   const w = workerFromAuth(auth, seen);
   if (!w && key) hit(key, limit, windowMs);

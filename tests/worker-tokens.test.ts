@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDir } from "./helpers/temp-dir";
 
 /**
@@ -6,7 +6,7 @@ import { tempDir } from "./helpers/temp-dir";
  * worker that says it saves tokens, the old token stopping at the new one's first use, and the lifetime given to a worker
  * added before it was set; and alerts in the admin log when a token is used from a new country, a
  * new network, or two networks at once. The admin log and the worker's row never hold an address. Tokens that match no
- * worker are limited per network, before any lookup.
+ * worker are limited per network, before any lookup, and never hold up a worker whose token works.
  */
 
 const dir = tempDir("fuobe-worker-tokens-");
@@ -177,7 +177,7 @@ describe("tokens that match no worker", () => {
   const status = (r: unknown) => (r instanceof Response ? r.status : 200);
   const made = () => `fuobe_wkr_${"x".repeat(42)}${++n % 10}`;
 
-  it("past the limit in a minute, that network's worker calls get 429 before any token is looked up; others go on", async () => {
+  it("past the limit in a minute, that network's unknown tokens get 429 before any token is looked up; its working worker and other networks go on", async () => {
     resetRates();
     process.env.FUOBE_TRUST_PROXY = "1";
     const w = pool.addWorker(`misses-${++n}`);
@@ -186,8 +186,8 @@ describe("tokens that match no worker", () => {
     const held = principalOf(call(made(), "203.0.113.77"));
     expect(status(held)).toBe(429);
     expect(Number((held as Response).headers.get("retry-after"))).toBeGreaterThan(0);
-    // The same network's real worker waits too (nothing is looked up), and so does its way to unpair.
-    expect(status(principalOf(call(w.token, "203.0.113.9")))).toBe(429);
+    // The same network's worker whose token works goes on; an unknown token waits, also on its way to unpair.
+    expect(principalOf(call(w.token, "203.0.113.9"))).toBe(`pool:${row(w.id).pool}`);
     expect((await unpair(call(made(), "203.0.113.9", "unpair"))).status).toBe(429);
     // Another network is not held up.
     expect(principalOf(call(w.token, "198.51.100.4"))).toBe(`pool:${row(w.id).pool}`);
@@ -204,5 +204,81 @@ describe("tokens that match no worker", () => {
     // Every caller looks the same then: one stranger must not hold up every worker.
     for (let i = 0; i < 2 * WORKER_TOKEN_MISSES.limit; i++) expect(status(principalOf(call(made(), "192.0.2.10")))).toBe(401);
     expect(principalOf(call(w.token, null))).toBe(`pool:${row(w.id).pool}`);
+  });
+
+  it("30 and more unknown tokens from a worker's own /24 never hold it up, and nothing is looked up for them once held", async () => {
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    const w = pool.addWorker(`known-${++n}`);
+    const { limit } = WORKER_TOKEN_MISSES;
+    const junk: number[] = [];
+    for (let i = 0; i < 3 * limit; i++) {
+      junk.push(status(principalOf(call(made(), `203.0.113.${100 + (i % 50)}`))));
+      expect(principalOf(call(w.token, "203.0.113.8"))).toBe(`pool:${row(w.id).pool}`);
+    }
+    expect(junk.slice(0, limit).every((s) => s === 401)).toBe(true);
+    expect(junk.slice(limit).every((s) => s === 429)).toBe(true);
+    // Its own calls were never counted, and the network is still held up for the unknown ones.
+    const prepare = vi.spyOn(db(), "prepare");
+    try {
+      expect(status(principalOf(call(made(), "203.0.113.200")))).toBe(429);
+      expect((await unpair(call(made(), "203.0.113.200", "unpair"))).status).toBe(429);
+      expect(prepare).not.toHaveBeenCalled();
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
+  it("a new worker's token works at once, held-up network or not; one that stops working is counted again after one lookup", () => {
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    for (let i = 0; i < WORKER_TOKEN_MISSES.limit; i++) principalOf(call(made(), "198.18.5.1"));
+    expect(status(principalOf(call(made(), "198.18.5.1")))).toBe(429);
+    const fresh = pool.addWorker(`fresh-${++n}`);
+    expect(principalOf(call(fresh.token, "198.18.5.2"))).toBe(`pool:${row(fresh.id).pool}`);
+    const rotated = workers.rotateWorker(fresh.id)!;
+    expect(principalOf(call(rotated, "198.18.5.2"))).toBe(`pool:${row(fresh.id).pool}`);
+    // The old token stopped: looked up once (401), then it waits like any unknown token.
+    expect(status(principalOf(call(fresh.token, "198.18.5.2")))).toBe(401);
+    expect(status(principalOf(call(fresh.token, "198.18.5.2")))).toBe(429);
+    workers.revokeWorker(fresh.id);
+    expect(status(principalOf(call(rotated, "198.18.5.2")))).toBe(401);
+    expect(status(principalOf(call(rotated, "198.18.5.2")))).toBe(429);
+  });
+
+  it("after a restart, the workers used within the day are read back once: they go on; a revoked one doesn't", () => {
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    const used = pool.addWorker(`used-${++n}`);
+    const gone = pool.addWorker(`gone-${++n}`);
+    const idle = pool.addWorker(`idle-${++n}`);
+    expect(principalOf(call(used.token, "192.0.2.20"))).toBe(`pool:${row(used.id).pool}`);
+    expect(principalOf(call(gone.token, "192.0.2.20"))).toBe(`pool:${row(gone.id).pool}`);
+    workers.revokeWorker(gone.id);
+    workers.resetGoodWorkerTokens();
+    for (let i = 0; i < WORKER_TOKEN_MISSES.limit; i++) principalOf(call(made(), "192.0.2.99"));
+    expect(principalOf(call(used.token, "192.0.2.20"))).toBe(`pool:${row(used.id).pool}`);
+    expect(status(principalOf(call(gone.token, "192.0.2.20")))).toBe(429);
+    // Never used, made before the restart: it waits until the network's minute is over (then its call counts it).
+    expect(status(principalOf(call(idle.token, "192.0.2.20")))).toBe(429);
+  });
+
+  it("the tokens kept are bounded: a day after its last good call, or the longest unused past the most kept", () => {
+    const t0 = Date.now();
+    const a = pool.addWorker(`bound-${++n}`);
+    expect(workers.tokenWorkedLately(bearer(a.token), t0 + 1000)).toBe(true);
+    expect(workers.tokenWorkedLately(bearer(a.token), t0 + workers.GOOD_WORKER_TOKENS.ms + 1000)).toBe(false);
+    expect(workers.tokenWorkedLately(bearer(made()), t0)).toBe(false);
+    const max = workers.GOOD_WORKER_TOKENS.max;
+    workers.GOOD_WORKER_TOKENS.max = 2;
+    try {
+      const b = pool.addWorker(`bound-${++n}`);
+      const c = pool.addWorker(`bound-${++n}`);
+      expect([a, b, c].map((w) => workers.tokenWorkedLately(bearer(w.token)))).toEqual([false, true, true]);
+      workers.workerFromAuth(bearer(a.token));
+      expect([a, b, c].map((w) => workers.tokenWorkedLately(bearer(w.token)))).toEqual([true, false, true]);
+    } finally {
+      workers.GOOD_WORKER_TOKENS.max = max;
+    }
   });
 });
