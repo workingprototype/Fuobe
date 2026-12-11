@@ -748,6 +748,8 @@ export interface ReserveFacts {
   shown: { amount: number; priceVersion: string };
   timing: NonNullable<ReserveInput["timing"]>;
   workflowId: string | null;
+  /** An admin's re-run: the run it makes again (sent again with every later reserve). */
+  rerunOf?: string;
 }
 
 /**
@@ -774,7 +776,7 @@ export async function reservePool(
   steps?: RunFacts["steps"],
   press: Press | null = null,
   policy: Pick<Policy, "limits"> | null = null,
-  o: { heldMs?: number } = {},
+  o: { heldMs?: number; rerunOf?: string } = {},
 ): Promise<{ ok: true; stamp: RunStamp; wait?: ReserveWait; facts?: ReserveFacts } | { ok: false; refusal: Refusal }> {
   const giveUp = policyGiveUpMs(policy);
   const base: RunStamp = { place: "pool", ...(checkOutputs && { checkOutputs: true }), ...(giveUp !== undefined && { waitMs: giveUp }) };
@@ -789,9 +791,10 @@ export async function reservePool(
     ...holdTiming(run.steps?.length ? run.steps : [{ lane: run.lane, jobs: run.jobs }], MAX_ATTEMPTS, attemptLimitMs),
     ...(o.heldMs && o.heldMs > 0 && { heldMs: Math.round(o.heldMs) }),
   };
-  const facts: ReserveFacts = { run, shown: shown ?? { amount: 0, priceVersion: "" }, timing, workflowId: planned.route.endpoint ?? null };
+  const rerun = o.rerunOf ? { rerunOf: o.rerunOf } : {};
+  const facts: ReserveFacts = { run, shown: shown ?? { amount: 0, priceVersion: "" }, timing, workflowId: planned.route.endpoint ?? null, ...rerun };
   const queue = queueFacts(account.id, planned.route.endpoint);
-  const a = await reserve({ requestId, account: accountFacts(account), run, queue, shown: facts.shown, timing }, waits ? { forMs: RESERVE_INLINE.ms } : {});
+  const a = await reserve({ requestId, account: accountFacts(account), run, queue, shown: facts.shown, timing, ...rerun }, waits ? { forMs: RESERVE_INLINE.ms } : {});
   if (!a) return { ok: true, stamp: base };
   if (!a.ok && waits) {
     // No answer, or runs here paused: the run is made and waits; it reserves under this same request id once the service

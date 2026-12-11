@@ -677,6 +677,8 @@ export interface ReserveInput {
    * `startAt`; pool-holds.ts).
    */
   timing?: { runMs: number; pausedMs: number; heldMs?: number };
+  /** An admin's re-run (admin-rerun.ts): the id of the run it makes again. */
+  rerunOf?: string;
 }
 
 /**

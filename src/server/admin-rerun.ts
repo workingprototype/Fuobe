@@ -33,6 +33,12 @@ export class RerunError extends Error {
   }
 }
 
+/** The run each re-run's request makes again: the server's own note, never a field a client sent. */
+const REPEATS = new WeakMap<Request, string>();
+
+/** The run a request made by rerunFor makes again, when it is one. */
+export const repeatedRunOf = (request: Request): string | undefined => REPEATS.get(request);
+
 /** The account's Run: the run route's POST, given as an argument so this module never imports a route. */
 export type SubmitRun = (request: Request) => Promise<Response>;
 
@@ -103,12 +109,12 @@ export async function rerunFor(id: string, submit: SubmitRun, now = Date.now()):
   const send = async (preview: boolean, extra: Record<string, unknown>) => {
     const text = JSON.stringify({ ...body, place, ...extra });
     // A run a linked app asked for: its re-run says the same (the stored run's origin, set by the server).
-    const res = await submit(
-      withStoredOrigin(
-        accountRequest(account, `http://localhost/api/generations${preview ? "?preview=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: text }),
-        stored,
-      ),
+    const request = withStoredOrigin(
+      accountRequest(account, `http://localhost/api/generations${preview ? "?preview=1" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: text }),
+      stored,
     );
+    REPEATS.set(request, id);
+    const res = await submit(request);
     return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
   };
 

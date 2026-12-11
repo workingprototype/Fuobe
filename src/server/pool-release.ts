@@ -143,7 +143,7 @@ async function serviceStep(h: HoldRow, now: number): Promise<"ready" | "wait" | 
     const facts = h.facts_json ? (JSON.parse(h.facts_json) as ReserveFacts) : null;
     if (!facts || !h.request_id) return end(h, ids, "");
     const queue = queueFacts(account.id, facts.workflowId);
-    const a = await reserve({ requestId: h.request_id, account: accountFacts(account), run: facts.run, queue, shown: facts.shown, timing: facts.timing }, { forMs: 0 });
+    const a = await reserve({ requestId: h.request_id, account: accountFacts(account), run: facts.run, queue, shown: facts.shown, timing: facts.timing, ...(facts.rerunOf && { rerunOf: facts.rerunOf }) }, { forMs: 0 });
     if (!a) {
       setRunHold(h.run_id, { reserved: 1, paused: 0 });
       return "ready";

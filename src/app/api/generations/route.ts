@@ -32,6 +32,7 @@ import { remoteTurn } from "@/server/remote-turn";
 import { decidePlace, lateRefusal, moderateRun, policyWait, poolQuote, readWishes, reservePool, stepsProblem, unshownRun, type PlaceDecision, type Refusal, type ReserveFacts, type ReserveWait } from "@/server/hosted-run";
 import { withRunStamp, type RunStamp } from "@/server/run-stamp";
 import { runOriginOf } from "@/server/account-app-requests";
+import { repeatedRunOf } from "@/server/admin-rerun";
 import { linkClaimOf, linkRunsFollow } from "@/server/link-runs";
 import { hostedRunsOn } from "@/server/hosted-switch";
 import { endTry, notePressRun, pressPrior, pressRun, pressTries, pressTry, readPressId } from "@/server/run-requests";
@@ -423,7 +424,8 @@ export async function POST(request: Request) {
       } else if (onPool) {
         const limit = "hold" in plan ? { reason: plan.hold, ...(plan.startAt !== undefined && { startAt: plan.startAt }) } : undefined;
         const press = poolTry === null ? null : pressTry(account.id, pressId!, poolTry);
-        const held = await reservePool(account, req, onPool.planned, shown, checkOutputs, onPool.steps, press, onPool.policy, { heldMs: heldGuessMs(limit) });
+        const rerunOf = repeatedRunOf(request);
+        const held = await reservePool(account, req, onPool.planned, shown, checkOutputs, onPool.steps, press, onPool.policy, { heldMs: heldGuessMs(limit), ...(rerunOf && { rerunOf }) });
         if (!held.ok) return refusedBy(held.refusal);
         stamp = held.stamp;
         wait = held.wait;

@@ -1,6 +1,6 @@
 import http from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { listenOnFreePort, startFakeBilling, type FakeBilling } from "./helpers/fake-billing";
+import { FAKE_POLICY, listenOnFreePort, startFakeBilling, type FakeBilling } from "./helpers/fake-billing";
 import { startFakeComfy, type FakeComfy } from "./helpers/fake-comfy-runner";
 import { tempDir } from "./helpers/temp-dir";
 
@@ -32,6 +32,7 @@ const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
 const billing = await import("@/server/billing");
 const tokens = await import("@/server/admin-tokens");
+const release = await import("@/server/pool-release");
 const { getGeneration } = await import("@/server/generations");
 
 let fake: FakeBilling;
@@ -64,6 +65,8 @@ beforeEach(() => {
   fake.down = false;
   fake.refuse = null;
   fake.price = { amount: 7, version: "v7" };
+  fake.policy = { ...FAKE_POLICY };
+  delete process.env.FUOBE_HOSTED_FREE;
   process.env.FUOBE_HOSTED_RUNS = "1";
   process.env.FUOBE_BILLING_URL = fake.url;
   process.env.FUOBE_BILLING_TOKEN = "test-billing-token";
@@ -113,6 +116,9 @@ describe("re-running an account's run for it", () => {
     const reserves = fake.calls_of("/v1/reserve");
     expect(reserves).toHaveLength(2);
     expect((reserves[1].body as { shown?: unknown }).shown).toEqual({ amount: 7, priceVersion: "v7" });
+    // The service is told which run it makes again; the account's own press says none.
+    expect((reserves[1].body as { rerunOf?: unknown }).rerunOf).toBe(first);
+    expect(reserves[0].body).not.toHaveProperty("rerunOf");
     expect(made.hold).toBeTruthy();
     // To the account it is a run like any other: no word of a re-run or an admin.
     const g = getGeneration(body.ids[0])!;
@@ -205,6 +211,42 @@ describe("re-running an account's run for it", () => {
     const detail = JSON.parse(lastAudit().detail_json!) as { reason: string };
     expect(detail.reason).toHaveLength(300);
     for (const bad of [{ reason: 5 }]) expect((await rerun(id, bad)).status).toBe(400);
+  });
+
+  it("says which run it makes again only for itself: a client that sends the field gets none; a re-run that waits says it when it reserves", async () => {
+    // a press that sends the field: the reserve names no run
+    const r = await post({ feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse", shown: { amount: 7, priceVersion: "v7" }, rerunOf: "g_someone_else" });
+    expect(r.status).toBe(201);
+    expect(fake.calls_of("/v1/reserve").at(-1)!.body).not.toHaveProperty("rerunOf");
+    // a re-run held while the service says runs are paused: its later reserve still names the run
+    fake.policy = { ...FAKE_POLICY, limits: { ...FAKE_POLICY.limits, activeRuns: 2, waiting: 0, runsPerHour: 0, outputsPerRun: 4, held: 8 } };
+    billing.resetBillingCache();
+    const first = await ended("failed");
+    fake.refuse = { code: "paused", text: "Runs are paused for a moment." };
+    const res = await rerun(first);
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { held?: string }).held).toBe("service");
+    fake.refuse = null;
+    const before = fake.calls_of("/v1/reserve").length;
+    await release.releaseHeldRuns(Date.now() + 60_000);
+    const later = fake.calls_of("/v1/reserve").slice(before);
+    expect(later.length).toBeGreaterThan(0);
+    expect((later[0].body as { rerunOf?: unknown }).rerunOf).toBe(first);
+  });
+
+  it("with no service set up (an install on its own), a re-run is made as before and nothing is sent anywhere", async () => {
+    delete process.env.FUOBE_BILLING_URL;
+    delete process.env.FUOBE_BILLING_TOKEN;
+    process.env.FUOBE_HOSTED_FREE = "1";
+    billing.resetBillingCache();
+    const first = await ended("failed");
+    const res = await rerun(first);
+    expect(res.status).toBe(201);
+    const made = stored(((await res.json()) as { ids: string[] }).ids[0]);
+    expect(made).toMatchObject({ place: "pool", prompt: "a lighthouse at dusk" });
+    expect(made.hold).toBeUndefined();
+    expect(JSON.stringify(made)).not.toMatch(/rerun/i);
+    expect(fake.calls).toHaveLength(0);
   });
 
   it("never reads a client's request as an account's", async () => {
