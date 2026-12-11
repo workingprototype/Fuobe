@@ -355,7 +355,7 @@ above, unchanged.
 
 | `hold: true` | Only where runs wait instead of being refused (the policy has `limits.held`): the run is made at once and held until the service says ready. Its tile says "<title> · starts by itself", and the card opens once with the same look (and its `waitFor`, which here only closes the card: nothing is sent again). The release loop asks the reserve again under the press's own request id every few seconds; once it is taken, the run enters the line by itself, with no page open, after restarts too. A run the service hasn't taken within 48 hours is cancelled quietly. Without `limits.held`, the answer stays the refusal it is. |
 | `start: "press"` | With `hold: true`: the run waits for its person's own press, never starting by itself. Its tile says the title alone, without "starts by itself". |
-| `keepMs` | With `hold: true`: how long the run may be kept waiting, in place of 48 hours (1 minute to 14 days; anything else is left out). |
+| `keepMs` | With `hold: true`: how long the run may be kept waiting, in place of 48 hours (1 minute to 14 days: a longer time is cut to 14 days, a shorter one or anything else is left out). |
 | `retryLabel` | On a refusal that ends a held run at one of its later asks: its tile keeps the answer's `text` as it is, and its Retry button reads this label (one line, up to 40 characters). Without it, the tile says its one plain sentence and Retry, as before. |
 
 ```json

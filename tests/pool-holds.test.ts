@@ -119,6 +119,7 @@ beforeEach(() => {
   delete process.env.FUOBE_BILLING_TOKEN;
   fake.down = false;
   fake.refuse = null;
+  fake.refuseOf = null;
   fake.reserveExtra = {};
   fake.quoteAnswer = null;
   fake.price = { amount: 7, version: "v7" };
@@ -560,6 +561,53 @@ describe("service blips (H3)", () => {
     expect(g.retryLabel).toBe("Run this now");
     expect(taskOf(id2)).toBeUndefined();
     expect(heldOf(id2)).toBeUndefined();
+  });
+
+  it("held runs share the service's calls fairly: of four accounts' runs held until they press, the one whose answer changes ends within a few turns, and none is asked more often than every READY_ASK_MS", async () => {
+    const people = [account(), account(), account(), account()];
+    for (const p of people) await check(p.cookie);
+    fake.refuse = { code: "blocked", text: "Saved for you.", hold: true, title: "Waiting for you", start: "press", keepMs: 8 * 24 * 60 * 60_000 };
+    const runOf = new Map<string, string>();
+    for (const p of people) runOf.set(p.id, idOf(await press(p.cookie)));
+    // the account whose runs come last in the loop's own order (by account): its answer changes
+    const last = people.map((p) => p.id).sort().at(-1)!;
+    fake.refuseOf = (b) => ((b.account as { id?: string } | undefined)?.id === last ? { code: "blocked", text: "Ready when you are.", retryLabel: "Run this now" } : undefined);
+    const accountOf = new Map(people.map((p) => [heldOf(runOf.get(p.id)!)!.request_id, p.id] as const));
+    const askedAt = new Map<string, number[]>();
+    // turns 1.5 s apart, the clock moved with them: every answer comes after its turn began, as it does live
+    const realNow = Date.now.bind(Date);
+    const t0 = realNow() + 60_000;
+    let shift = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + shift);
+    let endedAt = -1;
+    try {
+      for (let turn = 0; turn < 8; turn++) {
+        const now = t0 + turn * 1500;
+        shift = now - realNow();
+        const before = fake.calls_of("/v1/reserve").length;
+        await release.releaseHeldRuns(now);
+        for (const c of fake.calls_of("/v1/reserve").slice(before)) {
+          const who = accountOf.get(String((c.body as { requestId?: string }).requestId));
+          if (who) askedAt.set(who, [...(askedAt.get(who) ?? []), now]);
+        }
+        if (endedAt < 0 && getGeneration(runOf.get(last)!)!.status === "failed") endedAt = turn;
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    expect(endedAt).toBeGreaterThanOrEqual(0);
+    expect(endedAt).toBeLessThanOrEqual(2);
+    const g = getGeneration(runOf.get(last)!)!;
+    expect(g.error).toBe("Ready when you are.");
+    expect(g.retryLabel).toBe("Run this now");
+    expect(taskOf(runOf.get(last)!)).toBeUndefined();
+    // the others still wait for their press, each asked calmly
+    for (const p of people.filter((x) => x.id !== last)) {
+      expect(heldOf(runOf.get(p.id)!)).toBeTruthy();
+      const times = askedAt.get(p.id) ?? [];
+      expect(times.length).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(release.READY_ASK_MS);
+    }
   });
 
   it("a hold's fields out of bounds are left out: a label too long, a time too short or too long, another start", () => {

@@ -45,6 +45,8 @@ export interface FakeBilling {
   down: false | "error" | "hang";
   /** Refuse reserves with this code (and words). */
   refuse: null | ({ code: string; text: string } & Record<string, unknown>);
+  /** A refusal for one reserve by its body (its account, say); undefined: `refuse` decides. */
+  refuseOf: null | ((body: Record<string, unknown>) => ({ code: string; text: string } & Record<string, unknown>) | null | undefined);
   /** The policy every account gets. */
   policy: Record<string, unknown>;
   /** The policy a guest gets (GET /v1/policy with no account); null: the same as an account. */
@@ -76,6 +78,7 @@ export async function startFakeBilling(): Promise<FakeBilling> {
     holds: new Map(),
     down: false,
     refuse: null,
+    refuseOf: null,
     policy: { ...FAKE_POLICY },
     guestPolicy: null,
     reserveExtra: {},
@@ -108,7 +111,9 @@ export async function startFakeBilling(): Promise<FakeBilling> {
       const requestId = String(b.requestId);
       const again = [...f.holds.entries()].find(([, h]) => h.requestId === requestId);
       if (again) return json(200, { ok: true, holdId: again[0], amount: again[1].amount, boostMs: 7000, maxWaitMs: 700_000, text: `${again[1].amount} units`, ...f.reserveExtra });
-      if (f.refuse) return json(200, { ok: false, ...f.refuse });
+      const refusal = f.refuseOf?.(b);
+      if (refusal) return json(200, { ok: false, ...refusal });
+      if (refusal === undefined && f.refuse) return json(200, { ok: false, ...f.refuse });
       const shown = b.shown as { amount: number; priceVersion: string };
       if (f.price.amount > shown.amount) return json(200, { ok: false, code: "price-changed", text: `The price is now ${f.price.amount} units.`, quote: quote() });
       const id = `h_${++holdN}`;

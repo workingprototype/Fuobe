@@ -198,7 +198,7 @@ export function RunDetailsView() {
               )}
               {(g.status === "failed" || g.status === "canceled") && (
                 <Fact label="Buttons it was given">
-                  {[...(g.trouble?.actions.filter((a) => a.kind !== "retry").map((a) => a.label) ?? []), ...(g.status === "failed" && g.fix ? ["Fix it"] : []), "Retry"].join(" · ")}
+                  {[...(g.trouble?.actions.filter((a) => a.kind !== "retry").map((a) => a.label) ?? []), ...(g.status === "failed" && g.fix ? ["Fix it"] : []), g.retryLabel ?? "Retry"].join(" · ")}
                   {(g.trouble?.actions.length ?? 0) > 2 && <span className="block text-[12px] text-muted-foreground">A tile shows two or three of them: its tiles under What the account saw show which.</span>}
                 </Fact>
               )}

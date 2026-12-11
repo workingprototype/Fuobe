@@ -286,7 +286,7 @@ export function toGeneration(r: Row): Generation {
     request,
     // Held for the moderation service's check: nothing of it is shown until it passes.
     outputs: checking ? [] : shownOutputs(JSON.parse(r.outputs_json) as OutputFile[], pool),
-    error: pool ? poolError(r.id, r.error, charged) : r.error,
+    error: pool ? poolError(r.id, r.error, charged, r.fix_json) : r.error,
     costUsd: r.cost_usd,
     favorite: !!r.favorite,
     createdAt: r.created_at,
@@ -393,10 +393,10 @@ function shownOutputs(outputs: OutputFile[], pool: boolean): OutputFile[] {
  * table itself (a Mixed Media render's frames).
  */
 export function shownError(id: string, raw: string | null): string | null {
-  const r = db().prepare("SELECT request_json FROM generations WHERE id = ?").get(id) as { request_json: string } | undefined;
+  const r = db().prepare("SELECT request_json, fix_json FROM generations WHERE id = ?").get(id) as { request_json: string; fix_json: string | null } | undefined;
   if (!r) return raw;
   const stored = JSON.parse(r.request_json) as GenerationRequest;
-  return stored.place === "pool" ? poolError(id, raw, !!stored.hold && !!stored.charged) : raw;
+  return stored.place === "pool" ? poolError(id, raw, !!stored.hold && !!stored.charged, r.fix_json) : raw;
 }
 
 /**
@@ -416,11 +416,10 @@ function poolMessage(r: Pick<Row, "status" | "message">, ready = false): string 
  * on a run that had something set aside (`charged`). A held run the service ended before it started, naming its Retry
  * (pool-release.ts end), keeps the service's words: they say what to do next.
  */
-function poolError(id: string, error: string | null, charged: boolean): string | null {
+function poolError(id: string, error: string | null, charged: boolean, fixJson: string | null | undefined): string | null {
   if (!error) return error;
   if (PLAIN_POOL_ERRORS().has(error) || isEngineWords(error) || /^Your files have reached \d+ GB\b/.test(error)) return error;
-  const named = db().prepare("SELECT 1 FROM generations WHERE id = ? AND json_valid(fix_json) AND json_extract(fix_json, '$.retryLabel') IS NOT NULL").get(id);
-  if (named) return error;
+  if (retryLabelOf(fixJson)) return error;
   const checked = db().prepare("SELECT 1 FROM output_checks WHERE generation_id = ? AND state IN ('hidden', 'unchecked') LIMIT 1").get(id);
   if (!checked) return POOL_WORDS.failed;
   return charged ? error : error.replace(/\s*Not charged\.$/, "");
@@ -475,13 +474,19 @@ function parseFix(json: string): GenerationFix | null {
 
 /** A failed or stopped run on this install's GPUs: its details (failureDetailOf), and the label of its Retry (fix_json `retryLabel`). */
 function poolEndOf(r: Pick<Row, "detail" | "status" | "fix_json">): { errorDetail?: string; retryLabel?: string } {
+  const label = r.status === "failed" ? retryLabelOf(r.fix_json) : undefined;
+  return { ...failureDetailOf(r), ...(label && { retryLabel: label }) };
+}
+
+/** The label a held run's end gave its Retry (fix_json `retryLabel`, pool-release.ts end): one line, up to 40 characters. */
+function retryLabelOf(fixJson: string | null | undefined): string | undefined {
   let label: unknown;
   try {
-    label = r.status === "failed" && r.fix_json ? (JSON.parse(r.fix_json) as { retryLabel?: unknown }).retryLabel : undefined;
+    label = fixJson ? (JSON.parse(fixJson) as { retryLabel?: unknown }).retryLabel : undefined;
   } catch {
-    label = undefined;
+    return undefined;
   }
-  return { ...failureDetailOf(r), ...(typeof label === "string" && label.trim() && label.length <= 40 && { retryLabel: label.trim() }) };
+  return typeof label === "string" && label.trim() && label.length <= 40 ? label.trim() : undefined;
 }
 
 /** What an account's GPU or key ran into (fix_json `trouble`), as the Generation field. */

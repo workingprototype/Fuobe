@@ -182,6 +182,44 @@ async function serviceStep(h: HoldRow, now: number): Promise<"ready" | "wait" | 
 }
 
 /**
+ * Whether a run waiting for a service is asked this turn: at its next time, or at once after the service answered any
+ * call since its last try. A run held until the service says ready keeps its calm READY_ASK_MS: every answer, its own
+ * included, comes after its try, so that shortcut would make it due every turn.
+ */
+export function dueForService(h: Pick<HoldRow, "next_at" | "tried_at" | "ready_json">, now: number, answeredAt = serviceAnsweredAt()): boolean {
+  if (h.next_at === null || h.next_at <= now) return true;
+  return !h.ready_json && h.tried_at !== null && answeredAt > h.tried_at;
+}
+
+/**
+ * This turn's calls to the services, at most SERVICE_TRIES_PER_TURN, shared fairly: the runs due that were asked longest
+ * ago (or never) go first, whatever their account, so a few runs held for long never take every call. Returns the runs
+ * the answers made ready to enter.
+ */
+async function askServices(heads: HoldRow[], now: number): Promise<Set<string>> {
+  const ready = new Set<string>();
+  const due = heads
+    .filter((h) => (!h.reserved || !h.checked) && (h.start_at === null || h.start_at <= now) && dueForService(h, now))
+    .sort((a, b) => (a.tried_at ?? 0) - (b.tried_at ?? 0));
+  let calls = 0;
+  for (const h of due) {
+    if (calls >= SERVICE_TRIES_PER_TURN) break;
+    if (!leaseRun(h.run_id, now)) continue;
+    let step: Awaited<ReturnType<typeof serviceStep>>;
+    try {
+      calls++;
+      step = await serviceStep(h, now);
+    } finally {
+      endRunLease(h.run_id);
+    }
+    if (step === "ready") ready.add(h.run_id);
+    // No answer at all: no more calls this turn.
+    if (step === "down") break;
+  }
+  return ready;
+}
+
+/**
  * One turn of the release loop: every held run whose reason cleared enters the line. Returns how many runs entered.
  * Holds whose rows no longer wait (stopped, deleted) go first.
  */
@@ -196,34 +234,23 @@ export async function releaseHeldRuns(now = Date.now()): Promise<number> {
   const heads = heldRunHeads();
   if (!heads.length) return 0;
   sayServiceWait(heads, now);
+  const ready = await askServices(heads, now);
   const policies = new Map<string, Policy | null>();
   // Accounts whose earlier press couldn't enter this turn (no room, or another app process is releasing it): their later
   // presses wait too, so they enter in the order they were made.
   const blocked = new Set<string>();
   let released = 0;
-  let serviceCalls = 0;
-  let serviceDown = false;
   for (const h of heads) {
     // Not before its time.
     if (h.start_at !== null && h.start_at > now) continue;
     if (!h.counted && blocked.has(h.account_id)) continue;
-    const needsService = !h.reserved || !h.checked;
-    if (needsService) {
-      if (serviceDown || serviceCalls >= SERVICE_TRIES_PER_TURN) continue;
-      const due = h.next_at === null || h.next_at <= now || (h.tried_at !== null && serviceAnsweredAt() > h.tried_at);
-      if (!due) continue;
-    }
+    // Still waiting for a service: only one its answer made ready this turn goes on.
+    if ((!h.reserved || !h.checked) && !ready.has(h.run_id)) continue;
     if (!leaseRun(h.run_id, now)) {
       blocked.add(h.account_id);
       continue;
     }
     try {
-      if (needsService) {
-        serviceCalls++;
-        const step = await serviceStep(h, now);
-        if (step === "down") serviceDown = true;
-        if (step !== "ready") continue;
-      }
       let p: Policy | null = null;
       if (!h.counted) {
         p = await policyFor(h.account_id, policies);
