@@ -25,7 +25,7 @@ import { engineMode } from "../settings";
 import { createRestore, estimateRestore, RestoreBodySchema, RestoreEstimateSchema } from "../restore";
 import { createRemoval, estimateRemovalNow, RemovalBodySchema, RemovalEstimateSchema } from "../remove-object";
 import { createSession, estimateWith, sourceInfo, type ShortsBody, type SourceInfo } from "../shorts";
-import { allOnDisk, openStored, readStoredSync, storedOnDisk } from "../file-store";
+import { allOnDisk, openStored, readOnDiskSync, storedOnDisk } from "../file-store";
 import { filesRel, getAsset, storedMedia } from "../storage";
 import type { ToolContext } from "./define";
 import { planSteps, STUDIO_ROUTES, type RemovePersonToolInput, type AdsToolInput, type CaptionsToolInput, type DubToolInput, type FacelessToolInput, type LayersToolInput, type RestoreToolInput, type RestyleToolInput, type StudioRoute } from "./studio-tools";
@@ -43,12 +43,15 @@ const engineOf = (ctx: ToolContext): Engine => (engineMode() === "both" ? ctx.en
 // ---------------------------------------------------------------------------
 // Files
 
-/** A file saved in Fuobe, read from disk (null: not an /api/files/ path, or gone). */
+/**
+ * A file saved in Fuobe (null: not an /api/files/ path, or gone). Whole: only one on this disk (clipInfo reads a clip
+ * kept in S3-compatible storage by its header); with `maxBytes`, its first bytes, wherever it is.
+ */
 function localFile(ref: string, maxBytes?: number): Buffer | null {
   if (!ref.startsWith("/api/files/")) return null;
   try {
     const rel = decodeURIComponent(ref.slice("/api/files/".length));
-    if (!maxBytes) return readStoredSync(rel);
+    if (!maxBytes) return readOnDiskSync(rel);
     const file = openStored(rel);
     if (!file) return null;
     try {

@@ -4,7 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { nanoid } from "nanoid";
 import { DATA_DIR, db } from "./db";
-import { missing, s3AdoptSync, s3Download, s3OpenSync, s3PutSync, s3Read, s3ReadSync, s3RemoveSync, s3StatSync, s3Stream, s3Warm } from "./file-store-s3";
+import { missing, s3AdoptSync, s3Download, s3KnownCrc, s3NoteCrc, s3OpenSync, s3PutSync, s3Read, s3RemoveSync, s3StatSync, s3Stream, s3Warm } from "./file-store-s3";
 
 /**
  * Where stored files live: every read, write, size check and delete of a stored file (a run's outputs, uploads,
@@ -226,11 +226,27 @@ export function storedOnDisk(rel: string): string | null {
   return placeOf(rel) === "disk" ? absolutePath(rel) : null;
 }
 
-/** A whole stored file, read at once. Throws (ENOENT) when there is none. */
-export function readStoredSync(rel: string): Buffer {
+/**
+ * A whole stored file read at once, when it is on this disk. Null when it is in S3-compatible storage: read that one
+ * with readStored, which never holds up the server. Throws (ENOENT) when there is no such file.
+ */
+export function readOnDiskSync(rel: string): Buffer | null {
   const place = placeOf(rel);
-  if (place === "s3") return s3ReadSync(storedKey(rel));
+  if (place === "s3") return null;
   return fs.readFileSync(absolutePath(rel));
+}
+
+/**
+ * A stored file's CRC-32 when the place it is in knows it already (S3-compatible storage notes it as a file is stored),
+ * for the size and time it has now; null otherwise.
+ */
+export function knownCrc(rel: string, st: StoredStat): number | null {
+  return placeOf(rel) === "s3" ? s3KnownCrc(storedKey(rel), st.size, st.mtimeMs) : null;
+}
+
+/** Note a stored file's CRC-32, worked out from its bytes, for the size and time it had (S3-compatible storage only). */
+export function noteCrc(rel: string, st: StoredStat, crc32: number): void {
+  if (placeOf(rel) === "s3") s3NoteCrc(storedKey(rel), st.size, st.mtimeMs, crc32);
 }
 
 /** A whole stored file, without holding up the server. Rejects (ENOENT) when there is none. */

@@ -35,6 +35,24 @@ const read = async (stream: AsyncIterable<unknown>) => {
   return Buffer.concat(parts);
 };
 const bytes = async (res: Response) => Buffer.from(await res.arrayBuffer());
+/** The files in a zip (its local entries, each checked against its CRC), after checking that its directory follows. */
+function unzip(zip: Buffer): { name: string; data: Buffer }[] {
+  const out: { name: string; data: Buffer }[] = [];
+  let at = 0;
+  while (zip.readUInt32LE(at) === 0x04034b50) {
+    const crc = zip.readUInt32LE(at + 14);
+    const size = zip.readUInt32LE(at + 18);
+    const nameLength = zip.readUInt16LE(at + 26);
+    const start = at + 30 + nameLength + zip.readUInt16LE(at + 28);
+    const data = Buffer.from(zip.subarray(start, start + size));
+    expect(zlib.crc32(data) >>> 0).toBe(crc);
+    out.push({ name: zip.toString("utf8", at + 30, at + 30 + nameLength), data });
+    at = start + size;
+  }
+  expect(zip.readUInt32LE(at)).toBe(0x02014b50);
+  expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50);
+  return out;
+}
 const rel = (name: string) => `outputs/2026-01-02/${name}`;
 const outbox = () => (fs.existsSync(path.join(dir, "outbox")) ? fs.readdirSync(path.join(dir, "outbox")) : []);
 
@@ -187,7 +205,9 @@ describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (wh
     await settle();
     expect(store.storedExists(rel("a.bin"))).toBe(true);
     expect(store.storedStat(rel("a.bin"))).toMatchObject({ size: 70_000 });
-    expect(store.readStoredSync(rel("a.bin")).equals(data)).toBe(true);
+    // Whole and at once only from this disk; from S3-compatible storage only without holding up the server.
+    if (onS3) expect(store.readOnDiskSync(rel("a.bin"))).toBeNull();
+    else expect(store.readOnDiskSync(rel("a.bin"))?.equals(data)).toBe(true);
     expect((await store.readStored(rel("a.bin"))).equals(data)).toBe(true);
     expect((await read(store.streamStored(rel("a.bin")))).equals(data)).toBe(true);
     expect((await read(store.streamStored(rel("a.bin"), { start: 100, end: 199 }))).equals(data.subarray(100, 200))).toBe(true);
@@ -220,7 +240,7 @@ describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (wh
     expect(store.storedStat(rel("none.bin"))).toBeNull();
     expect(store.storedExists(rel("none.bin"))).toBe(false);
     expect(store.openStored(rel("none.bin"))).toBeNull();
-    expect(() => store.readStoredSync(rel("none.bin"))).toThrow(/ENOENT/);
+    expect(() => store.readOnDiskSync(rel("none.bin"))).toThrow(/ENOENT/);
     await expect(store.readStored(rel("none.bin"))).rejects.toThrow(/ENOENT/);
     await expect(read(store.streamStored(rel("none.bin")))).rejects.toThrow(/ENOENT/);
     await expect(store.localFile(rel("none.bin"))).rejects.toThrow(/ENOENT/);
@@ -232,9 +252,9 @@ describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (wh
     store.adoptStored(rel("b.txt"), from);
     expect(fs.existsSync(from)).toBe(false);
     await settle();
-    expect(store.readStoredSync(rel("b.txt")).toString()).toBe("first");
+    expect((await store.readStored(rel("b.txt"))).toString()).toBe("first");
     store.replaceStored(rel("b.txt"), Buffer.from("second, longer"));
-    expect(store.readStoredSync(rel("b.txt")).toString()).toBe("second, longer");
+    expect((await store.readStored(rel("b.txt"))).toString()).toBe("second, longer");
     await settle();
     expect(store.storedStat(rel("b.txt"))?.size).toBe(14);
     expect((await store.readStored(rel("b.txt"))).toString()).toBe("second, longer");
@@ -259,7 +279,7 @@ describe.each<Where>(["disk", "s3", "s3, on its way"])("stored files on %s", (wh
     else if (!onS3) expect(local.path).toBe(store.absolutePath(rel("c.txt")));
     expect(await store.withLocalFile(rel("c.txt"), (file) => fs.readFileSync(file, "utf8"))).toBe("for a tool");
     expect(fs.readdirSync(store.scratchDir()).filter((n) => n.startsWith("stored-"))).toEqual([]);
-    expect(store.readStoredSync(rel("c.txt")).toString()).toBe("for a tool");
+    expect((await store.readStored(rel("c.txt"))).toString()).toBe("for a tool");
   });
 
   it("keeps storage.ts as it was: save, adopt, read by id and by address, the first bytes, a header's facts, rewrite, delete", async () => {
@@ -381,6 +401,8 @@ describe("files in S3-compatible storage", () => {
     const data = crypto.randomBytes(200_000);
     store.putStored(rel("h.bin"), data);
     expect(await s3place.opsSettled()).toBe(true);
+    // (The start of a file just sent is at hand: forgotten here, as after a restart.)
+    globalThis.__fuobeStoredHeads?.clear();
     await s3.clearRequests();
     for (let i = 0; i < 20; i++) expect(store.storedStat(rel("h.bin"))?.size).toBe(200_000);
     expect(await s3.requests()).toEqual([]);
@@ -452,16 +474,60 @@ describe("files in S3-compatible storage", () => {
     expect(fs.existsSync(stray)).toBe(false);
   });
 
-  it("reads a large file whole at once, a part at a time", async () => {
-    const data = crypto.randomBytes(19 * 1024 * 1024 + 123);
+  it("reads a large file without holding up the server: a timer keeps its pace all through, as it can't while a read waits", async () => {
+    const data = crypto.randomBytes(24 * 1024 * 1024 + 123);
     store.putStored(rel("large.bin"), data);
     expect(await s3place.opsSettled()).toBe(true);
+    // The storage gives it slowly: 256 KiB, then 10 ms, and so on (one to two seconds for the whole file).
+    await s3.slow(rel("large.bin"), 10);
     await s3.clearRequests();
-    expect(store.readStoredSync(rel("large.bin")).equals(data)).toBe(true);
-    expect((await s3.requests()).filter((r) => r.method === "GET" && r.key === rel("large.bin"))).toHaveLength(3);
+    /** Runs `read` while a timer asks to run every 5 ms; gives what `read` gave and the longest time the timer waited. */
+    const timed = async <T>(read: () => T | Promise<T>) => {
+      const ticks: number[] = [performance.now()];
+      const timer = setInterval(() => ticks.push(performance.now()), 5);
+      try {
+        const got = await read();
+        ticks.push(performance.now());
+        return { got, ticks: ticks.length - 2, longest: Math.max(...ticks.slice(1).map((t, i) => t - ticks[i])) };
+      } finally {
+        clearInterval(timer);
+      }
+    };
+    try {
+      const whole = await timed(() => store.readStored(rel("large.bin")));
+      expect(whole.got.equals(data)).toBe(true);
+      expect(whole.ticks).toBeGreaterThan(50);
+      expect(whole.longest).toBeLessThan(500);
+      const stream = await timed(() => read(store.streamStored(rel("large.bin"))));
+      expect(stream.got.equals(data)).toBe(true);
+      expect(stream.longest).toBeLessThan(500);
+      const copy = await timed(() => store.withLocalFile(rel("large.bin"), (file) => fs.readFileSync(file)));
+      expect(copy.got.equals(data)).toBe(true);
+      expect(copy.longest).toBeLessThan(500);
+      // The same timer, while a read of 2 MiB is waited for (the start of a file nothing fetched ahead): it can't run at all.
+      const waited = await timed(() => {
+        const open = store.openStored(rel("large.bin"))!;
+        try {
+          return open.read(4 * 1024 * 1024, 6 * 1024 * 1024);
+        } finally {
+          open.close();
+        }
+      });
+      expect(waited.got.equals(data.subarray(4 * 1024 * 1024, 6 * 1024 * 1024))).toBe(true);
+      expect(waited.ticks).toBe(0);
+      expect(waited.longest).toBeGreaterThan(50);
+      // Asked of the storage in parts of 1 MiB.
+      expect((await s3.requests()).filter((r) => r.method === "GET" && r.key === rel("large.bin"))).toHaveLength(3 + 2);
+    } finally {
+      await s3.slow(rel("large.bin"), 0);
+    }
+    // No whole file is read at once from the storage: that read is for files on this disk only.
+    await s3.clearRequests();
+    expect(store.readOnDiskSync(rel("large.bin"))).toBeNull();
+    expect(await s3.requests()).toEqual([]);
     store.removeStored(rel("large.bin"));
     expect(await s3place.opsSettled()).toBe(true);
-  });
+  }, 30_000);
 
   it("a shared file's clean-up is worked out from one copy, however many ask at once", async () => {
     const png = pngWithPrompt("words that stay private");
@@ -521,6 +587,7 @@ describe("files in S3-compatible storage", () => {
     const tune = storage.saveFile({ data: sound, contentType: "audio/wav", name: "ahead.wav", source: "upload" });
     const clip = storage.saveFile({ data: clipBytes, contentType: "video/mp4", name: "ahead.mp4", source: "upload" });
     expect(await s3place.opsSettled()).toBe(true);
+    globalThis.__fuobeStoredHeads?.clear();
     await s3.clearRequests();
     const gets = async () => (await s3.requests()).filter((r) => r.method === "GET").length;
     await storage.warmInputs({ audio: tune.url, videos: [clip.id], other: ["16:9", "https://elsewhere.example/x.png", "/api/files/uploads/2026-01-02/none.png"] });
@@ -545,6 +612,72 @@ describe("files in S3-compatible storage", () => {
     globalThis.__fuobeStoredFacts?.clear();
     expect(ask()).toEqual(ahead);
     expect(await gets()).toBeGreaterThan(fetched);
+  });
+
+  it("keeps each file in the storage with its own type", async () => {
+    const types: Record<string, string> = {
+      "t.png": "image/png",
+      "t.jpg": "image/jpeg",
+      "t.mp4": "video/mp4",
+      "t.wav": "audio/wav",
+      "t.glb": "model/gltf-binary",
+      "t.json": "application/json",
+      "t.zip": "application/zip",
+      "t.unknown": "application/octet-stream",
+    };
+    for (const name of Object.keys(types)) store.putStored(rel(name), Buffer.from(name));
+    expect(await s3place.opsSettled()).toBe(true);
+    for (const [name, type] of Object.entries(types)) expect(await s3.type(rel(name)), name).toBe(type);
+  });
+
+  it("has the first bytes of a file it just sent at hand: reading them asks the storage nothing", async () => {
+    const data = crypto.randomBytes(5000);
+    store.putStored(rel("fresh.bin"), data);
+    expect(await s3place.opsSettled()).toBe(true);
+    await s3.clearRequests();
+    const open = store.openStored(rel("fresh.bin"))!;
+    try {
+      expect(open.read(0, 5000).equals(data)).toBe(true);
+    } finally {
+      open.close();
+    }
+    expect(await s3.requests()).toEqual([]);
+  });
+
+  it("a zip reads each stored file from the storage once, and bytes that don't match its CRC end it with an error", async () => {
+    const one = crypto.randomBytes(300_000);
+    const two = crypto.randomBytes(5000);
+    const three = crypto.randomBytes(70_000);
+    store.putStored(rel("z1.bin"), one);
+    store.putStored(rel("z2.bin"), two);
+    expect(await s3place.opsSettled()).toBe(true);
+    // One put in the bucket by another tool: nothing here knows its CRC.
+    await s3.set(rel("z3.bin"), three, true);
+    s3place.recordObject(rel("z3.bin"), three.length, null);
+    const entries = [
+      { name: "one.bin", rel: rel("z1.bin"), size: one.length },
+      { name: "two.bin", rel: rel("z2.bin"), size: two.length },
+      { name: "three.bin", rel: rel("z3.bin"), size: three.length },
+      { name: "prompts.txt", data: Buffer.from("the words"), size: 9 },
+    ];
+    const want = [
+      { name: "one.bin", data: one },
+      { name: "two.bin", data: two },
+      { name: "three.bin", data: three },
+      { name: "prompts.txt", data: Buffer.from("the words") },
+    ];
+    const gets = async () => (await s3.requests()).filter((r) => r.method === "GET").map((r) => r.key);
+    for (let i = 0; i < 2; i++) {
+      await s3.clearRequests();
+      const zip = await read(zipStream(entries) as unknown as AsyncIterable<Uint8Array>);
+      expect(unzip(zip)).toEqual(want);
+      // Once each, the first time too (the third's CRC, worked out then, is kept for the next).
+      expect((await gets()).sort()).toEqual([rel("z1.bin"), rel("z2.bin"), rel("z3.bin")]);
+    }
+    expect(fs.readdirSync(store.scratchDir()).filter((n) => n.startsWith("stored-"))).toEqual([]);
+    // A CRC noted that isn't the one of the bytes the storage gives (a file changed meanwhile): no broken file in a zip.
+    db().prepare("UPDATE storage_objects SET crc32 = 1 WHERE rel = ?").run(rel("z2.bin"));
+    await expect(read(zipStream(entries) as unknown as AsyncIterable<Uint8Array>)).rejects.toThrow(/two\.bin changed while it was zipped/);
   });
 
   it("an output kept as evidence is written from the storage, and the file is gone from it after", async () => {

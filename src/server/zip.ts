@@ -1,7 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import { storedStat, streamStored } from "./file-store";
+import { knownCrc, localFile, noteCrc, storedStat, streamStored } from "./file-store";
 import { crc32 } from "./png";
 
 /** Minimal ZIP writers (stored, no compression): media files are already compressed. */
@@ -78,10 +78,10 @@ export function zip(files: { name: string; data: Buffer }[]): Buffer {
 /** A stored file (`rel`: its path under the files folder), or a small one made in memory (`data`: the prompts.txt of a download). */
 export type ZipEntry = { name: string; size: number } & ({ rel: string; data?: undefined } | { data: Buffer; rel?: undefined });
 
-async function fileCrc(rel: string): Promise<number> {
+async function fileCrc(file: string): Promise<number> {
   let crc = 0;
-  for await (const chunk of streamStored(rel)) crc = zlib.crc32(chunk as Buffer, crc);
-  return crc;
+  for await (const chunk of fs.createReadStream(file)) crc = zlib.crc32(chunk as Buffer, crc);
+  return crc >>> 0;
 }
 
 /** The zip's size in bytes, before streaming it (Content-Length, the 4 GB limit). */
@@ -90,8 +90,11 @@ export function zipSize(entries: ZipEntry[]): number {
 }
 
 /**
- * Stream a zip of stored files. Each file is read twice (its CRC first, then its bytes), so memory
- * stays flat whatever the size. Stays under 4 GB (no ZIP64): check `zipSize()` first.
+ * Stream a zip of stored files, one file at a time, so memory stays flat whatever the size. A file's CRC goes before its
+ * bytes: a file in S3-compatible storage is fetched from there once (its CRC was noted when it was stored; else it is
+ * fetched once to this disk, and its CRC noted for the next time); a file on this disk is read for its CRC, then for its
+ * bytes. Bytes that don't match the CRC or the size written before them (a file changed meanwhile) end the zip with an
+ * error, never a broken file inside it. Stays under 4 GB (no ZIP64): check `zipSize()` first.
  */
 export function zipStream(entries: ZipEntry[]): ReadableStream<Uint8Array> {
   async function* parts(): AsyncGenerator<Uint8Array> {
@@ -113,13 +116,28 @@ export function zipStream(entries: ZipEntry[]): ReadableStream<Uint8Array> {
       const stat = storedStat(e.rel);
       if (!stat) throw new Error(`ENOENT: no such file or directory, stat '${e.rel}'`);
       const when = dosTime(stat.mtimeMs);
-      const crc = await fileCrc(e.rel);
-      const head = localHeader(name, crc, stat.size, when);
-      yield head;
-      yield name;
-      for await (const chunk of streamStored(e.rel)) yield chunk as Buffer;
-      central.push(centralHeader(name, crc, stat.size, offset, when), name);
-      offset += head.length + name.length + stat.size;
+      const known = knownCrc(e.rel, stat);
+      // With no CRC noted: the file on this disk, or a copy of it fetched to this disk once.
+      const local = known === null ? await localFile(e.rel) : null;
+      try {
+        const crc = local ? await fileCrc(local.path) : known!;
+        if (local) noteCrc(e.rel, stat, crc);
+        const head = localHeader(name, crc, stat.size, when);
+        yield head;
+        yield name;
+        let size = 0;
+        let check = 0;
+        for await (const chunk of local ? fs.createReadStream(local.path) : streamStored(e.rel)) {
+          size += (chunk as Buffer).length;
+          check = zlib.crc32(chunk as Buffer, check);
+          yield chunk as Buffer;
+        }
+        if (size !== stat.size || check >>> 0 !== crc) throw new Error(`${e.name} changed while it was zipped`);
+        central.push(centralHeader(name, crc, stat.size, offset, when), name);
+        offset += head.length + name.length + stat.size;
+      } finally {
+        local?.release();
+      }
     }
     const cd = Buffer.concat(central);
     yield cd;

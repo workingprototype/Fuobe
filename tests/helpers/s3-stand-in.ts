@@ -16,7 +16,16 @@ export interface StandIn {
   /** Every key held, sorted. */
   keys(): Promise<string[]>;
   get(key: string): Promise<Buffer | null>;
-  set(key: string, data: Buffer): Promise<void>;
+  /** Hold `data` as the key's object; `bare`: with no sha-256 recorded with it (as another tool might store it). */
+  set(key: string, data: Buffer, bare?: boolean): Promise<void>;
+  /** The type a key's object was stored with (its Content-Type), or null. */
+  type(key: string): Promise<string | null>;
+  /** GETs of the key answer slowly: 256 KiB, then a pause of `ms`, and so on (0: at once again). */
+  slow(key: string, ms: number): Promise<void>;
+  /** After a HEAD that finds nothing, the connection is closed as the next request arrives on it (as some stores close it). */
+  closeAfterNotFound(on: boolean): Promise<void>;
+  /** How many connections were opened to it so far. */
+  connections(): Promise<number>;
   remove(key: string): Promise<void>;
   /** The held bytes of a key change; what the store says about them (size, sha-256) stays. */
   rot(key: string): Promise<void>;
@@ -78,7 +87,11 @@ export async function startS3StandIn(o: { bucket?: string; pageSize?: number } =
       const data = await call<Uint8Array | null>("get", key);
       return data ? Buffer.from(data) : null;
     },
-    set: (key, data) => call("set", key, new Uint8Array(data)),
+    set: (key, data, bare) => call("set", key, new Uint8Array(data), !!bare),
+    type: (key) => call("type", key),
+    slow: (key, ms) => call("slow", key, ms),
+    closeAfterNotFound: (on) => call("closeAfterNotFound", on),
+    connections: () => call("connections"),
     remove: (key) => call("remove", key),
     rot: (key) => call("rot", key),
     requests: () => call("requests"),

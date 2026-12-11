@@ -43,7 +43,7 @@ describe("an install that keeps its files on this disk", () => {
       expect(fs.readFileSync(path.join(dir, "files", x.relPath)).equals(want)).toBe(true);
       expect(store.storedStat(x.relPath)?.size).toBe(want.length);
       expect((await storage.readRef(x.id)).data.equals(want)).toBe(true);
-      expect(store.readStoredSync(x.relPath).equals(want)).toBe(true);
+      expect(store.readOnDiskSync(x.relPath)?.equals(want)).toBe(true);
       expect(storage.localHead(x.url, 16)?.equals(want.subarray(0, 16))).toBe(true);
       const whole = await storedFileResponse(new Request(`http://localhost:3000${x.url}`), x.relPath);
       expect(whole.status).toBe(200);

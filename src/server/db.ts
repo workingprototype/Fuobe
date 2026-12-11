@@ -1405,6 +1405,9 @@ function open(): Database.Database {
   // Where stored files live and a move between places (file-store.ts): not a numbered migration either. Empty while
   // files stay on this disk.
   db.exec(STORAGE_TABLES);
+  // A stored object's CRC-32 once it is known, so a zip reads the object once (zip.ts): a column tables made before it
+  // don't have yet.
+  addColumnOnce(db, "storage_objects", "crc32", "INTEGER");
   // Linked apps (account-apps.ts): empty unless FUOBE_ACCOUNT_APPS is on. Not a numbered migration either.
   db.exec(ACCOUNT_APP_TABLES);
   // A pair of tokens notes the refresh token it was given for (account-apps.ts refreshTokens): a column tables made

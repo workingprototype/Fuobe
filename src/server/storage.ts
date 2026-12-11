@@ -12,9 +12,12 @@ import { accountInputLimit } from "./account-files";
 import { assetAccount, fileAccount, generationAccount } from "./account-library";
 import { otherHeaderInfo } from "./media-facts";
 import { exampleHead, exampleStat, isExampleRef, readExampleFile } from "./example-files";
+import { contentTypeFor } from "./content-types";
 
 // The files folder, a path inside it and the scratch folder: file-store.ts, which every read and write goes through.
 export { absolutePath, FILES_DIR, scratchDir };
+// A file's type from its name (content-types.ts, which the storage layer uses too).
+export { contentTypeFor };
 
 const EXT_BY_TYPE: Record<string, string> = {
   "image/png": "png",
@@ -52,42 +55,6 @@ const EXT_BY_TYPE: Record<string, string> = {
   "image/aces": "exr",
   "application/zip": "zip",
 };
-
-const TYPE_BY_EXT: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  svg: "image/svg+xml",
-  mp4: "video/mp4",
-  webm: "video/webm",
-  mov: "video/quicktime",
-  mp3: "audio/mpeg",
-  wav: "audio/wav",
-  ogg: "audio/ogg",
-  flac: "audio/flac",
-  m4a: "audio/mp4",
-  aac: "audio/aac",
-  txt: "text/plain",
-  srt: "application/x-subrip",
-  vtt: "text/vtt",
-  json: "application/json",
-  glb: "model/gltf-binary",
-  gltf: "model/gltf+json",
-  ply: "model/ply",
-  spz: "model/x-spz",
-  ksplat: "model/x-ksplat",
-  mkv: "video/x-matroska",
-  avi: "video/x-msvideo",
-  exr: "image/x-exr",
-  zip: "application/zip",
-};
-
-export function contentTypeFor(fileName: string, fallback = "application/octet-stream"): string {
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  return TYPE_BY_EXT[ext] ?? fallback;
-}
 
 export function kindFor(contentType: string): MediaKind {
   const type = contentType.split(";")[0].trim().toLowerCase();

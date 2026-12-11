@@ -3,9 +3,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import zlib from "node:zlib";
 import { nanoid } from "nanoid";
+import { contentTypeFor } from "./content-types";
 import { DATA_DIR, db } from "./db";
-import { deleteObject, getObject, headObject, listObjects, prepare, putObject, s3Config, type S3Config } from "./s3";
+import { deleteObject, getObject, headObject, listObjects, prepare, putObject, s3Config, S3Error, type S3Config } from "./s3";
 import { requestSync } from "./sync-http";
 
 /**
@@ -151,13 +153,19 @@ export function isStoredKey(key: string): boolean {
 // ---------------------------------------------------------------------------
 // Reads
 
-const HEAD_BYTES = 1024 * 1024;
-/** The first bytes of the files read last, by key, size and time. */
-const heads = new Map<string, Buffer>();
+export const HEAD_BYTES = 1024 * 1024;
+
+declare global {
+  /** The first bytes of the files read last, by key, size and time (one map for the whole server). */
+  var __fuobeStoredHeads: Map<string, Buffer> | undefined;
+}
+const heads = () => (globalThis.__fuobeStoredHeads ??= new Map());
 
 function keepHead(id: string, head: Buffer): void {
-  if (heads.size >= 32) heads.delete(heads.keys().next().value!);
-  heads.set(id, head);
+  const kept = heads();
+  kept.delete(id);
+  if (kept.size >= 32) kept.delete(kept.keys().next().value!);
+  kept.set(id, head);
 }
 
 /**
@@ -169,32 +177,51 @@ export async function s3Warm(key: string): Promise<Buffer | null> {
   const f = find(key);
   if (!f || f.where !== "remote" || !f.size) return null;
   const id = `${key}:${f.size}:${f.mtimeMs}`;
-  let head = heads.get(id);
+  let head = heads().get(id);
   if (!head) keepHead(id, (head = await collect(s3Stream(key, { start: 0, end: Math.min(f.size, HEAD_BYTES) - 1 }))));
   return head;
 }
 
-function rangeSync(key: string, start: number, end: number, timeoutMs?: number): Buffer {
-  if (end <= start) return Buffer.alloc(0);
-  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024, timeoutMs });
+/** The most a read that is waited for asks of the storage in one request, so a slow link stays within the time limit. */
+const SYNC_PART = 1024 * 1024;
+
+function rangeOnce(key: string, start: number, end: number): Buffer {
+  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024, timeoutMs: 10_000 });
   if (a.status === 404) throw missing(key);
   if (a.status === 416) return Buffer.alloc(0);
-  if (a.status !== 206 && a.status !== 200) throw new Error(`Reading a file: the storage answered ${a.status}`);
+  if (a.status !== 206 && a.status !== 200) throw new S3Error(`Reading a file: the storage answered ${a.status}`, a.status);
   return a.status === 200 ? a.body.subarray(start, end) : a.body;
 }
 
-/** A whole object read at once, a part at a time, so a large file has no limit in time as a whole. */
-function wholeSync(key: string, size: number): Buffer {
-  if (size <= WHOLE_PART) return rangeSync(key, 0, size);
+/**
+ * The bytes from `start` up to `end` (not included), waited for: a part of at most 1 MiB at a time, each asked once more
+ * when the storage didn't answer, couldn't be reached or had trouble of its own. Only for the start of a file nothing
+ * fetched ahead (s3OpenSync); every other read goes without waiting.
+ */
+function rangeSync(key: string, start: number, end: number): Buffer {
   const parts: Buffer[] = [];
-  for (let at = 0; at < size; at += WHOLE_PART) parts.push(rangeSync(key, at, Math.min(size, at + WHOLE_PART), 30_000));
-  const all = Buffer.concat(parts);
-  if (all.length !== size) throw new Error("Reading a file: it changed while it was read");
-  return all;
+  for (let at = start; at < end; ) {
+    const to = Math.min(end, at + SYNC_PART);
+    let got: Buffer;
+    try {
+      got = rangeOnce(key, at, to);
+    } catch (e) {
+      if (isMissing(e) || (e instanceof S3Error && e.status < 500)) throw e;
+      got = rangeOnce(key, at, to);
+    }
+    parts.push(got);
+    // The end of the file.
+    if (got.length < to - at) break;
+    at = to;
+  }
+  return parts.length === 1 ? parts[0] : Buffer.concat(parts);
 }
-const WHOLE_PART = 8 * 1024 * 1024;
 
-/** A stored file open for reads at once: `read(start, end)` gives those bytes. Null when there is none. */
+/**
+ * A stored file open for reads at once: `read(start, end)` gives those bytes. Null when there is none. For the start of
+ * a file (a picture's size, a clip's header); a whole file is read with s3Read or s3Stream, which never hold up the
+ * server.
+ */
 export function s3OpenSync(key: string): (Facts & { read: (start: number, end: number) => Buffer; close: () => void }) | null {
   return located(key, (f) => {
     if (f.where === "outbox") {
@@ -217,7 +244,7 @@ export function s3OpenSync(key: string): (Facts & { read: (start: number, end: n
       read: (start, end) => {
         end = Math.min(end, f.size);
         if (end <= start) return Buffer.alloc(0);
-        let head = heads.get(id);
+        let head = heads().get(id);
         if (!head && start < HEAD_BYTES) {
           const got = rangeSync(key, 0, Math.max(end, Math.min(f.size, HEAD_BYTES)));
           head = Buffer.from(got.subarray(0, HEAD_BYTES));
@@ -230,12 +257,6 @@ export function s3OpenSync(key: string): (Facts & { read: (start: number, end: n
       close: () => {},
     };
   });
-}
-
-export function s3ReadSync(key: string): Buffer {
-  const data = located(key, (f) => (f.where === "outbox" ? fs.readFileSync(f.file) : wholeSync(key, f.size)));
-  if (!data) throw missing(key);
-  return data;
 }
 
 async function collect(stream: Readable): Promise<Buffer> {
@@ -293,35 +314,71 @@ export async function s3Download(key: string, dest: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 // Sending the outbox
 
-export function hashStream(stream: Readable): Promise<{ sha256: string; size: number }> {
+/** A file's sha-256, CRC-32 and size, from one read of it; with `head`, also its first bytes (up to that many). */
+export interface Hashed {
+  sha256: string;
+  crc32: number;
+  size: number;
+  head?: Buffer;
+}
+
+export function hashStream(stream: Readable, o: { head?: number } = {}): Promise<Hashed> {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash("sha256");
+    let crc = 0;
     let size = 0;
+    const first: Buffer[] = [];
+    let kept = 0;
     stream.on("data", (c: Buffer) => {
       hash.update(c);
+      crc = zlib.crc32(c, crc);
       size += c.length;
+      if (o.head && kept < o.head) {
+        const part = c.subarray(0, o.head - kept);
+        first.push(Buffer.from(part));
+        kept += part.length;
+      }
     });
     stream.on("error", reject);
-    stream.on("end", () => resolve({ sha256: hash.digest("hex"), size }));
+    stream.on("end", () => resolve({ sha256: hash.digest("hex"), crc32: crc >>> 0, size, ...(o.head && { head: Buffer.concat(first) }) }));
   });
 }
 
-export const hashFile = (file: string) => hashStream(fs.createReadStream(file));
+export const hashFile = (file: string, o: { head?: number } = {}) => hashStream(fs.createReadStream(file), o);
 
-/** Send a file of this disk as the key's object, then check what the storage holds by size and sha-256. */
-export async function s3Upload(key: string, file: string): Promise<{ size: number; sha256: string }> {
+/**
+ * Send a file of this disk as the key's object, with its type, then check what the storage holds by size and sha-256.
+ * `hashed`: the file's hashes when the caller has them already (the file is read once more only to send it).
+ */
+export async function s3Upload(key: string, file: string, hashed?: Hashed): Promise<Hashed> {
   const cfg = config();
-  const { sha256, size } = await hashFile(file);
-  await putObject(cfg, key, { file, size }, sha256);
+  const h = hashed ?? (await hashFile(file));
+  await putObject(cfg, key, { file, size: h.size }, h.sha256, contentTypeFor(key));
   const head = await headObject(cfg, key);
-  if (!head || head.size !== size || head.sha256 !== sha256) throw new Error("The stored copy doesn't match the file");
-  return { size, sha256 };
+  if (!head || head.size !== h.size || head.sha256 !== h.sha256) throw new Error("The stored copy doesn't match the file");
+  return h;
 }
 
-export function recordObject(key: string, size: number, sha256: string | null, mtimeMs = Date.now()): void {
+/** Note what the storage holds for a key: its size, its time here, its sha-256 and its CRC-32 (null when not known). */
+export function recordObject(key: string, size: number, sha256: string | null, o: { mtimeMs?: number; crc32?: number | null } = {}): void {
   db()
-    .prepare("INSERT INTO storage_objects (rel, size, mtime_ms, sha256) VALUES (?, ?, ?, ?) ON CONFLICT(rel) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256")
-    .run(key, size, Math.round(mtimeMs), sha256);
+    .prepare(
+      `INSERT INTO storage_objects (rel, size, mtime_ms, sha256, crc32) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(rel) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, crc32 = excluded.crc32`,
+    )
+    .run(key, size, Math.round(o.mtimeMs ?? Date.now()), sha256, o.crc32 ?? null);
+}
+
+/** The CRC-32 noted for the object a key has now (so a zip reads it once); null when none is noted, or it is still on its way. */
+export function s3KnownCrc(key: string, size: number, mtimeMs: number): number | null {
+  if (opRow(key)) return null;
+  const r = db().prepare("SELECT crc32 FROM storage_objects WHERE rel = ? AND size = ? AND mtime_ms = ?").get(key, size, Math.round(mtimeMs)) as { crc32: number | null } | undefined;
+  return r?.crc32 ?? null;
+}
+
+/** Note the CRC-32 of the object a key has, worked out from its bytes, while the object is still the same one. */
+export function s3NoteCrc(key: string, size: number, mtimeMs: number, crc32: number): void {
+  db().prepare("UPDATE storage_objects SET crc32 = ? WHERE rel = ? AND size = ? AND mtime_ms = ?").run(crc32 >>> 0, key, size, Math.round(mtimeMs));
 }
 
 declare global {
@@ -351,18 +408,24 @@ async function sendOne(row: OpRow): Promise<void> {
     db().prepare("DELETE FROM storage_ops WHERE rel = ? AND seq = ?").run(row.rel, row.seq);
     return;
   }
-  const sent = await s3Upload(row.rel, file);
+  // One read for the hashes and the first bytes, then one to send it.
+  const sent = await s3Upload(row.rel, file, await hashFile(file, { head: HEAD_BYTES }));
+  const at = Date.now();
   const mine = db()
     .transaction(() => {
       // Still this very write: the same turn and the same waiting file (a key deleted and written again starts its turns anew).
       const now = opRow(row.rel);
       if (!now || now.seq !== row.seq || now.file !== row.file) return false;
-      recordObject(row.rel, sent.size, sent.sha256);
+      recordObject(row.rel, sent.size, sent.sha256, { mtimeMs: at, crc32: sent.crc32 });
       db().prepare("DELETE FROM storage_ops WHERE rel = ?").run(row.rel);
       return true;
     })
     .immediate();
-  if (mine) await fs.promises.rm(file, { force: true }).catch(() => {});
+  if (!mine) return;
+  // A file just made is often read again soon (its size, its header, for the next step of a chain): its first bytes stay
+  // at hand, so that read needn't wait for the storage.
+  if (sent.head?.length) keepHead(`${row.rel}:${sent.size}:${at}`, sent.head);
+  await fs.promises.rm(file, { force: true }).catch(() => {});
 }
 
 async function drainOnce(): Promise<void> {
@@ -476,6 +539,9 @@ export async function s3Facts(key: string): Promise<(Facts & { sha256: string | 
   if (opRow(key)?.op === "delete") return null;
   return headObject(config(), key);
 }
+
+/** Whether the list kept here has an object for the key (a copy may be in the storage already). */
+export const s3Noted = (key: string): boolean => !!db().prepare("SELECT 1 FROM storage_objects WHERE rel = ?").get(key);
 
 /**
  * Every stored key: what waits in the outbox, and the objects under the top folders of the bucket (anything else in

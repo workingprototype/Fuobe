@@ -12,7 +12,7 @@ import { json } from "./computer/tasks";
 import { db } from "./db";
 import { removePreviewDir, renderPreviewHere } from "./model3d-finish";
 import { getSetting } from "./settings";
-import { absolutePath, allOnDisk, localFile, readStored, readStoredSync, storedOnDisk } from "./file-store";
+import { absolutePath, localFile, readOnDiskSync, readStored } from "./file-store";
 import { deleteAsset, getAsset, saveFile, type Asset } from "./storage";
 
 /**
@@ -192,7 +192,15 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number, model?: 
     // A run finished in the last hour keeps its place in line; an older result's preview goes after everyone's.
     const fresh = !!r.completed_at && Date.now() - r.completed_at < 60 * 60_000;
     const place = fresh ? undefined : { class: "owner" as const, rankAt: Date.now() };
-    if (!model && !allOnDisk() && !storedOnDisk(asset.relPath)) {
+    // A model on this disk is read here (a read that fails is "not queued" below); one in S3-compatible storage is null.
+    let data: Buffer | null = null;
+    let unread: unknown = null;
+    try {
+      data = model ?? readOnDiskSync(asset.relPath);
+    } catch (e) {
+      unread = e;
+    }
+    if (!data && !unread) {
       // A model kept in S3-compatible storage is read without holding up the server, then this starts again with its
       // bytes. The preview counts as queued meanwhile (the look after it leaves it alone while it is read here).
       const key = `${r.id}:${o.assetId}`;
@@ -215,6 +223,7 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number, model?: 
       return true;
     }
     try {
+      if (!data) throw unread;
       queueFinish({
         kind: "preview3d",
         generationId: r.id,
@@ -223,7 +232,7 @@ function start(r: Row, i: number, outputs: OutputFile[], tries: number, model?: 
         inputs: [
           {
             slot: "model",
-            data: model ?? readStoredSync(asset.relPath),
+            data,
             contentType: o.contentType || "application/octet-stream",
             name: `model.${s.format}`,
           },

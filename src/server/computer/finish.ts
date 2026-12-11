@@ -10,7 +10,7 @@ import { pictureWithoutMetadata } from "../media-clean";
 import { glbSelfContained } from "../model-input";
 import { ACCOUNT_TURNTABLE, accountFinishProblem, FINISHED_3D_OPS, MODEL_FINISH_VERSION, modelToFinish, OWN_ORBIT, withTurntable } from "../model3d-finish";
 import { getSetting } from "../settings";
-import { allOnDisk, readStored, readStoredSync, storedOnDisk } from "../file-store";
+import { readOnDiskSync, readStored } from "../file-store";
 import { deleteAsset, getAsset, readRef, saveFile, type Asset } from "../storage";
 import { tenantAccount } from "../tenant";
 import { cpuSlotOf, poolWaitMs, RETRY_WINDOW_MS, runPlaceOf, ticketReady } from "./pool";
@@ -240,7 +240,14 @@ export function startWorkerModelFinish(generationId: string, outputs: OutputFile
   if (!task || task.state === "canceled") {
     const problem = accountFinishProblem(o.account, asset.size);
     if (problem) return o.done(keep({ error: `web GLB: ${problem}` }));
-    if (!model && !allOnDisk() && !storedOnDisk(asset.relPath)) {
+    let data: Buffer | null;
+    try {
+      // A model on this disk is read here; one in S3-compatible storage (null) below.
+      data = model ?? readOnDiskSync(asset.relPath);
+    } catch (e) {
+      return o.done(keep({ error: `web GLB: ${(e as Error).message}` }));
+    }
+    if (!data) {
       // A model kept in S3-compatible storage is read without holding up the server, then this starts again with its
       // bytes. The run counts as followed meanwhile, so it is queued once; a run stopped before the bytes are here is
       // not queued at all.
@@ -270,7 +277,7 @@ export function startWorkerModelFinish(generationId: string, outputs: OutputFile
         kind: "model3d",
         generationId,
         account: o.account,
-        inputs: [{ slot: "model", data: model ?? readStoredSync(asset.relPath), contentType: "model/gltf-binary", name: "model.glb" }],
+        inputs: [{ slot: "model", data, contentType: "model/gltf-binary", name: "model.glb" }],
         // A job that came with an orbit clip of its splat keeps it as the turntable.
         settings: { material: "auto", turntable: !outputs.some((x) => x.kind === "video" && x.meta?.role === "orbit") },
       });

@@ -133,13 +133,33 @@ interface Answer {
   body: http.IncomingMessage;
 }
 
-/** Send a prepared request; `body` is a buffer or a file's stream of `length` bytes. Answers once the headers are in. */
-function send(req: PreparedRequest, body?: { data: Buffer } | { stream: Readable; length: number }): Promise<Answer> {
+/** An error that means a kept connection was closed by the store before the request went out on it. */
+const closedUnder = (out: http.ClientRequest, e: NodeJS.ErrnoException) => out.reusedSocket && (e.code === "ECONNRESET" || e.code === "EPIPE" || e.message === "socket hang up");
+
+/**
+ * Send a prepared request; `body` is a buffer or a file's stream of `length` bytes (`open` gives a new stream each
+ * time). Answers once the headers are in. A request that went out on a kept connection the store had closed meanwhile
+ * (some stores close it after a "not found") is sent once more, on a new connection.
+ */
+async function send(req: PreparedRequest, body?: { data: Buffer } | { open: () => Readable; length: number }): Promise<Answer> {
+  try {
+    return await sendOnce(req, body);
+  } catch (e) {
+    if (!(e instanceof ClosedUnder)) throw e;
+    return sendOnce(req, body);
+  }
+}
+
+class ClosedUnder extends Error {}
+
+function sendOnce(req: PreparedRequest, body?: { data: Buffer } | { open: () => Readable; length: number }): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const u = new URL(req.url);
     const headers: Record<string, string> = { ...req.headers };
     if (body) headers["Content-Length"] = String("data" in body ? body.data.length : body.length);
+    let answered = false;
     const out = (u.protocol === "https:" ? https : http).request(u, { method: req.method, headers }, (res) => {
+      answered = true;
       // From here the reader sets the pace: a reader that waits (a paused clip, a slow download) is no silence of
       // the storage. Only a body that stops arriving while its reader waits for more is ended.
       out.setTimeout(0);
@@ -157,11 +177,11 @@ function send(req: PreparedRequest, body?: { data: Buffer } | { stream: Readable
       resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res });
     });
     out.setTimeout(TIMEOUT_MS, () => out.destroy(new Error("The storage didn't answer in time")));
-    out.on("error", reject);
+    out.on("error", (e: NodeJS.ErrnoException) => reject(!answered && closedUnder(out, e) ? new ClosedUnder(e.message) : e));
     if (!body) out.end();
     else if ("data" in body) out.end(body.data);
     else {
-      const file = body.stream;
+      const file = body.open();
       file.on("error", (e) => out.destroy(e));
       // However the request ends (an error, no answer in time, an early answer), the file is closed.
       out.on("close", () => file.destroy());
@@ -200,10 +220,14 @@ const factsOf = (h: http.IncomingHttpHeaders, size?: number): ObjectFacts => ({
   sha256: /^[0-9a-f]{64}$/.test(String(h["x-amz-meta-sha256"] ?? "")) ? String(h["x-amz-meta-sha256"]) : null,
 });
 
-/** Store an object. The store checks the bytes it receives against `sha256` (the signed payload hash). */
+/**
+ * Store an object, with its type (served as that if the bucket is ever served or browsed directly). The store checks
+ * the bytes it receives against `sha256` (the signed payload hash).
+ */
 export async function putObject(cfg: S3Config, key: string, body: { data: Buffer } | { file: string; size: number }, sha: string, contentType = "application/octet-stream"): Promise<void> {
   const req = prepare(cfg, "PUT", key, { payloadSha256: sha, headers: { "content-type": contentType, "x-amz-meta-sha256": sha } });
-  const a = await send(req, "data" in body ? body : { stream: fs.createReadStream(body.file), length: body.size });
+  // A file is sent as the `size` bytes it was hashed as, never more.
+  const a = await send(req, "data" in body ? body : body.size === 0 ? { data: Buffer.alloc(0) } : { open: () => fs.createReadStream(body.file, { start: 0, end: body.size - 1 }), length: body.size });
   if (a.status < 200 || a.status >= 300) throw await refusal("Storing a file", a);
   await drain(a.body);
 }

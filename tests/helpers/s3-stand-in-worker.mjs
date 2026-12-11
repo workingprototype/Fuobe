@@ -6,7 +6,7 @@ import { parentPort, workerData } from "node:worker_threads";
 
 const { bucket, keyId, secret } = workerData;
 let pageSize = workerData.pageSize;
-/** key → { data: Buffer, sha256: string | null, mtime: Date } */
+/** key → { data: Buffer, sha256: string | null, type: string | null, mtime: Date } */
 const objects = new Map();
 let requests = [];
 /** Answers forced on coming requests: { method?, key?, status, times }. */
@@ -15,6 +15,14 @@ let forced = [];
 let holds = [];
 let held = [];
 const damage = new Set();
+/** Keys whose answers to GET come slowly: key → ms between parts of 256 KiB. */
+const slow = new Map();
+/**
+ * As some stores do: the connection is closed after a HEAD that finds nothing. Here it is closed as the next request
+ * arrives on it, unanswered (the worst case: the client sent that request on it already).
+ */
+let closeAfterNotFound = false;
+const doomed = new WeakSet();
 
 const sha256 = (d) => crypto.createHash("sha256").update(d).digest("hex");
 const hmac = (k, d) => crypto.createHmac("sha256", k).update(d).digest();
@@ -43,6 +51,7 @@ function signed(req, url) {
 }
 
 const server = http.createServer(async (req, res) => {
+  if (doomed.has(req.socket)) return void req.socket.destroy();
   const url = new URL(req.url ?? "/", "http://stand-in");
   const parts = url.pathname.split("/").slice(1);
   const key = parts.length > 1 ? parts.slice(1).map(decodeURIComponent).join("/") : null;
@@ -56,6 +65,17 @@ const server = http.createServer(async (req, res) => {
     // Applied, with its answer held back until it is let go.
     if (hold?.answer) await new Promise((go) => held.push(go));
     res.writeHead(status, headers);
+    const pause = req.method === "GET" && key !== null && Buffer.isBuffer(data) && slow.get(key);
+    if (pause && data.length) {
+      for (let at = 0; at < data.length; at += 256 * 1024) {
+        if (res.destroyed) return;
+        res.write(data.subarray(at, at + 256 * 1024));
+        await new Promise((go) => setTimeout(go, pause));
+      }
+      res.end();
+      return;
+    }
+    if (closeAfterNotFound && req.method === "HEAD" && status === 404) doomed.add(req.socket);
     res.end(req.method === "HEAD" ? undefined : data);
   };
   const refuse = (status, code) => answer(status, { "content-type": "application/xml" }, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code></Error>`);
@@ -83,7 +103,7 @@ const server = http.createServer(async (req, res) => {
     const meta = String(req.headers["x-amz-meta-sha256"] ?? "");
     // A damaged key: the same size with its first byte changed, and the sha-256 of what is really held.
     const data = damage.has(key) && body.length ? Buffer.concat([Buffer.from([body[0] ^ 0xff]), body.subarray(1)]) : body;
-    objects.set(key, { data, sha256: data === body ? meta || null : sha256(data), mtime: new Date() });
+    objects.set(key, { data, sha256: data === body ? meta || null : sha256(data), type: req.headers["content-type"] ?? null, mtime: new Date() });
     return answer(200, { etag: `"${crypto.createHash("md5").update(body).digest("hex")}"` });
   }
   if (req.method === "DELETE") {
@@ -91,8 +111,8 @@ const server = http.createServer(async (req, res) => {
     return answer(204);
   }
   const obj = objects.get(key);
-  if (!obj) return req.method === "HEAD" ? answer(404) : refuse(404, "NoSuchKey");
-  const base = { "last-modified": obj.mtime.toUTCString(), "accept-ranges": "bytes", ...(obj.sha256 && { "x-amz-meta-sha256": obj.sha256 }) };
+  if (!obj) return req.method === "HEAD" ? answer(404, { "content-length": 0 }) : refuse(404, "NoSuchKey");
+  const base = { "last-modified": obj.mtime.toUTCString(), "accept-ranges": "bytes", ...(obj.sha256 && { "x-amz-meta-sha256": obj.sha256 }), ...(obj.type && { "content-type": obj.type }) };
   if (req.method === "HEAD") return answer(200, { ...base, "content-length": obj.data.length });
   if (req.method !== "GET") return refuse(405, "MethodNotAllowed");
   const range = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));
@@ -105,13 +125,22 @@ const server = http.createServer(async (req, res) => {
   return answer(200, { ...base, "content-length": obj.data.length }, obj.data);
 });
 
+/** Connections opened to the stand-in so far. */
+let connections = 0;
+server.on("connection", () => connections++);
+
 const calls = {
   keys: () => [...objects.keys()].sort(),
   get: (key) => {
     const o = objects.get(key);
     return o ? new Uint8Array(o.data) : null;
   },
-  set: (key, data) => void objects.set(key, { data: Buffer.from(data), sha256: sha256(Buffer.from(data)), mtime: new Date() }),
+  // `bare`: stored with no sha-256 of its own (as an object put in the bucket by another tool).
+  set: (key, data, bare) => void objects.set(key, { data: Buffer.from(data), sha256: bare ? null : sha256(Buffer.from(data)), type: null, mtime: new Date() }),
+  type: (key) => objects.get(key)?.type ?? null,
+  slow: (key, ms) => void (ms ? slow.set(key, ms) : slow.delete(key)),
+  closeAfterNotFound: (on) => void (closeAfterNotFound = on),
+  connections: () => connections,
   // Changes what is held without changing what the store says about it (bytes that went bad at rest).
   rot: (key) => {
     const o = objects.get(key);

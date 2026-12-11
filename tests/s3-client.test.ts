@@ -142,4 +142,33 @@ describe("the calls", () => {
     expect(requestSync(s3.prepare(cfg, "GET", "uploads/none.txt")).status).toBe(404);
     expect(() => requestSync({ url: "http://127.0.0.1:9/x", method: "GET", headers: {} }, { timeoutMs: 2000 })).toThrow(/reached|in time/);
   });
+
+  it("sends requests that are waited for from one thread that stays, over a connection it keeps", async () => {
+    const data = Buffer.from("kept");
+    await s3.putObject(cfg, "uploads/kept.txt", { data }, sha(data));
+    requestSync(s3.prepare(cfg, "GET", "uploads/kept.txt"));
+    const worker = globalThis.__fuobeSyncHttp?.worker;
+    expect(worker).toBeTruthy();
+    const before = await store.connections();
+    for (let i = 0; i < 20; i++) expect(requestSync(s3.prepare(cfg, "GET", "uploads/kept.txt", { headers: { range: `bytes=${i % 4}-3` } })).body.toString()).toBe("kept".slice(i % 4));
+    expect(globalThis.__fuobeSyncHttp?.worker).toBe(worker);
+    expect(await store.connections()).toBe(before);
+  });
+
+  it("sends a request once more on a new connection when the store closed the kept one after a \"not found\"", async () => {
+    const data = Buffer.from("still here");
+    await s3.putObject(cfg, "uploads/here.txt", { data }, sha(data));
+    await store.closeAfterNotFound(true);
+    try {
+      for (let i = 0; i < 15; i++) {
+        expect(requestSync(s3.prepare(cfg, "HEAD", "uploads/gone.txt")).status).toBe(404);
+        expect(requestSync(s3.prepare(cfg, "GET", "uploads/here.txt")).body.toString()).toBe("still here");
+        expect(await s3.headObject(cfg, "uploads/gone.txt")).toBeNull();
+        expect((await s3.headObject(cfg, "uploads/here.txt"))?.size).toBe(data.length);
+        expect(await read((await s3.getObject(cfg, "uploads/here.txt"))!.stream)).toEqual(data);
+      }
+    } finally {
+      await store.closeAfterNotFound(false);
+    }
+  });
 });
