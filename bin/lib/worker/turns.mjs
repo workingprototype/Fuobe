@@ -95,6 +95,49 @@ export function readLocalWork(folder, t) {
   }
 }
 
+/** Local work on this computer runs a job now, by its local.json (fresh, `running: true`). */
+export const localRuns = (folder, t) => readLocalWork(folder, t)?.running === true;
+
+/**
+ * The handshake that keeps a job of the studio and local work on this computer from starting on the GPU at the same
+ * moment. Two files, two steps on each side:
+ *
+ * - the worker writes site.json with `gpuJob: true` (it runs a GPU job, a job the studio counts for it waits, or
+ *   a job just came), and only after that reads local.json; it claims a counted job, and sends any job to its
+ *   ComfyUI, only when that read says no local work runs;
+ * - local work writes local.json with `running: true` before it starts on the GPU, and only after that reads
+ *   site.json; it starts only when `gpuJob` is false and no studio job waits (`siteWaiting` 0).
+ *
+ * Whichever side writes second reads the other's write, so at most one of them goes ahead. A worker that writes the
+ * `gpuJob` field says that it keeps to this. `want()` runs once a loop, before site.json is written; `written()`
+ * after the write; `ready()` says whether a claim may go now (gpuJob true went out in an earlier loop, so local.json
+ * was read after it).
+ */
+export class GpuHandshake {
+  constructor() {
+    /** When site.json first said `gpuJob: true` for the current want (null: it doesn't say so now). */
+    this.since = null;
+    this.wants = false;
+  }
+
+  /** This loop: the worker runs a GPU job, or would claim one. Returns the `gpuJob` to write. */
+  want(wants) {
+    this.wants = !!wants;
+    if (!this.wants) this.since = null;
+    return this.wants;
+  }
+
+  /** site.json went out at `t` with `gpuJob` (false when the write failed: nothing counts as said). */
+  written(t, gpuJob, ok = true) {
+    if (ok && gpuJob && this.since === null) this.since = t;
+  }
+
+  /** A claim may go now: `gpuJob: true` went out before `t` and the local.json read since then said no local work runs. */
+  ready(t, runs) {
+    return this.wants && this.since !== null && this.since < t && !runs;
+  }
+}
+
 /** The local day (a cap counts per day on this PC's clock). */
 const dayOf = (t) => {
   const d = new Date(t);

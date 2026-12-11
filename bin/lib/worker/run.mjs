@@ -52,7 +52,7 @@ import { DISK_EVERY_MS, DISK_LOW, DiskWatch, minFreeOf, readDisk } from "./disk.
 import { Spill, spillDirsOf, unspill } from "./spill.mjs";
 import { CpuMeter, ramNow, readSensors, STATS_SEND_MS, statsOf } from "./stats.mjs";
 import { RAM_REUSE_MS, ramGuardOf, ramSplit, RamWatch, readProcs } from "./ram.mjs";
-import { readLocalWork, SiteTurns, writeMode, writeSite } from "./turns.mjs";
+import { GpuHandshake, localRuns, readLocalWork, SiteTurns, writeMode, writeSite } from "./turns.mjs";
 import { CodeWatch, headOf, restartDue, UPDATE_DEFER_MAX_MS } from "./update.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -129,6 +129,12 @@ export const IDLE_LOOK_MS = 10_000;
 
 /** After it asked idle local ComfyUI work to free its memory, the worker may take the owner's job for this long (ms). */
 export const ROOM_MS = 30_000;
+
+/**
+ * Just before a job goes to its ComfyUI, local work that says it runs a job has this long to let go (it writes local.json
+ * again as soon as it sees gpuJob); still running after it, the job goes back in line (ms).
+ */
+export const LOCAL_LET_GO_MS = 3000;
 
 /** A worker token as the studio makes them. */
 const NEXT_TOKEN = /^fuobe_wkr_[A-Za-z0-9_-]{43}$/;
@@ -477,16 +483,22 @@ async function work(saved, deps, owner) {
   // The owner's mode as last written to the turns folder and said in the log.
   let modeFailed = false;
   let modeSaid = null;
+  // The handshake with local work on this computer (turns.mjs, GpuHandshake): site.json's gpuJob before a claim.
+  const handshake = new GpuHandshake();
+  /** site.json's other fields as the last loop wrote them (vetJob writes gpuJob with them). */
+  let turnBody = { siteWaiting: 0, oldestWaitS: 0, interrupt: false, interruptAt: null };
   const writeTurn = (t, body) => {
-    const key = JSON.stringify([body.siteWaiting, body.interruptAt]);
+    const key = JSON.stringify([body.siteWaiting, body.interruptAt, body.gpuJob]);
     siteWritten = key;
     siteAt = t;
     try {
       writeSite(cfg.yieldFolder, { ...body, at: t });
       siteFailed = false;
+      return true;
     } catch (e) {
       if (!siteFailed) log(`Couldn't write to the turns folder: ${e.message}`);
       siteFailed = true;
+      return false;
     }
   };
 
@@ -799,6 +811,21 @@ async function work(saved, deps, owner) {
       return problem.reason;
     }
     t.graph = asListed(t.graph, listed);
+    // The handshake again, just before its ComfyUI sees the job: site.json says gpuJob now, and local.json is read
+    // after that. Local work that says it runs a job has a moment to let go (local work that reads gpuJob after its own
+    // write gives up at once); still running, the job goes back in line at no cost.
+    if (o.faces && turns?.folderOk()) {
+      handshake.want(true);
+      handshake.written(now(), true, writeTurn(now(), { ...turnBody, siteWaiting: Math.max(1, turnBody.siteWaiting), gpuJob: true }));
+    }
+    if (o.faces && turns?.folderOk() && localRuns(cfg.yieldFolder, now())) {
+      const until = now() + LOCAL_LET_GO_MS;
+      while (now() < until && localRuns(cfg.yieldFolder, now())) await sleep(250);
+      if (localRuns(cfg.yieldFolder, now())) {
+        log(`Gave job ${t.id} back: local work on this computer started on the GPU first.`);
+        return { giveBack: "local-work" };
+      }
+    }
     if (o.faces && detectsFaces(t.graph) && !(await checkFaces("before a face job", { job: true }))) return { giveBack: "self-check" };
     if (o.faces) jobVetted = true;
     return null;
@@ -1409,9 +1436,15 @@ async function work(saved, deps, owner) {
       // Studio jobs first: the turn, from what the beat said and what holds the GPU; site.json on every beat, on a change,
       // and every 5 s (the helper counts a file older than 15 s as gone).
       let holdBack = false;
+      // The handshake: no claim until site.json said gpuJob in an earlier loop and local.json, read since, says no local
+      // work runs. Without a turns folder there is nothing to ask.
+      let handshakeWait = false;
       if (turns) {
         const s = siteOf(answer);
-        const workHolds = (split?.workMb ?? 0) > busyMb;
+        // Local work that says it runs a job (local.json, read after the last site.json) holds the GPU, whatever the
+        // last reading of the GPU's memory says; the reading (busyVramMb) still counts as before.
+        const runs = turns.folderOk() && localRuns(cfg.yieldFolder, t);
+        const workHolds = (split?.workMb ?? 0) > busyMb || runs;
         const was = turn;
         turn = turns.step(t, {
           may: turnsReady(t) && !pause.paused && !!mayWork(),
@@ -1420,7 +1453,7 @@ async function work(saved, deps, owner) {
           claimable: s.claimable,
           busy: busyJob && jobUsesGpu && !stopNow,
           workHolds,
-          workThere: !!split && (split.work.pids.length > 0 || !!split.work.lock),
+          workThere: runs || (!!split && (split.work.pids.length > 0 || !!split.work.lock)),
           // The beat has no request to interrupt local work, and no wait of its own: the worker counts the wait itself.
           serverInterrupt: false,
         });
@@ -1431,9 +1464,18 @@ async function work(saved, deps, owner) {
           log("No studio job for a minute: its ComfyUI lets go of its memory for local work.");
           if (comfy.ready && !busyJob) await comfy.free();
         }
-        if (turns.folderOk() && (beaten || JSON.stringify([turn.siteWaiting, turn.interruptAt]) !== siteWritten || t - siteAt >= 5000)) {
-          writeTurn(t, { siteWaiting: turn.siteWaiting, oldestWaitS: turn.oldestWaitS, interrupt: turn.interrupt, interruptAt: turn.interruptAt });
+        // gpuJob: a GPU job runs here, or a job the studio counts for it waits (a person's or the owner's own). Its look
+        // for work every few seconds with none counted says gpuJob only once a job came (vetJob), so local work isn't
+        // stopped for a look that finds nothing.
+        const counted = (s.claimable ?? 0) + s.owner > 0 && !busyJob && !pause.paused && !stopNow && !!mayWork() && !!answer?.runner;
+        const gpuJob = handshake.want((busyJob && jobUsesGpu && !stopNow) || counted);
+        turnBody = { siteWaiting: turn.siteWaiting, oldestWaitS: turn.oldestWaitS, interrupt: turn.interrupt, interruptAt: turn.interruptAt };
+        if (turns.folderOk() && (beaten || JSON.stringify([turn.siteWaiting, turn.interruptAt, gpuJob]) !== siteWritten || t - siteAt >= 5000)) {
+          handshake.written(t, gpuJob, writeTurn(t, { ...turnBody, gpuJob }));
         }
+        // A counted job is claimed only after the handshake; a look with none counted goes, and its job (if one comes)
+        // passes the handshake in vetJob. Local work that runs: no look at all.
+        handshakeWait = counted ? !handshake.ready(t, runs) : runs;
         // The owner's own job asks for no turn. Local ComfyUI work that runs nothing and only keeps its models loaded is
         // asked to free its memory (its /queue read first, then its /free), and the worker takes the job. Work that runs
         // a job, or that can't be asked (no port: the lock decided), is left alone, and the owner's job waits.
@@ -1509,7 +1551,7 @@ async function work(saved, deps, owner) {
             .catch((e) => log(`Its face check between jobs didn't run: ${e.message}`))
             .finally(() => (starting = null));
         }
-        if (comfy.ready && !starting && answer?.runner && !busyJob && !holdBack && !heldFirst && !diskAgain && (!spill || spill.ready("gpu")) && claimDue(t, gpuMissedAt, siteOf(answer).claimable ?? 0, idleClaimMs)) take();
+        if (comfy.ready && !starting && answer?.runner && !busyJob && !holdBack && !handshakeWait && !heldFirst && !diskAgain && (!spill || spill.ready("gpu")) && claimDue(t, gpuMissedAt, siteOf(answer).claimable ?? 0, idleClaimMs)) take();
       } else if (comfy.alive() && (stopNow || !busyJob)) {
         log("Stopping its own ComfyUI (paused).");
         await comfy.stop();
@@ -1594,7 +1636,7 @@ async function work(saved, deps, owner) {
     await text?.end(updating && !deps.signal?.aborted ? "updating" : "stopped");
     awake.set(false);
     // No turn any more: local ComfyUI work may go on at once.
-    if (turns?.folderOk()) writeTurn(now(), { siteWaiting: 0, oldestWaitS: 0, interrupt: false, interruptAt: null });
+    if (turns?.folderOk()) writeTurn(now(), { siteWaiting: 0, oldestWaitS: 0, interrupt: false, interruptAt: null, gpuJob: false });
     // A start under way ends first (it stops at the signal), so no ComfyUI is left behind.
     stopStarts.abort();
     await comfy.stop();

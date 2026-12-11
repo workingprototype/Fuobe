@@ -76,9 +76,14 @@ function addWorker(): W {
 
 /** A person's job comes as a job ticket: the worker's composer here gives its graph, by the run's id. */
 const ticketGraphs = new Map<string, Record<string, unknown>>();
+/** While set, a ticket's graph waits for it (a test does something between the claim and the job's start). */
+let composeGate: Promise<void> | null = null;
 const composer = {
   workerFactsFrom: () => ({}),
-  composeTicket: async (job: { generationId: string }) => ({ ok: true, graph: ticketGraphs.get(job.generationId), workflowId: "wf-test", size: { megapixels: 0, seconds: 0, outputs: 1 }, made: [] }),
+  composeTicket: async (job: { generationId: string }) => {
+    if (composeGate) await composeGate;
+    return { ok: true, graph: ticketGraphs.get(job.generationId), workflowId: "wf-test", size: { megapixels: 0, seconds: 0, outputs: 1 }, made: [] };
+  },
 };
 
 let gens = 0;
@@ -273,7 +278,7 @@ async function until<T>(fn: () => T | Promise<T>, ms = 60_000, every = 50): Prom
 
 const site = (p: Pc) => {
   try {
-    return JSON.parse(fs.readFileSync(path.join(p.turns, "site.json"), "utf8")) as { siteWaiting: number; oldestWaitS: number; interrupt: boolean; at: number };
+    return JSON.parse(fs.readFileSync(path.join(p.turns, "site.json"), "utf8")) as { siteWaiting: number; oldestWaitS: number; interrupt: boolean; gpuJob?: boolean; at: number };
   } catch {
     return null;
   }
@@ -314,6 +319,72 @@ describe("studio jobs first", () => {
     expect(workerRow(w).local_why).toBeNull();
     // Nothing waits for it: it holds nothing back.
     expect(holdingWhy(w)).toBeNull();
+  });
+
+  /** Local work on this computer says what it does (local.json), as the GPU handshake asks of it. */
+  const localSays = (p: Pc, running: boolean) =>
+    fs.writeFileSync(path.join(p.turns, "local.json"), JSON.stringify({ state: running ? "running" : "idle", why: null, waiting: 0, running, at: Date.now() }));
+
+  it("site.json says gpuJob before the claim, and local work that says it runs a job holds the line however little memory it holds", async () => {
+    const w = addWorker();
+    const p = pc();
+    localSays(p, true);
+    const id = addTask();
+    // The GPU reading shows no local work holding memory: local.json alone keeps the job in line.
+    start(w, p, fakeGpu(p, { workMb: 0 }), { local: fakeLocal({ busy: true }) });
+    const asked = await until(() => site(p)?.gpuJob === true && site(p));
+    expect(asked.siteWaiting).toBeGreaterThanOrEqual(1);
+    await until(() => holdingWhy(w) === "waiting-for-yield");
+    await sleep(1500);
+    expect(task(id).state).toBe("waiting");
+    // It lets go: idle, then yielded. The job goes at once, and site.json still said gpuJob when it was claimed.
+    localSays(p, false);
+    fs.writeFileSync(path.join(p.turns, "yielded.json"), JSON.stringify({ state: "yielded", at: Date.now() }));
+    await until(() => task(id).state !== "waiting", 5000);
+    expect(site(p)?.gpuJob).toBe(true);
+    expect((await until(() => ["done", "failed"].includes(task(id).state) && task(id), 60_000)).state).toBe("done");
+    // The job ended and none waits: gpuJob goes back to false.
+    await until(() => site(p)?.gpuJob === false, 20_000);
+  });
+
+  it("no local work: site.json says gpuJob before the job goes to its ComfyUI, and the job runs", async () => {
+    const w = addWorker();
+    const p = pc();
+    start(w, p, fakeGpu(p, { workMb: 0 }));
+    await until(() => comfyAnswers(p));
+    await until(() => site(p));
+    expect(site(p)?.gpuJob).toBe(false);
+    const id = addTask();
+    let firstSaid = 0;
+    await until(() => {
+      if (!firstSaid && site(p)?.gpuJob === true) firstSaid = Date.now();
+      return !["waiting", "sending"].includes(task(id).state);
+    }, 30_000, 5);
+    expect(firstSaid).toBeGreaterThan(0);
+    expect((await until(() => ["done", "failed"].includes(task(id).state) && task(id), 60_000)).state).toBe("done");
+  });
+
+  it("local work that starts on the GPU just after the claim: the job goes back in line at no cost", async () => {
+    const w = addWorker();
+    const p = pc();
+    let open!: () => void;
+    composeGate = new Promise<void>((r) => (open = r));
+    try {
+      const id = addTask();
+      start(w, p, fakeGpu(p, { workMb: 0 }));
+      await until(() => task(id).state === "sending", 30_000);
+      const attempts = task(id).attempts;
+      localSays(p, true);
+      open();
+      await until(() => p.logs.some((l) => /local work on this computer started on the GPU first/.test(l)), 30_000);
+      await until(() => task(id).state === "waiting" || task(id).worker_id === null, 10_000);
+      expect(task(id).attempts).toBe(attempts);
+      // While it says it runs, the job stays in line here.
+      await sleep(1500);
+      expect(task(id).state).toBe("waiting");
+    } finally {
+      composeGate = null;
+    }
   });
 
   it("the counters fail for a moment while no lock names anyone: the last good read stands in, no busy pause", async () => {

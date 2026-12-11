@@ -1888,8 +1888,9 @@ setPoolGiveBack((t, why) => {
     return;
   }
   const sentBack = GIVE_BACK_WORDS[why] ?? "the worker gave it back";
-  // The worker's own check failed before the run (it pauses itself): back in line with its place kept, at no cost.
-  if (why === "self-check") return void backInLine(t, { blame: false, sentBack });
+  // The worker's own check failed before the run (it pauses itself), or local work on its computer had just started on
+  // the GPU: back in line with its place kept, at no cost.
+  if (why === "self-check" || why === "local-work") return void backInLine(t, { blame: false, sentBack });
   if (why === "run-limit") {
     if (runLimitedOf(t)) return backInLine(t, { blame: true, failed: true, why: GAVE_BACK_WORDS, last: true, sentBack });
     setTask(t.id, { extra_json: JSON.stringify({ ...json<Record<string, unknown>>(t.extra_json, {}), runLimited: true }) });
@@ -2015,6 +2016,7 @@ const GIVE_BACK_WORDS: Record<string, string> = {
   media: "the worker can't make its clips or sound again",
   "self-check": "the worker's check before the run didn't pass",
   "out-of-memory": "it ran out of memory on that worker (another worker takes it)",
+  "local-work": "local work on that worker's computer had just started on its GPU",
 };
 
 // ---------------------------------------------------------------------------

@@ -43,9 +43,11 @@ export type TabFailure = (typeof TAB_FAILURES)[number];
  * again ("media"). Two more cost the task nothing (it never ran there): its job ticket was made for another catalog
  * than the worker's ("update-worker"), or the job is more than its PC allows ("outside-ceiling"). One more costs it
  * nothing too: the worker's own check before the run failed ("self-check": its face detector read the fixed photo wrong,
- * bin/lib/worker/self-check.mjs), and the worker pauses itself.
+ * bin/lib/worker/self-check.mjs), and the worker pauses itself. And one more: local work on the worker's computer said
+ * that it runs a job on the GPU just before the job would have gone to the worker's ComfyUI ("local-work", the GPU
+ * handshake in bin/lib/worker/turns.mjs).
  */
-export const GIVE_BACK = ["stalled", "run-limit", "media", "update-worker", "outside-ceiling", "self-check", "out-of-memory"] as const;
+export const GIVE_BACK = ["stalled", "run-limit", "media", "update-worker", "outside-ceiling", "self-check", "out-of-memory", "local-work"] as const;
 export type GiveBackWhy = (typeof GIVE_BACK)[number];
 
 /**

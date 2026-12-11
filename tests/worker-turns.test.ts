@@ -8,7 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GpuWatch } from "../bin/lib/worker/gpu.mjs";
 import { BASELINE_CAP_MB, freeLocal, localIdle, measureBaseline, parseCounters, parseListeners, pickGpu, readLock, splitMemory, unknownHolder, workPids } from "../bin/lib/worker/local-work.mjs";
-import { readYielded, SiteTurns, TURNS, writeSite } from "../bin/lib/worker/turns.mjs";
+import { GpuHandshake, localRuns, readYielded, SiteTurns, TURNS, writeSite } from "../bin/lib/worker/turns.mjs";
 import { siteOf } from "../bin/lib/worker/run.mjs";
 import { tempDir } from "./helpers/temp-dir";
 
@@ -403,5 +403,89 @@ describe("turns", () => {
     expect(turns.step(T0, { ...facts, workHolds: false }).oldestWaitS).toBe(0);
     expect(turns.step(T0 + 30_000, { ...facts, workHolds: false }).oldestWaitS).toBe(30);
     expect(turns.step(T0 + 31_000, { ...facts, workHolds: false, claimable: 0 }).oldestWaitS).toBe(0);
+  });
+});
+
+describe("the GPU handshake with local work on this computer", () => {
+  /**
+   * Local work as the handshake asks of it: local.json `running: true` first (L1), site.json read after (L2); it goes
+   * ahead only when no studio job waits and gpuJob is false, and otherwise says idle again.
+   */
+  function localWork(folder: string) {
+    const write = (running: boolean) => fs.writeFileSync(path.join(folder, "local.json"), JSON.stringify({ state: running ? "running" : "idle", why: null, waiting: 0, running, at: Date.now() }));
+    let goes = false;
+    return {
+      L1: () => write(true),
+      L2: () => {
+        const s = JSON.parse(fs.readFileSync(path.join(folder, "site.json"), "utf8")) as { siteWaiting: number; gpuJob?: boolean };
+        goes = s.siteWaiting === 0 && s.gpuJob === false;
+        if (!goes) write(false);
+      },
+      goes: () => goes,
+    };
+  }
+
+  // W1: the worker wants a GPU job and writes site.json (one loop); W2: the next loop reads local.json and decides.
+  const ORDERS = ["W1 W2 L1 L2", "W1 L1 W2 L2", "W1 L1 L2 W2", "L1 W1 W2 L2", "L1 W1 L2 W2", "L1 L2 W1 W2"];
+
+  it.each(ORDERS)("in the order %s, never do both start on the GPU", (order) => {
+    const folder = tempDir("fuobe-handshake-");
+    // Before: nothing waits, nothing runs.
+    writeSite(folder, { siteWaiting: 0, oldestWaitS: 0, interrupt: false, interruptAt: null, gpuJob: false, at: Date.now() });
+    const hs = new GpuHandshake();
+    const local = localWork(folder);
+    let t = 1000;
+    let claims = false;
+    const steps: Record<string, () => void> = {
+      W1: () => {
+        const gpuJob = hs.want(true);
+        writeSite(folder, { siteWaiting: 1, oldestWaitS: 0, interrupt: false, interruptAt: null, gpuJob, at: Date.now() });
+        hs.written(t, gpuJob);
+        expect(hs.ready(t, false)).toBe(false); // never in the loop that wrote it
+      },
+      W2: () => {
+        t += 1000;
+        hs.want(true);
+        claims = hs.ready(t, localRuns(folder, Date.now()));
+      },
+      L1: local.L1,
+      L2: local.L2,
+    };
+    for (const s of order.split(" ")) steps[s]();
+    expect(claims && local.goes()).toBe(false);
+    // Nobody waits for ever: when both stepped back, local work said idle again, and the worker's next loop claims.
+    if (!claims && !local.goes()) {
+      t += 1000;
+      expect(hs.ready(t, localRuns(folder, Date.now()))).toBe(true);
+    }
+  });
+
+  it("asks for nothing until it wants the GPU, and a failed write says nothing", () => {
+    const hs = new GpuHandshake();
+    expect(hs.want(false)).toBe(false);
+    hs.written(1, false);
+    expect(hs.ready(2, false)).toBe(false);
+    hs.want(true);
+    hs.written(3, true, false); // the write failed
+    expect(hs.ready(4, false)).toBe(false);
+    hs.written(5, true);
+    expect(hs.ready(5, false)).toBe(false);
+    expect(hs.ready(6, false)).toBe(true);
+    expect(hs.ready(6, true)).toBe(false); // local work runs
+    hs.want(false); // the job ended: the next want starts again
+    hs.want(true);
+    expect(hs.ready(7, false)).toBe(false);
+  });
+
+  it("counts local.json as running only while it is fresh and says running", () => {
+    const folder = tempDir("fuobe-handshake-");
+    const at = Date.UTC(2026, 11, 11, 12);
+    const put = (o: object) => fs.writeFileSync(path.join(folder, "local.json"), JSON.stringify(o));
+    expect(localRuns(folder, at)).toBe(false);
+    put({ state: "running", why: null, waiting: 0, running: true, at });
+    expect(localRuns(folder, at)).toBe(true);
+    expect(localRuns(folder, at + 3 * 60_000)).toBe(false);
+    put({ state: "idle", why: null, waiting: 0, running: false, at });
+    expect(localRuns(folder, at)).toBe(false);
   });
 });

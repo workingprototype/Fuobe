@@ -427,7 +427,10 @@ folder. The worker never makes it, so the folder keeps the rights that the setup
 local ComfyUI work counts as another program.
 
 - `site.json` is written by the worker on every beat, and at least every 5 seconds:
-  `{ siteWaiting, oldestWaitS, interrupt, interruptAt, at }`. `siteWaiting` is the number of studio jobs that this
+  `{ siteWaiting, oldestWaitS, interrupt, interruptAt, gpuJob, at }`. `gpuJob` is true while a GPU job runs here,
+  while a job that the studio counts for this worker waits (a person's or the owner's own), and from the moment a
+  job comes back from its look for work. See "The GPU
+  handshake" below. `siteWaiting` is the number of studio jobs that this
   worker may take now (from the beat's `claimableNow`), plus the job that it runs. During a turn it is at least 1. It
   goes to 0 when no studio job has come for a minute, when the worker is paused, or when a local cap is reached. When
   the worker stops, it writes 0. `oldestWaitS` is how long the worker has seen people's jobs waiting for it, by its
@@ -445,7 +448,29 @@ with no "yielded" and no fresh "yielding", the worker says so in its log and in 
 Settings → Workers shows "Waiting for local ComfyUI work to make room", with the helper's estimate of the start when
 there is one, never "Ready".
 
-**The owner's own jobs.** They ask for no turn, and `siteWaiting` does not count them. While one of them waits for
+**The GPU handshake.** A memory reading can be a few seconds old, so local work that has only just started on the GPU
+may not show in it yet. Two steps on each side keep a studio job and local work from starting on the GPU at the same
+moment:
+
+1. The worker writes `site.json` with `gpuJob: true`, and only after that reads `local.json`: for a job that the
+   studio counts, in a later loop (about a second after), before it claims; for any job, again just before the job
+   goes to its ComfyUI. It goes on only when that read says that no local work runs (`running` is not true, or the
+   file is older than 2 minutes). Its look for work every few seconds, with no job counted, says nothing until a job
+   comes, and it makes no such look while local work runs.
+2. Local work writes `local.json` with `running: true` before it starts on the GPU, and only after that reads
+   `site.json`. It starts only when `siteWaiting` is 0 and `gpuJob` is false. Otherwise it writes `running: false`
+   again and does not start.
+
+Whichever side writes second reads the other's write, so at most one of them goes ahead. Local work that says it runs
+a job (a fresh `local.json` with `running: true`) counts as local ComfyUI work that holds the GPU, however little
+memory the last reading shows: the worker asks for a turn and waits for "yielded" as above. Local work keeps
+`running: true` fresh while it holds the GPU, and writes `running: false` and then "yielded" only after its process
+has ended. The memory reading (`busyVramMb`) still counts as before. If local work says that it runs when a claimed job is about
+to go to the worker's ComfyUI, the worker gives it up to 3 seconds to let go; if it still runs, the job goes back in
+line with its place kept and no attempt counted (give-back `local-work`). A
+`gpuJob` field in `site.json` tells local work that the worker keeps to this handshake.
+
+**The owner's own jobs.** They ask for no turn, and `siteWaiting` does not count them (`gpuJob` does). While one of them waits for
 this worker (the beat's `ownerWaitingNow`) and only local ComfyUI work holds the GPU, the worker reads that work's
 `/queue` on its port (at most once in 10 seconds). It never does anything else to it:
 
@@ -1333,7 +1358,9 @@ its target), at most once an hour each.
     still counts. A picture that the studio cannot keep (a full disk, a file open elsewhere) is dropped too. A run
     whose outputs the moderation service checks first shows no preview ([moderation-hook.md](moderation-hook.md)).
     Progress from reports and beats is kept in the database, so every app process sees the same step.
-  - `give-back` with `why` (`stalled`, `run-limit` or `media`) puts the job back in line. The job keeps its place and
+  - `give-back` with `why` (`stalled`, `run-limit` or `media`) puts the job back in line. With `local-work` (local
+    work on the worker's computer started on the GPU just before the job would have), it goes back with its place
+    kept and no attempt counted, as with `self-check`. The job keeps its place and
     counts as an attempt. Only a worker's job can be given back. With `update-worker` (a ticket for another catalog)
     or `outside-ceiling` (more than its PC allows), that worker is not offered the job again until its build or its
     ceiling changes. Refused on the claim that took it from the line, before anything was sent, it costs no attempt
