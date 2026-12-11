@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
@@ -91,6 +92,9 @@ const kindOf = (type: string): SniffKind | null => (/^image\//.test(type) ? "ima
  */
 async function streamTo(body: ReadableStream<Uint8Array> | null, dest: string, max: number, opts: { idleMs?: number; totalMs?: number } = {}): Promise<number> {
   const out = fs.createWriteStream(dest);
+  // One error listener for the whole file (a wait for the disk below adds its own only while it waits).
+  let failed: Error | null = null;
+  out.on("error", (e) => (failed ??= e));
   const reader = body?.getReader();
   const deadline = Date.now() + (opts.totalMs ?? Infinity);
   let bytes = 0;
@@ -100,7 +104,8 @@ async function streamTo(body: ReadableStream<Uint8Array> | null, dest: string, m
       if (done) break;
       bytes += value.length;
       if (bytes > max) throw new TooBig();
-      if (!out.write(value)) await new Promise<void>((resolve, reject) => out.once("drain", resolve).once("error", reject));
+      if (failed) throw failed;
+      if (!out.write(value)) await once(out, "drain");
     }
     await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
     return bytes;
