@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readAhead } from "@/server/read-ahead";
 import { photoRun, photoRunGate, RequestId } from "@/server/photo-apps-http";
 import { createSheet, previewSheet, sheetSteps, type SheetRun } from "@/server/photodump";
 
@@ -41,6 +42,8 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { mode?: unknown } | null;
   const parsed = Body.safeParse(body);
   if (!parsed.success) return Response.json({ error: bodyError(body?.mode, parsed.error.issues) }, { status: 400 });
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks below never wait.
+  await readAhead(request, parsed.data);
   const { requestId, ...rest } = parsed.data;
   const input = rest as SheetRun;
   return photoRun(request, requestId, {

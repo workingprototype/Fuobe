@@ -1,5 +1,6 @@
 import { badBody, DraftSource, recipeFailure } from "@/server/recipe-routes";
-import { draftFromCanvas, draftFromGenerations, draftFromThread, nameDraft } from "@/server/recipe-builder";
+import { draftFiles, draftFromCanvas, draftFromGenerations, draftFromThread, nameDraft } from "@/server/recipe-builder";
+import { readAhead } from "@/server/read-ahead";
 
 /**
  * The optional naming pass for a draft (Claude or Ollama, whichever this install allows): names for its inputs, slots in
@@ -9,6 +10,8 @@ import { draftFromCanvas, draftFromGenerations, draftFromThread, nameDraft } fro
 export async function POST(request: Request) {
   const parsed = DraftSource.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return badBody(parsed.error.issues);
+  // The results it reads, kept in S3-compatible storage with no facts noted: fetched ahead, so its checks never wait.
+  await readAhead(request, draftFiles(parsed.data));
   try {
     const src = parsed.data;
     const { draft, words } = "thread" in src ? draftFromThread(src.thread) : "canvas" in src ? { ...draftFromCanvas(src.canvas, src.page), words: [] } : { ...draftFromGenerations(src.generations), words: [] };

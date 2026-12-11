@@ -1,5 +1,6 @@
 import { badBody, DraftSource, recipeFailure } from "@/server/recipe-routes";
-import { draftFromCanvas, draftFromGenerations, draftFromThread } from "@/server/recipe-builder";
+import { draftFiles, draftFromCanvas, draftFromGenerations, draftFromThread } from "@/server/recipe-builder";
+import { readAhead } from "@/server/read-ahead";
 
 /**
  * A skill drafted from results in the Library (W2), from an Assist chat (W3) or from a canvas (W5): the steps behind them
@@ -10,6 +11,8 @@ import { draftFromCanvas, draftFromGenerations, draftFromThread } from "@/server
 export async function POST(request: Request) {
   const parsed = DraftSource.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return badBody(parsed.error.issues);
+  // The results it reads, kept in S3-compatible storage with no facts noted: fetched ahead, so its checks never wait.
+  await readAhead(request, draftFiles(parsed.data));
   try {
     if ("thread" in parsed.data) {
       const { draft, refusals } = draftFromThread(parsed.data.thread);

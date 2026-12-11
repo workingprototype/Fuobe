@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { readAhead } from "./read-ahead";
 import { BLOCKOUT } from "@/lib/blockout";
 import { GUEST_HEADER, GUEST_LIBRARY_MESSAGE } from "@/lib/guest-access";
 import { PERSPECTIVES, STYLES, WORLD_LIMITS, type Perspective, type WorldStyle } from "@/lib/world";
@@ -214,6 +215,8 @@ export const DirectorAsk = z.object({ text: z.string().trim().min(1).max(8000) }
 export async function body<S extends z.ZodType>(request: Request, schema: S, message: string): Promise<z.infer<S>> {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) throw new CinemaError(message, 400);
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks that follow never wait.
+  await readAhead(request, parsed.data);
   return parsed.data;
 }
 

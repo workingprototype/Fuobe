@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readAhead } from "@/server/read-ahead";
 import { asViewer, toolViewer } from "@/server/account-tool-run";
 import { photoRun, photoRunGate, RequestId } from "@/server/photo-apps-http";
 import { ownSteps, planRetry, retrySteps, startRetry, type RetryPlan } from "@/server/photodump";
@@ -16,6 +17,8 @@ export async function POST(request: Request) {
   if (gate) return gate;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Pick the photo to retry" }, { status: 400 });
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks below never wait.
+  await readAhead(request, parsed.data);
   const { id, requestId } = parsed.data;
   const viewer = toolViewer(request);
   // Planned as the asker: another's photo (or the owner's, for an account) reads as gone, before anything else.

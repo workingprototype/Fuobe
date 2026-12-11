@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readAhead } from "@/server/read-ahead";
 import { photoRun, photoRunGate, RequestId } from "@/server/photo-apps-http";
 import { createFashion, fashionSteps, previewFashion, type FashionRun } from "@/server/photodump";
 
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
   if (gate) return gate;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Template required" }, { status: 400 });
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks below never wait.
+  await readAhead(request, parsed.data);
   const { requestId, ...rest } = parsed.data;
   const input = rest as FashionRun;
   return photoRun(request, requestId, {

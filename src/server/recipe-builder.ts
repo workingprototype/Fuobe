@@ -684,6 +684,46 @@ function probeStored(url: string): ReturnType<typeof probeMedia> {
   }
 }
 
+/**
+ * The files a draft's checks read (the first clip or sound each run it rebuilds made), so a route can fetch them ahead
+ * before it drafts (read-ahead.ts): from the runs picked, a chat's runs, or the runs a canvas's nodes name.
+ */
+export function draftFiles(src: { generations: string[] } | { thread: string } | { canvas: string }): string[] {
+  try {
+    return filesOfDraft(src);
+  } catch {
+    return [];
+  }
+}
+
+function filesOfDraft(src: { generations: string[] } | { thread: string } | { canvas: string }): string[] {
+  let ids: string[] = [];
+  if ("generations" in src) ids = src.generations;
+  else if ("thread" in src) {
+    const r = db().prepare("SELECT items_json FROM assist_threads WHERE id = ?").get(src.thread) as { items_json: string } | undefined;
+    for (const i of r ? (JSON.parse(r.items_json) as AssistItem[]) : []) if (i.role === "generations") ids.push(...i.ids);
+  } else {
+    const found = new Set<string>();
+    const walk = (v: unknown, depth: number): void => {
+      if (found.size >= 400 || depth > 8) return;
+      if (typeof v === "string") {
+        if (/^[\w-]{6,40}$/.test(v)) found.add(v);
+      } else if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
+      else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, depth + 1);
+    };
+    walk(getCanvas(src.canvas), 0);
+    ids = [...found];
+  }
+  const files = new Set<string>();
+  for (const id of ids.slice(0, 400)) {
+    const g = getGeneration(id, { includeDeleted: true });
+    const first = g && (g.kind === "video" || g.kind === "audio") ? g.outputs.find((o) => o.kind === g.kind) : undefined;
+    if (first?.url) files.add(first.url);
+    if (files.size >= 200) break;
+  }
+  return [...files];
+}
+
 /** What a finished run of a step should look like, from the result it was made from (kind, count, shape, length, sound). */
 function proposeCheck(n: Node): RecipeCheck {
   const g = n.gen;

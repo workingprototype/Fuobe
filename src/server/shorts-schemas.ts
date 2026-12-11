@@ -4,6 +4,7 @@ import { z } from "zod";
 import { MIXED } from "@/lib/catalog/mixed-media";
 import { SHORTS } from "@/lib/catalog/shorts";
 import { connectRefusal } from "./connect-refusal";
+import { readAhead } from "./read-ahead";
 import { ShortsError } from "./shorts";
 
 /** Request bodies for /api/shorts/** and /api/mixed-media/** (zod), and the shared error answer. */
@@ -80,6 +81,8 @@ export function errorResponse(e: unknown): Response {
 export async function body<S extends z.ZodType>(request: Request, schema: S, message: string): Promise<z.infer<S>> {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) throw new ShortsError(message, 400);
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks that follow never wait.
+  await readAhead(request, parsed.data);
   return parsed.data;
 }
 

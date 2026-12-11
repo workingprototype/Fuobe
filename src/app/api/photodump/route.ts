@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { readAhead } from "@/server/read-ahead";
 import { z } from "zod";
 import { asViewer, toolViewer } from "@/server/account-tool-run";
 import { photoRun, photoRunGate, RequestId } from "@/server/photo-apps-http";
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
   if (gate) return gate;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Pick a pack" }, { status: 400 });
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks below never wait.
+  await readAhead(request, parsed.data);
   const { requestId, ...input } = parsed.data;
   return photoRun(request, requestId, {
     tool: "photodump",

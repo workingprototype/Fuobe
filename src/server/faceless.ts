@@ -103,6 +103,7 @@ import { fetchRemote } from "./remote-fetch";
 import { firstInner, metaContent, stripElements } from "@/lib/html-scan";
 import { engineMode, getSetting } from "./settings";
 import { fileUrl, saveFile } from "./storage";
+import { readAhead } from "./read-ahead";
 import { firstOn, offeredModel } from "./model-access";
 import { tenant, tenantAccount } from "./tenant";
 
@@ -1918,6 +1919,8 @@ export async function body<S extends z.ZodType>(request: Request, schema: S, mes
     const custom = parsed.error.issues.find((i) => i.message && !/^(Invalid|Expected|Too|Unrecognized)/.test(i.message))?.message;
     throw new FacelessError(custom ?? message, 400);
   }
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the checks that follow never wait.
+  await readAhead(request, parsed.data);
   return parsed.data;
 }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { CanvasConflict, graphProblem, pagesProblem, parseGraph, parsePages, runCanvas } from "@/server/canvas";
+import { CanvasConflict, getCanvas, graphProblem, pagesProblem, parseGraph, parsePages, runCanvas } from "@/server/canvas";
+import { readAhead } from "@/server/read-ahead";
 
 const Body = z.object({
   /** The page to run (the first one when omitted). */
@@ -28,6 +29,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/canvases/[i
   if (pages === null) return Response.json({ error: pagesProblem(parsed.data.pages) }, { status: 400 });
   const graph = parsed.data.graph === undefined ? undefined : parseGraph(parsed.data.graph);
   if (graph === null) return Response.json({ error: graphProblem(parsed.data.graph) }, { status: 400 });
+  // Its files kept in S3-compatible storage with no facts noted: fetched ahead, so the run's checks never wait.
+  await readAhead(request, pages ?? graph ?? getCanvas(id));
   let result: ReturnType<typeof runCanvas>;
   try {
     result = runCanvas(id, { page: parsed.data.page, pages, targets: parsed.data.targets, group: parsed.data.group, force: parsed.data.force, graph });
