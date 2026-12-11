@@ -874,7 +874,17 @@ async function step(id: string, o: { inline?: boolean }): Promise<StepResult> {
   try {
     // Deleted here, or ended here (stopped by the person): stopped there too, and nothing more is followed.
     if (!g || (g.status !== "queued" && g.status !== "running")) {
-      if (g?.status === "canceled" || !g) await stopThere(run);
+      if (g?.status === "canceled" || !g) {
+        // Asked for before, with no answer read: the run may be there all the same. It is looked for in the linked
+        // Fuobe's list by the id it was asked with, and stopped there too, so nothing goes on after the Cancel. Until
+        // that list can be read (not answering, or a sign-in that waits) the row stays, and is tried again.
+        if (!run.run_id && run.tries > 0) {
+          if (!linked(run.who, run.host)) return { kind: "sign-in" };
+          await findRuns(run.who, run.host, { strict: true });
+          run.run_id = rowOf(id)?.run_id ?? null;
+        }
+        await stopThere(run);
+      }
       if (!g)
         remoteDb().prepare("DELETE FROM remote_runs WHERE id = ?").run(id);
       else setRun(id, { state: "ended", line_json: null, held_json: null });
@@ -1160,7 +1170,7 @@ function leaveOthers(host: string | null): void {
 }
 
 /** The runs of this app the linked Fuobe lists, matched to the rows here that have no run yet. */
-export async function findRuns(who: Who, host: string): Promise<number> {
+export async function findRuns(who: Who, host: string, o: { strict?: boolean } = {}): Promise<number> {
   const d = remoteDb();
   const waiting = d
     .prepare(
@@ -1187,6 +1197,8 @@ export async function findRuns(who: Who, host: string): Promise<number> {
     );
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
+      // `strict`: a list it can't give now (busy, or away for a moment) is asked for again later.
+      if (o.strict && (res.status === 429 || res.status >= 500)) throw new RemoteError("unreachable", "The linked Fuobe is busy.");
       break;
     }
     const list = ((await res.json().catch(() => null)) ?? {}) as {

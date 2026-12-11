@@ -179,6 +179,31 @@ describe("a run on the linked Fuobe", () => {
     expect(host.callsOf("POST", /^\/api\/v1\/runs\/[a-f0-9]{20}\/cancel$/)).toHaveLength(1);
     expect(rowOf(id)).toMatchObject({ state: "ended" });
   });
+
+  it("Cancel before the first answer came back: the run is found there by its id and stopped, so nothing goes on", async () => {
+    comfy.opts.delayMs = 6000;
+    let lost = 0;
+    host.loseAnswer = (c) => c.method === "POST" && c.path === "/api/v1/runs" && lost++ === 0;
+    const started = await start();
+    if (started.kind !== "made") throw new Error("not made");
+    const id = started.item.id;
+    // The run was made there; here the row still waits for its answer.
+    expect(rowOf(id)).toMatchObject({ state: "new", run_id: null, tries: 1 });
+    const there = (await hostRuns()).find((r) => r.requestId === requestIdFor(id)) as { id: string } | undefined;
+    expect(there?.id).toMatch(/^[a-f0-9]{20}$/);
+    await cancelGeneration(id);
+    // The list can't be read for a moment: the row stays, and nothing is sent again.
+    host.answer = (c) => (c.method === "GET" && c.path.split("?")[0] === "/api/v1/runs" ? { status: 503, body: { error: "Try again in a little while.", code: "try-later" } } : undefined);
+    expect(await runs.stepRun(id)).toEqual({ kind: "waits" });
+    expect(rowOf(id)).toMatchObject({ state: "new", run_id: null });
+    host.answer = null;
+    expect(await runs.stepRun(id)).toEqual({ kind: "ended" });
+    expect(host.callsOf("POST", `/api/v1/runs/${there!.id}/cancel`)).toHaveLength(1);
+    expect(posts()).toHaveLength(1);
+    expect(rowOf(id)).toMatchObject({ state: "ended", run_id: there!.id });
+    const read = (await (await link.remoteCall(OWNER, HOST, `/api/v1/runs/${there!.id}`)).json()) as { run: { state: string } };
+    expect(read.run.state).toBe("stopped");
+  });
 });
 
 describe("when the linked Fuobe isn't answering", () => {
