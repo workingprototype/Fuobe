@@ -161,14 +161,17 @@ export interface LinkEventDetail {
  * can run, then the person's own pick, then the default (the linked Fuobe, once signed in).
  * - `wish`: the place the run names ("pool": the linked Fuobe);
  * - `takes`: what the linked Fuobe says of the run (null: it hasn't said);
- * - `own`: something of the person's own is connected here.
+ * - `own`: something of the person's own is connected here;
+ * - `api`: the run came with an API token (a script, the CLI, MCP). With no place named it stays on the person's own
+ *   GPU or key, as before they signed in, unless they picked the linked Fuobe: no page is there to show its lines.
  * "sign-in": the run names the linked Fuobe and nobody is signed in yet.
  */
-export function decideRemotePlace(f: { wish?: "own" | "pool"; state: RemoteLinkState; takes: boolean | null; own: boolean; pick?: RemotePick }): "linked" | "own" | "sign-in" {
+export function decideRemotePlace(f: { wish?: "own" | "pool"; state: RemoteLinkState; takes: boolean | null; own: boolean; pick?: RemotePick; api?: boolean }): "linked" | "own" | "sign-in" {
   if (f.wish === "own") return "own";
   if (f.wish === "pool") return f.state === "none" ? "sign-in" : "linked";
   if (f.state === "none") return "own";
   if (f.takes === false) return "own";
+  if (f.api && f.pick !== "linked") return "own";
   if (!f.own) return "linked";
   return f.pick === "own" ? "own" : "linked";
 }

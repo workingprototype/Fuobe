@@ -68,6 +68,21 @@ describe("where a run goes on an install with a linked Fuobe", () => {
     expect(decideRemotePlace({ ...signedIn, takes: null, pick: "own" })).toBe("own");
   });
 
+  it("a script's run (an API token) that names no place stays on the person's own unless they picked the linked Fuobe", () => {
+    const api = { ...signedIn, api: true } as const;
+    expect(decideRemotePlace(api)).toBe("own");
+    expect(decideRemotePlace({ ...api, own: false })).toBe("own");
+    expect(decideRemotePlace({ ...api, takes: null })).toBe("own");
+    expect(decideRemotePlace({ ...api, state: "again", takes: null })).toBe("own");
+    expect(decideRemotePlace({ ...api, pick: "own" })).toBe("own");
+    // Picked, or named by the run: the linked Fuobe.
+    expect(decideRemotePlace({ ...api, pick: "linked" })).toBe("linked");
+    expect(decideRemotePlace({ ...api, own: false, pick: "linked" })).toBe("linked");
+    expect(decideRemotePlace({ ...api, wish: "pool" })).toBe("linked");
+    // What the linked Fuobe doesn't take stays where it can run, picked or not.
+    expect(decideRemotePlace({ ...api, takes: false, pick: "linked" })).toBe("own");
+  });
+
   it("4. then the default: the linked Fuobe once signed in, the person's own before", () => {
     expect(decideRemotePlace(signedIn)).toBe("linked");
     expect(decideRemotePlace({ ...signedIn, takes: null })).toBe("linked");

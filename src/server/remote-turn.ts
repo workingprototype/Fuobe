@@ -5,7 +5,7 @@ import { CONNECT_GPU_HEADER, OWN_SETUP_HEADER, RUN_SHOWN_HEADER } from "@/lib/gu
 import { ownSetupLabel } from "@/lib/own-setup";
 import { LINK_HEADER, REMOTE_WORDS, decideRemotePlace, reconnecting, runOnWords, signInTo } from "@/lib/remote-place";
 import { ADD_KEY_HEADER } from "@/lib/your-keys";
-import type { RequestViewer } from "./auth";
+import { hasAppBearer, validToken, type RequestViewer } from "./auth";
 import { BILLING_HEADER } from "./billing";
 import { outputKind, previewGeneration } from "./generations";
 import { hit } from "./rate";
@@ -72,10 +72,14 @@ export async function remoteTurn(i: {
   const model = getModel(i.req.modelId);
   if (model && model.engine !== "open") return null;
   const picked = remotePick(who);
+  // A run sent with an API token (a script, the CLI, MCP) and no place named stays on the person's own GPU or key
+  // unless they picked the linked Fuobe: no page is there to show its lines first. (Nothing is asked of it then.)
+  const api = validToken(i.request.headers.get("authorization")) || hasAppBearer(i.request);
+  if (api && !i.wish && picked.pick !== "linked") return null;
   const takes = link.state === "linked" ? (catalogTakes(await remoteCatalog(who, host), i.req)?.here ?? null) : null;
   // (Asked only when the answer turns on it.)
   const own = i.wish === "pool" || takes === false ? true : await i.own();
-  const decision = decideRemotePlace({ wish: i.wish, state: link.state, takes, own, pick: picked.pick });
+  const decision = decideRemotePlace({ wish: i.wish, state: link.state, takes, own, pick: picked.pick, api });
   if (decision === "own") return null;
   const place = remotePlaceName(host);
 

@@ -621,6 +621,38 @@ describe("a run the person's own GPU couldn't make", () => {
   });
 });
 
+describe("a run sent with an API token (a script, the CLI, MCP)", () => {
+  const turn = async (o: { token?: string; preview?: boolean; wish?: "pool" } = {}) => {
+    const { remoteTurn } = await import("@/server/remote-turn");
+    const headers: Record<string, string> = { host: "localhost:3000", ...(o.token && { authorization: `Bearer ${o.token}` }) };
+    return remoteTurn({ request: new Request("http://localhost:3000/api/generations", { method: "POST", headers }), viewer: { kind: "owner" }, req: { ...IMAGE, prompt: `a kite ${crypto.randomUUID()}` } as GenerationRequest, body: {}, wish: o.wish, preview: !!o.preview, own: () => true, planned: (fn) => fn() });
+  };
+
+  it("names no place: it stays on the person's own GPU once they signed in, and nothing is asked of the linked Fuobe", async () => {
+    const { token } = auth.createToken("a script");
+    expect(await turn({ token, preview: true })).toBeNull();
+    expect(await turn({ token })).toBeNull();
+    expect(host.calls).toHaveLength(0);
+    // The page's run of the same kind goes there, as before.
+    expect((await turn())?.status).toBe(201);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("goes there when the person picked the linked Fuobe, or when the run names it", async () => {
+    const { token } = auth.createToken("a script");
+    place.setRemotePick(OWNER, { pick: "linked" });
+    try {
+      expect((await turn({ token, preview: true }))?.status).toBe(200);
+      expect(host.callsOf("POST", "/api/v1/runs/check")).toHaveLength(1);
+      expect((await turn({ token }))?.status).toBe(201);
+    } finally {
+      place.setRemotePick(OWNER, { pick: null });
+    }
+    expect((await turn({ token, wish: "pool" }))?.status).toBe(201);
+    expect(posts()).toHaveLength(2);
+  });
+});
+
 describe("a result that is larger than there is room for", () => {
   const parts = () => fs.readdirSync(scratchDir()).filter((f) => f.startsWith("linked-"));
   const kept = () => storage.listAssets({ source: "generation" }).length;
