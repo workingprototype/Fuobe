@@ -325,6 +325,42 @@ function keepTokens(who: Who, host: string, t: Tokens, now = Date.now()): void {
     });
 }
 
+/**
+ * Keep the pair a renewal gave, only while the link that sent it is still here and holds the turn (`turn_until`): a
+ * sign-out, a new sign-in or a call for a new sign-in while the renewal was on its way is never undone by it. False:
+ * nothing was kept.
+ */
+function keepRenewed(who: Who, host: string, t: Tokens, now = Date.now()): boolean {
+  return (
+    remoteDb()
+      .prepare(
+        `UPDATE remote_links SET access = @access, refresh = @refresh, access_until = @access_until, refresh_until = @refresh_until,
+           grant_id = COALESCE(@grant_id, grant_id), state = 'linked', turn_until = 0, updated_at = @now
+         WHERE who = @who AND host = @host AND state = 'linked' AND turn_until > 0`,
+      )
+      .run({
+        who,
+        host,
+        access: seal(t.access_token, context(who, host, "access")),
+        refresh: seal(t.refresh_token, context(who, host, "refresh")),
+        access_until: now + t.expires_in * 1000,
+        refresh_until: now + t.refresh_expires_in * 1000,
+        grant_id: t.grant_id ?? null,
+        now,
+      }).changes > 0
+  );
+}
+
+/** End on the linked Fuobe a link this install no longer keeps (best effort: unanswered, it ends when its tokens run out). */
+async function revokeThere(host: string, token: string): Promise<void> {
+  try {
+    const res = await hostFetch(host, "/api/v1/link/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }), timeoutMs: 10_000 });
+    await res.body?.cancel().catch(() => {});
+  } catch {
+    // Not answered: the link there ends by itself when its tokens run out.
+  }
+}
+
 /** The link asks for a new sign-in: its tokens go, and what the person made and set stays. */
 export function markSignInAgain(who: Who, host: string): void {
   if (!remoteTablesExist()) return;
@@ -406,10 +442,15 @@ async function renew(who: Who, host: string): Promise<string> {
       throw e;
     }
     if (!answer.ok) {
-      markSignInAgain(who, host);
+      // (Only the link that sent it: one made by a new sign-in meanwhile stays as it is.)
+      d.prepare("UPDATE remote_links SET state = 'again', access = NULL, refresh = NULL, access_until = 0, turn_until = 0, updated_at = ? WHERE who = ? AND host = ? AND turn_until > 0").run(Date.now(), who, host);
       throw new RemoteError("sign-in-again", "Sign in again to keep going.");
     }
-    keepTokens(who, host, answer.tokens);
+    if (!keepRenewed(who, host, answer.tokens)) {
+      // Signed out here while the renewal was on its way: the pair it gave ends there too, and nothing comes back here.
+      if (!d.prepare("SELECT 1 FROM remote_links WHERE who = ?").get(who)) await revokeThere(host, answer.tokens.refresh_token);
+      throw new RemoteError("not-linked", "Sign in first.");
+    }
     return answer.tokens.access_token;
   }
 }
@@ -449,7 +490,13 @@ export async function remoteCall(who: Who, host: string, path: string, init: Req
     await res.body?.cancel().catch(() => {});
     // (A body that is a stream can't be sent a second time: its caller tries again.)
     if (attempt > 0 || once) {
-      if (attempt > 0) markSignInAgain(who, host);
+      if (attempt > 0) {
+        // Given up here: the link is ended there too, so it never stays live there with nothing here to end it.
+        const kept = linkRow(who, host);
+        const refresh = kept?.refresh ? open(kept.refresh, context(who, host, "refresh")) : null;
+        markSignInAgain(who, host);
+        if (refresh) await revokeThere(host, refresh);
+      }
       throw new RemoteError(attempt > 0 ? "sign-in-again" : "unreachable", "Sign in again to keep going.");
     }
   }

@@ -308,6 +308,51 @@ describe("tokens that stay fresh", () => {
     expect((await link.remoteCall(OWNER, HOST, "/api/v1/account")).status).toBe(200);
   });
 
+  it("a sign-out while a renewal is on its way stays a sign-out: the pair it gave isn't kept here, and ends there", async () => {
+    await signInWithCode();
+    expire();
+    // The person signs out here just as the renewal reaches the other side.
+    host.answer = (c) => {
+      if (c.path === "/api/v1/link/token" && (c.body as { grant_type?: string }).grant_type === "refresh_token") link.forgetLink(OWNER);
+      return undefined;
+    };
+    await expect(link.accessToken(OWNER, HOST)).rejects.toMatchObject({ kind: "not-linked" });
+    expect(row()).toBeUndefined();
+    expect(link.linkView(OWNER, HOST).state).toBe("none");
+    expect(host.callsOf("POST", "/api/v1/link/revoke")).toHaveLength(1);
+    expect(apps.listGrants(accountId)).toHaveLength(0);
+  });
+
+  it("a new sign-in while an old renewal is on its way is kept as it is", async () => {
+    await signInWithCode();
+    expire();
+    // Signed out and in again here (the new link's row, as a sign-in keeps it) just as the renewal reaches the other side.
+    host.answer = (c) => {
+      if (c.path === "/api/v1/link/token" && (c.body as { grant_type?: string }).grant_type === "refresh_token") {
+        link.forgetLink(OWNER);
+        remoteDb()
+          .prepare("INSERT INTO remote_links (who, host, access, refresh, access_until, refresh_until, state, turn_until, created_at, updated_at) VALUES (?, ?, 'new access', 'new refresh', ?, ?, 'linked', 0, ?, ?)")
+          .run(OWNER, HOST, Date.now() + 3_600_000, Date.now() + 86_400_000, Date.now(), Date.now());
+      }
+      return undefined;
+    };
+    await expect(link.accessToken(OWNER, HOST)).rejects.toMatchObject({ kind: "not-linked" });
+    expect(row()).toMatchObject({ access: "new access", refresh: "new refresh", state: "linked" });
+    // (The old pair isn't ended from here: the new link may be the same one there.)
+    expect(host.callsOf("POST", "/api/v1/link/revoke")).toHaveLength(0);
+  });
+
+  it("a link given up here (its new token refused too) is ended there, not left live", async () => {
+    await signInWithCode();
+    expect(apps.listGrants(accountId)).toHaveLength(1);
+    host.answer = (c) => (c.path === "/api/v1/account" ? { status: 401, body: { error: "Sign in again to keep going.", code: "sign-in-again" } } : undefined);
+    await expect(link.remoteCall(OWNER, HOST, "/api/v1/account")).rejects.toMatchObject({ kind: "sign-in-again" });
+    expect(link.linkView(OWNER, HOST).state).toBe("again");
+    expect(row()?.refresh).toBeNull();
+    expect(host.callsOf("POST", "/api/v1/link/revoke")).toHaveLength(1);
+    expect(apps.listGrants(accountId)).toHaveLength(0);
+  });
+
   it("a refresh token past its time asks for a new sign-in without a call", async () => {
     await signInWithCode();
     remoteDb().prepare("UPDATE remote_links SET access_until = 0, refresh_until = ? WHERE who = ?").run(Date.now() - 1000, OWNER);
