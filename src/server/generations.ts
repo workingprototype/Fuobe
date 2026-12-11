@@ -206,7 +206,7 @@ interface Row {
   /** Joined by the library readers (generation_trash, folder_items); looked up when absent. */
   deleted_at?: number | null;
   folder_id?: string | null;
-  /** What a failed ComfyUI run was missing (GenerationFix as JSON). */
+  /** What a failed ComfyUI run was missing (GenerationFix as JSON); for a held run ended before it started, `retryLabel`. */
   fix_json?: string | null;
   /** NULL, or "checking": its outputs wait for the moderation service (output-checks.ts). */
   stage?: string | null;
@@ -302,8 +302,9 @@ export function toGeneration(r: Row): Generation {
     pinnedAt: r.pinned_at ?? null,
     review: isReviewStatus(r.review) ? r.review : null,
     ...(made && { made }),
-    // On this install's GPUs, the cleaned technical reason under the plain sentence, while the install shows it.
-    ...(pool && (r.status === "failed" || r.status === "canceled") && failureDetailOf(r)),
+    // On this install's GPUs, the cleaned technical reason under the plain sentence, while the install shows it; and a held
+    // run ended before it started may name its Retry (pool-release.ts end).
+    ...(pool && (r.status === "failed" || r.status === "canceled") && poolEndOf(r)),
     ...(r.status === "failed" && r.fix_json && !pool && { fix: parseFix(r.fix_json) }),
     ...(r.status === "failed" && r.fix_json && !pool && parseTrouble(r.fix_json)),
     // Failed on its own GPU and gone to this install's GPUs by itself (site-fallback.ts): the run made there, or on its way.
@@ -412,11 +413,14 @@ function poolMessage(r: Pick<Row, "status" | "message">, ready = false): string 
  * A pool row's failure as the account reads it: Fuobe's own plain words about the account's side (its files are full, a
  * picture it can't use, it stopped the run) and the output check's words (a result it removed) as they are; anything
  * else (whatever the GPUs, ComfyUI, a worker or the server's own state said) one plain sentence. "Not charged" stays only
- * on a run that had something set aside (`charged`).
+ * on a run that had something set aside (`charged`). A held run the service ended before it started, naming its Retry
+ * (pool-release.ts end), keeps the service's words: they say what to do next.
  */
 function poolError(id: string, error: string | null, charged: boolean): string | null {
   if (!error) return error;
   if (PLAIN_POOL_ERRORS().has(error) || isEngineWords(error) || /^Your files have reached \d+ GB\b/.test(error)) return error;
+  const named = db().prepare("SELECT 1 FROM generations WHERE id = ? AND json_valid(fix_json) AND json_extract(fix_json, '$.retryLabel') IS NOT NULL").get(id);
+  if (named) return error;
   const checked = db().prepare("SELECT 1 FROM output_checks WHERE generation_id = ? AND state IN ('hidden', 'unchecked') LIMIT 1").get(id);
   if (!checked) return POOL_WORDS.failed;
   return charged ? error : error.replace(/\s*Not charged\.$/, "");
@@ -467,6 +471,17 @@ function parseFix(json: string): GenerationFix | null {
   } catch {
     return null;
   }
+}
+
+/** A failed or stopped run on this install's GPUs: its details (failureDetailOf), and the label of its Retry (fix_json `retryLabel`). */
+function poolEndOf(r: Pick<Row, "detail" | "status" | "fix_json">): { errorDetail?: string; retryLabel?: string } {
+  let label: unknown;
+  try {
+    label = r.status === "failed" && r.fix_json ? (JSON.parse(r.fix_json) as { retryLabel?: unknown }).retryLabel : undefined;
+  } catch {
+    label = undefined;
+  }
+  return { ...failureDetailOf(r), ...(typeof label === "string" && label.trim() && label.length <= 40 && { retryLabel: label.trim() }) };
 }
 
 /** What an account's GPU or key ran into (fix_json `trouble`), as the Generation field. */
@@ -1015,7 +1030,7 @@ export const ASSET_REFS: AssetRef[] = [
 export const ASSET_FREE: Record<string, string> = {
   "generations.provider_input_json": "what a provider was sent: its own upload URLs or file names, never ours",
   "generations.fix_json":
-    "what a failed ComfyUI run was missing (model file names, node classes and packs), and what an account's GPU or key ran into: a cause, a details line and its buttons' links",
+    "what a failed ComfyUI run was missing (model file names, node classes and packs), and what an account's GPU or key ran into: a cause, a details line and its buttons' links; or the label of a held run's Retry",
   "gpu_snapshots.inventory_json": "what a GPU's ComfyUI has (class names, model file names and sizes), never a Fuobe file",
   "gpu_snapshots.report_json": "readiness built from that inventory",
   "generations.external_meta_json": "the provider's job handles, and the run's own held files (Ideogram 4's declined cards), which go with the run",
@@ -4408,10 +4423,12 @@ export function sendHeld(id: string, job: number, rankAt?: number): boolean {
 }
 
 /** End the rows of a run that waited to enter the line, in words (a service refused it once it answered). */
-export function failWaiting(ids: string[], error: string): void {
+export function failWaiting(ids: string[], error: string, retryLabel?: string): void {
+  // (A run that never started has no fix_json of its own: it keeps the label of its Retry.)
+  const kept = retryLabel ? JSON.stringify({ retryLabel }) : undefined;
   for (const id of ids) {
     const r = db().prepare("SELECT status, external_id FROM generations WHERE id = ?").get(id) as Pick<Row, "status" | "external_id"> | undefined;
-    if (r?.status === "queued" && !r.external_id) updateLive(id, { status: "failed", error, completed_at: Date.now(), message: null });
+    if (r?.status === "queued" && !r.external_id) updateLive(id, { status: "failed", error, completed_at: Date.now(), message: null, ...(kept && { fix_json: kept }) });
   }
 }
 

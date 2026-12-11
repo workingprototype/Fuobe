@@ -100,6 +100,15 @@ describe("a run's tile on this studio's GPUs", () => {
     expect(free).toContain("Retry");
     expect(free).not.toMatch(/charged/i);
   });
+  it("a held run ended with its button's label: the tile's Retry says it; without one, Retry as always", () => {
+    const named = render(createElement(FailedTile, { g: gen({ place: "pool", status: "failed", error: "Ready when you are.", retryLabel: "Run this now" }), ratio: 1, onRetry: () => {} }));
+    expect(named).toContain("Ready when you are.");
+    expect(named).toContain("Run this now");
+    expect(named).not.toContain("Retry");
+    const plain = render(createElement(FailedTile, { g: gen({ place: "pool", status: "failed", error: POOL_WORDS.failed }), ratio: 1, onRetry: () => {} }));
+    expect(plain).toContain("Retry");
+    expect(plain).not.toContain("Run this now");
+  });
   it("every other run's tiles are as before", () => {
     const own = render(createElement(PendingTile, { g: gen({ status: "running", message: "Generating", progress: 0.4 }), ratio: 1 }));
     expect(own).not.toContain("data-run-state");

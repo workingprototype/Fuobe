@@ -59,4 +59,12 @@ describe("a run held until the service says ready", () => {
     expect(noteWords(q)).toBe("One more step · starts by itself");
     expect(waitWords(q)).toBe("starts by itself");
   });
+
+  it("one that waits for its person's press says the step alone, never that it starts by itself", async () => {
+    const { lineWords, noteWords, waitWords } = await import("@/lib/pool-line");
+    const q = { place: 1, etaSeconds: null, held: "service" as const, waitsFor: "Waiting for you", waitsForPress: true as const };
+    expect(lineWords(q)).toBe("Waiting for you");
+    expect(noteWords(q)).toBe("Waiting for you");
+    expect(waitWords(q)).toBeNull();
+  });
 });

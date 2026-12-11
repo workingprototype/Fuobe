@@ -1,7 +1,7 @@
 import "server-only";
 import type { GenerationRequest } from "@/lib/catalog/types";
 import { accountById } from "./auth";
-import { accountFacts, billingConfigured, forgetBalance, HOLD_READY_MS, keptPolicy, policy as billingPolicy, policyGiveUpMs, reserve, serviceAnsweredAt, type Policy } from "./billing";
+import { accountFacts, billingConfigured, forgetBalance, HOLD_READY_MS, holdLook, keptPolicy, policy as billingPolicy, policyGiveUpMs, reserve, serviceAnsweredAt, type Policy } from "./billing";
 import { db } from "./db";
 import { cancelGeneration, failWaiting, previewGeneration, restampRows, sendHeld } from "./generations";
 import { queueFacts, runOnPool } from "./hosted";
@@ -94,9 +94,12 @@ function later(h: HoldRow, now: number, paused?: boolean): void {
   setRunHold(h.run_id, { tries: h.tries + 1, tried_at: now, next_at: now + holdBackoffMs(h.tries), ...(paused !== undefined && { paused: paused ? 1 : 0 }) });
 }
 
-/** A service refused the run once it answered: its rows end in its words (the tile says it plainly), its holds go. */
-function end(h: HoldRow, ids: string[], error: string): "ended" {
-  failWaiting(ids, error || "This run couldn't be made.");
+/**
+ * A service refused the run once it answered: its rows end in its words (the tile says it plainly), its holds go.
+ * `retryLabel`: the label of the tile's Retry, when the service gave one.
+ */
+function end(h: HoldRow, ids: string[], error: string, retryLabel?: string): "ended" {
+  failWaiting(ids, error || "This run couldn't be made.", retryLabel);
   dropRun(h.run_id);
   return "ended";
 }
@@ -162,7 +165,7 @@ async function serviceStep(h: HoldRow, now: number): Promise<"ready" | "wait" | 
         setRunHold(h.run_id, { reason: "credits", start_at: renews, rank_rule: "release", tries: 0, next_at: null, paused: 0 });
         return "wait";
       }
-      return end(h, ids, a.text);
+      return end(h, ids, a.text, holdLook(a).retryLabel);
     }
     forgetBalance(account.id);
     restampRows(ids, heldStamp(a, policyGiveUpMs(await billingPolicy(account.id))));

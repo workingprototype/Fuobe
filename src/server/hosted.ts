@@ -383,19 +383,25 @@ export function queueFacts(accountId: string | null, workflowId?: string | null)
  * starts when a GPU is free). Behind the account's runs going: about when it would be ready, when known (when the first
  * of them is due done, plus a new run's wait now). Until a time: that time. Null when the row isn't held.
  */
-export function heldLine(generationId: string, now = Date.now()): (LinePlace & { held: HoldReason; startAt?: number; paused?: true; waitsFor?: string }) | null {
+export function heldLine(
+  generationId: string,
+  now = Date.now(),
+): (LinePlace & { held: HoldReason; startAt?: number; paused?: true; waitsFor?: string; waitsForPress?: true }) | null {
   const h = holdOf(generationId);
   if (!h) return null;
-  // Held until the service says ready: its card's title on the tile ("<title> · starts by itself").
+  // Held until the service says ready: its card's title on the tile ("<title> · starts by itself"; the title alone when it
+  // waits for its person's press).
   if (h.ready_json) {
     let title = "One more step";
+    let press = false;
     try {
-      const c = JSON.parse(h.ready_json) as { title?: unknown };
+      const c = JSON.parse(h.ready_json) as { title?: unknown; start?: unknown };
       if (typeof c.title === "string" && c.title) title = c.title;
+      press = c.start === "press";
     } catch {
       // the plain words
     }
-    return { place: 1, etaSeconds: null, held: h.reason, waitsFor: title };
+    return { place: 1, etaSeconds: null, held: h.reason, waitsFor: title, ...(press && { waitsForPress: true as const }) };
   }
   const startAt = h.start_at !== null && h.start_at > now ? h.start_at : undefined;
   const base = { held: h.reason, ...(startAt !== undefined && { startAt }) };

@@ -400,7 +400,7 @@ export function FailedTile({ g, ratio, onRetry, onReuse }: { g: Generation; rati
                     "inline-flex h-7 w-fit items-center gap-1.5 rounded-full bg-primary px-3 text-[12px] font-medium text-primary-foreground shadow-xs transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none disabled:opacity-70"
             }
           >
-            <RotateCcw className="size-3" /> Retry
+            <RotateCcw className="size-3" /> {g.retryLabel ?? "Retry"}
           </button>
         )}
         {/* Change the words or settings first: the run comes back into the composer (as the header's Reuse). */}

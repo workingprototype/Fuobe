@@ -529,6 +529,69 @@ describe("service blips (H3)", () => {
     expect(getGeneration(id)!.error ?? null).toBeNull();
   });
 
+  it("a run held until its person presses: its tile says the card's title alone, it is kept for the card's own time, and the answer that ends it keeps its words and names its button", async () => {
+    const a = account();
+    await check(a.cookie);
+    const KEEP = 8 * 24 * 60 * 60_000;
+    fake.refuse = { code: "blocked", text: "Saved for you.", hold: true, title: "Waiting for you", tone: "info", start: "press", keepMs: KEEP };
+    const r = await press(a.cookie);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.held).toEqual({ reason: "service", card: { text: "Saved for you.", title: "Waiting for you", tone: "info", start: "press", keepMs: KEEP } });
+    const id = idOf(r);
+    expect(tile(id)).toBe("Waiting for you");
+    expect(noteWords(getGeneration(id)!.queue!)).toBe("Waiting for you");
+    // past the usual time: still kept (its card's own time); past that, cancelled quietly
+    db().prepare("UPDATE pool_holds SET pressed_at = ? WHERE generation_id = ?").run(Date.now() - billing.HOLD_READY_MS - 1000, id);
+    await release.releaseHeldRuns();
+    expect(heldOf(id)).toBeTruthy();
+    db().prepare("UPDATE pool_holds SET pressed_at = ? WHERE generation_id = ?").run(Date.now() - KEEP - 1000, id);
+    await release.releaseHeldRuns();
+    expect(heldOf(id)).toBeUndefined();
+    await until(() => getGeneration(id)!.status === "canceled");
+
+    // another: the service ends it with its words and a label for its button; nothing is sent for it
+    const r2 = await press(a.cookie);
+    const id2 = idOf(r2);
+    fake.refuse = { code: "blocked", text: "Ready when you are.", retryLabel: "Run this now" };
+    db().prepare("UPDATE pool_holds SET next_at = 0 WHERE generation_id = ?").run(id2);
+    await until(() => getGeneration(id2)!.status === "failed");
+    const g = getGeneration(id2)!;
+    expect(g.error).toBe("Ready when you are.");
+    expect(g.retryLabel).toBe("Run this now");
+    expect(taskOf(id2)).toBeUndefined();
+    expect(heldOf(id2)).toBeUndefined();
+  });
+
+  it("a hold's fields out of bounds are left out: a label too long, a time too short or too long, another start", () => {
+    expect(billing.holdLook({ start: "self", keepMs: 1000, retryLabel: "x".repeat(41) })).toEqual({});
+    expect(billing.holdLook({ start: "press", keepMs: 10 ** 12, retryLabel: " Run this now " })).toEqual({ start: "press", keepMs: billing.HOLD_KEEP_MAX_MS, retryLabel: "Run this now" });
+    expect(billing.holdLook(null)).toEqual({});
+  });
+
+  it("with none of those fields (every install today), a held run reads, waits and ends exactly as before", async () => {
+    const a = account();
+    await check(a.cookie);
+    fake.refuse = { code: "blocked", text: "One more step.", hold: true, title: "One more step" };
+    const r = await press(a.cookie);
+    const id = idOf(r);
+    expect(r.body.held).toEqual({ reason: "service", card: { text: "One more step.", title: "One more step" } });
+    expect(tile(id)).toBe("One more step · starts by itself");
+    expect(noteWords(getGeneration(id)!.queue!)).toBe("One more step · starts by itself");
+    expect(getGeneration(id)!.queue!.waitsForPress).toBeUndefined();
+    // ended by a refusal: the one plain sentence, and the tile's own Retry
+    fake.refuse = { code: "blocked", text: "Ready when you are." };
+    db().prepare("UPDATE pool_holds SET next_at = 0 WHERE generation_id = ?").run(id);
+    await until(() => getGeneration(id)!.status === "failed");
+    expect(getGeneration(id)!.error).toBe("That one didn't come out right — try again, or try a similar model.");
+    expect(getGeneration(id)!.retryLabel).toBeUndefined();
+    // kept for the usual time only
+    fake.refuse = { code: "blocked", text: "One more step.", hold: true };
+    const r3 = await press(a.cookie);
+    db().prepare("UPDATE pool_holds SET pressed_at = ? WHERE generation_id = ?").run(Date.now() - billing.HOLD_READY_MS - 1000, idOf(r3));
+    await release.releaseHeldRuns();
+    expect(heldOf(idOf(r3))).toBeUndefined();
+  });
+
   it("an answer that asks to hold, where runs aren't held (no `held` in the policy), stays the refusal it was", async () => {
     const a = account();
     fake.policy = { ...FAKE_POLICY, ttlS: 0 };

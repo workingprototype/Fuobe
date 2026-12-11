@@ -299,9 +299,19 @@ export function holdShape(c: HoldCauses): Pick<NewHold, "reason" | "startAt" | "
   };
 }
 
-/** Held runs the service hasn't said ready for within HOLD_READY_MS (billing.ts): their run ids. */
+/**
+ * Held runs the service hasn't said ready for within `maxMs` (HOLD_READY_MS, billing.ts), or within their card's own
+ * `keepMs` when it has one (already checked: billing.ts holdLook): their run ids.
+ */
 export function expiredReadyHolds(maxMs: number, now = Date.now()): string[] {
-  return (db().prepare("SELECT DISTINCT run_id FROM pool_holds WHERE ready_json IS NOT NULL AND pressed_at < ?").all(now - maxMs) as { run_id: string }[]).map((r) => r.run_id);
+  return (
+    db()
+      .prepare(
+        `SELECT DISTINCT run_id FROM pool_holds WHERE ready_json IS NOT NULL
+           AND pressed_at < ? - COALESCE(CASE WHEN json_valid(ready_json) THEN json_extract(ready_json, '$.keepMs') END, ?)`,
+      )
+      .all(now, maxMs) as { run_id: string }[]
+  ).map((r) => r.run_id);
 }
 
 /**

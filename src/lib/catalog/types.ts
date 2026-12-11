@@ -1612,6 +1612,8 @@ export interface Generation {
   moveAsks?: true;
   /** Ran on this install's GPUs (hosted runs), not the account's own. */
   place?: "pool";
+  /** On this install's GPUs, a held run ended before it started: the label of its tile's Retry, when the service gave one. */
+  retryLabel?: string;
   /** Asked for by a linked app (not from this site's own pages): which one. Its details say "Made from". */
   origin?: RunOrigin;
   /** The billing service's words for what a run on this install's GPUs costs ("7 units"); shown when it succeeded. */
@@ -1636,6 +1638,8 @@ export interface Generation {
     paused?: true;
     /** Held until the service says ready: the step it waits for (the service's card title). */
     waitsFor?: string;
+    /** That step is its person's own press: it never starts by itself. */
+    waitsForPress?: true;
   };
   /**
    * A run working on this install's GPUs: the address of its latest preview picture (a JPEG, for the run's own account

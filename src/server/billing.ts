@@ -256,7 +256,7 @@ export type ReserveAnswer =
       /** The hold is made, and the run waits until then (epoch ms) before it enters the line (absent: at once). */
       startAt?: number;
     }
-  | ({ ok: false; code: RefuseCode | "price-changed"; text: string; quote?: Quote; action?: Action; offer?: Offer; hold?: boolean } & CardLook);
+  | ({ ok: false; code: RefuseCode | "price-changed"; text: string; quote?: Quote; action?: Action; offer?: Offer; hold?: boolean } & CardLook & HoldLook);
 
 /**
  * A run the service holds until it says ready (a refusal with `hold: true`, while runs wait instead of being refused):
@@ -265,9 +265,37 @@ export type ReserveAnswer =
 export const HOLD_READY_MS = 48 * 60 * 60_000;
 
 /** What a run held until ready shows: the service's words and its card look (the card opens once, at the press). */
-export interface ReadyCard extends CardLook {
+export interface ReadyCard extends CardLook, Omit<HoldLook, "retryLabel"> {
   text: string;
   action?: Action;
+}
+
+/** The longest a held run may be kept waiting (HoldLook.keepMs). */
+export const HOLD_KEEP_MAX_MS = 14 * 24 * 60 * 60_000;
+
+/**
+ * How a held run waits and ends, when the service says (absent: as before, the same on every install that sends none):
+ * - `start: "press"`: it waits for its person's own press, so its tile shows the card's title alone (no "starts by
+ *   itself").
+ * - `keepMs`: how long it may be kept waiting (at most HOLD_KEEP_MAX_MS) in place of HOLD_READY_MS.
+ * - `retryLabel`: on the answer that ends it, the label of its tile's button in place of "Retry".
+ */
+export interface HoldLook {
+  start?: "press";
+  keepMs?: number;
+  retryLabel?: string;
+}
+
+/** The hold's look from a service's answer, checked: anything that isn't right is left out. */
+export function holdLook(a: unknown): HoldLook {
+  const o = (a ?? {}) as Record<string, unknown>;
+  const keep = Number(o.keepMs);
+  const label = oneLine(o.retryLabel, 40);
+  return {
+    ...(o.start === "press" && { start: "press" as const }),
+    ...(Number.isFinite(keep) && keep >= 60_000 && { keepMs: Math.min(HOLD_KEEP_MAX_MS, Math.round(keep)) }),
+    ...(label && { retryLabel: label }),
+  };
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   BILLING_WAIT,
   billingConfigured,
   cardLook,
+  holdLook,
   type ReadyCard,
   cachedPolicy,
   forgetBalance,
@@ -802,7 +803,9 @@ export async function reservePool(
     // Held until the service says ready: the run is made and waits; it reserves again under this same request id, and
     // enters the line once the service takes it, with no page open (pool-release.ts).
     if (a.hold === true) {
-      const ready: ReadyCard = { text: a.text, ...(a.action && { action: a.action }), ...cardLook(a) };
+      const { retryLabel: _label, ...how } = holdLook(a);
+      void _label;
+      const ready: ReadyCard = { text: a.text, ...(a.action && { action: a.action }), ...cardLook(a), ...how };
       return { ok: true, stamp: base, wait: { reason: "service", requestId, ready }, facts };
     }
   }
