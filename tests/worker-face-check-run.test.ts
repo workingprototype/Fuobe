@@ -9,6 +9,7 @@
  * - A check before a face job fails: that job goes back in line (never failed), its ComfyUI starts again with no job in
  *   hand, and the job then runs.
  * - A check that times out just after a job is "not checked yet": no restart, no 5-minute hold.
+ * - Local work on this computer runs on the GPU: no check until it has ended (it would only run short of memory).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -107,7 +108,7 @@ interface Pc {
 }
 
 /** Start `fuobe worker run` here; `read(n)` says what its n-th face check (from 1) reads, after `checkMs`. */
-function start(w: W, o: { read: (n: number) => Check; checkMs?: number; steps?: number; stepMs?: number; faceSettleMs?: number }): Pc {
+function start(w: W, o: { read: (n: number) => Check; checkMs?: number; steps?: number; stepMs?: number; faceSettleMs?: number; turns?: string }): Pc {
   const base = tempDir("fuobe-worker-face-pc-");
   const dirs = { home: path.join(base, "home"), workDir: path.join(base, "work"), comfyDir: path.join(base, "comfy") };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
@@ -124,6 +125,7 @@ function start(w: W, o: { read: (n: number) => Check; checkMs?: number; steps?: 
       comfyCommand: [process.execPath, "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", FAKE, "--port", "{port}", "--cors", "off", "--steps", String(o.steps ?? 4), "--step-ms", String(o.stepMs ?? 40), "--worker-guard", "1"],
       comfyGuard: true,
       ffmpeg: null,
+      ...(o.turns && { yieldFolder: o.turns }),
     },
     {
       fetch: async (url: string, init: RequestInit = {}) => {
@@ -235,6 +237,21 @@ describe("the face self-check in the worker's run", () => {
     expect(faceRestarts(p)).toBe(1);
     expect(p.logs.some((l) => /Its face check passed after the restart/.test(l))).toBe(true);
     expect(p.logs.some((l) => /face jobs go back in line for 5 minutes/.test(l))).toBe(false);
+  });
+
+  it("local work on this computer runs on the GPU: the check after its start waits, and runs once that work has ended", async () => {
+    const w = addWorker();
+    const turns = tempDir("fuobe-worker-face-turns-");
+    const say = (running: boolean) => fs.writeFileSync(path.join(turns, "local-other.json"), JSON.stringify({ state: running ? "running" : "idle", why: null, waiting: 0, running, pid: process.pid, at: Date.now() }));
+    say(true);
+    const p = start(w, { read: () => PASS, turns });
+    await until(() => comfyOf(p));
+    await until(() => p.logs.some((l) => /Its face check after its start waits: local work on this computer runs on the GPU/.test(l)), 20_000);
+    await sleep(1500);
+    expect(p.checks.length).toBe(0);
+    say(false);
+    await until(() => p.checks.length >= 1 && p.checks[0].read.ok, 20_000);
+    expect(faceRestarts(p)).toBe(0);
   });
 
   it("a check that times out just after a job is 'not checked yet': no restart and no hold; checked again between jobs", async () => {

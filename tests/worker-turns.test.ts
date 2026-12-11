@@ -488,4 +488,33 @@ describe("the GPU handshake with local work on this computer", () => {
     put({ state: "idle", why: null, waiting: 0, running: false, at });
     expect(localRuns(folder, at)).toBe(false);
   });
+
+  it("reads each local program's own local-<name>.json too, and a running whose process has ended counts as not running", () => {
+    const folder = tempDir("fuobe-handshake-");
+    const at = Date.UTC(2026, 11, 11, 12);
+    const put = (name: string, o: object) => fs.writeFileSync(path.join(folder, name), JSON.stringify(o));
+    put("local.json", { state: "idle", why: null, waiting: 0, running: false, at });
+    put("local-other.json", { state: "running", why: null, waiting: 0, running: true, pid: 4242, at });
+    expect(localRuns(folder, at, (pid) => pid === 4242)).toBe(true);
+    // Its process was killed: the file still says running, for up to 2 minutes; it doesn't count.
+    expect(localRuns(folder, at, () => false)).toBe(false);
+    // Our own process is alive (the real check).
+    put("local-other.json", { state: "running", why: null, waiting: 0, running: true, pid: process.pid, at });
+    expect(localRuns(folder, at)).toBe(true);
+    // Only local.json and local-<name>.json count.
+    fs.rmSync(path.join(folder, "local-other.json"));
+    put("local-other.json.tmp", { running: true, at });
+    put("somebody.json", { running: true, at });
+    expect(localRuns(folder, at)).toBe(false);
+    // No folder: nothing runs.
+    expect(localRuns(path.join(folder, "gone"), at)).toBe(false);
+  });
+
+  it("a site.json that another program holds the whole time is an error, so the handshake counts nothing as said", () => {
+    const folder = tempDir("fuobe-handshake-");
+    // A folder where site.json should be: every rename onto it fails (Windows: EPERM, retried; elsewhere: at once).
+    fs.mkdirSync(path.join(folder, "site.json"));
+    expect(() => writeSite(folder, { siteWaiting: 1, gpuJob: true, at: Date.now() })).toThrow();
+    expect(fs.readdirSync(folder).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
 });

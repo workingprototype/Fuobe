@@ -50,7 +50,8 @@ export function writeSite(folder, body) {
   const p = path.join(folder, "site.json");
   const tmp = `${p}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(body)}\n`);
-  renameRetry(tmp, p);
+  // Held by another program the whole time: the write didn't happen, and the handshake must not count it as said.
+  if (!renameRetry(tmp, p)) throw new Error("site.json is in use by another program");
 }
 
 /**
@@ -95,8 +96,49 @@ export function readLocalWork(folder, t) {
   }
 }
 
-/** Local work on this computer runs a job now, by its local.json (fresh, `running: true`). */
-export const localRuns = (folder, t) => readLocalWork(folder, t)?.running === true;
+/** A local program's own file: local-<name>.json, beside local.json (each program that uses the GPU may write one). */
+const LOCAL_NAME = /^local-[a-z0-9][a-z0-9-]{0,39}\.json$/;
+
+/** Is the process `pid` alive? (Another user's process answers EPERM: alive.) */
+export function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e?.code === "EPERM";
+  }
+}
+
+/**
+ * Local work on this computer runs a job now: local.json, or any local-<name>.json, is fresh and says
+ * `running: true`, and the process it names (`pid`, when it names one) is alive. A program that was killed leaves a
+ * "running" whose process is gone: that counts as not running. A file that exists but can't be read at this moment
+ * (held by its writer) counts as running, until a read succeeds.
+ */
+export function localRuns(folder, t, alive = pidAlive) {
+  let names;
+  try {
+    names = fs.readdirSync(folder).filter((n) => n === "local.json" || LOCAL_NAME.test(n));
+  } catch (e) {
+    return e?.code !== "ENOENT";
+  }
+  for (const name of names) {
+    const p = path.join(folder, name);
+    let o;
+    try {
+      const st = fs.lstatSync(p);
+      if (!st.isFile() || st.size > 4096) continue;
+      o = JSON.parse(fs.readFileSync(p, "utf8"));
+    } catch (e) {
+      if (e?.code === "ENOENT" || e instanceof SyntaxError) continue;
+      return true;
+    }
+    if (!o || typeof o !== "object" || o.running !== true || !finite(o.at) || t - o.at > LOCAL_FRESH_MS || o.at > t + 60_000) continue;
+    if (Number.isInteger(o.pid) && o.pid > 0 && !alive(o.pid)) continue;
+    return true;
+  }
+  return false;
+}
 
 /**
  * The handshake that keeps a job of the studio and local work on this computer from starting on the GPU at the same
@@ -105,7 +147,7 @@ export const localRuns = (folder, t) => readLocalWork(folder, t)?.running === tr
  * - the worker writes site.json with `gpuJob: true` (it runs a GPU job, a job the studio counts for it waits, or
  *   a job just came), and only after that reads local.json; it claims a counted job, and sends any job to its
  *   ComfyUI, only when that read says no local work runs;
- * - local work writes local.json with `running: true` before it starts on the GPU, and only after that reads
+ * - local work writes local.json (or its own local-<name>.json) with `running: true` before it starts on the GPU, and only after that reads
  *   site.json; it starts only when `gpuJob` is false and no studio job waits (`siteWaiting` 0).
  *
  * Whichever side writes second reads the other's write, so at most one of them goes ahead. A worker that writes the

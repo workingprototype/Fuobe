@@ -599,6 +599,8 @@ async function work(saved, deps, owner) {
   // Its GPU is busy for a face check: its last GPU job ended less than FACE_SETTLE_MS ago, or its text slot answers there.
   const faceSettleMs = deps.faceSettleMs ?? FACE_SETTLE_MS;
   const faceGpuBusy = () => now() - gpuJobEndedAt < faceSettleMs || (!!text?.busy && text.server?.device === "gpu");
+  /** Local work on this computer says it runs on the GPU now (turns.mjs, localRuns). */
+  const localNow = () => !!turns?.folderOk() && localRuns(cfg.yieldFolder, now());
   /**
    * Its face detector's self-check (self-check.mjs) on its GPU ComfyUI, while that ComfyUI has the face nodes. A failure
    * starts its ComfyUI again and checks once more; a second failure holds back face jobs only (they go back in line,
@@ -620,6 +622,13 @@ async function work(saved, deps, owner) {
     if (o.start && inHand()) {
       facesOwed ??= "check";
       log(`Its face check ${when} waits: a job is in hand, and it checks once that job has ended.`);
+      return true;
+    }
+    // Local work on this computer runs on the GPU: a check now would only run short of memory. It checks between jobs
+    // once that work has ended (a face job's own check comes after the handshake in vetJob).
+    if (!o.job && localNow()) {
+      facesOwed ??= "check";
+      log(`Its face check ${when} waits: local work on this computer runs on the GPU, and it checks once that has ended.`);
       return true;
     }
     const notYet = () => {
@@ -1266,7 +1275,9 @@ async function work(saved, deps, owner) {
             split = await splitNow(t, reading, own);
             // Local ComfyUI work is asked for a turn only while turns work (the folder, the studio's count, the caps);
             // otherwise it counts as another program, as before.
-            const othersBusy = split.othersMb > busyMb;
+            // Only the total decided (no counters, no lock) while local work says it runs a job: the memory is that
+            // work's, which the turns ask to make room, not another program's that would pause the worker.
+            const othersBusy = split.othersMb > busyMb && !(split.source === "total" && localNow());
             const workBusy = !turnsReady(t) && split.workMb > busyMb;
             const busy = othersBusy || workBusy;
             // Only the total decided (the counters failed and no lock said whose): a few such readings in a row first.
@@ -1546,7 +1557,7 @@ async function work(saved, deps, owner) {
           }
         }
         // A face check it owes, between jobs and before its next claim (it holds `starting`, so no claim meanwhile).
-        if (facesOwed && facesDownAt === null && comfy.ready && !starting && !busyJob && (facesOwed === "restart" || !faceGpuBusy())) {
+        if (facesOwed && facesDownAt === null && comfy.ready && !starting && !busyJob && !localNow() && (facesOwed === "restart" || !faceGpuBusy())) {
           starting = checkFaces("between jobs")
             .catch((e) => log(`Its face check between jobs didn't run: ${e.message}`))
             .finally(() => (starting = null));

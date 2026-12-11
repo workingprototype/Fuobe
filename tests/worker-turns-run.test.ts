@@ -566,6 +566,25 @@ describe("studio jobs first", () => {
     await until(() => site(p)?.siteWaiting === 0);
   });
 
+  it("the counters fail and no lock says whose, while local work says it runs a job: a turn is asked for, never the busy pause", async () => {
+    const w = addWorker();
+    const p = pc();
+    fs.writeFileSync(path.join(p.turns, "local-other.json"), JSON.stringify({ state: "running", why: null, waiting: 0, running: true, pid: process.pid, at: Date.now() }));
+    const keep = setInterval(() => fs.writeFileSync(path.join(p.turns, "local-other.json"), JSON.stringify({ state: "running", why: null, waiting: 0, running: true, pid: process.pid, at: Date.now() })), 1000);
+    try {
+      addTask();
+      start(w, p, fakeGpu(p, { workMb: 9000, counters: false }));
+      await until(() => workerRow(w).local_why === "waiting-for-yield", 20_000);
+      expect(site(p)?.siteWaiting).toBe(1);
+      for (let i = 0; i < 30; i++) {
+        expect(workerRow(w).local_why?.startsWith("gpu-busy") ?? false).toBe(false);
+        await sleep(50);
+      }
+    } finally {
+      clearInterval(keep);
+    }
+  });
+
   it("the owner's mode reaches the turns folder (mode.json), and local work's own word (local.json) reaches the studio", async () => {
     const qc = await import("@/server/computer/queue-controls");
     const w = addWorker();

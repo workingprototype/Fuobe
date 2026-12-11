@@ -452,12 +452,15 @@ there is one, never "Ready".
 may not show in it yet. Two steps on each side keep a studio job and local work from starting on the GPU at the same
 moment:
 
-1. The worker writes `site.json` with `gpuJob: true`, and only after that reads `local.json`: for a job that the
-   studio counts, in a later loop (about a second after), before it claims; for any job, again just before the job
-   goes to its ComfyUI. It goes on only when that read says that no local work runs (`running` is not true, or the
-   file is older than 2 minutes). Its look for work every few seconds, with no job counted, says nothing until a job
+1. The worker writes `site.json` with `gpuJob: true`, and only after that reads the local files (`local.json`, and
+   `local-<name>.json`, which each local program that uses the GPU may write for itself): for a job that the studio
+   counts, in a later loop (about a second after), before it claims; for any job, again just before the job goes to
+   its ComfyUI. It goes on only when that read says that no local work runs: no file says `running: true`, or each
+   that does is older than 2 minutes or names a process (`pid`) that has ended. A file that is there but can't be
+   read at that moment counts as running. Its look for work every few seconds, with no job counted, says nothing until a job
    comes, and it makes no such look while local work runs.
-2. Local work writes `local.json` with `running: true` before it starts on the GPU, and only after that reads
+2. Local work writes its file (`local.json` or its own `local-<name>.json`, with its `pid`) with `running: true`
+   before it starts on the GPU, and only after that reads
    `site.json`. It starts only when `siteWaiting` is 0 and `gpuJob` is false. Otherwise it writes `running: false`
    again and does not start.
 
@@ -467,7 +470,10 @@ memory the last reading shows: the worker asks for a turn and waits for "yielded
 `running: true` fresh while it holds the GPU, and writes `running: false` and then "yielded" only after its process
 has ended. The memory reading (`busyVramMb`) still counts as before. If local work says that it runs when a claimed job is about
 to go to the worker's ComfyUI, the worker gives it up to 3 seconds to let go; if it still runs, the job goes back in
-line with its place kept and no attempt counted (give-back `local-work`). A
+line with its place kept and no attempt counted (give-back `local-work`). While local work runs, the worker's face
+self-check waits too, and runs between jobs once that work has ended. When the GPU's memory can be read only as a
+total (no per-process counters), memory that local work running a job holds counts as that work's, not as another
+program's. If `site.json` can't be written (another program holds it), nothing counts as said. A
 `gpuJob` field in `site.json` tells local work that the worker keeps to this handshake.
 
 **The owner's own jobs.** They ask for no turn, and `siteWaiting` does not count them (`gpuJob` does). While one of them waits for
