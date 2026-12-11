@@ -32,7 +32,19 @@ const tlv = (tag: number, ...parts: Buffer[]) => {
 };
 const seq = (...parts: Buffer[]) => tlv(0x30, ...parts);
 const set = (...parts: Buffer[]) => tlv(0x31, ...parts);
-const integer = (bytes: Buffer) => tlv(0x02, bytes[0] & 0x80 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes);
+/** A non-negative INTEGER in DER's one shortest form: no leading zero byte, unless the next byte's high bit is set. */
+const integer = (bytes: Buffer) => {
+  let i = 0;
+  while (i < bytes.length - 1 && bytes[i] === 0) i++;
+  const b = bytes.subarray(i);
+  return tlv(0x02, b[0] & 0x80 ? Buffer.concat([Buffer.from([0]), b]) : b);
+};
+/** A certificate's serial: 12 random bytes, positive (high bit clear) and with a first byte that isn't zero. */
+const serial = () => {
+  const s = crypto.randomBytes(12);
+  s[0] = (s[0] & 0x7f) | 0x01;
+  return s;
+};
 const oid = (text: string) => {
   const [a, b, ...rest] = text.split(".").map(Number);
   const out = [40 * a + b];
@@ -60,7 +72,7 @@ function certificate(o: { subject: Buffer; issuer: Buffer; keys: crypto.KeyPairK
   const spki = o.keys.publicKey.export({ type: "spki", format: "der" });
   const tbs = seq(
     explicit(0, integer(Buffer.from([2]))),
-    integer(crypto.randomBytes(12)),
+    integer(serial()),
     ECDSA_SHA256,
     o.issuer,
     seq(utcTime(new Date(Math.min(now, until) - 86_400_000)), utcTime(new Date(until))),

@@ -1438,8 +1438,9 @@ also after a restart, so someone else on the same network can't stop that worker
   `tests/pool-model-variants.test.ts`, `tests/stream-needs.test.ts`, `tests/stream-oom-fallback.test.ts`,
   `tests/pool-first-pick.test.ts`, `tests/worker-build-loads.test.ts`, `tests/worker-ram-guard.test.ts`,
   `tests/worker-disk-pause.test.ts`, `tests/worker-spill.test.ts`, `tests/worker-studio-direct.test.ts`,
-  `tests/worker-studio-direct-run.test.ts`). The second-address tests call stand-in studios on free local ports with
-  certificates made at run time by a test authority: the certificate is checked against the studio's name (another
+  `tests/worker-studio-direct-run.test.ts`, `tests/test-certs-helper.test.ts`). The second-address tests call stand-in
+  studios on free local ports with certificates made at run time by a test authority (thousands of them in a row all
+  parse, each with a serial OpenSSL takes): the certificate is checked against the studio's name (another
   name and another authority are refused), a port that asks for the PC's own certificate takes the right one and
   refuses none or another authority's in the handshake, a POST a dropped connection lost is never sent twice, the change of address and the way back on a test clock, and the running
   worker with and without the setting. The drive-full tests run the worker with a
