@@ -54,6 +54,7 @@ declare global {
   var __fuobeRemoteAway: Map<string, number> | undefined;
   var __fuobeRemoteCatalogs: Map<string, { at: number; etag?: string; catalog: RemoteCatalog }> | undefined;
   var __fuobeRemoteShown: Map<string, { at: number; who: Who; shown: unknown }> | undefined;
+  var __fuobeRemoteShownBy: Map<Who, string[]> | undefined;
   var __fuobeRemoteBalances: Map<string, { at: number; balance: HostedBalance | null }> | undefined;
 }
 
@@ -229,15 +230,28 @@ const SHOWN_KEEP_MS = 30 * 60_000;
  */
 export const SHOWN_MARK = "linked:";
 
+/** How many such values one person has kept at once (their newest), and all people together. */
+const SHOWN_PER_PERSON = 64;
+const SHOWN_ALL = 20_000;
+
 function keepShown(who: Who, shown: unknown): string {
   const kept = (globalThis.__fuobeRemoteShown ??= new Map());
+  const by: Map<Who, string[]> = (globalThis.__fuobeRemoteShownBy ??= new Map<Who, string[]>());
   const now = Date.now();
+  // Gone after half an hour (the oldest are first).
   for (const [k, v] of kept) {
-    if (now - v.at < SHOWN_KEEP_MS && kept.size <= 2000) break;
+    if (now - v.at < SHOWN_KEEP_MS) break;
     kept.delete(k);
   }
+  // A person's checks push out only their own oldest values: others checking a lot never push out the one a person
+  // is about to send with Run.
   const name = `${SHOWN_MARK}${crypto.randomBytes(12).toString("base64url")}`;
+  const mine = [...(by.get(who) ?? []).filter((k) => kept.has(k)), name];
+  while (mine.length > SHOWN_PER_PERSON) kept.delete(mine.shift()!);
+  by.set(who, mine);
   kept.set(name, { at: now, who, shown });
+  while (kept.size > SHOWN_ALL) kept.delete(kept.keys().next().value!);
+  if (by.size > SHOWN_ALL) for (const [w, names] of by) if (!names.some((k) => kept.has(k))) by.delete(w);
   return name;
 }
 

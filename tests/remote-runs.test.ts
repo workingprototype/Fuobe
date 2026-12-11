@@ -401,6 +401,20 @@ describe("what the linked Fuobe answers a run with", () => {
     expect(place.shownFor(`account:${accountId}`, name)).toBeUndefined();
   });
 
+  it("many people checking at once never push out the value a person is about to send with Run", () => {
+    const keep = (who: string, v: number) => place.cardDetail(who as `account:${string}`, HOST, { lines: [{ text: "as the other side words it" }], shown: { v } }, { code: "action-needed" })!.quote!.priceVersion;
+    const mine = keep(OWNER, -1);
+    for (let i = 0; i < 2500; i++) keep(`account:busy-${i % 40}`, i);
+    expect(place.shownFor(OWNER, mine)).toEqual({ v: -1 });
+    // One person's own many checks push out only their own oldest values.
+    const first = keep("account:one", 0);
+    for (let i = 1; i <= 100; i++) keep("account:one", i);
+    const last = keep("account:one", 101);
+    expect(place.shownFor("account:one", first)).toBeUndefined();
+    expect(place.shownFor("account:one", last)).toEqual({ v: 101 });
+    expect(place.shownFor(OWNER, mine)).toEqual({ v: -1 });
+  });
+
   it("a value that comes with no line to show isn't kept: nothing goes back that the person didn't read", async () => {
     const shown = { v: 4, sealed: "with nothing to read" };
     // A card with the value and no line isn't a card to run again from.
