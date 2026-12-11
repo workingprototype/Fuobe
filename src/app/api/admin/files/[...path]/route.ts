@@ -10,6 +10,10 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * Accounts' files, held ones too (waiting for their check, or hidden: what moderation has to see), and the owner's own
  * (the admin list's Ours: its runs' inputs and results). Unknown paths are a 404. Every view by a token is logged, with
  * the account (or "owner"). Byte ranges work.
+ *
+ * A file sent is kept by the browser that asked, as /api/files keeps a person's own: "private" (never in a shared cache),
+ * for a year, since a stored path names one file for good. So a picture or clip opened once opens again at once. Every
+ * other answer (a refusal, a miss) is "no-store". The check above runs on every request: nothing answers "not changed".
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/admin/files/[...path]">) {
   await connection();
@@ -21,5 +25,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/files/
   const file = fileRecord(rel);
   if (!file) return Response.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
   auditFileView(access.actor, rel, file.account ?? "owner", file.held);
-  return storedFileResponse(request, rel, { cache: "no-store" });
+  const res = await storedFileResponse(request, rel);
+  if (res.status !== 200 && res.status !== 206) res.headers.set("Cache-Control", "no-store");
+  return res;
 }

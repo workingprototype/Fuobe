@@ -502,18 +502,43 @@ describe("admin tokens: accounts and files", () => {
     };
     const ok = await get(theirs.url);
     expect(ok.status).toBe(200);
-    expect(ok.headers.get("cache-control")).toBe("no-store");
+    // Kept by the browser that opened it, never by a shared cache; a miss or a refusal is never kept.
+    expect(ok.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
     expect(Buffer.from(await ok.arrayBuffer()).equals(TINY_PNG)).toBe(true);
     expect((await get(held.url)).status).toBe(200);
     // The owner's own (the panel's Ours), logged as the owner's.
     expect((await get(mine.url)).status).toBe(200);
     expect((await get(mineHeld.url)).status).toBe(200);
-    expect((await get("/api/files/outputs/none.png")).status).toBe(404);
+    const none = await get("/api/files/outputs/none.png");
+    expect([none.status, none.headers.get("cache-control")]).toEqual([404, "no-store"]);
     const views = auditRows().filter((r) => r.action === "file.view" && r.token_id === info.id);
     expect(views.map((v) => JSON.parse(v.detail_json!))).toEqual([{ account: a.id }, { account: a.id, held: true }, { account: "owner" }, { account: "owner", held: true }]);
     // One row per file an hour.
     await get(theirs.url);
     expect(auditRows().filter((r) => r.action === "file.view" && r.token_id === info.id)).toHaveLength(4);
+  });
+
+  it("lets only the browser that opened a file keep it, checks the token every time, and keeps no miss or refusal", async () => {
+    const { token } = make(["outputs:view"]);
+    const file = saveFile({ data: TINY_PNG, contentType: "image/png", source: "upload" });
+    const rel = file.url.replace(/^\/api\/files\//, "");
+    const get = (o: { token?: string; headers?: Record<string, string> }, r = rel) => routes.files.GET(req(`/api/admin/files/${r}`, o), ctx({ path: r.split("/") }));
+    const KEEP = "private, max-age=31536000, immutable";
+    // The whole file and a range of it: private, never public, never s-maxage.
+    const whole = await get({ token });
+    const part = await get({ token, headers: { range: "bytes=0-3" } });
+    expect([whole.status, whole.headers.get("cache-control"), part.status, part.headers.get("cache-control")]).toEqual([200, KEEP, 206, KEEP]);
+    // A browser that says it holds the file still goes through the token check, and gets the file, never "not changed".
+    const holds = { "if-none-match": "*", "if-modified-since": new Date().toUTCString() };
+    expect((await get({ token, headers: holds })).status).toBe(200);
+    const refused = [await get({ headers: holds }), await get({ token: make(["runs:read"]).token, headers: holds }), await get({ token: "fuobe_adm_nope", headers: holds })];
+    expect(refused.map((r) => r.status)).toEqual([403, 403, 401]);
+    // Misses: a path never stored, and a stored file gone from the disk.
+    fs.unlinkSync((await import("@/server/file-store")).absolutePath(rel));
+    const misses = [await get({ token }, "outputs/never.png"), await get({ token })];
+    expect(misses.map((r) => r.status)).toEqual([404, 404]);
+    for (const r of [...refused, ...misses]) expect(r.headers.get("cache-control")).toBe("no-store");
+    for (const r of [whole, part, ...refused, ...misses]) expect(r.headers.get("cache-control")).not.toMatch(/public|s-maxage/);
   });
 
   it("Sign everyone out with every API token revokes admin tokens too", async () => {
