@@ -630,6 +630,22 @@ describe("files in S3-compatible storage", () => {
     for (const [name, type] of Object.entries(types)) expect(await s3.type(rel(name)), name).toBe(type);
   });
 
+  it("checks a chat picture kept in the storage with no read that holds up the server", async () => {
+    const { ownPicture } = await import("@/server/chat/files");
+    const pic = storage.saveFile({ data: encodePng({ width: 2, height: 2, data: Buffer.alloc(16, 50) }), contentType: "image/png", name: "chat.png", source: "upload" });
+    expect(await s3place.opsSettled()).toBe(true);
+    globalThis.__fuobeStoredHeads?.clear();
+    const bridge = globalThis.__fuobeSyncHttp;
+    // A read that waits for the storage fails from here on.
+    globalThis.__fuobeSyncHttp = { port: {} } as never;
+    try {
+      expect(await ownPicture("owner", pic.url)).toBe(pic.url);
+      expect(await ownPicture("owner", "/api/files/uploads/2026-01-02/none.png")).toBeNull();
+    } finally {
+      globalThis.__fuobeSyncHttp = bridge;
+    }
+  });
+
   it("has the first bytes of a file it just sent at hand: reading them asks the storage nothing", async () => {
     const data = crypto.randomBytes(5000);
     store.putStored(rel("fresh.bin"), data);

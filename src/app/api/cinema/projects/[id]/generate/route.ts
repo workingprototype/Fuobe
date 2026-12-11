@@ -1,4 +1,4 @@
-import { bodyTooBig, guestRun, onceForAccount, poolPress, runAccountTool, toolPriceCheck, toolViewer } from "@/server/account-tool-run";
+import { bodyTooBig, guestRun, onceForAccount, poolPress, runAccountTool, toolPriceCheck, toolViewer, warmFor } from "@/server/account-tool-run";
 import { cinemaSteps, generateInProject, prepareCinemaRun, startCinemaRun, type CinemaRun } from "@/server/cinema-generate";
 import { GenerateBody, body, fileRefs, handle, withStatus } from "@/server/cinema-schemas";
 
@@ -22,6 +22,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/cinema/proj
   return handle(async () => {
     const { id } = await ctx.params;
     const b = await body(request, GenerateBody, "That request isn't valid");
+    await warmFor(viewer, b.input);
     if (new URL(request.url).searchParams.get("preview") === "1") {
       const pool = viewer.kind === "owner" ? null : await toolPriceCheck(request, () => withStatus(() => cinemaSteps(prepareCinemaRun(id, b.input, b.folderId ?? null))));
       return Response.json(pool ?? { place: "own" });

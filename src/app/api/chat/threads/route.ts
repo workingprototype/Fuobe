@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   if (limited) return limited;
   const p = Post.safeParse(await body(request));
   if (!p.success) return Response.json({ error: "That chat couldn't be started." }, { status: 400 });
-  const image = p.data.image ? ownPicture(v.who, p.data.image) : null;
+  const image = p.data.image ? await ownPicture(v.who, p.data.image) : null;
   if (p.data.image && !image) return Response.json({ error: "That picture couldn't be read. Add it again." }, { status: 400 });
   try {
     const t = createThread(v.who, { kind: p.data.kind as never, characterId: p.data.characterId, tool: p.data.tool, play: p.data.play, mature: getPrefs(v.who).mature });

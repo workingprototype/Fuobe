@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { bodyTooBig, guestRun, onceForAccount, runAccountTool, toolViewer } from "@/server/account-tool-run";
+import { bodyTooBig, guestRun, onceForAccount, runAccountTool, toolViewer, warmFor } from "@/server/account-tool-run";
 import { asAccount } from "@/server/generations";
 import { createKatana, KatanaBody, katanaRoom, katanaRunSteps, listKatana, planKatanaRun, previewKatana, startKatana, type KatanaRun } from "@/server/katana";
 import { connectRefusal } from "@/server/connect-refusal";
@@ -64,6 +64,7 @@ export async function POST(request: Request) {
 async function post(request: Request, preview: boolean) {
   const parsed = KatanaBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badBody(String(parsed.error.issues[0]?.path[0] ?? ""));
+  await warmFor(toolViewer(request), parsed.data);
   try {
     if (preview) return Response.json(previewKatana(parsed.data));
     return Response.json(createKatana(parsed.data), { status: 201 });

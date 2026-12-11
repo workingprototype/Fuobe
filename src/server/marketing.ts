@@ -65,7 +65,7 @@ import { isOffered } from "./model-access";
 import { keepOffered } from "@/lib/model-access";
 import { engineMode } from "./settings";
 import { encodePng } from "./png";
-import { localHead, saveFile, storedMedia } from "./storage";
+import { localHead, saveFile, storedMedia, warmInputs } from "./storage";
 import { imageSize } from "@/lib/image-size";
 import { targetShortEdge } from "@/lib/av/upscale";
 import { isH3Graph } from "@/lib/h3-prompt";
@@ -1421,6 +1421,7 @@ export async function runClickToAd(input: ClickToAdInput): Promise<{ run: Market
  * Not readable here: unknown, and the plan falls back to what works without knowing.
  */
 export async function referenceFacts(ref: string): Promise<{ sound: boolean | null; aspect?: string }> {
+  await warmInputs([ref]);
   const info = storedMedia(ref)?.info;
   if (!info?.hasVideo) return { sound: null };
   return { sound: info.hasAudio, aspect: info.width && info.height ? nearestAspect(`${info.width}:${info.height}`, ["9:16", "4:5", "3:4", "1:1", "4:3", "16:9", "21:9"]) : undefined };
@@ -1486,7 +1487,12 @@ export function saveRunComposite(id: string, input: { url: string; ratio: string
 /** Parse a JSON body; a 400 Response with a readable message when it doesn't fit. */
 export async function readBody<S extends z.ZodType>(request: Request, schema: S, message = "Check the form and try again"): Promise<z.infer<S> | Response> {
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    // Its files kept in S3-compatible storage: their first bytes are fetched now, so the checks that follow read them
+    // from memory.
+    await warmInputs(parsed.data);
+    return parsed.data;
+  }
   const first = parsed.error.issues[0];
   return Response.json({ error: first ? `${message} (${first.path.join(".") || "body"}: ${first.message})` : message }, { status: 400 });
 }

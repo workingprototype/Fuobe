@@ -59,7 +59,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chat/thread
   let userMessage: ChatMessage | null = null;
   try {
     const text = p.data.text?.trim() ?? "";
-    const image = p.data.image ? ownPicture(v.who, p.data.image) : null;
+    const image = p.data.image ? await ownPicture(v.who, p.data.image) : null;
     if (p.data.image && !image) throw Object.assign(new Error("That picture couldn't be read. Add it again."), { status: 400 });
     if (p.data.edit) {
       if (!text) throw Object.assign(new Error("Write the new message first."), { status: 400 });

@@ -28,6 +28,7 @@ import { withRunStamp, type RunStamp } from "./run-stamp";
 import { once } from "./shorts-schemas";
 import { ShortsError } from "./shorts";
 import { hostedRunsOn } from "./hosted-switch";
+import { warmInputs } from "./storage";
 import { answerPress, claimPress, pressTry, releasePress, toolPressKey, toolPressSeen, type Press, type PressAnswer, type PressClaim } from "./run-requests";
 import { limitWords } from "@/lib/limit-words";
 
@@ -77,6 +78,15 @@ export const ownGpuTool = () => Response.json({ error: ownGpuToolMessage(hostedR
 export function asViewer<T>(v: ToolViewer, fn: () => T): T {
   if (v.kind === "owner") return fn();
   return v.kind === "account" ? asAccount(v.account.id, fn) : asVisitor(null, fn);
+}
+
+/**
+ * Before a tool's checks or its price: the first bytes and header facts of the files a request names that are kept in
+ * S3-compatible storage are fetched now, as the viewer, without holding up the server, so the checks that follow find
+ * them in memory (storage.ts warmInputs). A guest's are left to the checks. With every file on this disk it does nothing.
+ */
+export async function warmFor(v: ToolViewer, inputs: unknown): Promise<void> {
+  if (v.kind !== "guest") await asViewer(v, () => warmInputs(inputs));
 }
 
 /**
@@ -462,6 +472,7 @@ export async function runAccountTool<T>(request: Request, account: Account, aske
   const files = run.files.filter((f): f is string => typeof f === "string" && f.length > 0);
   const problem = files.length ? accountInputProblem({ inputs: { images: files } }, id) : null;
   if (problem) return back(refuse(problem.status, problem.error, { code: problem.code }));
+  await warmFor({ kind: "account", account }, files);
   let steps: ToolStep[];
   try {
     steps = await planAs(account, run.plan, run.place);

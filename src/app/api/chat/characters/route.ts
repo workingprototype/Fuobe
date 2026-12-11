@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       );
     }
     if (p.data.mature && !mature) return Response.json({ error: "Turn on Mango Chilli mode to make a mature character.", code: "mature-off" }, { status: 403 });
-    const portrait = p.data.portrait ? ownPicture(v.who, p.data.portrait) : null;
+    const portrait = p.data.portrait ? await ownPicture(v.who, p.data.portrait) : null;
     if (p.data.portrait && !portrait) return Response.json({ error: "That portrait couldn't be read. Pick it again." }, { status: 400 });
     return Response.json(createCharacter(v.who, { ...p.data, portrait }), { status: 201 });
   } catch (e) {

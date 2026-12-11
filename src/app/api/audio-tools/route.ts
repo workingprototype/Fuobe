@@ -1,4 +1,4 @@
-import { bodyTooBig, guestRun, onceForAccount, poolPress, requestIdOf, runAccountTool, toolViewer } from "@/server/account-tool-run";
+import { bodyTooBig, guestRun, onceForAccount, poolPress, requestIdOf, runAccountTool, toolViewer, warmFor } from "@/server/account-tool-run";
 import { AudioToolBody, AudioToolError, audioToolFiles, audioToolSteps, planAudioTool, previewAudioTool, runAudioTool, startAudioTool, type AudioToolPlan } from "@/server/audio-tools";
 import { connectRefusal } from "@/server/connect-refusal";
 import { ConnectComfyError } from "@/server/generations";
@@ -43,6 +43,8 @@ async function post(request: Request, preview: boolean) {
               : (MESSAGES[path] ?? "Check the settings");
     return Response.json({ error: msg }, { status: 400 });
   }
+  // Its files kept in S3-compatible storage: their first bytes are fetched now, so the checks below read them from memory.
+  await warmFor(viewer, parsed.data);
   if (!preview && viewer.kind === "account") {
     // An account's run: on its own GPU or key, with its own files, after the checks a studio run gets.
     const body = parsed.data;

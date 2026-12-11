@@ -45,7 +45,7 @@ import type { Replay } from "../llm/types";
 import { offeredDefault } from "../model-access";
 import { engineMode, getSetting } from "../settings";
 import { getSkill, skillRecipe } from "../skills";
-import { readRef } from "../storage";
+import { readRef, warmInputs } from "../storage";
 import { spendOf, withinCap } from "@/lib/assist-schedule";
 import { activeConnectors, connectorName, MCP_BETA, mcpParams, withoutMissingServers, type Connector } from "./connectors";
 import { canUseSkill, chatFacts } from "./context";
@@ -1517,6 +1517,9 @@ async function step(s: State, model: ModelCall): Promise<"continue" | "stop"> {
       results.push({ type: "tool_result", tool_use_id: u.id, is_error: true, content: strayLink(stray) });
       continue;
     }
+    // Its files kept in S3-compatible storage: their first bytes are fetched now, so its checks and price read them from
+    // memory.
+    await warmInputs(u.input);
     let price: number | null = null;
     if (getTool(u.name)?.gated) {
       let ask = !s.thread.autoApprove;

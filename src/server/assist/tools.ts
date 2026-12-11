@@ -26,7 +26,7 @@ import { provider } from "../providers";
 import { llmBackends, llmLabel } from "../providers/llm";
 import { engineMode } from "../settings";
 import { NotOnGpusError, ownerGpusRun, sameJobModels } from "../runs-here";
-import { readRef } from "../storage";
+import { readRef, warmInputs } from "../storage";
 import { katanaTool } from "../katana";
 import { createStoryboard, estimateStoryboard } from "../storyboard";
 import { nearestAspect } from "../marketing";
@@ -747,6 +747,8 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
   const parsed = tool.schema.safeParse(input);
   if (!parsed.success) return { content: describeIssues(parsed.error.issues), isError: true };
   try {
+    // Its files kept in S3-compatible storage: their first bytes are fetched now, so its checks read them from memory.
+    await warmInputs(parsed.data);
     return await tool.run(parsed.data, ctx);
   } catch (e) {
     return { content: (e as Error).message, isError: true };

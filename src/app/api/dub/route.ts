@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { ONE_SHOT_MODELS, VOICE_SPLIT_IDS, type VoiceSplit } from "@/lib/av/dub";
-import { asViewer, bodyTooBig, guestRun, onceForAccount, poolPress, runAccountTool, toolViewer } from "@/server/account-tool-run";
+import { asViewer, bodyTooBig, guestRun, onceForAccount, poolPress, runAccountTool, toolViewer, warmFor } from "@/server/account-tool-run";
 import { createDubSession, dubPlanSteps, dubRoomProblem, listDubSessions, planDub, previewDub, startDub, type DubPlan } from "@/server/dub";
 import { connectRefusal } from "@/server/connect-refusal";
 import { ShortsError } from "@/server/shorts";
@@ -42,6 +42,8 @@ async function post(request: Request, preview: boolean) {
     const msg = first?.path[0] === "video" ? "Add the video to translate" : first?.path[0] === "targets" ? "Pick up to 8 languages to dub into" : "Check the dub settings";
     return Response.json({ error: msg }, { status: 400 });
   }
+  // Its video kept in S3-compatible storage: its first bytes are fetched now, so the checks below read them from memory.
+  await warmFor(viewer, parsed.data);
   if (!preview && viewer.kind === "account") {
     // An account's dub: on its own GPU or key, with its own video, after the checks a studio run gets. Its
     // translations run on its own GPU, never on this install's AI helper (src/server/dub.ts planDub).

@@ -15,7 +15,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/chat/chara
   if (p.data.mature && !getPrefs(v.who).mature) return Response.json({ error: "Turn on Mango Chilli mode to make a mature character.", code: "mature-off" }, { status: 403 });
   let portrait: string | null | undefined = undefined;
   if (p.data.portrait !== undefined) {
-    portrait = p.data.portrait ? ownPicture(v.who, p.data.portrait) : null;
+    portrait = p.data.portrait ? await ownPicture(v.who, p.data.portrait) : null;
     if (p.data.portrait && !portrait) return Response.json({ error: "That portrait couldn't be read. Pick it again." }, { status: 400 });
   }
   try {

@@ -1,4 +1,4 @@
-import { bodyTooBig, guestRun, onceForAccount, runAccountTool, toolViewer } from "@/server/account-tool-run";
+import { bodyTooBig, guestRun, onceForAccount, runAccountTool, toolViewer, warmFor } from "@/server/account-tool-run";
 import { refusedRun } from "@/server/connect-refusal";
 import { asAccount } from "@/server/generations";
 import { getKatana, katanaRoom, katanaRetrySteps, katanaRunSteps, planKatanaRun, rerunBody, rerunKatana, retryKatana, startKatana, type KatanaRun } from "@/server/katana";
@@ -15,7 +15,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/katana/[id]
   const viewer = toolViewer(request);
   if (viewer.kind === "guest") return guestRun();
   if (viewer.kind === "owner") {
-    if (!getKatana(id)) return notFound();
+    const job = getKatana(id);
+    if (!job) return notFound();
+    await warmFor(viewer, [job.reference, ...job.photos]);
     try {
       return Response.json(all ? rerunKatana(id) : retryKatana(id), { status: 201 });
     } catch (e) {

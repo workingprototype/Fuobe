@@ -1,7 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
-import { localHead, readRef, saveFile } from "../storage";
+import { localHead, readRef, saveFile, warmInputs } from "../storage";
 import { runAsTenant } from "../tenant";
 
 /**
@@ -14,9 +14,13 @@ const PICTURE = /^image\/(png|jpeg|webp|gif)$/;
 
 const asWho = <T,>(who: string, fn: () => T): T => (who === "owner" ? fn() : runAsTenant({ kind: "account", id: who }, fn));
 
-/** The ref, when it is a picture this person owns; else null. */
-export function ownPicture(who: string, ref: unknown): string | null {
+/**
+ * The ref, when it is a picture this person owns; else null. A picture kept in S3-compatible storage has its first bytes
+ * fetched first, without holding up the server.
+ */
+export async function ownPicture(who: string, ref: unknown): Promise<string | null> {
   if (typeof ref !== "string" || !FILE_REF.test(ref) || ref.includes("..")) return null;
+  await asWho(who, () => warmInputs([ref]));
   const head = asWho(who, () => localHead(ref, 64));
   if (!head) return null;
   const png = head[0] === 0x89 && head[1] === 0x50;
@@ -28,7 +32,7 @@ export function ownPicture(who: string, ref: unknown): string | null {
 
 /** The bytes of one of their pictures, or null. */
 export async function readPicture(who: string, ref: string): Promise<{ data: Buffer; contentType: string } | null> {
-  if (!ownPicture(who, ref)) return null;
+  if (!(await ownPicture(who, ref))) return null;
   try {
     const f = await asWho(who, () => readRef(ref));
     return PICTURE.test(f.contentType) ? { data: f.data, contentType: f.contentType } : null;
