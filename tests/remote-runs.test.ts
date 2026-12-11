@@ -678,6 +678,60 @@ describe("a run sent with an API token (a script, the CLI, MCP)", () => {
   });
 });
 
+describe("a result cut off on its way here", () => {
+  const files = /^\/api\/v1\/files\//;
+  beforeEach(async () => {
+    // Runs earlier tests left going fetch nothing meanwhile: only this test's run is fetched.
+    remoteDb().prepare("UPDATE remote_runs SET state = 'ended' WHERE state != 'ended'").run();
+    await Promise.allSettled([...(globalThis.__fuobeRemoteSteps?.values() ?? [])]);
+    host.reset();
+  });
+  /** The first fetch of a result stops after 20 bytes. */
+  const cutFirst = () => {
+    let cut = 0;
+    host.cutAnswer = (c) => (c.method === "GET" && files.test(c.path) && !c.headers.range && cut++ === 0 ? 20 : undefined);
+  };
+  /** The fetches of the run's result (its address there, as the linked Fuobe gives it), by the range each asked for. */
+  const fetchesOf = async (id: string) => {
+    const read = (await (await link.remoteCall(OWNER, HOST, `/api/v1/runs/${rowOf(id)!.run_id}`)).json()) as { run: { outputs: { url: string }[] } };
+    const at = new URL(read.run.outputs[0].url, HOST).pathname;
+    return { at, ranges: host.calls.filter((c) => c.method === "GET" && c.path === at).map((c) => c.headers.range ?? "") };
+  };
+  /** The result as this install keeps it, and as the linked Fuobe has it. */
+  const both = async (done: Awaited<ReturnType<typeof follow>>, at: string) => {
+    const here = (await storage.readRef(done.outputs[0].url)).data;
+    const there = Buffer.from(await (await link.remoteCall(OWNER, HOST, at)).arrayBuffer());
+    return { here, there };
+  };
+
+  it("is picked up from where it stopped, and is whole", async () => {
+    cutFirst();
+    const started = await start();
+    if (started.kind !== "made") throw new Error("not made");
+    const done = await follow(started.item.id);
+    expect(done.status).toBe("succeeded");
+    const { at, ranges } = await fetchesOf(started.item.id);
+    expect(ranges).toEqual(["", "bytes=20-"]);
+    const { here, there } = await both(done, at);
+    expect(there.length).toBeGreaterThan(20);
+    expect(here.equals(there)).toBe(true);
+  });
+
+  it("a part that doesn't start where it stopped isn't joined to it: the result is fetched again whole", async () => {
+    cutFirst();
+    host.answer = (c) => (c.method === "GET" && files.test(c.path) && c.headers.range ? { status: 206, bytes: Buffer.from("not the rest"), headers: { "content-type": "image/png", "content-range": "bytes 0-11/12" } } : undefined);
+    const started = await start();
+    if (started.kind !== "made") throw new Error("not made");
+    const done = await follow(started.item.id);
+    expect(done.status).toBe("succeeded");
+    host.answer = null;
+    const { at, ranges } = await fetchesOf(started.item.id);
+    expect(ranges).toEqual(["", "bytes=20-", ""]);
+    const { here, there } = await both(done, at);
+    expect(here.equals(there)).toBe(true);
+  });
+});
+
 describe("a result that is larger than there is room for", () => {
   const parts = () => fs.readdirSync(scratchDir()).filter((f) => f.startsWith("linked-"));
   const kept = () => storage.listAssets({ source: "generation" }).length;

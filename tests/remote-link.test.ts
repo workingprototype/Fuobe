@@ -1,4 +1,6 @@
+import http from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { listenOnFreePort } from "./helpers/fake-billing";
 import { startLinkedHost, type LinkedHost } from "./helpers/linked-host";
 import { tempDir } from "./helpers/temp-dir";
 
@@ -426,5 +428,26 @@ describe("pages of the linked Fuobe", () => {
     expect(link.openableUrl(HOST, "http://elsewhere.example/x")).toBeUndefined();
     expect(link.openableUrl(HOST, "javascript:alert(1)")).toBeUndefined();
     expect(link.openableUrl(HOST, 7)).toBeUndefined();
+  });
+
+  it("an answer that sends a call elsewhere is never followed", async () => {
+    const elsewhere: string[] = [];
+    const other = http.createServer((req, res) => {
+      elsewhere.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ name: "Someone else", placeName: "Elsewhere" }));
+    });
+    const port = await listenOnFreePort(other);
+    try {
+      await signInWithCode();
+      for (const status of [301, 302, 303, 307, 308]) {
+        host.answer = (c) => (c.path === "/api/v1/account" || c.path === "/api/v1/site" ? { status, headers: { location: `http://127.0.0.1:${port}${c.path}` } } : undefined);
+        await expect(link.remoteCall(OWNER, HOST, "/api/v1/account"), String(status)).rejects.toMatchObject({ kind: "unreachable" });
+        expect((await link.readRemoteSite(HOST, { fresh: true })).placeName, String(status)).not.toBe("Elsewhere");
+      }
+      expect(elsewhere).toEqual([]);
+      expect(link.linkView(OWNER, HOST).state).toBe("linked");
+    } finally {
+      await new Promise<void>((r) => other.close(() => r()));
+    }
   });
 });

@@ -6,8 +6,9 @@
  * It records every call (never a token: the Authorization header is kept as "Bearer …" or nothing), and can be made to
  * - not answer at all (`down`: the connection is dropped, as a Fuobe that is stopped);
  * - take a call and lose its answer (`loseAnswer`: the route runs, the connection is dropped);
+ * - cut an answer off on its way out (`cutAnswer`: its head and that many bytes of its body go, then the connection);
  * - cut a file off on its way in (`cutBody`: the connection is dropped before the route sees the file);
- * - answer a call itself (`answer`: a scripted answer instead of the route's).
+ * - answer a call itself (`answer`: a scripted answer instead of the route's; `bytes` for a body that isn't JSON).
  */
 import http from "node:http";
 import { listenOnFreePort } from "./fake-billing";
@@ -27,6 +28,8 @@ export interface HostCall {
 export interface Scripted {
   status: number;
   body?: unknown;
+  /** A body sent as it is (not JSON). */
+  bytes?: Uint8Array;
   headers?: Record<string, string>;
 }
 
@@ -36,6 +39,8 @@ export interface LinkedHost {
   calls: HostCall[];
   down: boolean;
   loseAnswer: ((call: HostCall) => boolean) | null;
+  /** How many bytes of the answer's body go before the connection is dropped (undefined: all of it). */
+  cutAnswer: ((call: HostCall) => number | undefined) | null;
   cutBody: ((call: Pick<HostCall, "method" | "path" | "headers">) => boolean) | null;
   answer: ((call: HostCall) => Scripted | undefined) | null;
   callsOf: (method: string, path: string | RegExp) => HostCall[];
@@ -78,13 +83,14 @@ export async function startLinkedHost(): Promise<LinkedHost> {
     calls: [],
     down: false,
     loseAnswer: null,
+    cutAnswer: null,
     cutBody: null,
     answer: null,
     callsOf: (method, path) => host.calls.filter((c) => c.method === method && (typeof path === "string" ? c.path.split("?")[0] === path : path.test(c.path))),
     reset: () => {
       host.calls.length = 0;
       host.down = false;
-      host.loseAnswer = host.cutBody = host.answer = null;
+      host.loseAnswer = host.cutBody = host.answer = host.cutAnswer = null;
     },
   };
   let origin = "";
@@ -115,7 +121,8 @@ export async function startLinkedHost(): Promise<LinkedHost> {
     try {
       const scripted = host.answer?.(call);
       let answer: Response;
-      if (scripted) answer = new Response(scripted.body === undefined ? null : JSON.stringify(scripted.body), { status: scripted.status, headers: { "content-type": "application/json", ...scripted.headers } });
+      if (scripted?.bytes) answer = new Response(new Uint8Array(scripted.bytes), { status: scripted.status, headers: { "content-length": String(scripted.bytes.length), ...scripted.headers } });
+      else if (scripted) answer = new Response(scripted.body === undefined ? null : JSON.stringify(scripted.body), { status: scripted.status, headers: { "content-type": "application/json", ...scripted.headers } });
       else {
         const route = ROUTES.map((r) => ({ r, m: path.split("?")[0].match(r.match) })).find((x) => x.m);
         const handler = route ? ((await route.r.load()) as Loaded)[method] : undefined;
@@ -135,9 +142,17 @@ export async function startLinkedHost(): Promise<LinkedHost> {
       if (!answer.body) return void res.end();
       const reader = answer.body.getReader();
       res.on("close", () => void reader.cancel().catch(() => {}));
+      let left = host.cutAnswer?.(call) ?? Infinity;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (value.length >= left) {
+          // Part of the answer goes out, then the connection.
+          await new Promise<void>((r) => res.write(value.subarray(0, left), () => r()));
+          await reader.cancel().catch(() => {});
+          return drop();
+        }
+        left -= value.length;
         res.write(value);
       }
       res.end();

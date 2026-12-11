@@ -549,6 +549,13 @@ async function fetchFile(
       }
       contentType =
         res.headers.get("content-type")?.split(";")[0].trim() || contentType;
+      // A part that doesn't start where the bytes here end can't be joined to them: the file is fetched again whole.
+      if (res.status === 206 && have > 0 && Number(/^bytes\s+(\d+)-/i.exec(res.headers.get("content-range") ?? "")?.[1] ?? NaN) !== have) {
+        await res.body?.cancel().catch(() => {});
+        fs.rmSync(file, { force: true });
+        if (attempt >= 4) throw new Error("download");
+        continue;
+      }
       // The whole file came back: what was fetched before is replaced.
       const on = res.status === 206 && have > 0;
       let size = on ? have : 0;
