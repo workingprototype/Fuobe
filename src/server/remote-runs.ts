@@ -1377,6 +1377,14 @@ function readAgain(id: string): void {
     .run(Date.now(), id);
 }
 
+/** Does a later step of a longer run wait (or did it wait) for this run? (depends_on: one id, or a JSON list.) */
+const hasDependents = (id: string): boolean =>
+  !!db()
+    .prepare(
+      "SELECT 1 FROM generations WHERE depends_on = @id OR (substr(depends_on, 1, 1) = '[' AND instr(depends_on, @quoted) > 0) LIMIT 1",
+    )
+    .get({ id, quoted: JSON.stringify(id) });
+
 /**
  * A run that failed on the person's own GPU, made again on the linked Fuobe when they said yes to that (Settings, or the
  * question after their first "Run on …"): the same request, once. Nothing while no Fuobe is linked, the person isn't
@@ -1390,24 +1398,38 @@ export async function moveFailedRun(
   const host = remoteUrl();
   if (!host || !remoteTablesExist()) return false;
   const who: Who = account ? `account:${account}` : OWNER;
-  if (remotePick(who).auto !== "on" || !linked(who, host)) return false;
+  const picked = remotePick(who);
+  if (picked.auto !== "on" || !linked(who, host)) return false;
   const row = db()
     .prepare(
-      "SELECT provider, status, request_json FROM generations WHERE id = ?",
+      "SELECT provider, status, request_json, depends_on FROM generations WHERE id = ?",
     )
     .get(id) as
-    { provider: string; status: string; request_json: string } | undefined;
+    | {
+        provider: string;
+        status: string;
+        request_json: string;
+        depends_on: string | null;
+      }
+    | undefined;
   if (!row || row.provider !== "comfyui" || row.status !== "failed")
     return false;
   let request: GenerationRequest;
+  let standalone = false;
   try {
-    request = withoutStamp(
-      JSON.parse(row.request_json) as GenerationRequest,
-    ) as GenerationRequest;
+    const asked = JSON.parse(row.request_json) as GenerationRequest;
+    standalone = asked.standalone === true;
+    request = withoutStamp(asked) as GenerationRequest;
   } catch {
     return false;
   }
   if (getModel(request.modelId)?.engine !== "open") return false;
+  // Only a run whose result is of use on its own moves: never a step of a longer run (it waits for an earlier step,
+  // or a later one waits for it), nor an account's run a tool made for one of its projects. A script's run (an API
+  // token) moves only when the person picked the linked Fuobe as the place for their runs: it follows its own id.
+  if (row.depends_on || hasDependents(id)) return false;
+  if (account && !standalone) return false;
+  if (request.source === "api" && picked.pick !== "linked") return false;
   try {
     // Sent with nothing shown, since the person read nothing: a Fuobe that has something to show first answers with
     // it, and the run waits here for their press.

@@ -41,7 +41,7 @@ const auth = await import("@/server/auth");
 const apps = await import("@/server/account-apps");
 const { db } = await import("@/server/db");
 const { resetRates } = await import("@/server/rate");
-const { getGeneration, cancelGeneration } = await import("@/server/generations");
+const { getGeneration, cancelGeneration, asAccount } = await import("@/server/generations");
 const storage = await import("@/server/storage");
 const link = await import("@/server/remote-link");
 const place = await import("@/server/remote-place");
@@ -554,16 +554,16 @@ describe("the files a run needs", () => {
 
 describe("a run the person's own GPU couldn't make", () => {
   /** A run of the owner's own ComfyUI that failed, as its row reads. */
-  const failedOwn = (o: { modelId?: string; provider?: string; status?: string } = {}) => {
+  const failedOwn = (o: { modelId?: string; provider?: string; status?: string; dependsOn?: string; source?: string } = {}) => {
     const id = `own-${crypto.randomUUID().slice(0, 8)}`;
     const now = Date.now();
-    const request = { feature: "image", modelId: o.modelId ?? "oss-z-image-turbo", prompt: `a kite ${id}`, sourceName: "the owner" };
+    const request = { feature: "image", modelId: o.modelId ?? "oss-z-image-turbo", prompt: `a kite ${id}`, sourceName: "the owner", ...(o.source && { source: o.source }) };
     db()
       .prepare(
-        `INSERT INTO generations (id, batch_id, feature, preset_id, model_id, engine, provider, op, kind, status, progress, message, prompt, request_json, outputs_json, error, cost_usd, favorite, created_at, updated_at, completed_at)
-         VALUES (?, NULL, 'image', NULL, ?, 'open', ?, 't2i', 'image', ?, NULL, NULL, ?, ?, '[]', 'Your GPU ran out of memory.', NULL, 0, ?, ?, ?)`,
+        `INSERT INTO generations (id, batch_id, feature, preset_id, model_id, engine, provider, op, kind, status, progress, message, prompt, request_json, outputs_json, error, cost_usd, favorite, created_at, updated_at, completed_at, depends_on)
+         VALUES (?, NULL, 'image', NULL, ?, 'open', ?, 't2i', 'image', ?, NULL, NULL, ?, ?, '[]', 'Your GPU ran out of memory.', NULL, 0, ?, ?, ?, ?)`,
       )
-      .run(id, request.modelId, o.provider ?? "comfyui", o.status ?? "failed", request.prompt, JSON.stringify(request), now, now, now);
+      .run(id, request.modelId, o.provider ?? "comfyui", o.status ?? "failed", request.prompt, JSON.stringify(request), now, now, now, o.dependsOn ?? null);
     return id;
   };
   const movedTo = (id: string) => remoteDb().prepare("SELECT id FROM remote_runs WHERE moved_from = ?").pluck().get(id) as string | undefined;
@@ -602,6 +602,60 @@ describe("a run the person's own GPU couldn't make", () => {
       expect(posts()).toHaveLength(0);
     } finally {
       place.setRemotePick(OWNER, { auto: "off" });
+    }
+  });
+
+  it("only a run whose result is of use on its own moves: never a step of a longer run, a script's run only when picked", async () => {
+    place.setRemotePick(OWNER, { auto: "on" });
+    try {
+      // A step that waited for another, and the step another waited for (one id, or a list).
+      const first = failedOwn();
+      failedOwn({ dependsOn: first, status: "canceled" });
+      const listed = failedOwn();
+      failedOwn({ dependsOn: JSON.stringify(["other", listed]), status: "canceled" });
+      expect(await runs.moveFailedRun(failedOwn({ dependsOn: first }), undefined)).toBe(false);
+      expect(await runs.moveFailedRun(first, undefined)).toBe(false);
+      expect(await runs.moveFailedRun(listed, undefined)).toBe(false);
+      // A script's run stays where it was asked to run, unless the person picked the linked Fuobe.
+      expect(await runs.moveFailedRun(failedOwn({ source: "api" }), undefined)).toBe(false);
+      expect(posts()).toHaveLength(0);
+      place.setRemotePick(OWNER, { pick: "linked" });
+      expect(await runs.moveFailedRun(failedOwn({ source: "api" }), undefined)).toBe(true);
+      expect(posts()).toHaveLength(1);
+    } finally {
+      place.setRemotePick(OWNER, { auto: "off", pick: null });
+    }
+  });
+
+  it("an account's run moves when it was made on its own in a studio, never one a tool made for a project", async () => {
+    const here = auth.createAccount(`moves-${crypto.randomUUID().slice(0, 8)}@example.com`, "long enough").id;
+    const there = auth.createAccount(`there-${crypto.randomUUID().slice(0, 8)}@example.com`, "long enough").id;
+    const who = `account:${here}` as const;
+    await signIn(who, there);
+    place.setRemotePick(who, { auto: "on" });
+    const failed = (standalone: boolean) => {
+      const id = `own-${crypto.randomUUID().slice(0, 8)}`;
+      const now = Date.now();
+      const request = { feature: "image", modelId: "oss-z-image-turbo", prompt: `a kite ${id}`, ...(standalone && { standalone: true }) };
+      asAccount(here, () =>
+        db()
+          .prepare(
+            `INSERT INTO generations (id, feature, model_id, engine, provider, op, kind, status, prompt, request_json, outputs_json, error, favorite, created_at, updated_at, completed_at)
+             VALUES (?, 'image', ?, 'open', 'comfyui', 't2i', 'image', 'failed', ?, ?, '[]', 'Your GPU ran out of memory.', 0, ?, ?, ?)`,
+          )
+          .run(id, request.modelId, request.prompt, JSON.stringify(request), now, now, now),
+      );
+      return id;
+    };
+    // (As the failure note runs it: inside the account's own runs.)
+    const move = (id: string) => asAccount(here, () => runs.moveFailedRun(id, here));
+    try {
+      expect(await move(failed(false))).toBe(false);
+      expect(posts()).toHaveLength(0);
+      expect(await move(failed(true))).toBe(true);
+      expect(posts()).toHaveLength(1);
+    } finally {
+      await link.signOut(who, HOST);
     }
   });
 
