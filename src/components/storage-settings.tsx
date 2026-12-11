@@ -95,7 +95,7 @@ export function StorageSettings() {
       setAsking({
         action,
         title: "Remove the old copies?",
-        text: `Each old copy ${AT[m.from]} is read in full and compared with the file in use, then removed for good. A copy that differs is kept.`,
+        text: `Each old copy ${AT[m.from]} is compared with the file in use by its size and SHA-256, then removed for good. A copy that differs is kept.`,
         yes: "Remove the old copies",
         forGood: true,
       });
@@ -185,13 +185,13 @@ export function StorageSettings() {
           )}
           {m.phase === "removing" && (
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              Each old copy {AT[m.from]} is read in full and compared with the file in use, then removed. A copy that differs is kept.
+              Each old copy {AT[m.from]} is compared with the file in use by its size and SHA-256, then removed. A copy that differs is kept.
             </p>
           )}
           {m.phase === "switched" && (
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              Fuobe reads and writes {AT[m.to]}. Copies of the files are still {AT[m.from]}, and stay there until you remove them. Removing them reads each one in full and
-              compares it with the file in use first; a copy that differs is kept.
+              Fuobe reads and writes {AT[m.to]}. Copies of the files are still {AT[m.from]}, and stay there until you remove them. Removing them compares each one
+              with the file in use by its size and SHA-256 first; a copy that differs is kept.
             </p>
           )}
           {m.stopped && (

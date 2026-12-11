@@ -69,6 +69,11 @@ async function restarted(): Promise<void> {
   globalThis.__fuobeStorageMove = undefined;
   globalThis.__fuobeStorageMoveStep = undefined;
 }
+/** From here to the end of the test, the move carries one file at a time (for tests that count its steps in order). */
+function oneAtATime(): void {
+  process.env.FUOBE_S3_MOVE_AT_ONCE = "1";
+}
+
 /** Waits until the stand-in holds `n` requests. */
 async function held(n: number): Promise<void> {
   for (let i = 0; i < 600 && (await s3.holding()) !== n; i++) await new Promise((r) => setTimeout(r, 5));
@@ -78,6 +83,8 @@ async function held(n: number): Promise<void> {
 beforeAll(async () => {
   s3 = await startS3StandIn({ pageSize: 4 });
   s3.connect();
+  // As some stores do: a HEAD that finds nothing closes the connection without saying so.
+  await s3.closeAfterNotFound(true);
   globalThis.__fuobeStorageLeaseMs = 250;
 });
 afterAll(async () => {
@@ -87,6 +94,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  delete process.env.FUOBE_S3_MOVE_AT_ONCE;
   globalThis.__fuobeStorageMoveStep = undefined;
   if (globalThis.__fuobeStorageMove) {
     globalThis.__fuobeStorageMove.stop = true;
@@ -160,6 +168,7 @@ describe("moving the stored files", () => {
   });
 
   it("goes on after a restart half-way, and every file stays readable meanwhile", async () => {
+    oneAtATime();
     seed(10);
     onStep({ 5: killRunner });
     await move.startMove("s3");
@@ -180,6 +189,7 @@ describe("moving the stored files", () => {
   });
 
   it("carries a file that changed during the move, through the app or past it", async () => {
+    oneAtATime();
     const files = seed(6);
     const byKey = new Map(files.map((a) => [key(a), a]));
     const changed = crypto.randomBytes(5000);
@@ -305,28 +315,73 @@ describe("moving the stored files", () => {
     expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched", filesDone: 4 } });
   });
 
-  it("removes an old copy only after reading both in full: one that differs is kept", async () => {
-    const files = seed(5);
+  it("removes an old copy only when the copy in use is proven the same by size and sha-256, reading nothing in full the storage vouches for", async () => {
+    const files = seed(6);
     await move.startMove("s3");
     await move.moveSettled();
     expect(move.storageStatus().active).toBe("s3");
-    // The bytes of one file went bad in the storage after its copy was checked; what the storage says of it is unchanged.
-    await s3.rot(key(files[1]));
+    // One file's copy in the storage is other bytes now (written there by another tool); the storage says so.
+    await s3.set(key(files[1]), Buffer.from("other bytes"));
+    // Two were put there again by another tool with no sha-256 of their own: those are read in full. One is the same
+    // bytes; the other's bytes went bad.
+    await s3.set(key(files[2]), want.get(files[2].id)!, true);
+    await s3.set(key(files[3]), want.get(files[3].id)!, true);
+    await s3.rot(key(files[3]));
+    await s3.clearRequests();
     move.removeOldCopies();
     await move.moveSettled();
     const status = move.storageStatus();
     expect(status).toMatchObject({ active: "s3", move: { phase: "switched", paused: false } });
-    expect(status.move!.stopped).toMatch(/1 old copy is kept/);
-    expect(onDisk(files[1])).toBe(true);
-    expect(fs.readFileSync(path.join(dir, "files", key(files[1]))).equals(want.get(files[1].id)!)).toBe(true);
-    for (const a of files.filter((f) => f !== files[1])) expect(onDisk(a)).toBe(false);
-    // With the storage's copy put right, asking again removes the last one.
-    await s3.set(key(files[1]), want.get(files[1].id)!);
+    expect(status.move!.stopped).toBe("2 old copies are kept: they differ from the files in use.");
+    for (const a of [files[1], files[3]]) expect(fs.readFileSync(path.join(dir, "files", key(a))).equals(want.get(a.id)!)).toBe(true);
+    for (const a of [files[0], files[2], files[4], files[5]]) expect(onDisk(a)).toBe(false);
+    // The storage was asked for each copy's facts; only the two with no sha-256 of their own were read.
+    const asked = await s3.requests();
+    expect(asked.filter((r) => r.method === "HEAD")).toHaveLength(6);
+    expect(asked.filter((r) => r.method === "GET").map((r) => r.key).sort()).toEqual([key(files[2]), key(files[3])].sort());
+    expect(asked.filter((r) => r.method !== "HEAD" && r.method !== "GET")).toEqual([]);
+    // With the storage's copies put right, asking again removes the last ones.
+    for (const a of [files[1], files[3]]) await s3.set(key(a), want.get(a.id)!);
     move.removeOldCopies();
     await move.moveSettled();
     expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
-    expect(onDisk(files[1])).toBe(false);
+    expect(files.some((a) => onDisk(a))).toBe(false);
     await everyFileReads();
+  });
+
+  it.each([undefined, "2"])("copies a few files at once, as many as FUOBE_S3_MOVE_AT_ONCE says (%s; 4 when not set), each sent with no question first and kept with its type", async (atOnce) => {
+    if (atOnce) process.env.FUOBE_S3_MOVE_AT_ONCE = atOnce;
+    const n = Number(atOnce ?? 4);
+    const files = seed(10);
+    let ready: Promise<void> | null = null;
+    // Every copy waits in the storage until it is let go (the hold is in place before the first is sent).
+    globalThis.__fuobeStorageMoveStep = async () => void (await (ready ??= s3.hold({ method: "PUT", times: 1000 })));
+    await move.startMove("s3");
+    await held(n);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await s3.holding()).toBe(n);
+    await s3.release();
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: { phase: "switched", files: 10, filesDone: 10 } });
+    // Each file: sent, then checked; never asked about before (nothing here knew of a copy there).
+    const asked = (await s3.requests()).filter((r) => r.key && !r.key.startsWith(".fuobe-check-"));
+    for (const a of files) expect(asked.filter((r) => r.key === key(a)).map((r) => r.method), key(a)).toEqual(["PUT", "HEAD"]);
+    for (const a of files) expect(await s3.type(key(a))).toBe("image/png");
+    await everyFileReads();
+  });
+
+  it("moving an install with no files switches and is done: there are no old copies to remove", async () => {
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+    await move.startMove("disk");
+    await move.moveSettled();
+    expect(move.storageStatus()).toMatchObject({ active: "disk", move: null });
+    const switches = db().prepare("SELECT detail_json FROM admin_audit WHERE action = 'storage.move_switch' ORDER BY id").all() as { detail_json: string }[];
+    expect(switches.map((r) => JSON.parse(r.detail_json))).toEqual([
+      { from: "disk", to: "s3", files: 0 },
+      { from: "s3", to: "disk", files: 0 },
+    ]);
   });
 
   it("Resume never writes an old copy over the file in use, nor removes the file in use", async () => {
@@ -678,6 +733,7 @@ describe("moving the stored files", () => {
   });
 
   it("goes on after a restart while the old copies are being removed", async () => {
+    oneAtATime();
     const files = seed(6);
     await move.startMove("s3");
     await move.moveSettled();

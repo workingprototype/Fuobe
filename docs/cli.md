@@ -190,11 +190,14 @@ fuobe storage move --to disk        # the same, back to the server's disk
 ```
 
 A move runs in the server, so it goes on when the command ends and after a restart. It copies every
-file to the other place and checks each copy by size and SHA-256. When all of them match, the studio
-switches over in one step: from then on files are read from and written to the new place. Every file
-stays readable the whole time. The old copies stay where they were until you run
-`fuobe storage remove-old`, which reads both copies of each file in full, compares them, and only then
-removes the old one. A copy that differs, or one with no file in use, is kept, and the command says how many.
+file to the other place, a few at once, and checks each copy by size and SHA-256. When all of them
+match, the studio switches over in one step: from then on files are read from and written to the new
+place. Every file stays readable the whole time. A move with no file to copy ends there. The old copies
+stay where they were until you run `fuobe storage remove-old`, which compares both copies of each file
+by size and SHA-256 and only then removes the old one: a copy on the disk is read and hashed, and
+S3-compatible storage gives the SHA-256 its copy was stored with (it checked the bytes against it as they
+arrived; a copy stored without one is read in full). A copy that differs, or one with no file in use, is
+kept, and the command says how many.
 
 `--wait` follows the move until it has switched over, is done or has stopped (`--timeout` and
 `--interval` in seconds; Ctrl+C stops following, not the move). The exit code is 1 when the move
