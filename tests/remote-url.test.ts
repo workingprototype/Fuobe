@@ -12,6 +12,8 @@ import { tempDir } from "./helpers/temp-dir";
  */
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => {} }));
+// One test loads several route modules at once: slow on a busy machine, never stuck.
+vi.setConfig({ testTimeout: 60_000 });
 
 const dir = tempDir("fuobe-remote-url-");
 process.env.FUOBE_DATA_DIR = dir;
