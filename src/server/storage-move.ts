@@ -7,7 +7,8 @@ import { pipeline } from "node:stream/promises";
 import { nanoid } from "nanoid";
 import { db } from "./db";
 import { absolutePath, diskList, dropCopyOfGone, FILES_DIR, saveStorageState, storageState, type MoveState, type Place } from "./file-store";
-import { hashFile, hashStream, isStoredKey, kickOps, NOT_CONNECTED, opsSettled, opsWaiting, recordObject, s3Facts, s3List, s3Noted, s3RemoveNow, s3Stream, s3Upload, sweepOutbox } from "./file-store-s3";
+import { factsOfFile } from "./stored-facts";
+import { HEAD_BYTES, hashFile, hashStream, isStoredKey, kickOps, NOT_CONNECTED, opsSettled, opsWaiting, recordObject, s3Facts, s3List, s3Noted, s3RemoveNow, s3Stream, s3Upload, sweepOutbox } from "./file-store-s3";
 import { deleteObject, getObject, headObject, putObject, s3Config, S3Error, s3Summary } from "./s3";
 
 /**
@@ -80,7 +81,12 @@ export function storageStatus(): StorageStatus {
 // ---------------------------------------------------------------------------
 // One place's files, asked directly
 
-type Facts = { size: number; mtimeMs: number; sha256: string | null };
+/**
+ * A copy's size, time and sha-256s, as its place gives them: on this disk none (the bytes are read to know it); in
+ * S3-compatible storage the one recorded with it (`sha256`, Fuobe's own note) and the one the storage worked out itself
+ * (`checksum`), when it gives one.
+ */
+type Facts = { size: number; mtimeMs: number; sha256: string | null; checksum?: string | null };
 
 async function factsAt(place: Place, key: string): Promise<Facts | null> {
   if (place === "s3") return s3Facts(key);
@@ -89,14 +95,13 @@ async function factsAt(place: Place, key: string): Promise<Facts | null> {
 }
 
 /**
- * A copy's size and sha-256, to compare two copies by. On this disk the copy is read and hashed (`facts` gives its size
- * only). In S3-compatible storage, `facts` is what the storage says of it now: its size, and the sha-256 it was stored
- * with, which the storage checked the bytes against as they arrived. Only a copy stored with none (put in the bucket by
- * hand) is read from there and hashed in full.
+ * A copy's size and sha-256, to compare two copies by. On this disk the copy is read and hashed. In S3-compatible
+ * storage, the sha-256 the storage worked out itself from the bytes it received, as it gives it now (`facts.checksum`):
+ * never one only Fuobe noted. When the storage gives none, the copy is read from there and hashed in full.
  */
 async function bytesAt(place: Place, key: string, facts: Facts): Promise<{ size: number; sha256: string }> {
   if (place === "disk") return hashFile(absolutePath(key));
-  if (facts.sha256) return { size: facts.size, sha256: facts.sha256 };
+  if (facts.checksum) return { size: facts.size, sha256: facts.checksum };
   return hashStream(s3Stream(key));
 }
 
@@ -167,27 +172,31 @@ async function copy(to: Place, key: string, src: Facts, sure: () => void): Promi
     if (!(await opsSettled(key))) throw new Error("Earlier changes are still on their way to the storage");
     const cfg = s3Config();
     if (!cfg) throw new MoveError(NOT_CONNECTED);
-    // One read for its hashes; it is read once more only to send it.
-    const local = await hashFile(file);
+    // One read for its hashes and its first bytes; it is read once more only to send it. What its header says is worked
+    // out here, while it is on this disk, and noted with it, so a check never waits for the storage.
+    const local = await hashFile(file, { head: HEAD_BYTES });
+    const facts = await factsOfFile(file, local.size, local.head);
     // A copy the list here knows of (an earlier move's) is asked about first, and not sent again when it is the same.
     // Any other file is sent at once: nothing is asked for a file the storage doesn't have (some stores close the
     // connection after such an answer).
-    const there = s3Noted(key) ? await headObject(cfg, key) : null;
+    const there = s3Noted(key) ? await headObject(cfg, key, { checksum: true }) : null;
     let sent = local;
-    if (!there || there.size !== local.size || there.sha256 !== local.sha256) {
+    if (!there || there.size !== local.size || (there.checksum ?? there.sha256) !== local.sha256) {
       sure();
       sent = await s3Upload(key, file, local).catch(mismatch);
     }
     const after = await fs.promises.stat(file).catch(() => null);
     if (!after || after.size !== src.size || after.mtimeMs !== src.mtimeMs) return null;
     sure();
-    recordObject(key, sent.size, sent.sha256, { crc32: sent.crc32 });
+    recordObject(key, sent.size, sent.sha256, { crc32: sent.crc32, facts });
     return sent;
   }
   const dest = absolutePath(key);
-  if (src.sha256) {
+  // What the stored copy's bytes hash to: the storage's own sha-256 when it gives one, else the one recorded with it.
+  const proof = src.checksum ?? src.sha256;
+  if (proof) {
     const here = await fs.promises.stat(dest).catch(() => null);
-    if (here?.isFile() && here.size === src.size && (await hashFile(dest)).sha256 === src.sha256) return { size: src.size, sha256: src.sha256 };
+    if (here?.isFile() && here.size === src.size && (await hashFile(dest)).sha256 === proof) return { size: src.size, sha256: proof };
   }
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
   const part = `${dest}.${nanoid(6)}.part`;
@@ -203,7 +212,7 @@ async function copy(to: Place, key: string, src: Facts, sure: () => void): Promi
     });
     await pipeline(s3Stream(key), count, fs.createWriteStream(part));
     const sha256 = hash.digest("hex");
-    if (size !== src.size || (src.sha256 && src.sha256 !== sha256)) throw new CheckFailed("The copy doesn't match the stored file");
+    if (size !== src.size || (proof && proof !== sha256)) throw new CheckFailed("The copy doesn't match the stored file");
     // What reached the disk, read back.
     const back = await hashFile(part);
     if (back.size !== size || back.sha256 !== sha256) throw new CheckFailed("The copy on the disk doesn't match the stored file");
@@ -315,13 +324,13 @@ const UNREACHABLE = "A place couldn't be reached. Press Resume to go on.";
 
 /** Work through the list's waiting files, a few at once (moveAtOnce). False when it stopped before the end. */
 async function carryAll(move: MoveState): Promise<boolean> {
-  /** Troubles reaching a place in a row, counted across the files carried at once. */
-  let troubles = 0;
   let stopped = false;
   /** The files being carried now: each is carried by one lane at a time. */
   const busy = new Set<string>();
   const next = () => (db().prepare("SELECT rel, seq, tries FROM storage_move_files WHERE state = 'pending' ORDER BY tries, rel LIMIT ?").all(busy.size + 1) as MoveRow[]).find((r) => !busy.has(r.rel));
   const lane = async (): Promise<void> => {
+    /** Troubles reaching a place in a row, in this lane: a short burst that every lane meets at once stops none. */
+    let troubles = 0;
     for (;;) {
       if (stopped || halted(move)) {
         stopped = true;
@@ -407,7 +416,6 @@ async function removing(move: MoveState): Promise<void> {
   let kept = 0;
   /** Old copies with no file in use, of the kept ones. */
   let alone = 0;
-  let troubles = 0;
   let stopped = false;
   /** One old copy: checked against the file in use, then removed; or kept, and counted. */
   const one = async (f: { key: string; size: number }): Promise<void> => {
@@ -447,6 +455,8 @@ async function removing(move: MoveState): Promise<void> {
   };
   const files = listAt(move.from);
   const lane = async (): Promise<void> => {
+    /** Troubles reaching a place in a row, in this lane. */
+    let troubles = 0;
     for (;;) {
       if (stopped || halted(move)) {
         stopped = true;

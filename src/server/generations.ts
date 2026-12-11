@@ -34,7 +34,6 @@ import { promptWithLoras, SOUL_MODELS, soulKind, soulLook, soulPostStep, soulPos
 import { isDop } from "@/lib/catalog/dop";
 import { postStepCost } from "@/lib/composer";
 import { MIXED_ORIGINAL, originalFrameSize } from "@/lib/catalog/mixed-media";
-import { imageSize } from "@/lib/image-size";
 import { finishSteps, mosaicPixels, unionMasks } from "@/lib/soul-post";
 import { ANGLES_ORIGINAL, MOSAIC_SCALE } from "@/lib/catalog/open-tools";
 import { computeDimensions } from "@/lib/comfy";
@@ -172,7 +171,7 @@ import { inDemoScope, outsideDemo } from "./demo-scope";
 import { moderationConfigured } from "./moderation";
 import { holdForCheck, sweepOutputChecks } from "./output-checks";
 import { readStored } from "./file-store";
-import { adoptFile, contentTypeFor, deleteAsset, localHead, readRef, saveFile, scratchDir, scratchOutputFile } from "./storage";
+import { adoptFile, contentTypeFor, deleteAsset, pictureSize, readRef, saveFile, scratchDir, scratchOutputFile } from "./storage";
 import { isSvgData, isSvgFile } from "./svg-file";
 
 interface Row {
@@ -1312,8 +1311,7 @@ const SIZED_EDITS = new Set([MIXED_ORIGINAL, ANGLES_ORIGINAL]);
 function sizedMixedFrame(plan: ReturnType<typeof planGeneration>, req: GenerationRequest): ReturnType<typeof planGeneration> {
   if (!SIZED_EDITS.has(plan.model.id) || plan.model.engine !== "cloud" || plan.op !== "edit" || plan.params.extra?.image_size) return plan;
   const first = req.inputs?.images?.[0];
-  const head = first ? localHead(first) : null;
-  const size = head ? imageSize(head) : null;
+  const size = first ? pictureSize(first) : null;
   const fit = size ? originalFrameSize(size, "1K") : undefined;
   return fit ? { ...plan, params: { ...plan.params, extra: { ...plan.params.extra, image_size: fit } } } : plan;
 }
@@ -1329,8 +1327,7 @@ function sizedEdit(plan: ReturnType<typeof planGeneration>, req: GenerationReque
   const field = plan.model.routes.find((r) => r.op === "edit" && r.followsImage)?.map?.size;
   if (!field?.key || plan.params.extra?.[field.key] !== undefined) return plan;
   const first = req.inputs?.images?.[0];
-  const head = first ? localHead(first) : null;
-  const shape = head ? imageSize(head) : null;
+  const shape = first ? pictureSize(first) : null;
   if (!shape) return plan;
   const fit = sizeValue(field, `${shape.width}:${shape.height}`, plan.params.resolution ?? plan.model.defaults?.resolution);
   return { ...plan, params: { ...plan.params, extra: { ...plan.params.extra, [field.key]: fit } } };
@@ -1343,8 +1340,7 @@ function sizedEdit(plan: ReturnType<typeof planGeneration>, req: GenerationReque
 function portraitProblem(plan: ReturnType<typeof planGeneration>, req: GenerationRequest): string | null {
   if (plan.op !== "avatar" || plan.model.engine === "open") return null;
   const first = req.inputs?.images?.[0];
-  const head = first ? localHead(first) : null;
-  const size = head ? imageSize(head) : null;
+  const size = first ? pictureSize(first) : null;
   return size ? portraitShapeProblem(plan.model, size.width, size.height) : null;
 }
 

@@ -1,7 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import { knownCrc, localFile, noteCrc, storedStat, streamStored } from "./file-store";
+import { forgetCrc, knownCrc, localFile, noteCrc, storedStat, streamStored } from "./file-store";
 import { crc32 } from "./png";
 
 /** Minimal ZIP writers (stored, no compression): media files are already compressed. */
@@ -132,7 +132,11 @@ export function zipStream(entries: ZipEntry[]): ReadableStream<Uint8Array> {
           check = zlib.crc32(chunk as Buffer, check);
           yield chunk as Buffer;
         }
-        if (size !== stat.size || check >>> 0 !== crc) throw new Error(`${e.name} changed while it was zipped`);
+        if (size !== stat.size || check >>> 0 !== crc) {
+          // A CRC noted earlier that these bytes don't match is forgotten: the next zip works it out from the file.
+          if (known !== null) forgetCrc(e.rel);
+          throw new Error(`${e.name} changed while it was zipped`);
+        }
         central.push(centralHeader(name, crc, stat.size, offset, when), name);
         offset += head.length + name.length + stat.size;
       } finally {

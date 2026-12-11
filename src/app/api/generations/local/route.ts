@@ -11,7 +11,7 @@ import { moderateRun } from "@/server/hosted-run";
 import { holdForCheck } from "@/server/output-checks";
 import { hit, unhit } from "@/server/rate";
 import { db } from "@/server/db";
-import { openStored, warmStored } from "@/server/file-store";
+import { knownFacts, openStored, storedStat, warmStored } from "@/server/file-store";
 import { contentTypeFor, filesRel } from "@/server/storage";
 import { runAsTenant } from "@/server/tenant";
 import { limitWords } from "@/lib/limit-words";
@@ -34,10 +34,16 @@ function kineticOutputSize(recipe: Recipe, feature: string): { width: number; he
   return { width: w - (w % 2), height: h - (h % 2) };
 }
 
-/** A stored picture's pixel size, from its first bytes (null when it can't be read). */
+/**
+ * A stored picture's pixel size, from its first bytes (null when it can't be read): as noted when it was stored in
+ * S3-compatible storage, else read.
+ */
 function storedImageSize(rel: string): { width: number; height: number } | null {
   let file: ReturnType<typeof openStored> = null;
   try {
+    const st = storedStat(rel);
+    const known = st ? knownFacts(rel, st) : null;
+    if (known) return known.picture;
     file = openStored(rel);
     return file ? imageSize(file.read(0, 64)) : null;
   } catch {
@@ -158,8 +164,10 @@ export async function POST(request: Request) {
     const recipe = RecipeSchema.parse(body.params?.extra?.motion);
     const size = kineticOutputSize(recipe, body.feature);
     if (imageFeature(body.feature)) {
-      // A picture kept in S3-compatible storage: its first bytes are fetched first, so the read below is from memory.
-      await warmStored(rel).catch(() => null);
+      // A picture kept in S3-compatible storage with no size noted as it was stored: its first bytes are fetched first, so
+      // the read below is from memory.
+      const st = storedStat(rel);
+      if (!st || !knownFacts(rel, st)) await warmStored(rel).catch(() => null);
       const real = storedImageSize(rel);
       if (!real || real.width !== size.width || real.height !== size.height) return refuse(400, "Invalid result");
     }

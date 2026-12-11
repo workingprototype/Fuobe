@@ -349,6 +349,44 @@ describe("moving the stored files", () => {
     await everyFileReads();
   });
 
+  it.each(["keep", "none", "wrong"] as const)("trusts only the sha-256 the storage worked out itself, never Fuobe's own note alone, before removing an old copy (storage checksums: %s)", async (mode) => {
+    const files = seed(3);
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(move.storageStatus().active).toBe("s3");
+    // Every PUT carried the checksum, and the storage checked the bytes against it.
+    expect((await s3.requests()).filter((r) => r.method === "PUT" && r.key && !r.key.startsWith(".fuobe-check-"))).toHaveLength(3);
+    await s3.checksums(mode);
+    // A copy that went bad at rest: what Fuobe noted with it (x-amz-meta-sha256) still says the old bytes.
+    if (mode === "none") await s3.rot(key(files[0]));
+    await s3.clearRequests();
+    try {
+      move.removeOldCopies();
+      await move.moveSettled();
+      const asked = await s3.requests();
+      const gets = asked.filter((r) => r.method === "GET").map((r) => r.key);
+      if (mode === "keep") {
+        // The storage's own checksum matches: nothing is read in full, and every old copy goes.
+        expect(gets).toEqual([]);
+        expect(move.storageStatus()).toMatchObject({ active: "s3", move: null });
+        expect(files.some((a) => onDisk(a))).toBe(false);
+      } else if (mode === "none") {
+        // No checksum from the storage: each copy is read in full, and the one gone bad keeps its old copy.
+        expect(gets.sort()).toEqual(files.map((a) => key(a)).sort());
+        expect(move.storageStatus().move!.stopped).toBe("1 old copy is kept: it differs from the file in use.");
+        expect(onDisk(files[0])).toBe(true);
+        expect(fs.readFileSync(path.join(dir, "files", key(files[0]))).equals(want.get(files[0].id)!)).toBe(true);
+        for (const a of files.slice(1)) expect(onDisk(a)).toBe(false);
+      } else {
+        // A checksum that doesn't match: every old copy is kept.
+        expect(move.storageStatus().move!.stopped).toBe("3 old copies are kept: they differ from the files in use.");
+        for (const a of files) expect(onDisk(a)).toBe(true);
+      }
+    } finally {
+      await s3.checksums("keep");
+    }
+  });
+
   it.each([undefined, "2"])("copies a few files at once, as many as FUOBE_S3_MOVE_AT_ONCE says (%s; 4 when not set), each sent with no question first and kept with its type", async (atOnce) => {
     if (atOnce) process.env.FUOBE_S3_MOVE_AT_ONCE = atOnce;
     const n = Number(atOnce ?? 4);
@@ -368,6 +406,27 @@ describe("moving the stored files", () => {
     for (const a of files) expect(asked.filter((r) => r.key === key(a)).map((r) => r.method), key(a)).toEqual(["PUT", "HEAD"]);
     for (const a of files) expect(await s3.type(key(a))).toBe("image/png");
     await everyFileReads();
+  });
+
+  it("notes each file's header facts as it copies it to the storage, so the checks after the switch ask the storage nothing", async () => {
+    const { encodePng } = await import("@/server/png");
+    const files = seed(2);
+    const data = encodePng({ width: 5, height: 4, data: Buffer.alloc(80, 33) });
+    const picture = storage.saveFile({ data, contentType: "image/png", source: "upload" });
+    want.set(picture.id, data);
+    await move.startMove("s3");
+    await move.moveSettled();
+    expect(move.storageStatus().active).toBe("s3");
+    globalThis.__fuobeStoredHeads?.clear();
+    globalThis.__fuobeStoredFacts?.clear();
+    await s3.clearRequests();
+    expect(storage.pictureSize(picture.url)).toEqual({ width: 5, height: 4 });
+    for (const a of [...files, picture]) {
+      expect(store.knownFacts(key(a), store.storedStat(key(a))!), key(a)).not.toBeNull();
+      expect(storage.localHead(a.url, 64)?.equals(want.get(a.id)!.subarray(0, 64)), key(a)).toBe(true);
+      expect(storage.storedMedia(a.url), key(a)).toEqual({ info: null });
+    }
+    expect(await s3.requests()).toEqual([]);
   });
 
   it("moving an install with no files switches and is done: there are no old copies to remove", async () => {

@@ -194,10 +194,11 @@ file to the other place, a few at once, and checks each copy by size and SHA-256
 match, the studio switches over in one step: from then on files are read from and written to the new
 place. Every file stays readable the whole time. A move with no file to copy ends there. The old copies
 stay where they were until you run `fuobe storage remove-old`, which compares both copies of each file
-by size and SHA-256 and only then removes the old one: a copy on the disk is read and hashed, and
-S3-compatible storage gives the SHA-256 its copy was stored with (it checked the bytes against it as they
-arrived; a copy stored without one is read in full). A copy that differs, or one with no file in use, is
-kept, and the command says how many.
+by size and SHA-256 and only then removes the old one. A copy on the disk is read and hashed. For a
+copy in S3-compatible storage, Fuobe asks the storage for the SHA-256 checksum the storage worked out
+itself from the bytes it received (each file is sent with its checksum, and the storage refuses bytes
+that don't match it). When the storage gives no checksum back, that copy is read in full and hashed. A
+copy that differs, or one with no file in use, is kept, and the command says how many.
 
 `--wait` follows the move until it has switched over, is done or has stopped (`--timeout` and
 `--interval` in seconds; Ctrl+C stops following, not the move). The exit code is 1 when the move

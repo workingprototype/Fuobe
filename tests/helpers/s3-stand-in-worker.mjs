@@ -22,9 +22,16 @@ const slow = new Map();
  * arrives on it, unanswered (the worst case: the client sent that request on it already).
  */
 let closeAfterNotFound = false;
+/**
+ * What it does with a sha-256 checksum sent with a PUT (x-amz-checksum-sha256): "keep" checks the bytes against it and
+ * gives it back on a HEAD or GET that asks (x-amz-checksum-mode: ENABLED), as a store that keeps checksums; "none" checks
+ * it and gives none back; "wrong" gives back another one.
+ */
+let checksums = "keep";
 const doomed = new WeakSet();
 
 const sha256 = (d) => crypto.createHash("sha256").update(d).digest("hex");
+const b64sha = (d) => crypto.createHash("sha256").update(d).digest("base64");
 const hmac = (k, d) => crypto.createHmac("sha256", k).update(d).digest();
 const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const xml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -101,9 +108,11 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "PUT") {
     if (String(req.headers["x-amz-content-sha256"]) !== sha256(body)) return refuse(400, "XAmzContentSHA256Mismatch");
     const meta = String(req.headers["x-amz-meta-sha256"] ?? "");
-    // A damaged key: the same size with its first byte changed, and the sha-256 of what is really held.
+    const sent = req.headers["x-amz-checksum-sha256"];
+    if (sent !== undefined && String(sent) !== b64sha(body)) return refuse(400, "BadDigest");
+    // A damaged key: the same size with its first byte changed, and the sha-256s of what is really held.
     const data = damage.has(key) && body.length ? Buffer.concat([Buffer.from([body[0] ^ 0xff]), body.subarray(1)]) : body;
-    objects.set(key, { data, sha256: data === body ? meta || null : sha256(data), type: req.headers["content-type"] ?? null, mtime: new Date() });
+    objects.set(key, { data, sha256: data === body ? meta || null : sha256(data), checksum: sent === undefined ? null : b64sha(data), type: req.headers["content-type"] ?? null, mtime: new Date() });
     return answer(200, { etag: `"${crypto.createHash("md5").update(body).digest("hex")}"` });
   }
   if (req.method === "DELETE") {
@@ -112,7 +121,9 @@ const server = http.createServer(async (req, res) => {
   }
   const obj = objects.get(key);
   if (!obj) return req.method === "HEAD" ? answer(404, { "content-length": 0 }) : refuse(404, "NoSuchKey");
-  const base = { "last-modified": obj.mtime.toUTCString(), "accept-ranges": "bytes", ...(obj.sha256 && { "x-amz-meta-sha256": obj.sha256 }), ...(obj.type && { "content-type": obj.type }) };
+  const asked = String(req.headers["x-amz-checksum-mode"] ?? "").toUpperCase() === "ENABLED";
+  const checksum = !asked || !obj.checksum || checksums === "none" ? null : checksums === "wrong" ? b64sha(Buffer.from("not these bytes")) : obj.checksum;
+  const base = { "last-modified": obj.mtime.toUTCString(), "accept-ranges": "bytes", ...(obj.sha256 && { "x-amz-meta-sha256": obj.sha256 }), ...(checksum && { "x-amz-checksum-sha256": checksum }), ...(obj.type && { "content-type": obj.type }) };
   if (req.method === "HEAD") return answer(200, { ...base, "content-length": obj.data.length });
   if (req.method !== "GET") return refuse(405, "MethodNotAllowed");
   const range = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));
@@ -136,7 +147,8 @@ const calls = {
     return o ? new Uint8Array(o.data) : null;
   },
   // `bare`: stored with no sha-256 of its own (as an object put in the bucket by another tool).
-  set: (key, data, bare) => void objects.set(key, { data: Buffer.from(data), sha256: bare ? null : sha256(Buffer.from(data)), type: null, mtime: new Date() }),
+  set: (key, data, bare) => void objects.set(key, { data: Buffer.from(data), sha256: bare ? null : sha256(Buffer.from(data)), checksum: bare ? null : b64sha(Buffer.from(data)), type: null, mtime: new Date() }),
+  checksums: (mode) => void (checksums = mode),
   type: (key) => objects.get(key)?.type ?? null,
   slow: (key, ms) => void (ms ? slow.set(key, ms) : slow.delete(key)),
   closeAfterNotFound: (on) => void (closeAfterNotFound = on),

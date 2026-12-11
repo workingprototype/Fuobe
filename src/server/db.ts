@@ -1408,6 +1408,8 @@ function open(): Database.Database {
   // A stored object's CRC-32 once it is known, so a zip reads the object once (zip.ts): a column tables made before it
   // don't have yet.
   addColumnOnce(db, "storage_objects", "crc32", "INTEGER");
+  // What a stored object's header says (stored-facts.ts), noted as it is stored, so a check never waits for the storage.
+  addColumnOnce(db, "storage_objects", "facts", "TEXT");
   // Linked apps (account-apps.ts): empty unless FUOBE_ACCOUNT_APPS is on. Not a numbered migration either.
   db.exec(ACCOUNT_APP_TABLES);
   // A pair of tokens notes the refresh token it was given for (account-apps.ts refreshTokens): a column tables made

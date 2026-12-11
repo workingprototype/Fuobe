@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
 import { db } from "./db";
-import { absolutePath, adoptStored, allOnDisk, FILES_DIR, openStored, putStored, readStored, readStoredRange, removeStored, replaceStored, scratchDir, storedKey, storedStat, warmStored } from "./file-store";
+import { imageSize } from "@/lib/image-size";
+import { FIRST_BYTES, PICTURE_BYTES } from "./stored-facts";
+import { absolutePath, adoptStored, allOnDisk, FILES_DIR, knownFacts, openStored, putStored, readStored, readStoredRange, removeStored, replaceStored, scratchDir, storedKey, storedStat, warmStored } from "./file-store";
 import type { MediaKind } from "@/lib/catalog/types";
 import { probeMediaRangesSync, type MediaInfo } from "@/lib/media-probe";
 import { fetchRemote } from "./remote-fetch";
@@ -249,14 +251,18 @@ export function rewriteAsset(id: string, data: Buffer): Asset | null {
  * The first bytes of a file saved in Fuobe (an /api/files/ URL or an asset id), read at once: enough for a picture's
  * size (src/lib/image-size.ts). Null for a link elsewhere, a data URI or a file that's gone.
  */
-export function localHead(ref: string, maxBytes = 512 * 1024): Buffer | null {
+export function localHead(ref: string, maxBytes = PICTURE_BYTES): Buffer | null {
   // One of Fuobe's published example inputs: the same for everyone (example-files.ts).
   if (isExampleRef(ref)) return exampleHead(ref, maxBytes);
   try {
-    const rel = ref.startsWith("/api/files/") ? filesRel(ref) : /^[\w-]{6,40}$/.test(ref) ? getAsset(ref)?.relPath : undefined;
+    const rel = askedRel(ref);
     if (!rel) return null;
-    // A visitor's price check or an account's run: only its own files, and no word on whether another one exists.
-    if (tenant() && !ownsRef(ref, rel)) return null;
+    // A file's kind by its first bytes: noted as it was stored in S3-compatible storage, so nothing waits for it.
+    if (maxBytes <= FIRST_BYTES) {
+      const st = storedStat(rel);
+      const known = st ? knownFacts(rel, st) : null;
+      if (st && known) return Buffer.from(known.first, "base64").subarray(0, Math.min(maxBytes, st.size));
+    }
     const file = openStored(rel);
     if (!file) return null;
     try {
@@ -267,6 +273,38 @@ export function localHead(ref: string, maxBytes = 512 * 1024): Buffer | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The stored file an /api/files/ URL or an asset id names, when the asker may read it; null otherwise. Inside a tenant (a
+ * visitor's price check, an account's run): only its own files, and no word on whether another one exists.
+ */
+function askedRel(ref: string): string | null {
+  const rel = ref.startsWith("/api/files/") ? filesRel(ref) : /^[\w-]{6,40}$/.test(ref) ? getAsset(ref)?.relPath : undefined;
+  if (!rel) return null;
+  return tenant() && !ownsRef(ref, rel) ? null : rel;
+}
+
+/**
+ * A picture's size from its header (PNG, JPEG, WebP, GIF, SVG), for a check or a plan: as noted when the file was stored
+ * in S3-compatible storage, so nothing waits for the storage; else read from its start (localHead). Undefined: no such
+ * file for this asker; null: its header doesn't say.
+ */
+export function pictureSize(ref: string): { width: number; height: number } | null | undefined {
+  if (!isExampleRef(ref)) {
+    try {
+      const rel = askedRel(ref);
+      if (!rel) return undefined;
+      const st = storedStat(rel);
+      if (!st) return undefined;
+      const known = knownFacts(rel, st);
+      if (known) return known.picture;
+    } catch {
+      return undefined;
+    }
+  }
+  const head = localHead(ref);
+  return head ? imageSize(head) : undefined;
 }
 
 /**
@@ -421,6 +459,9 @@ export function storedMedia(ref: string, opts: { allContainers?: boolean } = {})
   }
   if (!st) return null;
   if (tenant() && st.size > accountInputLimit(contentTypeFor(rel)).bytes) return { info: null };
+  // Noted as it was stored in S3-compatible storage: nothing is read, and nothing waits for the storage.
+  const known = example ? null : knownFacts(rel, st);
+  if (known) return { info: opts.allContainers ? known.mediaAll : known.media };
   const cache = (globalThis.__fuobeStoredFacts ??= new Map());
   const key = `${rel}:${st.size}:${st.mtimeMs}${opts.allContainers ? ":all" : ""}`;
   if (cache.has(key)) return { info: cache.get(key) ?? null };
@@ -461,7 +502,8 @@ function refsIn(value: unknown, out = new Set<string>(), depth = 0): Set<string>
 
 /**
  * For a request about to check or price a run, before those checks: the first bytes and the header facts of its input
- * files that are kept in S3-compatible storage are fetched now, without holding up the server, so the checks that
+ * files that are kept in S3-compatible storage, and whose facts weren't noted as they were stored there (one put in the
+ * bucket another way), are fetched now, without holding up the server, so the checks that
  * follow (localHead, storedMedia) find them in memory. With every file on this disk it does nothing, and reads nothing.
  * It never fails a request: a file it can't fetch is left to the check itself.
  */
@@ -472,6 +514,9 @@ export async function warmInputs(inputs: unknown): Promise<void> {
       if (isExampleRef(ref)) continue;
       const rel = ref.startsWith("/api/files/") ? filesRel(ref) : getAsset(ref)?.relPath;
       if (!rel || (tenant() && !ownsRef(ref, rel))) continue;
+      // Its header's facts were noted as it was stored: the checks read those, and nothing needs fetching.
+      const st = storedStat(rel);
+      if (st && knownFacts(rel, st)) continue;
       const head = await warmStored(rel);
       if (head) await warmFacts(rel, head);
     } catch {}

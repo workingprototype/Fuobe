@@ -8,7 +8,8 @@ import { nanoid } from "nanoid";
 import { contentTypeFor } from "./content-types";
 import { DATA_DIR, db } from "./db";
 import { deleteObject, getObject, headObject, listObjects, prepare, putObject, s3Config, S3Error, type S3Config } from "./s3";
-import { requestSync } from "./sync-http";
+import { factsOfFile, parseFacts, type StoredFacts } from "./stored-facts";
+import { requestSync, SyncTimeout } from "./sync-http";
 
 /**
  * Stored files in S3-compatible storage (one of the two places of file-store.ts). A file is named by its key: its path
@@ -156,17 +157,37 @@ export function isStoredKey(key: string): boolean {
 export const HEAD_BYTES = 1024 * 1024;
 
 declare global {
-  /** The first bytes of the files read last, by key, size and time (one map for the whole server). */
-  var __fuobeStoredHeads: Map<string, Buffer> | undefined;
+  /**
+   * The first bytes of the files read last, by key, size and time (one map for the whole server): each with the time
+   * until which it is kept whatever else comes (a request's read-ahead, until its checks have run).
+   */
+  var __fuobeStoredHeads: Map<string, { head: Buffer; pinnedUntil: number }> | undefined;
 }
 const heads = () => (globalThis.__fuobeStoredHeads ??= new Map());
+/** The bytes of first bytes kept; past it the oldest go, except those pinned (up to HEADS_MOST_BYTES). */
+const HEADS_KEPT_BYTES = 64 * 1024 * 1024;
+const HEADS_MOST_BYTES = 256 * 1024 * 1024;
+/** How long a read-ahead is kept for the checks it was fetched for. */
+const HEAD_PIN_MS = 60_000;
 
-function keepHead(id: string, head: Buffer): void {
+/** Keep a file's first bytes; `pin`: a read-ahead, kept for HEAD_PIN_MS whatever else is read meanwhile. */
+function keepHead(id: string, head: Buffer, pin = false): void {
   const kept = heads();
   kept.delete(id);
-  if (kept.size >= 32) kept.delete(kept.keys().next().value!);
-  kept.set(id, head);
+  kept.set(id, { head, pinnedUntil: pin ? Date.now() + HEAD_PIN_MS : 0 });
+  let bytes = 0;
+  for (const k of kept.values()) bytes += k.head.length;
+  const now = Date.now();
+  // Oldest first; a pinned one goes only when even the pinned ones are past the most kept.
+  for (const [k, v] of kept) {
+    if (bytes <= HEADS_KEPT_BYTES) break;
+    if (k === id || (v.pinnedUntil > now && bytes <= HEADS_MOST_BYTES)) continue;
+    kept.delete(k);
+    bytes -= v.head.length;
+  }
 }
+
+const headOf = (id: string): Buffer | undefined => heads().get(id)?.head;
 
 /**
  * Fetch the first bytes of a key the storage holds, without holding up the server, so a read of the file's start that
@@ -177,8 +198,10 @@ export async function s3Warm(key: string): Promise<Buffer | null> {
   const f = find(key);
   if (!f || f.where !== "remote" || !f.size) return null;
   const id = `${key}:${f.size}:${f.mtimeMs}`;
-  let head = heads().get(id);
-  if (!head) keepHead(id, (head = await collect(s3Stream(key, { start: 0, end: Math.min(f.size, HEAD_BYTES) - 1 }))));
+  let head = headOf(id);
+  if (!head) head = await collect(s3Stream(key, { start: 0, end: Math.min(f.size, HEAD_BYTES) - 1 }));
+  // Kept (again) for the checks it was fetched for.
+  keepHead(id, head, true);
   return head;
 }
 
@@ -186,7 +209,7 @@ export async function s3Warm(key: string): Promise<Buffer | null> {
 const SYNC_PART = 1024 * 1024;
 
 function rangeOnce(key: string, start: number, end: number): Buffer {
-  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024, timeoutMs: 10_000 });
+  const a = requestSync(prepare(config(), "GET", key, { headers: { range: `bytes=${start}-${end - 1}` } }), { maxBytes: end - start + 1024 });
   if (a.status === 404) throw missing(key);
   if (a.status === 416) return Buffer.alloc(0);
   if (a.status !== 206 && a.status !== 200) throw new S3Error(`Reading a file: the storage answered ${a.status}`, a.status);
@@ -194,9 +217,10 @@ function rangeOnce(key: string, start: number, end: number): Buffer {
 }
 
 /**
- * The bytes from `start` up to `end` (not included), waited for: a part of at most 1 MiB at a time, each asked once more
- * when the storage didn't answer, couldn't be reached or had trouble of its own. Only for the start of a file nothing
- * fetched ahead (s3OpenSync); every other read goes without waiting.
+ * The bytes from `start` up to `end` (not included), waited for: a part of at most 1 MiB at a time, each within 3 s, and
+ * asked once more when the storage couldn't be reached or had trouble of its own (never when it was too slow: then the
+ * read fails, and reads that wait are refused for a moment, sync-http.ts). Only for the start of a file whose facts
+ * weren't noted as it was stored and nothing fetched ahead (s3OpenSync); every other read goes without waiting.
  */
 function rangeSync(key: string, start: number, end: number): Buffer {
   const parts: Buffer[] = [];
@@ -206,7 +230,7 @@ function rangeSync(key: string, start: number, end: number): Buffer {
     try {
       got = rangeOnce(key, at, to);
     } catch (e) {
-      if (isMissing(e) || (e instanceof S3Error && e.status < 500)) throw e;
+      if (isMissing(e) || e instanceof SyncTimeout || (e instanceof S3Error && e.status < 500)) throw e;
       got = rangeOnce(key, at, to);
     }
     parts.push(got);
@@ -244,7 +268,7 @@ export function s3OpenSync(key: string): (Facts & { read: (start: number, end: n
       read: (start, end) => {
         end = Math.min(end, f.size);
         if (end <= start) return Buffer.alloc(0);
-        let head = heads().get(id);
+        let head = headOf(id);
         if (!head && start < HEAD_BYTES) {
           const got = rangeSync(key, 0, Math.max(end, Math.min(f.size, HEAD_BYTES)));
           head = Buffer.from(got.subarray(0, HEAD_BYTES));
@@ -347,26 +371,54 @@ export function hashStream(stream: Readable, o: { head?: number } = {}): Promise
 export const hashFile = (file: string, o: { head?: number } = {}) => hashStream(fs.createReadStream(file), o);
 
 /**
- * Send a file of this disk as the key's object, with its type, then check what the storage holds by size and sha-256.
+ * The type a file is kept with in the storage: its own, except a picture that can carry script (SVG), which is kept as
+ * plain bytes, so a bucket served directly never runs it. Fuobe itself serves every file with its type from its name.
+ */
+export const storedType = (key: string): string => {
+  const type = contentTypeFor(key);
+  return type === "image/svg+xml" ? "application/octet-stream" : type;
+};
+
+/**
+ * Send a file of this disk as the key's object, with its type, then check what the storage holds by size and sha-256
+ * (the one the storage worked out itself, when it gives one back).
  * `hashed`: the file's hashes when the caller has them already (the file is read once more only to send it).
  */
 export async function s3Upload(key: string, file: string, hashed?: Hashed): Promise<Hashed> {
   const cfg = config();
   const h = hashed ?? (await hashFile(file));
-  await putObject(cfg, key, { file, size: h.size }, h.sha256, contentTypeFor(key));
-  const head = await headObject(cfg, key);
-  if (!head || head.size !== h.size || head.sha256 !== h.sha256) throw new Error("The stored copy doesn't match the file");
+  await putObject(cfg, key, { file, size: h.size }, h.sha256, storedType(key));
+  const head = await headObject(cfg, key, { checksum: true });
+  if (!head || head.size !== h.size || head.sha256 !== h.sha256 || (head.checksum !== null && head.checksum !== h.sha256)) throw new Error("The stored copy doesn't match the file");
   return h;
 }
 
-/** Note what the storage holds for a key: its size, its time here, its sha-256 and its CRC-32 (null when not known). */
-export function recordObject(key: string, size: number, sha256: string | null, o: { mtimeMs?: number; crc32?: number | null } = {}): void {
+/**
+ * Note what the storage holds for a key: its size, its time here, its sha-256, its CRC-32 and the facts its header
+ * gives (stored-facts.ts), each null when not known.
+ */
+export function recordObject(key: string, size: number, sha256: string | null, o: { mtimeMs?: number; crc32?: number | null; facts?: StoredFacts | null } = {}): void {
+  const mtimeMs = o.mtimeMs ?? Date.now();
+  // The facts say which size and time they were worked out for: a row another version of Fuobe changed without them
+  // never gives them for its new bytes.
   db()
     .prepare(
-      `INSERT INTO storage_objects (rel, size, mtime_ms, sha256, crc32) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(rel) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, crc32 = excluded.crc32`,
+      `INSERT INTO storage_objects (rel, size, mtime_ms, sha256, crc32, facts) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(rel) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, sha256 = excluded.sha256, crc32 = excluded.crc32, facts = excluded.facts`,
     )
-    .run(key, size, Math.round(o.mtimeMs ?? Date.now()), sha256, o.crc32 ?? null);
+    .run(key, size, Math.round(mtimeMs), sha256, o.crc32 ?? null, o.facts ? JSON.stringify({ ...o.facts, of: [size, Math.round(mtimeMs)] }) : null);
+}
+
+/**
+ * The header facts noted for the object a key has now (stored-facts.ts), for that size and time: what a check reads
+ * of a file's start, so it never waits for the storage. Null when none are noted, or the key is still on its way (the
+ * outbox has its bytes on this disk).
+ */
+export function s3KnownFacts(key: string, size: number, mtimeMs: number): StoredFacts | null {
+  if (opRow(key)) return null;
+  const r = db().prepare("SELECT facts FROM storage_objects WHERE rel = ? AND size = ? AND mtime_ms = ?").get(key, size, Math.round(mtimeMs)) as { facts: string | null } | undefined;
+  const f = parseFacts(r?.facts) as (StoredFacts & { of?: [number, number] }) | null;
+  return f?.of?.[0] === size && f.of[1] === Math.round(mtimeMs) ? f : null;
 }
 
 /** The CRC-32 noted for the object a key has now (so a zip reads it once); null when none is noted, or it is still on its way. */
@@ -374,6 +426,11 @@ export function s3KnownCrc(key: string, size: number, mtimeMs: number): number |
   if (opRow(key)) return null;
   const r = db().prepare("SELECT crc32 FROM storage_objects WHERE rel = ? AND size = ? AND mtime_ms = ?").get(key, size, Math.round(mtimeMs)) as { crc32: number | null } | undefined;
   return r?.crc32 ?? null;
+}
+
+/** Forget the CRC-32 noted for a key (it didn't match the bytes read): the next zip works it out again. */
+export function s3ForgetCrc(key: string): void {
+  db().prepare("UPDATE storage_objects SET crc32 = NULL WHERE rel = ?").run(key);
 }
 
 /** Note the CRC-32 of the object a key has, worked out from its bytes, while the object is still the same one. */
@@ -408,15 +465,18 @@ async function sendOne(row: OpRow): Promise<void> {
     db().prepare("DELETE FROM storage_ops WHERE rel = ? AND seq = ?").run(row.rel, row.seq);
     return;
   }
-  // One read for the hashes and the first bytes, then one to send it.
-  const sent = await s3Upload(row.rel, file, await hashFile(file, { head: HEAD_BYTES }));
+  // One read for the hashes and the first bytes, then one to send it. What its header says is worked out here, while its
+  // bytes are on this disk, and noted with it.
+  const hashed = await hashFile(file, { head: HEAD_BYTES });
+  const facts = await factsOfFile(file, hashed.size, hashed.head);
+  const sent = await s3Upload(row.rel, file, hashed);
   const at = Date.now();
   const mine = db()
     .transaction(() => {
       // Still this very write: the same turn and the same waiting file (a key deleted and written again starts its turns anew).
       const now = opRow(row.rel);
       if (!now || now.seq !== row.seq || now.file !== row.file) return false;
-      recordObject(row.rel, sent.size, sent.sha256, { mtimeMs: at, crc32: sent.crc32 });
+      recordObject(row.rel, sent.size, sent.sha256, { mtimeMs: at, crc32: sent.crc32, facts });
       db().prepare("DELETE FROM storage_ops WHERE rel = ?").run(row.rel);
       return true;
     })
@@ -529,15 +589,18 @@ export function sweepOutbox(now = Date.now()): void {
 // ---------------------------------------------------------------------------
 // For a move
 
-/** The key's object as the storage has it now (asked, not from the list kept here); null when there is none. */
-export async function s3Facts(key: string): Promise<(Facts & { sha256: string | null }) | null> {
+/**
+ * The key's object as the storage has it now (asked, not from the list kept here); null when there is none. With the
+ * sha-256 the storage worked out itself (`checksum`), when it gives one; a copy still in the outbox has neither.
+ */
+export async function s3Facts(key: string): Promise<(Facts & { sha256: string | null; checksum: string | null }) | null> {
   const f = find(key);
   if (f?.where === "outbox") {
     const st = await fs.promises.stat(f.file).catch(() => null);
-    if (st) return { size: st.size, mtimeMs: st.mtimeMs, sha256: null };
+    if (st) return { size: st.size, mtimeMs: st.mtimeMs, sha256: null, checksum: null };
   }
   if (opRow(key)?.op === "delete") return null;
-  return headObject(config(), key);
+  return headObject(config(), key, { checksum: true });
 }
 
 /** Whether the list kept here has an object for the key (a copy may be in the storage already). */

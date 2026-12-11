@@ -4,7 +4,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { nanoid } from "nanoid";
 import { DATA_DIR, db } from "./db";
-import { missing, s3AdoptSync, s3Download, s3KnownCrc, s3NoteCrc, s3OpenSync, s3PutSync, s3Read, s3RemoveSync, s3StatSync, s3Stream, s3Warm } from "./file-store-s3";
+import type { StoredFacts } from "./stored-facts";
+import { missing, s3AdoptSync, s3Download, s3ForgetCrc, s3KnownCrc, s3KnownFacts, s3NoteCrc, s3OpenSync, s3PutSync, s3Read, s3RemoveSync, s3StatSync, s3Stream, s3Warm } from "./file-store-s3";
 
 /**
  * Where stored files live: every read, write, size check and delete of a stored file (a run's outputs, uploads,
@@ -242,6 +243,19 @@ export function readOnDiskSync(rel: string): Buffer | null {
  */
 export function knownCrc(rel: string, st: StoredStat): number | null {
   return placeOf(rel) === "s3" ? s3KnownCrc(storedKey(rel), st.size, st.mtimeMs) : null;
+}
+
+/** Forget a stored file's noted CRC-32 (its bytes didn't match it). */
+export function forgetCrc(rel: string): void {
+  if (placeOf(rel) === "s3") s3ForgetCrc(storedKey(rel));
+}
+
+/**
+ * What a stored file's header says (its first bytes, a picture's size, a clip's facts: stored-facts.ts), when the place
+ * it is in noted them as it was stored (S3-compatible storage does), for the size and time it has now; null otherwise.
+ */
+export function knownFacts(rel: string, st: StoredStat): StoredFacts | null {
+  return placeOf(rel) === "s3" ? s3KnownFacts(storedKey(rel), st.size, st.mtimeMs) : null;
 }
 
 /** Note a stored file's CRC-32, worked out from its bytes, for the size and time it had (S3-compatible storage only). */

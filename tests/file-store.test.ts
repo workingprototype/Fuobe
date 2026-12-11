@@ -87,6 +87,32 @@ function wav(seconds: number): Buffer {
 
 type Where = "disk" | "s3" | "s3, on its way";
 
+/** An MP4 (1280x720, 7 s) whose index comes after its media, past the first 1 MiB of the file. */
+function clipIndexAtEnd(): Buffer {
+  const box = (type: string, ...body: Buffer[]) => {
+    const data = Buffer.concat(body);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + data.length);
+    head.write(type, 4, "latin1");
+    return Buffer.concat([head, data]);
+  };
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(1000, 12);
+  mvhd.writeUInt32BE(7000, 16);
+  const tkhd = Buffer.alloc(84);
+  tkhd.writeUInt32BE(0x10000, 40);
+  tkhd.writeUInt32BE(0x10000, 56);
+  tkhd.writeUInt32BE(1280 << 16, 76);
+  tkhd.writeUInt32BE(720 << 16, 80);
+  const mdhd = Buffer.alloc(24);
+  mdhd.writeUInt32BE(1000, 12);
+  mdhd.writeUInt32BE(7000, 16);
+  const hdlr = Buffer.alloc(24);
+  hdlr.write("vide", 8, "latin1");
+  const moov = box("moov", box("mvhd", mvhd), box("trak", box("tkhd", tkhd), box("mdia", box("mdhd", mdhd), box("hdlr", hdlr))));
+  return Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0isomiso2mp41", "latin1")), box("mdat", Buffer.alloc(1_500_000, 7)), moov]);
+}
+
 describe("a stored file's path stays inside the files folder", () => {
   const FILES = store.FILES_DIR;
   const inside = (abs: string) => abs.startsWith(FILES + path.sep);
@@ -560,33 +586,13 @@ describe("files in S3-compatible storage", () => {
   });
 
   it("fetches the start and the header of a run's input files ahead, so the checks that are waited for ask the storage nothing", async () => {
-    const box = (type: string, ...body: Buffer[]) => {
-      const data = Buffer.concat(body);
-      const head = Buffer.alloc(8);
-      head.writeUInt32BE(8 + data.length);
-      head.write(type, 4, "latin1");
-      return Buffer.concat([head, data]);
-    };
-    // An MP4 whose index comes after its media, past the first bytes that are fetched.
-    const mvhd = Buffer.alloc(100);
-    mvhd.writeUInt32BE(1000, 12);
-    mvhd.writeUInt32BE(7000, 16);
-    const tkhd = Buffer.alloc(84);
-    tkhd.writeUInt32BE(0x10000, 40);
-    tkhd.writeUInt32BE(0x10000, 56);
-    tkhd.writeUInt32BE(1280 << 16, 76);
-    tkhd.writeUInt32BE(720 << 16, 80);
-    const mdhd = Buffer.alloc(24);
-    mdhd.writeUInt32BE(1000, 12);
-    mdhd.writeUInt32BE(7000, 16);
-    const hdlr = Buffer.alloc(24);
-    hdlr.write("vide", 8, "latin1");
-    const moov = box("moov", box("mvhd", mvhd), box("trak", box("tkhd", tkhd), box("mdia", box("mdhd", mdhd), box("hdlr", hdlr))));
-    const clipBytes = Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0isomiso2mp41", "latin1")), box("mdat", Buffer.alloc(1_500_000, 7)), moov]);
+    const clipBytes = clipIndexAtEnd();
     const sound = wav(2);
     const tune = storage.saveFile({ data: sound, contentType: "audio/wav", name: "ahead.wav", source: "upload" });
     const clip = storage.saveFile({ data: clipBytes, contentType: "video/mp4", name: "ahead.mp4", source: "upload" });
     expect(await s3place.opsSettled()).toBe(true);
+    // As objects put in the bucket another way: no facts noted with them.
+    db().prepare("UPDATE storage_objects SET facts = NULL").run();
     globalThis.__fuobeStoredHeads?.clear();
     await s3.clearRequests();
     const gets = async () => (await s3.requests()).filter((r) => r.method === "GET").length;
@@ -623,6 +629,8 @@ describe("files in S3-compatible storage", () => {
       "t.glb": "model/gltf-binary",
       "t.json": "application/json",
       "t.zip": "application/zip",
+      // A picture that can carry script is kept as plain bytes, so a bucket served directly never runs it.
+      "t.svg": "application/octet-stream",
       "t.unknown": "application/octet-stream",
     };
     for (const name of Object.keys(types)) store.putStored(rel(name), Buffer.from(name));
@@ -644,6 +652,124 @@ describe("files in S3-compatible storage", () => {
     } finally {
       globalThis.__fuobeSyncHttp = bridge;
     }
+  });
+
+  it("answers every check a run, a price check, a chat or a draft makes from the facts noted as a file was stored: with the storage slow, nothing is fetched and nothing holds up the server", async () => {
+    const { ownPicture } = await import("@/server/chat/files");
+    const { imageSize } = await import("@/lib/image-size");
+    const picture = encodePng({ width: 7, height: 3, data: Buffer.alloc(84, 90) });
+    const clipBytes = clipIndexAtEnd();
+    const sound = wav(2);
+    const photo = storage.saveFile({ data: picture, contentType: "image/png", name: "facts.png", source: "upload" });
+    const clip = storage.saveFile({ data: clipBytes, contentType: "video/mp4", name: "facts.mp4", source: "upload" });
+    const tune = storage.saveFile({ data: sound, contentType: "audio/wav", name: "facts.wav", source: "upload" });
+    expect(await s3place.opsSettled()).toBe(true);
+    // As after a restart: nothing at hand in memory. The storage gives each file slowly (2 s after its first 256 KiB).
+    globalThis.__fuobeStoredHeads?.clear();
+    globalThis.__fuobeStoredFacts?.clear();
+    for (const a of [photo, clip, tune]) await s3.slow(a.relPath, 2000);
+    await s3.clearRequests();
+    try {
+      const began = performance.now();
+      // The picture's size (a run's frame size, a portrait's shape, a hosted run's size, Marketing's start frame, Layers).
+      const size = storage.pictureSize(photo.url);
+      // A clip's and a sound's facts (dub, Katana, the audio tools, Cinema, Regenerate, a hosted run, a draft's checks).
+      const media = [storage.storedMedia(clip.url), storage.storedMedia(clip.url, { allContainers: true }), storage.storedMedia(tune.url)];
+      // A file's kind by its first bytes (a chat picture).
+      const first = storage.localHead(photo.url, 64);
+      const took = performance.now() - began;
+      expect(await ownPicture("owner", photo.url)).toBe(photo.url);
+      expect(size).toEqual(imageSize(picture));
+      expect(media[0]).toMatchObject({ info: { duration: 7, width: 1280, height: 720 } });
+      expect(media[1]).toEqual(media[0]);
+      expect(media[2]).toEqual({ info: probeMedia(new Uint8Array(sound)) });
+      expect(first?.equals(picture.subarray(0, 64))).toBe(true);
+      // Nothing was asked of the storage, and the checks took no time the server could have spent on others.
+      expect(await s3.requests()).toEqual([]);
+      expect(took).toBeLessThan(200);
+      // The same answers as the checks work out from the bytes themselves, with no facts noted.
+      db().prepare("UPDATE storage_objects SET facts = NULL").run();
+      for (const a of [photo, clip, tune]) await s3.slow(a.relPath, 0);
+      expect(storage.pictureSize(photo.url)).toEqual(size);
+      expect([storage.storedMedia(clip.url), storage.storedMedia(clip.url, { allContainers: true }), storage.storedMedia(tune.url)]).toEqual(media);
+    } finally {
+      for (const a of [photo, clip, tune]) await s3.slow(a.relPath, 0);
+    }
+  });
+
+  it("a read that waits gives up after 3 s, isn't asked again, and reads that wait are refused at once for a while after", { timeout: 30_000 }, async () => {
+    const data = crypto.randomBytes(2 * 1024 * 1024);
+    store.putStored(rel("slow.bin"), data);
+    store.putStored(rel("other.bin"), data.subarray(0, 4096));
+    expect(await s3place.opsSettled()).toBe(true);
+    // Objects with no facts noted and nothing at hand: their start can only be read by waiting for the storage.
+    db().prepare("UPDATE storage_objects SET facts = NULL").run();
+    globalThis.__fuobeStoredHeads?.clear();
+    await s3.slow(rel("slow.bin"), 10_000);
+    await s3.clearRequests();
+    const waited = (name: string) => {
+      const began = performance.now();
+      const open = store.openStored(rel(name))!;
+      try {
+        open.read(0, 64);
+        return { ok: true, took: performance.now() - began };
+      } catch (e) {
+        return { ok: false, error: (e as Error).message, took: performance.now() - began };
+      } finally {
+        open.close();
+      }
+    };
+    try {
+      const first = waited("slow.bin");
+      expect(first).toMatchObject({ ok: false, error: "The storage didn't answer in time" });
+      expect(first.took).toBeGreaterThan(2_500);
+      expect(first.took).toBeLessThan(5_000);
+      // Not asked a second time.
+      expect((await s3.requests()).filter((r) => r.method === "GET" && r.key === rel("slow.bin"))).toHaveLength(1);
+      // For a while, every read that waits is refused at once, whatever the file: the server is held up once, not at each check.
+      for (const name of ["slow.bin", "other.bin"]) {
+        const again = waited(name);
+        expect(again).toMatchObject({ ok: false, error: "The storage was slow to answer just now" });
+        expect(again.took).toBeLessThan(50);
+      }
+      // Reads that don't wait go on as ever.
+      expect((await store.readStored(rel("other.bin"))).equals(data.subarray(0, 4096))).toBe(true);
+      // After the pause, reads that wait are asked again.
+      globalThis.__fuobeSyncHttpPausedUntil = Date.now() - 1;
+      expect(waited("other.bin")).toMatchObject({ ok: true });
+    } finally {
+      await s3.slow(rel("slow.bin"), 0);
+      globalThis.__fuobeSyncHttpPausedUntil = 0;
+    }
+  });
+
+  it("keeps a request's read-ahead for its checks however many other files are read meanwhile, and lets the oldest others go past 64 MiB", { timeout: 60_000 }, async () => {
+    const part = crypto.randomBytes(1024 * 1024);
+    store.putStored(rel("asked.bin"), part);
+    store.putStored(rel("older.bin"), part);
+    expect(await s3place.opsSettled()).toBe(true);
+    db().prepare("UPDATE storage_objects SET facts = NULL").run();
+    globalThis.__fuobeStoredHeads?.clear();
+    // older.bin's first bytes are read the way a check reads them; asked.bin's are fetched ahead for a request.
+    const open = store.openStored(rel("older.bin"))!;
+    open.read(0, 64);
+    open.close();
+    expect(await store.warmStored(rel("asked.bin"))).not.toBeNull();
+    // Meanwhile 70 more files are sent: each keeps its first MiB at hand.
+    for (let i = 0; i < 70; i++) store.putStored(rel(`flood-${i}.bin`), part);
+    expect(await s3place.opsSettled()).toBe(true);
+    const kept = globalThis.__fuobeStoredHeads!;
+    const bytes = [...kept.values()].reduce((n, k) => n + k.head.length, 0);
+    expect(bytes).toBeLessThanOrEqual(65 * 1024 * 1024 + 1);
+    const at = (name: string) => [...kept.keys()].some((k) => k.startsWith(`${rel(name)}:`));
+    expect(at("older.bin")).toBe(false);
+    expect(at("asked.bin")).toBe(true);
+    // Its check reads it from memory.
+    await s3.clearRequests();
+    const asked = store.openStored(rel("asked.bin"))!;
+    expect(asked.read(0, 64).equals(part.subarray(0, 64))).toBe(true);
+    asked.close();
+    expect(await s3.requests()).toEqual([]);
   });
 
   it("has the first bytes of a file it just sent at hand: reading them asks the storage nothing", async () => {

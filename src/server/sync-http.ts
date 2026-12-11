@@ -95,26 +95,49 @@ function bridge(): Bridge {
   return made;
 }
 
-/** Send a request and wait for its answer (at most `timeoutMs`, a body of at most `maxBytes`). Throws when none came. */
+/** No answer in time, or reads that wait are paused after one that wasn't answered in time (`requestSync`). */
+export class SyncTimeout extends Error {}
+
+/** How long reads that wait are refused at once after one wasn't answered in time: the storage is slow just now. */
+export const SYNC_PAUSE_MS = 30_000;
+
+declare global {
+  /** Until when reads that wait are refused at once (one for the whole server). */
+  var __fuobeSyncHttpPausedUntil: number | undefined;
+}
+
+function timedOut(): SyncTimeout {
+  globalThis.__fuobeSyncHttpPausedUntil = Date.now() + SYNC_PAUSE_MS;
+  return new SyncTimeout("The storage didn't answer in time");
+}
+
+/**
+ * Send a request and wait for its answer (at most `timeoutMs`, 3 s when not given, and a body of at most `maxBytes`).
+ * Throws when none came. Once one isn't answered in time, every request for the next SYNC_PAUSE_MS is refused at once
+ * (SyncTimeout), so a slow storage holds up the server once, not at every check; the callers read a refusal as "not
+ * known".
+ */
 export function requestSync(req: { url: string; method: string; headers: Record<string, string> }, o: { timeoutMs?: number; maxBytes?: number } = {}): SyncAnswer {
-  const timeout = o.timeoutMs ?? 15_000;
+  if ((globalThis.__fuobeSyncHttpPausedUntil ?? 0) > Date.now()) throw new SyncTimeout("The storage was slow to answer just now");
+  const timeout = o.timeoutMs ?? 3_000;
   const b = bridge();
   const id = ++b.next;
   // An answer to a request that was given up on earlier is of no use now.
   while (receiveMessageOnPort(b.port));
   let seen = Atomics.load(b.counter, 0);
   b.port.postMessage({ id, url: req.url, method: req.method, headers: req.headers, timeout, maxBytes: o.maxBytes ?? 64 * 1024 * 1024 });
-  // The worker sends a request a second time once at most, when a kept connection was closed under it.
-  const until = Date.now() + 2 * timeout + 2000;
+  // The worker sends a request a second time once at most, when a kept connection was closed under it at once; this
+  // thread waits for at most a second more than the time given.
+  const until = Date.now() + timeout + 1000;
   for (;;) {
     const got = receiveMessageOnPort(b.port)?.message as { id: number; status?: number; headers?: SyncAnswer["headers"]; body?: Uint8Array; error?: string } | undefined;
     if (got) {
       if (got.id !== id) continue;
-      if (got.status === undefined) throw new Error(got.error === "timeout" ? "The storage didn't answer in time" : got.error === "too big" ? "That file is too large to read at once" : "The storage can't be reached");
+      if (got.status === undefined) throw got.error === "timeout" ? timedOut() : new Error(got.error === "too big" ? "That file is too large to read at once" : "The storage can't be reached");
       return { status: got.status, headers: got.headers ?? {}, body: Buffer.from(got.body ?? new Uint8Array()) };
     }
     const left = until - Date.now();
-    if (left <= 0) throw new Error("The storage didn't answer in time");
+    if (left <= 0) throw timedOut();
     // Wakes when the worker has answered anything since `seen` (an answer that came meanwhile wakes it at once).
     Atomics.wait(b.counter, 0, seen, left);
     seen = Atomics.load(b.counter, 0);

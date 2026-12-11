@@ -65,8 +65,7 @@ import { isOffered } from "./model-access";
 import { keepOffered } from "@/lib/model-access";
 import { engineMode } from "./settings";
 import { encodePng } from "./png";
-import { localHead, saveFile, storedMedia, warmInputs } from "./storage";
-import { imageSize } from "@/lib/image-size";
+import { pictureSize, saveFile, storedMedia, warmInputs } from "./storage";
 import { targetShortEdge } from "@/lib/av/upscale";
 import { isH3Graph } from "@/lib/h3-prompt";
 
@@ -224,8 +223,7 @@ export function padsTo(size: { width: number; height: number }, aspect: string):
 function startFrame(steps: Step[], photo: string, aspect: string | undefined, clip: ModelDef, feature: string): Pick<GenerationRequest, "inputs" | "chain"> & { after?: string[] } {
   const own = { inputs: { images: [photo] } };
   if (!aspect || !keepsFrameShape(clip) || !getModel(FIT_PHOTO_MODEL)) return own;
-  const head = localHead(photo);
-  const size = head ? imageSize(head) : null;
+  const size = pictureSize(photo);
   const pads = size ? padsTo(size, aspect) : null;
   if (!pads) return own;
   let fit = steps.find((s) => s.request.modelId === FIT_PHOTO_MODEL && s.request.op === "outpaint" && s.request.inputs?.images?.[0] === photo);

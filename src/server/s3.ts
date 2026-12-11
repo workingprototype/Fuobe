@@ -210,31 +210,50 @@ async function refusal(what: string, a: Answer): Promise<S3Error> {
 export interface ObjectFacts {
   size: number;
   mtimeMs: number;
-  /** The sha-256 recorded with the object when Fuobe stored it. */
+  /** The sha-256 recorded with the object when Fuobe stored it (what Fuobe said of it). */
   sha256: string | null;
+  /**
+   * The sha-256 the store worked out itself from the bytes it received (x-amz-checksum-sha256), in hex; null when the
+   * store gave none (it wasn't asked, it keeps none, or the object was stored without one).
+   */
+  checksum: string | null;
+}
+
+/** A whole-object sha-256 checksum as a store gives it (base64 of 32 bytes; a checksum of parts, "…-N", is not one), in hex. */
+function checksumOf(v: unknown): string | null {
+  const s = String(v ?? "");
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(s)) return null;
+  const hex = Buffer.from(s, "base64").toString("hex");
+  return hex.length === 64 ? hex : null;
 }
 
 const factsOf = (h: http.IncomingHttpHeaders, size?: number): ObjectFacts => ({
   size: size ?? Number(h["content-length"] ?? 0),
   mtimeMs: Date.parse(String(h["last-modified"] ?? "")) || 0,
   sha256: /^[0-9a-f]{64}$/.test(String(h["x-amz-meta-sha256"] ?? "")) ? String(h["x-amz-meta-sha256"]) : null,
+  checksum: checksumOf(h["x-amz-checksum-sha256"]),
 });
 
 /**
- * Store an object, with its type (served as that if the bucket is ever served or browsed directly). The store checks
- * the bytes it receives against `sha256` (the signed payload hash).
+ * Store an object, with its type (served as that if the bucket is ever served or browsed directly). The bytes are sent
+ * with their sha-256 three ways: as the signed payload hash and as x-amz-checksum-sha256 (a store checks the bytes it
+ * receives against these and refuses others; one that keeps the checksum gives it back on a HEAD that asks for it), and
+ * as x-amz-meta-sha256 (kept with the object as Fuobe's own note).
  */
 export async function putObject(cfg: S3Config, key: string, body: { data: Buffer } | { file: string; size: number }, sha: string, contentType = "application/octet-stream"): Promise<void> {
-  const req = prepare(cfg, "PUT", key, { payloadSha256: sha, headers: { "content-type": contentType, "x-amz-meta-sha256": sha } });
+  const req = prepare(cfg, "PUT", key, { payloadSha256: sha, headers: { "content-type": contentType, "x-amz-checksum-sha256": Buffer.from(sha, "hex").toString("base64"), "x-amz-meta-sha256": sha } });
   // A file is sent as the `size` bytes it was hashed as, never more.
   const a = await send(req, "data" in body ? body : body.size === 0 ? { data: Buffer.alloc(0) } : { open: () => fs.createReadStream(body.file, { start: 0, end: body.size - 1 }), length: body.size });
   if (a.status < 200 || a.status >= 300) throw await refusal("Storing a file", a);
   await drain(a.body);
 }
 
-/** An object's size, time and recorded sha-256, or null when there is none. */
-export async function headObject(cfg: S3Config, key: string): Promise<ObjectFacts | null> {
-  const a = await send(prepare(cfg, "HEAD", key));
+/**
+ * An object's size, time and recorded sha-256, or null when there is none. `checksum`: the store is asked for the
+ * sha-256 it worked out itself as well (x-amz-checksum-mode: ENABLED).
+ */
+export async function headObject(cfg: S3Config, key: string, o: { checksum?: boolean } = {}): Promise<ObjectFacts | null> {
+  const a = await send(prepare(cfg, "HEAD", key, o.checksum ? { headers: { "x-amz-checksum-mode": "ENABLED" } } : {}));
   await drain(a.body);
   if (a.status === 404) return null;
   if (a.status < 200 || a.status >= 300) throw new S3Error(`Looking up a file: the storage answered ${a.status}`, a.status);

@@ -18,6 +18,11 @@ export interface StandIn {
   get(key: string): Promise<Buffer | null>;
   /** Hold `data` as the key's object; `bare`: with no sha-256 recorded with it (as another tool might store it). */
   set(key: string, data: Buffer, bare?: boolean): Promise<void>;
+  /**
+   * What it does with a sha-256 checksum sent with a PUT: "keep" (the default) checks the bytes against it and gives it
+   * back when asked, as a store that keeps checksums; "none" gives none back; "wrong" gives back another one.
+   */
+  checksums(mode: "keep" | "none" | "wrong"): Promise<void>;
   /** The type a key's object was stored with (its Content-Type), or null. */
   type(key: string): Promise<string | null>;
   /** GETs of the key answer slowly: 256 KiB, then a pause of `ms`, and so on (0: at once again). */
@@ -88,6 +93,7 @@ export async function startS3StandIn(o: { bucket?: string; pageSize?: number } =
       return data ? Buffer.from(data) : null;
     },
     set: (key, data, bare) => call("set", key, new Uint8Array(data), !!bare),
+    checksums: (mode) => call("checksums", mode),
     type: (key) => call("type", key),
     slow: (key, ms) => call("slow", key, ms),
     closeAfterNotFound: (on) => call("closeAfterNotFound", on),

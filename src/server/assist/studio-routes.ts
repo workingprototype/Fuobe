@@ -11,7 +11,6 @@ import { RESTORE } from "@/lib/catalog/restore";
 import { lookFromPreset, SHORTS, SHORTS_MODELS, type ShortsLook } from "@/lib/catalog/shorts";
 import type { Engine, GenerationRequest, MediaKind, Operation } from "@/lib/catalog/types";
 import { modeHref } from "@/lib/hubs";
-import { imageSize } from "@/lib/image-size";
 import { clampLayers, decomposeCost, defaultLayers, TOOL_MODELS, TOOL_LABELS, type LayerJobInput } from "@/lib/layers";
 import { createBatch, estimateBatch, listCreatives, type BatchInput } from "../ads";
 import { createManualBrand, createProduct, DuplicateProductError, getBrand, getProduct, heuristicManualKit, listProducts, updateProduct } from "../brand";
@@ -25,8 +24,8 @@ import { engineMode } from "../settings";
 import { createRestore, estimateRestore, RestoreBodySchema, RestoreEstimateSchema } from "../restore";
 import { createRemoval, estimateRemovalNow, RemovalBodySchema, RemovalEstimateSchema } from "../remove-object";
 import { createSession, estimateWith, sourceInfo, type ShortsBody, type SourceInfo } from "../shorts";
-import { allOnDisk, openStored, readOnDiskSync, storedOnDisk } from "../file-store";
-import { filesRel, getAsset, storedMedia } from "../storage";
+import { allOnDisk, readOnDiskSync, storedOnDisk } from "../file-store";
+import { filesRel, getAsset, pictureSize, storedMedia } from "../storage";
 import type { ToolContext } from "./define";
 import { planSteps, STUDIO_ROUTES, type RemovePersonToolInput, type AdsToolInput, type CaptionsToolInput, type DubToolInput, type FacelessToolInput, type LayersToolInput, type RestoreToolInput, type RestyleToolInput, type StudioRoute } from "./studio-tools";
 
@@ -44,21 +43,13 @@ const engineOf = (ctx: ToolContext): Engine => (engineMode() === "both" ? ctx.en
 // Files
 
 /**
- * A file saved in Fuobe (null: not an /api/files/ path, or gone). Whole: only one on this disk (clipInfo reads a clip
- * kept in S3-compatible storage by its header); with `maxBytes`, its first bytes, wherever it is.
+ * A whole file saved in Fuobe on this disk (null: not an /api/files/ path, gone, or kept in S3-compatible storage, whose
+ * clip clipInfo reads by its header).
  */
-function localFile(ref: string, maxBytes?: number): Buffer | null {
+function localFile(ref: string): Buffer | null {
   if (!ref.startsWith("/api/files/")) return null;
   try {
-    const rel = decodeURIComponent(ref.slice("/api/files/".length));
-    if (!maxBytes) return readOnDiskSync(rel);
-    const file = openStored(rel);
-    if (!file) return null;
-    try {
-      return file.read(0, Math.min(maxBytes, file.size));
-    } finally {
-      file.close();
-    }
+    return readOnDiskSync(decodeURIComponent(ref.slice("/api/files/".length)));
   } catch {
     return null;
   }
@@ -126,9 +117,8 @@ function layersJob(i: LayersToolInput, ctx: ToolContext): Checked<{ input: Layer
   const engine = engineOf(ctx);
   if (!FileUrl.safeParse(i.image).success) return { problem: "Layers opens pictures saved in Fuobe (an upload or a result)" };
   // PNG, JPEG, WebP and GIF keep their size in the first bytes; SVG in its root tag.
-  const head = localFile(i.image, 512 * 1024);
-  if (!head) return { problem: "That image is gone — upload it again" };
-  const size = imageSize(head);
+  const size = pictureSize(i.image);
+  if (size === undefined) return { problem: "That image is gone — upload it again" };
   if (!size) return { problem: "Layers couldn't read that image's size (PNG, JPEG, WebP, GIF or SVG)" };
   const models = TOOL_MODELS.decompose[engine];
   if (i.model_id && !models.includes(i.model_id)) return { problem: `${getModel(i.model_id)?.name ?? i.model_id} isn't one of Layers' decomposition models on this engine` };

@@ -4,7 +4,6 @@ import { computeDimensions, fitCanvas, workflowCanvas } from "@/lib/comfy";
 import { requestWorkflowId } from "@/lib/comfy-variants";
 import { h3Canvas, isH3Graph } from "@/lib/h3-prompt";
 import { pictureCanvas } from "@/lib/openjutsu-graphs";
-import { imageSize } from "@/lib/image-size";
 import type { GenerationRequest } from "@/lib/catalog/types";
 import type { Place } from "@/lib/place-name";
 import { runtimeNeeds } from "@/lib/runtime-files";
@@ -18,7 +17,7 @@ import { poolRunCounts } from "./pool-limits";
 import { getWorkflow, installComfyLocal, onInstallComfy, workerFor, workersTake } from "./providers/comfyui";
 import { getSetting, withCandidates } from "./settings";
 import { modelFormat, modelTaken } from "./model-input";
-import { contentTypeFor, localHead, storedMedia } from "./storage";
+import { contentTypeFor, pictureSize, storedMedia } from "./storage";
 import { runAsTenant } from "./tenant";
 
 /**
@@ -495,8 +494,7 @@ function clipSize(req: GenerationRequest): Size | null {
 function inputSize(req: GenerationRequest): Size | null {
   const i = req.inputs ?? {};
   const picture = i.images?.[0] ?? i.endImage;
-  const head = picture ? localHead(picture) : null;
-  const still = head ? imageSize(head) : null;
+  const still = picture ? pictureSize(picture) : null;
   return still ?? clipSize(req);
 }
 
