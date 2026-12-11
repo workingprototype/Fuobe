@@ -112,7 +112,7 @@ function install(name, dir, port, env, pages) {
   me.start = async (more = {}) => {
     me.env = { ...me.env, ...more };
     const out = fs.openSync(me.log, "a");
-    me.child = spawn(process.execPath, [path.join(dir, "node_modules/next/dist/bin/next"), "dev", "-p", String(port)], {
+    me.child = spawn(process.execPath, [path.join(dir, "node_modules/next/dist/bin/next"), "dev", "-p", String(port), "-H", "127.0.0.1"], {
       cwd: dir,
       env: serverEnv(me.env),
       stdio: ["ignore", out, out],
