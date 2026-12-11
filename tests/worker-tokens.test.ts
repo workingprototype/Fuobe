@@ -20,7 +20,7 @@ const { db } = await import("@/server/db");
 const { setSetting } = await import("@/server/settings");
 const pool = await import("@/server/computer/pool");
 const workers = await import("@/server/computer/workers");
-const { callNetwork, principalOf, WORKER_TOKEN_MISSES } = await import("@/server/computer/http");
+const { callNetwork, principalOf, workerOfCall, WORKER_TOKEN_MISSES } = await import("@/server/computer/http");
 const { resetRates } = await import("@/server/rate");
 const { POST: unpair } = await import("@/app/api/gpu/computer/unpair/route");
 
@@ -244,6 +244,31 @@ describe("tokens that match no worker", () => {
     workers.revokeWorker(fresh.id);
     expect(status(principalOf(call(rotated, "198.18.5.2")))).toBe(401);
     expect(status(principalOf(call(rotated, "198.18.5.2")))).toBe(429);
+  });
+
+  it("a pool worker's next token and a newly paired ComfyUI's token work at once in a held-up network", () => {
+    resetRates();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    process.env.FUOBE_WORKER_TOKEN_DAYS = "2";
+    for (let i = 0; i < WORKER_TOKEN_MISSES.limit; i++) principalOf(call(made(), "198.18.6.1"));
+    expect(status(principalOf(call(made(), "198.18.6.1")))).toBe(429);
+    const viaCall = (token: string) => {
+      const got = workerOfCall(call(token, "198.18.6.2"), bearer(token));
+      return got instanceof Response ? got.status : got?.id;
+    };
+    // Half its lifetime gone: the beat answer's next token counts as good from the moment it is made.
+    const w = workers.createWorker({ name: `next-held-${++n}`, kind: "pool" }, Date.now() - 1.5 * DAY);
+    const next = workers.offerNextToken(row(w.id))!;
+    expect(next).not.toBeNull();
+    expect(viaCall(next.value)).toBe(w.id);
+    // A ComfyUI paired now gets its token at its poll: that token counts as good at once too.
+    const s = workers.startPairing({ name: `paired-held-${++n}` });
+    const approved = workers.approvePairing(s.code, "owner")!;
+    const polled = workers.pollPairing(s.id, s.secret);
+    if (polled.state !== "approved") throw new Error(`pairing ${polled.state}`);
+    expect(viaCall(polled.token)).toBe(approved.workerId);
+    // An unknown token from the same network still waits.
+    expect(viaCall(made())).toBe(429);
   });
 
   it("after a restart, the workers used within the day are read back once: they go on; a revoked one doesn't", () => {
