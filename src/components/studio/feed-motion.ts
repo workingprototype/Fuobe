@@ -54,24 +54,34 @@ export function useArrival<T extends HTMLElement>(id: string, index: number) {
   return ref;
 }
 
-/** Presses of Run whose card already rose in (useMakingCard), with when: their run's own card takes its place still. */
-const handed: number[] = [];
+/**
+ * Presses of Run whose card already rose in (useMakingCard), by when they were pressed: their run's own card takes its
+ * place still. One entry per press, however often its card is drawn again (another results view shows it anew).
+ */
+const handed = new Set<number>();
 
 /** The card a press of Run shows at once: it rises in itself, so the run's own card that takes its place doesn't again. */
 export function useMakingCard(at: number) {
   useLayoutEffect(() => {
-    handed.push(at);
+    handed.add(at);
   }, [at]);
 }
 
+/** Runs whose card was already drawn in this tab: drawn again (another results view), it shows as it is, still. */
+const drawn = new Set<string>();
+
 /** Whether a request rises in now: it was just sent (in progress, made in the last moments), never on a load. */
-function enters(active: boolean, createdAt: number): boolean {
+function enters(id: string, active: boolean, createdAt: number): boolean {
+  if (drawn.has(id)) return false;
+  drawn.add(id);
   if (!active || Date.now() - createdAt >= 15_000) return false;
   // The card of its press was on screen: the run takes its place without moving.
   const now = Date.now();
-  while (handed.length && now - handed[0] > 2 * 60_000) handed.shift();
-  if (handed.length) {
-    handed.shift();
+  const presses = [...handed].sort((x, y) => x - y);
+  for (const at of presses) if (now - at > 2 * 60_000) handed.delete(at);
+  const first = presses.find((at) => handed.has(at));
+  if (first !== undefined) {
+    handed.delete(first);
     return false;
   }
   return true;
@@ -84,7 +94,7 @@ export function useEnter<T extends HTMLElement>(id: string, active: boolean, cre
   useLayoutEffect(() => {
     if (seen.current === id) return;
     seen.current = id;
-    if (enters(active, createdAt)) mark(ref.current, "data-enter");
+    if (enters(id, active, createdAt)) mark(ref.current, "data-enter");
   }, [id, active, createdAt]);
   return ref;
 }
@@ -99,7 +109,7 @@ export function useEnterTiles(id: string, active: boolean, createdAt: number) {
   useLayoutEffect(() => {
     if (seen.current === id) return;
     seen.current = id;
-    if (!enters(active, createdAt)) return;
+    if (!enters(id, active, createdAt)) return;
     for (const [i, el] of [...tiles.current].sort(([a], [b]) => a - b)) mark(el, "data-enter", i);
   }, [id, active, createdAt]);
   return useCallback(

@@ -136,10 +136,14 @@ export function CaptionsStudio() {
       )}
       {(results.data?.length ?? 0) > 0 && (
         <section className="mt-10" aria-labelledby="captioned">
-          <h3 id="captioned" className="mb-3 font-heading text-[22px]">
-            Captioned videos
-          </h3>
-          <Feed items={results.data!} />
+          <Feed
+            items={results.data!}
+            heading={
+              <h3 id="captioned" className="font-heading text-[22px]">
+                Captioned videos
+              </h3>
+            }
+          />
         </section>
       )}
     </ToolShell>

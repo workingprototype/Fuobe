@@ -403,10 +403,14 @@ export function RestoreTool({ setup }: { setup?: OwnSetup | null } = {}) {
 
       {(history.data?.length ?? 0) > 0 && (
         <section className="mt-10" aria-labelledby="restorations">
-          <h3 id="restorations" className="mb-3 font-heading text-[22px]">
-            Your restorations
-          </h3>
-          <Feed items={history.data!} />
+          <Feed
+            items={history.data!}
+            heading={
+              <h3 id="restorations" className="font-heading text-[22px]">
+                Your restorations
+              </h3>
+            }
+          />
         </section>
       )}
     </ToolShell>

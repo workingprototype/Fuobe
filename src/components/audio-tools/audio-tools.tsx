@@ -229,10 +229,14 @@ function Results({ feature, title }: { feature: string; title: string }) {
   if (!items.length) return null;
   return (
     <section className="mt-10" aria-labelledby={`${feature}-results`}>
-      <h3 id={`${feature}-results`} className="mb-3 font-heading text-[22px]">
-        {title}
-      </h3>
-      <Feed items={items} />
+      <Feed
+        items={items}
+        heading={
+          <h3 id={`${feature}-results`} className="font-heading text-[22px]">
+            {title}
+          </h3>
+        }
+      />
     </section>
   );
 }

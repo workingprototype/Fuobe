@@ -8,7 +8,7 @@ import { refreshPriceChecks } from "@/lib/hosted";
 import { openGpuSetup } from "@/hooks/use-gpu";
 import { useLocalJob } from "@/components/gpu/computer-runner";
 import { FILE_TROUBLE_WORDS, jobFraction, jobWords, POOL_WORDS } from "@/lib/relay";
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -44,7 +44,7 @@ import { TileActions, useCanHover, type RunnerOptions } from "./result-actions";
 import { LayersStack, MediaThumb, SmallThumb } from "./result-media";
 import { useNow } from "./use-now";
 import { ResultsViewSwitch, useResultsView } from "./results-view";
-import { listThumbs, runTiles, type ResultsView } from "@/lib/results-view";
+import { expectedTiles, gridMove, keepGoingPick, listThumbs, runTiles, type ResultsView } from "@/lib/results-view";
 import { PlaceholderChip } from "@/components/demo-mode";
 import { Viewer } from "./viewer";
 import { MadeNote } from "./made-note";
@@ -54,7 +54,7 @@ import { reservedRowHeight, useArrival, useEnter, useEnterTiles, useFollowRow, u
 import { AiTag, useAiTag } from "./ai-tag";
 import { RunWords } from "@/components/run-words";
 import { draggableMedia, setMediaDrag } from "@/lib/media-drag";
-import { ARROW_DIRS, feedMove, nextCard } from "@/lib/card-nav";
+import { ARROW_DIRS, feedMove } from "@/lib/card-nav";
 import { RESULTS_SHORTCUTS } from "@/lib/shortcuts";
 import { REVEAL_GROUP, HOVER_REVEAL } from "@/lib/ui-classes";
 import { useShortcuts } from "@/components/nav/shortcut-registry";
@@ -143,7 +143,22 @@ function MakingGroup({ at, request, pool }: { at: number; request: GenerationReq
   );
 }
 
-export function PendingTile({ g, ratio }: { g: Generation; ratio: number }) {
+export function PendingTile({
+  g,
+  ratio,
+  fit,
+  head,
+  quiet,
+}: {
+  g: Generation;
+  ratio: number;
+  /** As tall as its words and buttons need (the Grid and the List): none of them is cut, whatever the tile's width. */
+  fit?: boolean;
+  /** At its top (the Grid: the run's prompt and its menu). */
+  head?: React.ReactNode;
+  /** Its progress only: the run's other tiles in the Grid, beside the one that says where it waits and what helps. */
+  quiet?: boolean;
+}) {
   const { cancel } = useGenerationActions();
   // The clock runs between the job's reports (a fal queue or Higgsfield may report rarely).
   const now = useNow(1000);
@@ -187,8 +202,8 @@ export function PendingTile({ g, ratio }: { g: Generation; ratio: number }) {
     // max-w-full: in a grid row stretched by a taller neighbour (a card with a footer), h-full + aspect-ratio would
     // otherwise make the tile wider than its column and spill over the next card.
     <div
-      className="relative h-full max-w-full overflow-hidden rounded-xl bg-muted"
-      style={{ aspectRatio: ratio }}
+      className={fit ? "relative flex h-full min-h-fit max-w-full flex-col overflow-hidden rounded-xl bg-muted" : "relative h-full max-w-full overflow-hidden rounded-xl bg-muted"}
+      style={fit ? undefined : { aspectRatio: ratio }}
       data-run-state={pool ? (inLine ? "in-line" : "working") : undefined}
       data-stage={st.stage}
     >
@@ -205,22 +220,29 @@ export function PendingTile({ g, ratio }: { g: Generation; ratio: number }) {
           className="absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-(--motion-slow)"
         />
       )}
-      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-background/85 via-background/45 to-transparent p-3 pt-10">
+      {head}
+      <div
+        className={
+          fit
+            ? "relative mt-auto flex items-end justify-between gap-2 bg-gradient-to-t from-background/85 via-background/45 to-transparent p-3 pt-6"
+            : "absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-background/85 via-background/45 to-transparent p-3 pt-10"
+        }
+      >
         <div className="min-w-0">
           {/* Always a sign it is on its way (a ring: its progress, or turning), with the run's own words beside it. */}
           <p title={label} className="flex items-start gap-2 text-[13px] leading-snug font-medium">
             <RunRing fraction={ring} stage={st.stage} />
-            <span className="line-clamp-2">
+            <span className={fit ? undefined : "line-clamp-2"}>
               <RunWords g={g} words={label} />
             </span>
           </p>
-          {place && (
-            <p title={place} className="line-clamp-2 pl-6 text-[11px] text-muted-foreground">
+          {place && !quiet && (
+            <p title={place} className={cn(!fit && "line-clamp-2", "pl-6 text-[11px] text-muted-foreground")}>
               {place}
             </p>
           )}
           {where && (
-            <p title={where} className="line-clamp-2 pl-6 text-[11px] text-muted-foreground">
+            <p title={where} className={cn(!fit && "line-clamp-2", "pl-6 text-[11px] text-muted-foreground")}>
               {where}
             </p>
           )}
@@ -231,7 +253,7 @@ export function PendingTile({ g, ratio }: { g: Generation; ratio: number }) {
             {until && <span className="before:mr-1.5 before:content-['·']">waits until {until}</span>}
           </p>
           {/* Run with your key moves this run (and the rest of its batch not handed over yet) to the key, in one server call. */}
-          {waiting && <RunTroubleActions g={g} className="mt-1.5 pl-6" actions={waiting.actions} skip={["retry"]} max={2} compact />}
+          {waiting && !quiet && <RunTroubleActions g={g} className="mt-1.5 pl-6" actions={waiting.actions} skip={["retry"]} max={2} compact />}
         </div>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -281,7 +303,23 @@ const NARROW_TILE_PX = 260;
  * A run that didn't make anything. `onReuse` (the feed's Reuse: the draft comes back to change): for a run on this
  * studio's GPUs that failed on the person's own files, Reuse is the main button and Retry the quiet second.
  */
-export function FailedTile({ g, ratio, onRetry, onReuse }: { g: Generation; ratio: number; onRetry: () => void; onReuse?: () => void }) {
+export function FailedTile({
+  g,
+  ratio,
+  onRetry,
+  onReuse,
+  fit,
+  head,
+}: {
+  g: Generation;
+  ratio: number;
+  onRetry: () => void;
+  onReuse?: () => void;
+  /** As tall as its words and buttons need (the Grid and the List): none of them is cut, whatever the tile's width. */
+  fit?: boolean;
+  /** Above its words (the Grid: the run's prompt and its menu). */
+  head?: React.ReactNode;
+}) {
   const create = useCreateGeneration();
   const feed = useContext(FeedCtx);
   const catalog = useOptionalCatalog();
@@ -301,21 +339,26 @@ export function FailedTile({ g, ratio, onRetry, onReuse }: { g: Generation; rati
   // offered for a run that went to this studio's GPUs by itself (it runs there now).
   const retryHelps = !NO_RETRY_CAUSES.includes(trouble?.cause ?? "") && !siteRun.moved;
   return (
-    <div className="flex h-full max-w-full flex-col justify-between overflow-hidden rounded-xl border bg-muted/40 p-3" style={{ aspectRatio: shape }} data-stage={g.status}>
-      <div className="flex min-h-0 flex-col gap-1 overflow-hidden">
+    <div
+      className={fit ? "flex h-full max-w-full flex-col justify-between rounded-xl border bg-muted/40 p-3" : "flex h-full max-w-full flex-col justify-between overflow-hidden rounded-xl border bg-muted/40 p-3"}
+      style={fit ? undefined : { aspectRatio: shape }}
+      data-stage={g.status}
+    >
+      <div className={fit ? "flex flex-col gap-1" : "flex min-h-0 flex-col gap-1 overflow-hidden"}>
+        {head}
         {poolFailed ? (
           <>
-            <p className={cn("shrink-0 text-[13px] leading-snug font-medium break-words", narrow ? "line-clamp-4" : "line-clamp-5")}>{g.error || POOL_WORDS.failed}</p>
+            <p className={cn("shrink-0 text-[13px] leading-snug font-medium break-words", fit ? undefined : narrow ? "line-clamp-4" : "line-clamp-5")}>{g.error || POOL_WORDS.failed}</p>
             {/* The cleaned technical reason, when this studio shows it (Settings → Failed runs). */}
             <TroubleDetails details={g.errorDetail ? `Details: ${g.errorDetail}` : undefined} className="min-h-0" />
           </>
         ) : siteRun.moved ? (
           // Its own GPU couldn't make it, so it went to this studio's GPUs by itself: the new run's card shows its progress.
-          <p className={cn("shrink-0 text-[13px] leading-snug font-medium break-words", narrow ? "line-clamp-4" : "line-clamp-5")}>{siteRun.moved}</p>
+          <p className={cn("shrink-0 text-[13px] leading-snug font-medium break-words", fit ? undefined : narrow ? "line-clamp-4" : "line-clamp-5")}>{siteRun.moved}</p>
         ) : (
           <>
             <p className="shrink-0 text-[13px] font-medium">{g.status === "canceled" ? "Canceled" : "Couldn't generate this one"}</p>
-            {g.error && <p className={cn("shrink-0 text-[12px] leading-snug break-words whitespace-pre-line text-muted-foreground", narrow ? "line-clamp-4" : "line-clamp-5")}>{g.error}</p>}
+            {g.error && <p className={cn("shrink-0 text-[12px] leading-snug break-words whitespace-pre-line text-muted-foreground", fit ? undefined : narrow ? "line-clamp-4" : "line-clamp-5")}>{g.error}</p>}
             {/* An account's own GPU or key: what came back, small, for the curious (the first thing cut when room is short). */}
             <TroubleDetails details={trouble?.details} className="min-h-0" />
           </>
@@ -473,9 +516,9 @@ function DraftButton({ g, draftId }: { g: Generation; draftId: string }) {
 const FEED_ORIGIN = () => (typeof window === "undefined" ? "http://localhost" : window.location.origin);
 
 /**
- * Arrow keys from a tile's Open button to the next one that way in its feed: in the Grid, the nearest tile that way on
- * screen (its rows follow the width; lib/card-nav.ts nextCard); in List and Large, where each run is a row of its
- * results, through the row and on to the run above or below (lib/card-nav.ts feedMove).
+ * Arrow keys from a tile's Open button to the next one that way in its feed: in the Grid, the nearest tile that way in
+ * the same row or column on screen (its rows follow the width; lib/results-view.ts gridMove); in List and Large, where
+ * each run is a row of its results, through the row and on to the run above or below (lib/card-nav.ts feedMove).
  */
 function moveInFeed(from: HTMLElement, key: string): boolean {
   const feed = from.closest("[data-feed]");
@@ -489,7 +532,7 @@ function moveInFeed(from: HTMLElement, key: string): boolean {
       const r = o.getBoundingClientRect();
       return { left: r.left, top: r.top, width: r.width, height: r.height };
     });
-    el = opens[nextCard(boxes, opens.indexOf(from), dir)];
+    el = opens[gridMove(boxes, opens.indexOf(from), dir)];
   } else {
     const tiles = [...feed.querySelectorAll(":scope > [data-gen-id]")].map((g) => [...g.querySelectorAll<HTMLElement>("[data-feed-open]")]);
     const group = tiles.findIndex((t) => t.includes(from));
@@ -694,8 +737,21 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
  * A run's own buttons: Reuse (its words, model and settings back in the composer) and the ⋯ menu (Copy prompt, Run
  * again, favorites, Download, Delete). Where a pointer can hover, they show on hover and keyboard focus.
  */
-function RunActions({ g, compact, className }: { g: Generation; /** A List row: on a narrow feed, Reuse is its icon (its name stays its label). */ compact?: boolean; className?: string }) {
+function RunActions({
+  g,
+  compact,
+  menu,
+  className,
+}: {
+  g: Generation;
+  /** A List row: on a narrow feed, Reuse is its icon (its name stays its label). */
+  compact?: boolean;
+  /** The ⋯ menu alone (the Grid's tile for a run on its way, or one that made nothing): Reuse is in it, or on the tile. */
+  menu?: boolean;
+  className?: string;
+}) {
   const feed = useFeed();
+  const active = g.status === "queued" || g.status === "running";
   const { favorite, trash } = useGenerationActions();
   const layered = g.status === "succeeded" && isLayered(g);
   const shown = shownOutputs(g);
@@ -704,6 +760,7 @@ function RunActions({ g, compact, className }: { g: Generation; /** A List row: 
   return (
     <div className={cn("flex shrink-0 items-center gap-0.5", HOVER_REVEAL, className)}>
       {feed.reuse &&
+        !menu &&
         (compact ? (
           <button
             onClick={() => feed.reuse?.(g)}
@@ -730,6 +787,12 @@ function RunActions({ g, compact, className }: { g: Generation; /** A List row: 
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {/* A failed or stopped run's tile has Reuse among its own buttons. */}
+          {menu && active && feed.reuse && (
+            <DropdownMenuItem onSelect={() => feed.reuse?.(g)}>
+              <PencilLine /> Reuse
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => void copyWithToast(g.prompt ?? "", "Prompt copied")}
           >
@@ -784,6 +847,33 @@ const GRID_COLS = "grid grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-4 @3xl:
 const GRID_CELL = "relative aspect-square min-w-0";
 
 /**
+ * A Grid tile for a run on its way, or one that made nothing: at least square (a box as tall as the tile is wide shares
+ * its place), and taller when its words need it.
+ */
+const GRID_NOTE = "relative grid min-w-0 *:[grid-area:1/1] before:[grid-area:1/1] before:pt-[100%] before:content-['']";
+
+/**
+ * A Grid tile that says where its run waits and what helps, or why it made nothing: the whole row on a two-column grid
+ * (a phone), so its words and buttons have room; at least square on a wider one. Taller when its words need it.
+ */
+const GRID_WIDE = "relative col-span-2 grid min-h-36 min-w-0 *:[grid-area:1/1] @lg:col-span-1 @lg:before:[grid-area:1/1] @lg:before:pt-[100%] @lg:before:content-['']";
+
+/**
+ * The top of a Grid tile for a run on its way, or one that made nothing: which run it is (its prompt, for the eye: the
+ * tile is named by it) and the run's ⋯ menu.
+ */
+function RunHead({ g }: { g: Generation }) {
+  return (
+    <div className="flex items-start gap-1">
+      <p aria-hidden title={g.prompt ?? undefined} className="line-clamp-2 min-w-0 flex-1 text-[12px] leading-snug break-words text-muted-foreground">
+        {userTitle(g)}
+      </p>
+      <RunActions g={g} menu className="-mt-1.5 -mr-1.5" />
+    </div>
+  );
+}
+
+/**
  * One result in the Grid: its picture or clip poster covering a square tile. Where a pointer can hover, its prompt and
  * its actions show on hover (and keyboard focus); on a touch screen its prompt always shows, with every action in its ⋯.
  */
@@ -799,12 +889,20 @@ const GridResultTile = memo(function GridResultTile({ g, index, layered, count }
   const placeholder = isPlaceholder(g);
   // The AI-generated tip sits beside the prompt's last line, clear of the actions.
   const tagged = !!feed.aiTag && (o.kind === "image" || o.kind === "video");
+  // A transcript or script: its words stay clear of the card's own text, on a band of the card below it.
+  const text = o.kind === "text";
+  const surface = audio || text;
+  // For the eye: the tile's Open button already says its prompt to a screen reader.
   const words = (
-    <p className={cn("line-clamp-1 text-[12px] leading-snug font-medium @[12rem]:line-clamp-2", audio ? "text-brand-text" : "text-white", tagged && "pl-7")} title={g.prompt ?? undefined}>
+    <p
+      aria-hidden
+      className={cn("line-clamp-1 text-[12px] leading-snug font-medium @[12rem]:line-clamp-2", audio ? "text-brand-text" : text ? "text-foreground" : "text-white", tagged && "pl-7")}
+      title={g.prompt ?? undefined}
+    >
       {userTitle(g)}
     </p>
   );
-  const bar = canHover && hot === "bar" && <TileActions g={g} index={index} ctx={ctx} opts={feed.runner} tone={audio ? "surface" : "media"} />;
+  const bar = canHover && hot === "bar" && <TileActions g={g} index={index} ctx={ctx} opts={feed.runner} tone={surface ? "surface" : "media"} />;
   return (
     <div
       ref={arrive}
@@ -816,7 +914,12 @@ const GridResultTile = memo(function GridResultTile({ g, index, layered, count }
       onFocus={() => canHover && !hot && setHot("bar")}
       className={cn("group/tile @container cursor-zoom-in overflow-hidden rounded-xl bg-muted", GRID_CELL)}
     >
-      {layered ? <LayersStack g={g} /> : <MediaThumb output={o} g={g} inset={!canHover || g.favorite} tag={placeholder && o.kind === "text" ? PLACEHOLDER_CHIP : undefined} />}
+      {layered ? (
+        <LayersStack g={g} />
+      ) : (
+        // A text card ends above the band its prompt shows on (always on a touch screen).
+        <MediaThumb output={o} g={g} inset={!canHover || g.favorite} tag={placeholder && text ? PLACEHOLDER_CHIP : undefined} className={text && !canHover ? "pb-12" : undefined} />
+      )}
       <OpenTarget g={g} index={index} count={count} />
       {o.draftId && <DraftButton g={g} draftId={o.draftId} />}
       {o.kind !== "text" && <PlaceholderChip g={g} overlay className={cn("absolute", o.draftId ? "top-11" : "top-2")} />}
@@ -827,6 +930,11 @@ const GridResultTile = memo(function GridResultTile({ g, index, layered, count }
         <div className={cn("absolute inset-x-0 top-0 flex flex-col gap-1 p-2", canHover ? SHOW_ON_HOVER : "pr-11")}>
           {bar}
           {words}
+        </div>
+      ) : text ? (
+        <div className={cn("absolute inset-x-0 bottom-0 flex flex-col gap-1.5 border-t bg-card p-2", canHover && SHOW_ON_HOVER)}>
+          {words}
+          {bar}
         </div>
       ) : (
         <div className={cn("absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/60 to-transparent p-2 pt-8", canHover && SHOW_ON_HOVER)}>
@@ -861,23 +969,39 @@ const GridResultTile = memo(function GridResultTile({ g, index, layered, count }
  * One run in the Grid, its tiles kept together: each result; while it is on its way, a tile for each result asked for
  * (its ring, words and time, as in every view); a run that failed or was stopped, one tile with its reason and its way on.
  */
-const GridRun = memo(function GridRun({ g }: { g: Generation }) {
+const GridRun = memo(function GridRun({ g, expect }: { g: Generation; /** Results a run on its way will make (expectedTiles). */ expect?: number }) {
   const feed = useFeed();
   const enter = useEnterTiles(g.id, g.status === "queued" || g.status === "running", g.createdAt);
-  const tiles = runTiles(g);
+  const tiles = runTiles(g, expect);
   const title = userTitle(g);
+  // A run waiting for its own GPU or key says where it waits and what helps on its first tile (the rest show progress).
+  const waits = g.status === "queued" && !!g.waiting;
+  // A run that made nothing with a reason or a fix to show.
+  const says = !!(g.error || (g.status === "failed" && (g.trouble || g.fix)));
   return (
     <>
       {tiles.map((t) =>
         t.kind === "result" ? (
           <GridResultTile key={g.outputs[t.index].url} g={g} index={t.index} layered={t.layered} count={tiles.length} />
         ) : t.kind === "pending" ? (
-          <div key={`pending-${t.slot}`} ref={enter(t.slot)} data-gen-id={g.id} role="group" aria-label={title} title={title} className={GRID_CELL}>
-            <PendingTile g={g} ratio={1} />
+          <div key={`pending-${t.slot}`} ref={enter(t.slot)} data-gen-id={g.id} role="group" aria-label={title} className={cn(waits && t.slot === 0 ? GRID_WIDE : GRID_NOTE, REVEAL_GROUP)}>
+            <PendingTile
+              g={g}
+              ratio={1}
+              fit
+              quiet={waits && t.slot > 0}
+              head={
+                t.slot === 0 ? (
+                  <div className="relative bg-gradient-to-b from-background/85 to-transparent p-3 pb-5">
+                    <RunHead g={g} />
+                  </div>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
-          <div key="failed" data-gen-id={g.id} role="group" aria-label={title} title={title} className={GRID_CELL}>
-            <FailedTile g={g} ratio={1} onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
+          <div key="failed" data-gen-id={g.id} role="group" aria-label={title} className={cn(says ? GRID_WIDE : GRID_NOTE, REVEAL_GROUP)}>
+            <FailedTile g={g} ratio={1} fit head={<RunHead g={g} />} onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
           </div>
         ),
       )}
@@ -892,8 +1016,13 @@ function MakingTiles({ at, request, pool }: { at: number; request: GenerationReq
   return (
     <>
       {Array.from({ length: tileCount(request.params?.numOutputs) }, (_, i) => (
-        <div key={i} data-making="" aria-busy="true" role="group" aria-label={title} title={title} className={GRID_CELL} style={{ "--i": i } as React.CSSProperties}>
+        <div key={i} data-making="" aria-busy="true" role="group" aria-label={title} className={GRID_CELL} style={{ "--i": i } as React.CSSProperties}>
           <MakingTile ratio={1} pool={pool} />
+          {i === 0 && request.prompt?.trim() && (
+            <p aria-hidden title={request.prompt} className="absolute inset-x-0 top-0 line-clamp-2 p-3 text-[12px] leading-snug break-words text-muted-foreground">
+              {request.prompt.trim()}
+            </p>
+          )}
         </div>
       ))}
     </>
@@ -952,8 +1081,8 @@ const LIST_ROW = "flex scroll-mt-20 flex-col gap-2.5 rounded-xl p-2 @xl:flex-row
 /** A List row's results column: one width in every row (four thumbnails across), so the words line up. */
 const LIST_MEDIA = "w-full shrink-0 @xl:w-[21.125rem] @4xl:w-[25.125rem]";
 
-/** A run on its way, or a press of Run, in a List row: as tall as its thumbnails will be. */
-const LIST_GOING = "h-24 @xl:h-20 @4xl:h-24";
+/** A run on its way, or a press of Run, in a List row: as tall as its thumbnails will be, or as its words need. */
+const LIST_GOING = "grid min-h-24 @xl:min-h-20 @4xl:min-h-24";
 
 /**
  * One run in the List: up to four small thumbnails (a press opens one in the viewer), its prompt, its model, mode and
@@ -966,6 +1095,8 @@ const ListRow = memo(function ListRow({ g }: { g: Generation }) {
   const enter = useEnter<HTMLElement>(g.id, active, g.createdAt);
   const { shown, more } = listThumbs(g);
   const first = shown[0];
+  // The AI-generated tip, once for the row, beside its words.
+  const tagged = !!feed.aiTag && shown.some((i) => g.outputs[i].kind === "image" || g.outputs[i].kind === "video");
   return (
     <section
       ref={enter}
@@ -979,11 +1110,11 @@ const ListRow = memo(function ListRow({ g }: { g: Generation }) {
     >
       {active ? (
         <div className={cn(LIST_MEDIA, LIST_GOING)}>
-          <PendingTile g={g} ratio={5} />
+          <PendingTile g={g} ratio={5} fit />
         </div>
       ) : failed ? (
-        <div className={cn(LIST_MEDIA, "h-36")}>
-          <FailedTile g={g} ratio={4} onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
+        <div className={cn(LIST_MEDIA, "grid min-h-36")}>
+          <FailedTile g={g} ratio={4} fit onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
         </div>
       ) : shown.length ? (
         <div className={cn(LIST_MEDIA, "grid grid-cols-4 gap-1.5")}>
@@ -994,6 +1125,7 @@ const ListRow = memo(function ListRow({ g }: { g: Generation }) {
       ) : null}
       <div className="flex min-w-0 flex-1 items-start gap-2">
         <ListWords title={userTitle(g)} prompt={g.prompt} meta={[g.presetName ?? g.modelName ?? g.modelId, OPERATION_LABELS[g.op], timeAgo(g.createdAt)]} />
+        {tagged && <AiTag tone="surface" className="mt-1.5" />}
         {g.favorite && <Heart aria-label="In favorites" className="mt-1 size-4 shrink-0 fill-highlight text-highlight" />}
         <RunActions g={g} compact />
       </div>
@@ -1027,12 +1159,36 @@ function NextStepsRow({ g, index }: { g: Generation; index: number }) {
   );
 }
 
+/**
+ * The Grid and the List: "Keep going with this …" once, above the results, for the newest finished result, with its
+ * thumbnail (a press opens it in the viewer). Nothing when that result has nowhere to go (a text result).
+ */
+function KeepGoingRow({ g, index }: { g: Generation; index: number }) {
+  const feed = useFeed();
+  const row = useFollowRow<HTMLDivElement>(g.id);
+  return (
+    <div ref={row} className="mb-4 flex items-center gap-3 [&:not(:has([role=group]))]:hidden">
+      <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted @xl:size-16">
+        <SmallThumb g={g} output={g.outputs[index]} />
+        <button
+          type="button"
+          aria-label={`Open “${userTitle(g)}”`}
+          onClick={() => feed.open(g, index)}
+          className="absolute inset-0 cursor-zoom-in rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        />
+      </div>
+      <NextSteps g={g} index={index} variant="row" max={5} className="flex-1" />
+    </div>
+  );
+}
+
 export function Feed({
   items,
   onReuse,
   empty,
   features,
   view: fixedView,
+  heading,
 }: {
   items: Generation[];
   onReuse?: (g: Generation) => void;
@@ -1041,9 +1197,12 @@ export function Feed({
   features?: readonly string[];
   /** Always this view, with no switch. Without it the person picks Grid, List or Large (the pick is kept in this browser). */
   view?: ResultsView;
+  /** The results' heading: the switch sits on its line where there is room. */
+  heading?: React.ReactNode;
 }) {
   const [picked, setView] = useResultsView();
-  const view = fixedView ?? picked;
+  // The switch shows a pick at once; the results follow it when they can (a few quick arrow presses draw the last one).
+  const view = useDeferredValue(fixedView ?? picked);
   const [open, setOpen] = useState<{ id: string; index: number } | null>(null);
   const create = useCreateGeneration();
   const presses = useMakingRuns();
@@ -1114,12 +1273,16 @@ export function Feed({
     if (view === "list") return <MakingRow key={key} at={m.at} request={m.request} pool={pool} />;
     return <MakingGroup key={key} at={m.at} request={m.request} pool={pool} />;
   });
-  // The switch, at the top right of the results (none for a feed that keeps one view).
-  const switcher = fixedView ? null : (
-    <div className="mb-3 flex justify-end">
-      <ResultsViewSwitch value={view} onChange={setView} />
-    </div>
-  );
+  // The switch, at the top right of the results (none for a feed that keeps one view), on the heading's line.
+  const switcher =
+    fixedView && !heading ? null : fixedView ? (
+      <div className="mb-3">{heading}</div>
+    ) : (
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {heading}
+        <ResultsViewSwitch value={picked} onChange={setView} className="ml-auto" />
+      </div>
+    );
   // Each view's frame: its runs (and the presses before them) are its direct children, as the arrow keys read them.
   const frame = (children: React.ReactNode) =>
     view === "large" ? (
@@ -1133,16 +1296,29 @@ export function Feed({
         </div>
       </div>
     );
+  // Grid and List: where the newest finished result can go next, once, above the results (Large has it under it).
+  const keep = view === "large" ? null : keepGoingPick(items);
   const withSwitch = (body: React.ReactElement) =>
-    switcher ? (
+    switcher || keep ? (
       <>
         {switcher}
+        {keep && <KeepGoingRow key={`${keep.g.id}-${keep.index}`} g={keep.g} index={keep.index} />}
         {body}
       </>
     ) : (
       body
     );
-  if (!items.length) return makingGroups.length ? withSwitch(frame(makingGroups)) : <>{empty}</>;
+  if (!items.length)
+    return makingGroups.length ? (
+      withSwitch(frame(makingGroups))
+    ) : heading ? (
+      <>
+        <div className="mb-3">{heading}</div>
+        {empty}
+      </>
+    ) : (
+      <>{empty}</>
+    );
   // The feed is newest first: the next steps go under the first finished result.
   const newest = items.find((g) => g.status === "succeeded")?.id;
   const flat = items.flatMap((g) => (g.status === "succeeded" ? (isLayered(g) ? [{ g, i: 0 }] : shownOutputs(g).map((i) => ({ g, i }))) : []));
@@ -1154,7 +1330,7 @@ export function Feed({
           <>
             {makingGroups}
             {view === "grid"
-              ? items.map((g) => <GridRun key={g.id} g={g} />)
+              ? items.map((g) => <GridRun key={g.id} g={g} expect={g.status === "queued" || g.status === "running" ? expectedTiles(g, items) : undefined} />)
               : view === "list"
                 ? items.map((g) => <ListRow key={g.id} g={g} />)
                 : items.map((g, i) => <GenerationGroup key={g.id} g={g} newest={g.id === newest} first={i === 0} />)}

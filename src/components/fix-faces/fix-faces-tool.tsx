@@ -254,10 +254,15 @@ function Results() {
   if (!items.length) return null;
   return (
     <section className="mx-auto mt-10 max-w-[1040px]" aria-labelledby="fix-faces-results">
-      <h3 id="fix-faces-results" className="mb-3 scroll-mt-20 font-heading text-[22px]">
-        Your fixed videos
-      </h3>
-      <Feed items={items} features={[FIX_FACES.feature]} />
+      <Feed
+        items={items}
+        features={[FIX_FACES.feature]}
+        heading={
+          <h3 id="fix-faces-results" className="scroll-mt-20 font-heading text-[22px]">
+            Your fixed videos
+          </h3>
+        }
+      />
     </section>
   );
 }

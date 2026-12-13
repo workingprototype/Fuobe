@@ -414,10 +414,14 @@ export function EvolutionTool() {
 
       {(history.data?.length ?? 0) > 0 && (
         <section className="mt-10" aria-labelledby="evolutions">
-          <h3 id="evolutions" className="mb-3 font-heading text-[22px]">
-            Your evolutions
-          </h3>
-          <Feed items={history.data!} />
+          <Feed
+            items={history.data!}
+            heading={
+              <h3 id="evolutions" className="font-heading text-[22px]">
+                Your evolutions
+              </h3>
+            }
+          />
         </section>
       )}
     </ToolShell>

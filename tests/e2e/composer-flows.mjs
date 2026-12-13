@@ -96,6 +96,8 @@ async function ready(page, url) {
 // 2. Typing before hydration.
 {
   const page = await browser.newPage();
+  // These checks read the Large view of the results.
+  await page.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await cdp.send("Network.enable");
@@ -127,6 +129,8 @@ async function ready(page, url) {
 // 3 and 4. Uploads on the Edit studio.
 {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // These checks read the Large view of the results.
+  await page.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   let delay = 0;
   await page.route("**/api/uploads", async (route) => {
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -165,6 +169,8 @@ async function ready(page, url) {
 // 5. Phone toolbar.
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // These checks read the Large view of the results.
+  await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   const page = await ctx.newPage();
   for (const route of [
     "/image", "/edit", "/inpaint", "/video", "/lipsync", "/motion-control", "/reframe", "/extend", "/video-edit",
@@ -193,6 +199,8 @@ async function ready(page, url) {
 {
   const lineText = (page) => page.evaluate(() => document.querySelector("[data-composer] [aria-live=polite] button")?.textContent?.trim() ?? "");
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // These checks read the Large view of the results.
+  await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   const page = await ctx.newPage();
   await ready(page, "/apps/app-face-swap");
   await page.waitForTimeout(800);
@@ -227,6 +235,8 @@ async function ready(page, url) {
   await ctx.close();
 
   const desk = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // These checks read the Large view of the results.
+  await desk.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   await ready(desk, "/apps/app-face-swap");
   await desk.waitForTimeout(800);
   const m = await desk.evaluate(() => {
@@ -241,6 +251,8 @@ async function ready(page, url) {
 // 7. Layout mode.
 {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // These checks read the Large view of the results.
+  await page.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   await ready(page, "/image?model=moss-image");
   await page.waitForTimeout(800);
   await page.getByRole("button", { name: "Layout", exact: true }).first().click();
@@ -301,6 +313,8 @@ async function ready(page, url) {
   await page.close();
 
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // These checks read the Large view of the results.
+  await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   const phone = await ctx.newPage();
   await ready(phone, "/image?model=moss-image");
   await phone.waitForTimeout(800);

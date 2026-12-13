@@ -683,10 +683,14 @@ export function RemoveObjectTool({ person = false, examples }: { person?: boolea
 
       {(history.data?.length ?? 0) > 0 && (
         <section className="mt-10" aria-labelledby="removals">
-          <h3 id="removals" className="mb-3 font-heading text-[22px]">
-            Your removals
-          </h3>
-          <Feed items={history.data!} />
+          <Feed
+            items={history.data!}
+            heading={
+              <h3 id="removals" className="font-heading text-[22px]">
+                Your removals
+              </h3>
+            }
+          />
         </section>
       )}
 

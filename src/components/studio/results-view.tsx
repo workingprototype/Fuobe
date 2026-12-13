@@ -60,7 +60,7 @@ const ICONS: Record<ResultsView, LucideIcon> = { grid: LayoutGrid, list: LayoutL
 /** Grid, List and Large, side by side: one tap picks how the results show (the arrow keys move between them). */
 export function ResultsViewSwitch({ value, onChange, className }: { value: ResultsView; onChange: (view: ResultsView) => void; className?: string }) {
   return (
-    <div role="radiogroup" aria-label="Show results as" onKeyDown={radioKeys} className={cn("inline-flex h-8 shrink-0 rounded-full bg-muted p-0.5", className)}>
+    <div role="radiogroup" aria-label="Show results as" onKeyDown={radioKeys} className={cn("inline-flex h-8 shrink-0 rounded-full bg-muted p-0.5 pointer-coarse:h-12", className)}>
       {RESULTS_VIEWS.map((v) => {
         const Icon = ICONS[v.id];
         const on = value === v.id;

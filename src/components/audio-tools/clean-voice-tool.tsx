@@ -462,10 +462,14 @@ function Results() {
   if (!items.length) return null;
   return (
     <section className="mx-auto mt-10 max-w-[1040px]" aria-labelledby="clean-results">
-      <h3 id="clean-results" className="mb-3 font-heading text-[22px]">
-        Your clean voices
-      </h3>
-      <Feed items={items} />
+      <Feed
+        items={items}
+        heading={
+          <h3 id="clean-results" className="font-heading text-[22px]">
+            Your clean voices
+          </h3>
+        }
+      />
     </section>
   );
 }

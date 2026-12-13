@@ -175,6 +175,8 @@ await Promise.all([host.start(), copy.start()]);
 
 browser = await launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+// These checks read the Large view of the results.
+await context.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
 const tab = await context.newPage();
 tab.setDefaultTimeout(60_000);
 const errors = [];
@@ -291,6 +293,8 @@ const misfits = [];
 async function sweep(name, set, inside, before) {
   for (const scheme of ["light", "dark"]) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: scheme, storageState: await context.storageState() });
+    // These checks read the Large view of the results.
+    await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
     if (before) await ctx.addInitScript(before);
     const page = await ctx.newPage();
     page.setDefaultTimeout(60_000);

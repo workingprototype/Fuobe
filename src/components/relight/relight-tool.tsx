@@ -907,10 +907,14 @@ function Results() {
   if (!items.data?.length) return null;
   return (
     <section className="mx-auto mt-10 max-w-[1240px]" aria-labelledby="relight-results">
-      <h3 id="relight-results" className="mb-3 font-heading text-[22px]">
-        Your lit photos
-      </h3>
-      <Feed items={items.data} />
+      <Feed
+        items={items.data}
+        heading={
+          <h3 id="relight-results" className="font-heading text-[22px]">
+            Your lit photos
+          </h3>
+        }
+      />
     </section>
   );
 }

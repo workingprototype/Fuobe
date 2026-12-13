@@ -1590,10 +1590,14 @@ export function GenjutsuStudio({ examples, modeExamples, live }: { examples?: Ex
 
       {(history.data?.length ?? 0) > 0 && (
         <section className="mt-10" aria-labelledby="genjutsu-history">
-          <h3 id="genjutsu-history" className="mb-3 font-heading text-[22px]">
-            Your Genjutsu
-          </h3>
-          <Feed items={history.data!} />
+          <Feed
+            items={history.data!}
+            heading={
+              <h3 id="genjutsu-history" className="font-heading text-[22px]">
+                Your Genjutsu
+              </h3>
+            }
+          />
         </section>
       )}
 

@@ -107,6 +107,8 @@ const TRACK_TOP = () => {
 
 async function context({ phone, reduce }) {
   const ctx = await browser.newContext({ ...(phone ? PHONE : DESKTOP), reducedMotion: reduce ? "reduce" : "no-preference" });
+  // These checks read the Large view of the results.
+  await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   await ctx.addInitScript(PROBE);
   const page = await ctx.newPage();
   return { ctx, page };
@@ -121,6 +123,8 @@ async function settle(page, url) {
 // A first visit warms the server's caches, so the first measured run isn't the cold one.
 {
   const warm = await browser.newContext(DESKTOP);
+  // These checks read the Large view of the results.
+  await warm.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   const p = await warm.newPage();
   for (const url of ["/", "/apps", "/library", "/effects", "/image"]) await p.goto(app + url, { waitUntil: "load", timeout: 90_000 }).catch(() => {});
   await warm.close();

@@ -49,6 +49,8 @@ async function waitDone(page, ms) {
 /** A page whose stream and list reads this script can cut or silence (window.__mode: "live" | "cut" | "silent"). */
 async function openStudio(ctxOpts) {
   const ctx = await browser.newContext(ctxOpts);
+  // These checks read the Large view of the results.
+  await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
   await ctx.addInitScript(() => {
     const real = window.fetch;
     window.__mode = sessionStorage.getItem("e2e-stream") || "live";
@@ -129,6 +131,8 @@ console.log("2. every state keeps its card's shape");
   const want = { line: 1, warm: 0.75, make: 16 / 9, fail: 1, stop: 0.8 };
   for (const [name, opts] of [["1440", DESKTOP], ["390", PHONE]]) {
     const ctx = await browser.newContext(opts);
+    // These checks read the Large view of the results.
+    await ctx.addInitScript(() => localStorage.setItem("fuobe.results.view", "large"));
     const page = await ctx.newPage();
     await page.route(/\/api\/generations\?/, (r) => r.fulfill({ json: { items } }));
     await page.goto(app + "/image", { waitUntil: "load", timeout: 120_000 });

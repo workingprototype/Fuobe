@@ -133,10 +133,14 @@ export function TrimTool() {
       </div>
       {(results.data?.length ?? 0) > 0 && (
         <section className="mt-10" aria-labelledby="trimmed">
-          <h3 id="trimmed" className="mb-3 font-heading text-[22px]">
-            Trimmed clips
-          </h3>
-          <Feed items={results.data!} />
+          <Feed
+            items={results.data!}
+            heading={
+              <h3 id="trimmed" className="font-heading text-[22px]">
+                Trimmed clips
+              </h3>
+            }
+          />
         </section>
       )}
     </ToolShell>
