@@ -168,7 +168,8 @@ describe("the picker's order", () => {
     expect(count).toBe(video.length);
     const last = groups.at(-1)!;
     expect(last).toMatchObject({ id: "more", label: "More models" });
-    expect(last.models.map((m) => m.id)).toEqual(["oss-ltx25"]);
+    // LTX-2.5 needs this visitor's GPU here; HunyuanVideo-Foley (video) runs on a visitor's own GPU (own-setup.ts).
+    expect(last.models.map((m) => m.id)).toEqual(["oss-ltx25", "oss-hunyuan-foley-video"]);
     for (const g of groups.slice(0, -1)) expect(g.models.every(runs), g.id).toBe(true);
     expect(groups.find((g) => g.id === "best")!.models[0].id).toBe("oss-minimax-h3");
     expect(groups.find((g) => g.id === "all")!.label).toBe("Ready to run");

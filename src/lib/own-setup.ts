@@ -111,6 +111,9 @@ const ITEMS: Record<string, Entry> = {
   "oss-body-double": { setup: gpu(8, { files: true }), passes: "body-double-photo" },
   "oss-body-double-video": { setup: gpu(10, { files: true }), passes: "body-double-clip" },
   "oss-hy-nomas-world": { setup: gpu(24, { files: true }) },
+  // HunyuanVideo-Foley, from a description and in sync with a clip: on a GPU of the visitor's own.
+  "oss-hunyuan-foley": { setup: gpu(12, { files: true }) },
+  "oss-hunyuan-foley-video": { setup: gpu(12, { files: true }) },
 };
 
 const passed = (GPU_TESTED as { features?: Record<string, { passed?: boolean }> }).features ?? {};
