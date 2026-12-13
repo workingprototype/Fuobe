@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { reducedMotion } from "@/lib/ui-motion";
 
 /**
@@ -64,6 +64,19 @@ export function useMakingCard(at: number) {
   }, [at]);
 }
 
+/** Whether a request rises in now: it was just sent (in progress, made in the last moments), never on a load. */
+function enters(active: boolean, createdAt: number): boolean {
+  if (!active || Date.now() - createdAt >= 15_000) return false;
+  // The card of its press was on screen: the run takes its place without moving.
+  const now = Date.now();
+  while (handed.length && now - handed[0] > 2 * 60_000) handed.shift();
+  if (handed.length) {
+    handed.shift();
+    return false;
+  }
+  return true;
+}
+
 /** A request's section: it rises in when it was just sent (in progress, made in the last moments), never on a load. */
 export function useEnter<T extends HTMLElement>(id: string, active: boolean, createdAt: number) {
   const ref = useRef<T>(null);
@@ -71,14 +84,31 @@ export function useEnter<T extends HTMLElement>(id: string, active: boolean, cre
   useLayoutEffect(() => {
     if (seen.current === id) return;
     seen.current = id;
-    if (!active || Date.now() - createdAt >= 15_000) return;
-    // The card of its press was on screen: the run takes its place without moving.
-    const now = Date.now();
-    while (handed.length && now - handed[0] > 2 * 60_000) handed.shift();
-    if (handed.length) return void handed.shift();
-    mark(ref.current, "data-enter");
+    if (enters(active, createdAt)) mark(ref.current, "data-enter");
   }, [id, active, createdAt]);
   return ref;
+}
+
+/**
+ * A request's tiles in a grid, which has no box around one request: they rise in together, one after another, when it
+ * was just sent (as useEnter). Give each tile `ref={tile(i)}`.
+ */
+export function useEnterTiles(id: string, active: boolean, createdAt: number) {
+  const tiles = useRef(new Map<number, HTMLElement>());
+  const seen = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (seen.current === id) return;
+    seen.current = id;
+    if (!enters(active, createdAt)) return;
+    for (const [i, el] of [...tiles.current].sort(([a], [b]) => a - b)) mark(el, "data-enter", i);
+  }, [id, active, createdAt]);
+  return useCallback(
+    (i: number) => (el: HTMLElement | null) => {
+      if (el) tiles.current.set(i, el);
+      else tiles.current.delete(i);
+    },
+    [],
+  );
 }
 
 /** The next-steps row under the newest result: remembers its height, and follows its result in when that just arrived. */

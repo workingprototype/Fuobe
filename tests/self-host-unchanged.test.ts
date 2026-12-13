@@ -145,7 +145,7 @@ describe("a self-hosted install with hosted runs off", () => {
       gen({ id: "g-cloud", engine: "cloud", provider: "fal", modelId: "nano-banana", status: "succeeded", outputs: [out], costUsd: 0.04, completedAt: NOW - 20_000 }),
       gen({ id: "g-failed", status: "failed", error: "ComfyUI isn't answering. Start it again, and Fuobe goes on by itself." }),
     ];
-    const html = render(createElement(Feed, { items, empty: createElement("p", null, "Nothing yet") }));
+    const html = render(createElement(Feed, { items, view: "large", empty: createElement("p", null, "Nothing yet") }));
     await expect(lines(html)).toMatchFileSnapshot(`${GOLDEN}/feed.html`);
   });
 

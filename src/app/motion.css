@@ -402,8 +402,9 @@ img[data-fade="wait"] { opacity: 0; }
 }
 [data-follow] { animation: motion-rise var(--motion-base) var(--ease-enter) backwards; animation-delay: calc(120ms + min(var(--i, 0), 6) * var(--motion-stagger)); }
 
-/* A new request at the top of a feed (not the ones there when it loaded), and the card a press of Run shows at once. */
-[data-enter], [data-making] { animation: motion-rise var(--motion-base) var(--ease-enter) backwards; }
+/* A new request at the top of a feed (not the ones there when it loaded), and the card a press of Run shows at once. A
+   grid's tiles of one request (--i: their place) rise one after another. */
+[data-enter], [data-making] { animation: motion-rise var(--motion-base) var(--ease-enter) backwards; animation-delay: calc(min(var(--i, 0), 6) * var(--motion-stagger)); }
 
 /* ----- A run on its way: a soft light in the brand's iris and spark that drifts across its card, so a wait reads as
    work under way. The light is a layer larger than the card that only moves (translate), so it stays on the compositor;

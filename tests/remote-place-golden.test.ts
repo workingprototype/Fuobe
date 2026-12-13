@@ -203,7 +203,7 @@ describe("a self-hosted install with a linked Fuobe", () => {
       gen({ id: "g-own", provider: "comfyui", place: undefined, status: "succeeded", outputs: [out], completedAt: NOW - 20_000 }),
       gen({ id: "g-own-failed", provider: "comfyui", place: undefined, status: "failed", error: "Your GPU ran out of memory. Try a smaller size or a shorter clip." }),
     ];
-    const html = render(createElement(Feed, { items, empty: createElement("p", null, "Nothing yet") }));
+    const html = render(createElement(Feed, { items, view: "large", empty: createElement("p", null, "Nothing yet") }));
     expect(html).toContain("Ana&#x27;s render box</span>");
     expect(html).toContain("Run on Ana&#x27;s render box");
     await expect(lines(html)).toMatchFileSnapshot(`${GOLDEN}/feed.html`);

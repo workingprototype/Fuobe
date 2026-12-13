@@ -229,7 +229,7 @@ describe("the pages a visitor reads while hosted runs are on", () => {
   it("the feed's header names the place a result was made on", () => {
     notePlaceName(NAMED.label);
     const out = { url: "/api/files/a1", kind: "image" as const, contentType: "image/png", width: 1024, height: 1024 };
-    const text = textOf(render(createElement(Feed, { items: [gen({ status: "succeeded", outputs: [out], completedAt: Date.now() })], empty: createElement("p", null, "Nothing yet") })));
+    const text = textOf(render(createElement(Feed, { items: [gen({ status: "succeeded", outputs: [out], completedAt: Date.now() })], view: "large", empty: createElement("p", null, "Nothing yet") })));
     expect(text).toContain("Studio North GPUs");
     expect(text).not.toContain("Open source");
     expect(text).not.toMatch(FORBIDDEN);

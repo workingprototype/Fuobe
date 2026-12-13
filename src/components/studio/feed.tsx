@@ -1,6 +1,6 @@
 "use client";
 
-import { Cloud, Copy, Cpu, Download, FolderDown, Heart, MoreHorizontal, PencilLine, RotateCcw, Sparkles, Trash2, Wrench, X } from "lucide-react";
+import { Cloud, Copy, Cpu, Download, FolderDown, Heart, MoreHorizontal, PencilLine, Play, RotateCcw, Sparkles, Trash2, Wrench, X } from "lucide-react";
 import { ENGINE_WORDS } from "@/lib/engine-error";
 import { useQueryClient } from "@tanstack/react-query";
 import { pendingWords } from "@/lib/pending-words";
@@ -32,7 +32,7 @@ import { retryRequest } from "@/lib/run-place";
 import { sameRunSoon } from "@/lib/studio-memory";
 import { shownTroubleActions } from "@/lib/site-run";
 import { useSiteRun } from "@/components/gpu/use-site-run";
-import { placeholdersOn } from "@/lib/demo-mode";
+import { isPlaceholder, PLACEHOLDER_CHIP, placeholdersOn } from "@/lib/demo-mode";
 import { useSoulFinish } from "./soul-finish";
 import { elapsed, formatCost, leftLabel, notePace, ratioValue, timeAgo, timeLeft } from "@/lib/format";
 import { downloadHref, downloadName, userTitle } from "@/lib/library";
@@ -41,18 +41,20 @@ import { cn } from "@/lib/utils";
 import { copyWithToast } from "@/lib/clipboard";
 import { toastError } from "@/lib/refusals";
 import { TileActions, useCanHover, type RunnerOptions } from "./result-actions";
-import { LayersStack, MediaThumb } from "./result-media";
+import { LayersStack, MediaThumb, SmallThumb } from "./result-media";
 import { useNow } from "./use-now";
+import { ResultsViewSwitch, useResultsView } from "./results-view";
+import { listThumbs, runTiles, type ResultsView } from "@/lib/results-view";
 import { PlaceholderChip } from "@/components/demo-mode";
 import { Viewer } from "./viewer";
 import { MadeNote } from "./made-note";
 import { shownSettings } from "@/lib/catalog/made";
 import { NextSteps } from "@/components/nav/next-steps";
-import { reservedRowHeight, useArrival, useEnter, useFollowRow, useLiveRun, useMakingCard } from "./feed-motion";
+import { reservedRowHeight, useArrival, useEnter, useEnterTiles, useFollowRow, useLiveRun, useMakingCard } from "./feed-motion";
 import { AiTag, useAiTag } from "./ai-tag";
 import { RunWords } from "@/components/run-words";
 import { draggableMedia, setMediaDrag } from "@/lib/media-drag";
-import { feedMove } from "@/lib/card-nav";
+import { ARROW_DIRS, feedMove, nextCard } from "@/lib/card-nav";
 import { RESULTS_SHORTCUTS } from "@/lib/shortcuts";
 import { REVEAL_GROUP, HOVER_REVEAL } from "@/lib/ui-classes";
 import { useShortcuts } from "@/components/nav/shortcut-registry";
@@ -470,19 +472,60 @@ function DraftButton({ g, draftId }: { g: Generation; draftId: string }) {
 /** Results drag into the composer by their address (src/lib/media-drag.ts). */
 const FEED_ORIGIN = () => (typeof window === "undefined" ? "http://localhost" : window.location.origin);
 
-/** Arrow keys from a tile's Open button to the next one that way in its feed (lib/card-nav.ts feedMove). */
+/**
+ * Arrow keys from a tile's Open button to the next one that way in its feed: in the Grid, the nearest tile that way on
+ * screen (its rows follow the width; lib/card-nav.ts nextCard); in List and Large, where each run is a row of its
+ * results, through the row and on to the run above or below (lib/card-nav.ts feedMove).
+ */
 function moveInFeed(from: HTMLElement, key: string): boolean {
   const feed = from.closest("[data-feed]");
   if (!feed) return false;
-  const tiles = [...feed.querySelectorAll(":scope > [data-gen-id]")].map((g) => [...g.querySelectorAll<HTMLElement>("[data-feed-open]")]);
-  const group = tiles.findIndex((t) => t.includes(from));
-  if (group < 0) return false;
-  const to = feedMove(key, { group, tile: tiles[group].indexOf(from) }, tiles.map((t) => t.length));
-  const el = to && tiles[to.group][to.tile];
+  let el: HTMLElement | undefined;
+  if (feed.getAttribute("data-feed") === "grid") {
+    const dir = ARROW_DIRS[key];
+    if (!dir) return false;
+    const opens = [...feed.querySelectorAll<HTMLElement>("[data-feed-open]")];
+    const boxes = opens.map((o) => {
+      const r = o.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    });
+    el = opens[nextCard(boxes, opens.indexOf(from), dir)];
+  } else {
+    const tiles = [...feed.querySelectorAll(":scope > [data-gen-id]")].map((g) => [...g.querySelectorAll<HTMLElement>("[data-feed-open]")]);
+    const group = tiles.findIndex((t) => t.includes(from));
+    if (group < 0) return false;
+    const to = feedMove(key, { group, tile: tiles[group].indexOf(from) }, tiles.map((t) => t.length));
+    el = to ? tiles[to.group][to.tile] : undefined;
+  }
   if (!el) return false;
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: "nearest" });
   return true;
+}
+
+/**
+ * The keyboard's way into a result tile (and a screen reader's): an Open button over the whole tile, a sibling of its
+ * action buttons, so no button sits inside another. The arrow keys move between results from it.
+ */
+function OpenTarget({ g, index, count, className }: { g: Generation; index: number; count: number; className?: string }) {
+  const feed = useFeed();
+  return (
+    <button
+      type="button"
+      aria-label={`Open “${userTitle(g)}”${count > 1 ? ` · ${index + 1} of ${count}` : ""}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        feed.open(g, index);
+      }}
+      data-feed-open=""
+      onKeyDown={(e) => {
+        // The arrows move between results; a part that keeps its keys, and keys held with a modifier, are left alone.
+        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.currentTarget.closest("[data-hotkeys-off]")) return;
+        if (moveInFeed(e.currentTarget, e.key)) e.preventDefault();
+      }}
+      className={cn("pointer-events-none absolute inset-0", className ?? "rounded-xl", "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset")}
+    />
+  );
 }
 
 const SHOW_ON_HOVER = "opacity-0 transition-opacity duration-100 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100";
@@ -510,21 +553,7 @@ const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }:
       style={{ aspectRatio: audio ? 1.6 : layered ? Math.max(ratio, 0.8) : ratio }}
     >
       {layered ? <LayersStack g={g} /> : <MediaThumb output={o} g={g} inset={!canHover || g.favorite} />}
-      <button
-        type="button"
-        aria-label={`Open “${userTitle(g)}”${count > 1 ? ` · ${index + 1} of ${count}` : ""}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          feed.open(g, index);
-        }}
-        data-feed-open=""
-        onKeyDown={(e) => {
-          // The arrows move between results; a part that keeps its keys, and keys held with a modifier, are left alone.
-          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.currentTarget.closest("[data-hotkeys-off]")) return;
-          if (moveInFeed(e.currentTarget, e.key)) e.preventDefault();
-        }}
-        className="pointer-events-none absolute inset-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      />
+      <OpenTarget g={g} index={index} count={count} />
       {o.draftId && <DraftButton g={g} draftId={o.draftId} />}
       {/* A placeholder says so on the picture itself, with the ways out (a text card keeps its header clear: the chip goes at the bottom). */}
       <PlaceholderChip
@@ -570,7 +599,6 @@ const OutputTile = memo(function OutputTile({ g, index, ratio, layered, count }:
 /** One request: the user's words in serif, a meta line, then its outputs (or progress / failure). */
 export const GenerationGroup = memo(function GenerationGroup({ g, newest, first }: { g: Generation; newest?: boolean; /** The feed's top request (newest first). */ first?: boolean }) {
   const feed = useFeed();
-  const { favorite, trash } = useGenerationActions();
   // A run on this studio's GPUs is headed with their place name ("Our GPUs").
   const site = (usePlaceName() ?? knownPlace()).label;
   // A run on a linked Fuobe is headed with that Fuobe's name.
@@ -583,8 +611,6 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
   const reserve = first && active && placeholders === 1 ? reservedRowHeight() : 0;
   const layered = g.status === "succeeded" && isLayered(g);
   const shown = shownOutputs(g);
-  const single = g.status === "succeeded" && shown.length === 1 ? g.outputs[shown[0]] : null;
-  const singleName = single ? downloadName(g, single, shown[0]) : "";
   const p = g.request.params ?? {};
   const made = shownSettings(g);
   // A layout run says so, with its box count (Edit layout reopens them).
@@ -636,55 +662,7 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
           </p>
           <MadeNote g={g} className="mt-0.5" />
         </div>
-        <div className={cn("flex shrink-0 items-center gap-0.5", HOVER_REVEAL)}>
-          {feed.reuse && (
-            <button
-              onClick={() => feed.reuse?.(g)}
-              title="Load prompt, model and settings into the composer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <RotateCcw className="size-3.5" /> Reuse
-            </button>
-          )}
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <button className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="More">
-                <MoreHorizontal className="size-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onSelect={() => void copyWithToast(g.prompt ?? "", "Prompt copied")}
-              >
-                <Copy /> Copy prompt
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => feed.retry(g)}>
-                <RotateCcw /> Run again
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void favorite(g)}>
-                <Heart /> {g.favorite ? "Remove from favorites" : "Add to favorites"}
-              </DropdownMenuItem>
-              {single && !layered && (
-                <DropdownMenuItem asChild>
-                  <a href={downloadHref(single.url, singleName)} download={singleName}>
-                    <Download /> Download
-                  </a>
-                </DropdownMenuItem>
-              )}
-              {g.status === "succeeded" && g.outputs.length > 1 && (
-                <DropdownMenuItem asChild>
-                  <a href={`/api/generations/zip?ids=${g.id}`} download>
-                    <FolderDown /> Download all ({g.outputs.length})
-                  </a>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => void trash([g])}>
-                <Trash2 /> Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        <RunActions g={g} />
       </header>
       <div className="flex flex-wrap gap-2">
         {active &&
@@ -712,6 +690,332 @@ export const GenerationGroup = memo(function GenerationGroup({ g, newest, first 
   );
 });
 
+/**
+ * A run's own buttons: Reuse (its words, model and settings back in the composer) and the ⋯ menu (Copy prompt, Run
+ * again, favorites, Download, Delete). Where a pointer can hover, they show on hover and keyboard focus.
+ */
+function RunActions({ g, compact, className }: { g: Generation; /** A List row: on a narrow feed, Reuse is its icon (its name stays its label). */ compact?: boolean; className?: string }) {
+  const feed = useFeed();
+  const { favorite, trash } = useGenerationActions();
+  const layered = g.status === "succeeded" && isLayered(g);
+  const shown = shownOutputs(g);
+  const single = g.status === "succeeded" && shown.length === 1 ? g.outputs[shown[0]] : null;
+  const singleName = single ? downloadName(g, single, shown[0]) : "";
+  return (
+    <div className={cn("flex shrink-0 items-center gap-0.5", HOVER_REVEAL, className)}>
+      {feed.reuse &&
+        (compact ? (
+          <button
+            onClick={() => feed.reuse?.(g)}
+            title="Load prompt, model and settings into the composer"
+            aria-label="Reuse"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <RotateCcw className="size-3.5" />
+            <span className="hidden @md:inline">Reuse</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => feed.reuse?.(g)}
+            title="Load prompt, model and settings into the composer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <RotateCcw className="size-3.5" /> Reuse
+          </button>
+        ))}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="More">
+            <MoreHorizontal className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onSelect={() => void copyWithToast(g.prompt ?? "", "Prompt copied")}
+          >
+            <Copy /> Copy prompt
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => feed.retry(g)}>
+            <RotateCcw /> Run again
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void favorite(g)}>
+            <Heart /> {g.favorite ? "Remove from favorites" : "Add to favorites"}
+          </DropdownMenuItem>
+          {single && !layered && (
+            <DropdownMenuItem asChild>
+              <a href={downloadHref(single.url, singleName)} download={singleName}>
+                <Download /> Download
+              </a>
+            </DropdownMenuItem>
+          )}
+          {g.status === "succeeded" && g.outputs.length > 1 && (
+            <DropdownMenuItem asChild>
+              <a href={`/api/generations/zip?ids=${g.id}`} download>
+                <FolderDown /> Download all ({g.outputs.length})
+              </a>
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={() => void trash([g])}>
+            <Trash2 /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Grid and List: the same results, the same tiles for runs on their way or that made nothing, the same viewer.
+
+/** A clip's tile says it is a clip (it plays on hover, and in the viewer). */
+function PlayMark({ className }: { className?: string }) {
+  return (
+    <span aria-hidden className={cn("pointer-events-none absolute grid place-items-center rounded-full bg-black/55 text-white backdrop-blur", className)}>
+      <Play className="size-[45%] translate-x-[6%] fill-current" />
+    </span>
+  );
+}
+
+/** The Grid's columns: two on a phone, then three, four and five as the feed widens (six on the widest). */
+const GRID_COLS = "grid grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-4 @3xl:gap-3 @5xl:grid-cols-5 @7xl:grid-cols-6";
+
+/** A Grid tile's place: square, whatever shape its result was made at. */
+const GRID_CELL = "relative aspect-square min-w-0";
+
+/**
+ * One result in the Grid: its picture or clip poster covering a square tile. Where a pointer can hover, its prompt and
+ * its actions show on hover (and keyboard focus); on a touch screen its prompt always shows, with every action in its ⋯.
+ */
+const GridResultTile = memo(function GridResultTile({ g, index, layered, count }: { g: Generation; index: number; layered: boolean; count: number }) {
+  const feed = useFeed();
+  const canHover = useCanHover();
+  // Actions mount on first hover / focus / tap, as on the Large view's tiles.
+  const [hot, setHot] = useState<false | "bar" | "menu">(false);
+  const o = g.outputs[index];
+  const audio = o.kind === "audio";
+  const ctx = useMemo(() => ({ reuse: !!feed.reuse, runAgain: true }), [feed.reuse]);
+  const arrive = useArrival<HTMLDivElement>(g.id, index);
+  const placeholder = isPlaceholder(g);
+  // The AI-generated tip sits beside the prompt's last line, clear of the actions.
+  const tagged = !!feed.aiTag && (o.kind === "image" || o.kind === "video");
+  const words = (
+    <p className={cn("line-clamp-1 text-[12px] leading-snug font-medium @[12rem]:line-clamp-2", audio ? "text-brand-text" : "text-white", tagged && "pl-7")} title={g.prompt ?? undefined}>
+      {userTitle(g)}
+    </p>
+  );
+  const bar = canHover && hot === "bar" && <TileActions g={g} index={index} ctx={ctx} opts={feed.runner} tone={audio ? "surface" : "media"} />;
+  return (
+    <div
+      ref={arrive}
+      data-gen-id={g.id}
+      onClick={() => feed.open(g, index)}
+      draggable={draggableMedia(o, FEED_ORIGIN())}
+      onDragStart={(e) => setMediaDrag(e.dataTransfer, o, FEED_ORIGIN())}
+      onPointerEnter={(e) => e.pointerType === "mouse" && !hot && setHot("bar")}
+      onFocus={() => canHover && !hot && setHot("bar")}
+      className={cn("group/tile @container cursor-zoom-in overflow-hidden rounded-xl bg-muted", GRID_CELL)}
+    >
+      {layered ? <LayersStack g={g} /> : <MediaThumb output={o} g={g} inset={!canHover || g.favorite} tag={placeholder && o.kind === "text" ? PLACEHOLDER_CHIP : undefined} />}
+      <OpenTarget g={g} index={index} count={count} />
+      {o.draftId && <DraftButton g={g} draftId={o.draftId} />}
+      {o.kind !== "text" && <PlaceholderChip g={g} overlay className={cn("absolute", o.draftId ? "top-11" : "top-2")} />}
+      {o.kind === "video" && !layered && !o.draftId && !placeholder && <PlayMark className="top-2 left-2 size-6" />}
+      {g.favorite && <Heart className={cn("absolute top-2 right-2 size-4 fill-highlight text-highlight drop-shadow", audio && canHover && "group-focus-within/tile:opacity-0 group-hover/tile:opacity-0")} />}
+      {audio ? (
+        // A sound keeps its player at the bottom: its words and actions go along the top (on a touch screen, clear of its ⋯).
+        <div className={cn("absolute inset-x-0 top-0 flex flex-col gap-1 p-2", canHover ? SHOW_ON_HOVER : "pr-11")}>
+          {bar}
+          {words}
+        </div>
+      ) : (
+        <div className={cn("absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/60 to-transparent p-2 pt-8", canHover && SHOW_ON_HOVER)}>
+          {words}
+          {bar}
+        </div>
+      )}
+      {tagged && (
+        // Above the action bar while it shows, so the tip stays in reach.
+        <AiTag className={cn("absolute bottom-2 left-2 z-10", canHover && hot === "bar" && "transition-transform group-focus-within/tile:-translate-y-9.5 group-hover/tile:-translate-y-9.5")} />
+      )}
+      {!canHover &&
+        (hot === "menu" ? (
+          <TileActions g={g} index={index} ctx={ctx} opts={feed.runner} menuOnly className={cn("absolute right-2", g.favorite ? "top-8" : "top-2")} />
+        ) : (
+          <button
+            aria-label="More actions"
+            onClick={(e) => {
+              e.stopPropagation();
+              setHot("menu");
+            }}
+            className={cn("absolute right-2 grid size-8 place-items-center rounded-lg bg-black/45 text-white backdrop-blur", g.favorite ? "top-8" : "top-2")}
+          >
+            <MoreHorizontal className="size-4" />
+          </button>
+        ))}
+    </div>
+  );
+});
+
+/**
+ * One run in the Grid, its tiles kept together: each result; while it is on its way, a tile for each result asked for
+ * (its ring, words and time, as in every view); a run that failed or was stopped, one tile with its reason and its way on.
+ */
+const GridRun = memo(function GridRun({ g }: { g: Generation }) {
+  const feed = useFeed();
+  const enter = useEnterTiles(g.id, g.status === "queued" || g.status === "running", g.createdAt);
+  const tiles = runTiles(g);
+  const title = userTitle(g);
+  return (
+    <>
+      {tiles.map((t) =>
+        t.kind === "result" ? (
+          <GridResultTile key={g.outputs[t.index].url} g={g} index={t.index} layered={t.layered} count={tiles.length} />
+        ) : t.kind === "pending" ? (
+          <div key={`pending-${t.slot}`} ref={enter(t.slot)} data-gen-id={g.id} role="group" aria-label={title} title={title} className={GRID_CELL}>
+            <PendingTile g={g} ratio={1} />
+          </div>
+        ) : (
+          <div key="failed" data-gen-id={g.id} role="group" aria-label={title} title={title} className={GRID_CELL}>
+            <FailedTile g={g} ratio={1} onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
+          </div>
+        ),
+      )}
+    </>
+  );
+});
+
+/** A press of Run with no answer yet, in the Grid: a tile for each result asked for, first in the grid. */
+function MakingTiles({ at, request, pool }: { at: number; request: GenerationRequest; pool: boolean }) {
+  useMakingCard(at);
+  const title = request.prompt?.trim() || STAGE_WORDS.sending;
+  return (
+    <>
+      {Array.from({ length: tileCount(request.params?.numOutputs) }, (_, i) => (
+        <div key={i} data-making="" aria-busy="true" role="group" aria-label={title} title={title} className={GRID_CELL} style={{ "--i": i } as React.CSSProperties}>
+          <MakingTile ratio={1} pool={pool} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** A result in a List row: a small thumbnail that opens it in the viewer, and drags into the composer. */
+function ListThumb({ g, index, count, more }: { g: Generation; index: number; count: number; /** Results past the row's last thumbnail. */ more: number }) {
+  const feed = useFeed();
+  const o = g.outputs[index];
+  const arrive = useArrival<HTMLDivElement>(g.id, index);
+  return (
+    <div
+      ref={arrive}
+      onClick={(e) => {
+        e.stopPropagation();
+        feed.open(g, index);
+      }}
+      draggable={draggableMedia(o, FEED_ORIGIN())}
+      onDragStart={(e) => setMediaDrag(e.dataTransfer, o, FEED_ORIGIN())}
+      className="relative aspect-square min-w-0 cursor-zoom-in overflow-hidden rounded-lg bg-muted"
+    >
+      <SmallThumb g={g} output={o} />
+      <OpenTarget g={g} index={index} count={count} className="rounded-lg" />
+      {o.kind === "video" && !isLayered(g) && <PlayMark className="top-1.5 left-1.5 size-5" />}
+      {more > 0 && <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-black/55 px-1.5 py-0.5 font-mono text-[11px] text-white backdrop-blur">+{more}</span>}
+    </div>
+  );
+}
+
+/** A List row's words: the prompt in two lines at most, then model · mode · time. */
+function ListWords({ title, prompt, meta }: { title: string; prompt?: string | null; meta: readonly (string | undefined)[] }) {
+  const shown = meta.filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
+  return (
+    <div className="min-w-0 flex-1">
+      <h2 className="line-clamp-2 text-[14px] leading-snug font-medium" title={prompt ?? undefined}>
+        {title}
+      </h2>
+      {/* Each part after a dot; a part that starts a line has its dot cut off at the left edge, so no line starts with one. */}
+      <p className="mt-0.5 overflow-hidden text-[12px] text-muted-foreground">
+        <span className="-ml-4 flex flex-wrap">
+          {shown.map((m, i) => (
+            <span key={i} className="min-w-0 truncate before:inline-block before:w-4 before:text-center before:content-['·']">
+              {m}
+            </span>
+          ))}
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** The List's row places: stacked on a phone (the results above the words), side by side once there is room. */
+const LIST_ROW = "flex scroll-mt-20 flex-col gap-2.5 rounded-xl p-2 @xl:flex-row @xl:items-center @xl:gap-4";
+
+/** A List row's results column: one width in every row (four thumbnails across), so the words line up. */
+const LIST_MEDIA = "w-full shrink-0 @xl:w-[21.125rem] @4xl:w-[25.125rem]";
+
+/** A run on its way, or a press of Run, in a List row: as tall as its thumbnails will be. */
+const LIST_GOING = "h-24 @xl:h-20 @4xl:h-24";
+
+/**
+ * One run in the List: up to four small thumbnails (a press opens one in the viewer), its prompt, its model, mode and
+ * time, and its buttons. A run on its way, or one that made nothing, shows its tile in the thumbnails' place.
+ */
+const ListRow = memo(function ListRow({ g }: { g: Generation }) {
+  const feed = useFeed();
+  const active = g.status === "queued" || g.status === "running";
+  const failed = g.status === "failed" || g.status === "canceled";
+  const enter = useEnter<HTMLElement>(g.id, active, g.createdAt);
+  const { shown, more } = listThumbs(g);
+  const first = shown[0];
+  return (
+    <section
+      ref={enter}
+      data-gen-id={g.id}
+      onClick={(e) => {
+        // A press on one of its buttons, or in a menu it opened, is the button's own.
+        if (first === undefined || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest("button, a")) return;
+        feed.open(g, first);
+      }}
+      className={cn(LIST_ROW, first !== undefined && "cursor-pointer transition-colors hover:bg-accent/60", REVEAL_GROUP)}
+    >
+      {active ? (
+        <div className={cn(LIST_MEDIA, LIST_GOING)}>
+          <PendingTile g={g} ratio={5} />
+        </div>
+      ) : failed ? (
+        <div className={cn(LIST_MEDIA, "h-36")}>
+          <FailedTile g={g} ratio={4} onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
+        </div>
+      ) : shown.length ? (
+        <div className={cn(LIST_MEDIA, "grid grid-cols-4 gap-1.5")}>
+          {shown.map((i, n) => (
+            <ListThumb key={g.outputs[i].url} g={g} index={i} count={shown.length + more} more={n === shown.length - 1 ? more : 0} />
+          ))}
+        </div>
+      ) : null}
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <ListWords title={userTitle(g)} prompt={g.prompt} meta={[g.presetName ?? g.modelName ?? g.modelId, OPERATION_LABELS[g.op], timeAgo(g.createdAt)]} />
+        {g.favorite && <Heart aria-label="In favorites" className="mt-1 size-4 shrink-0 fill-highlight text-highlight" />}
+        <RunActions g={g} compact />
+      </div>
+    </section>
+  );
+});
+
+/** A press of Run with no answer yet, in the List: its row, with its card in the thumbnails' place. */
+function MakingRow({ at, request, pool }: { at: number; request: GenerationRequest; pool: boolean }) {
+  useMakingCard(at);
+  const catalog = useOptionalCatalog();
+  const model = catalog?.getModel(request.modelId);
+  return (
+    <section data-making="" aria-busy="true" className={LIST_ROW}>
+      <div className={cn(LIST_MEDIA, LIST_GOING)}>
+        <MakingTile ratio={5} pool={pool} />
+      </div>
+      <ListWords title={request.prompt?.trim() || model?.name || STAGE_WORDS.sending} prompt={request.prompt} meta={[model?.name, request.op ? OPERATION_LABELS[request.op] : undefined, "just now"]} />
+    </section>
+  );
+}
+
 /** The next-steps row under the newest result (it follows its result in when that just arrived). */
 function NextStepsRow({ g, index }: { g: Generation; index: number }) {
   const row = useFollowRow<HTMLDivElement>(g.id);
@@ -728,13 +1032,18 @@ export function Feed({
   onReuse,
   empty,
   features,
+  view: fixedView,
 }: {
   items: Generation[];
   onReuse?: (g: Generation) => void;
   empty?: React.ReactNode;
   /** The studio features this feed lists: a press of Run elsewhere on the page shows its card only in its own feed. */
   features?: readonly string[];
+  /** Always this view, with no switch. Without it the person picks Grid, List or Large (the pick is kept in this browser). */
+  view?: ResultsView;
 }) {
+  const [picked, setView] = useResultsView();
+  const view = fixedView ?? picked;
   const [open, setOpen] = useState<{ id: string; index: number } | null>(null);
   const create = useCreateGeneration();
   const presses = useMakingRuns();
@@ -798,27 +1107,60 @@ export function Feed({
     [openAt, retry, hasReuse, aiTag],
   );
   // Runs being made now (Run pressed, no answer yet): newest first, above the runs already made.
-  const makingGroups = [...making].reverse().map((m, i) => <MakingGroup key={`making-${m.at}-${i}`} at={m.at} request={m.request} pool={goesToPool(m.request)} />);
-  if (!items.length)
-    return makingGroups.length ? (
+  const makingGroups = [...making].reverse().map((m, i) => {
+    const key = `making-${m.at}-${i}`;
+    const pool = goesToPool(m.request);
+    if (view === "grid") return <MakingTiles key={key} at={m.at} request={m.request} pool={pool} />;
+    if (view === "list") return <MakingRow key={key} at={m.at} request={m.request} pool={pool} />;
+    return <MakingGroup key={key} at={m.at} request={m.request} pool={pool} />;
+  });
+  // The switch, at the top right of the results (none for a feed that keeps one view).
+  const switcher = fixedView ? null : (
+    <div className="mb-3 flex justify-end">
+      <ResultsViewSwitch value={view} onChange={setView} />
+    </div>
+  );
+  // Each view's frame: its runs (and the presses before them) are its direct children, as the arrow keys read them.
+  const frame = (children: React.ReactNode) =>
+    view === "large" ? (
       <div ref={top} data-feed="" className="space-y-9">
-        {makingGroups}
+        {children}
       </div>
     ) : (
-      <>{empty}</>
+      <div className="@container">
+        <div ref={top} data-feed={view} className={view === "grid" ? GRID_COLS : "space-y-1"}>
+          {children}
+        </div>
+      </div>
     );
+  const withSwitch = (body: React.ReactElement) =>
+    switcher ? (
+      <>
+        {switcher}
+        {body}
+      </>
+    ) : (
+      body
+    );
+  if (!items.length) return makingGroups.length ? withSwitch(frame(makingGroups)) : <>{empty}</>;
   // The feed is newest first: the next steps go under the first finished result.
   const newest = items.find((g) => g.status === "succeeded")?.id;
   const flat = items.flatMap((g) => (g.status === "succeeded" ? (isLayered(g) ? [{ g, i: 0 }] : shownOutputs(g).map((i) => ({ g, i }))) : []));
   const pos = open ? flat.findIndex((f) => f.g.id === open.id && (f.i === open.index || isLayered(f.g))) : -1;
   return (
     <FeedCtx.Provider value={api}>
-      <div ref={top} data-feed="" className="space-y-9">
-        {makingGroups}
-        {items.map((g, i) => (
-          <GenerationGroup key={g.id} g={g} newest={g.id === newest} first={i === 0} />
-        ))}
-      </div>
+      {withSwitch(
+        frame(
+          <>
+            {makingGroups}
+            {view === "grid"
+              ? items.map((g) => <GridRun key={g.id} g={g} />)
+              : view === "list"
+                ? items.map((g) => <ListRow key={g.id} g={g} />)
+                : items.map((g, i) => <GenerationGroup key={g.id} g={g} newest={g.id === newest} first={i === 0} />)}
+          </>,
+        ),
+      )}
       {open && pos >= 0 && (
         <Viewer
           generation={flat[pos].g}

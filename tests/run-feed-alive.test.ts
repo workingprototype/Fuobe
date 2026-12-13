@@ -109,6 +109,7 @@ describe("a run card's size (the collapsed card)", () => {
           gen({ id: "b", status: "failed", place: "pool", error: "That one didn't come out right." }),
           gen({ id: "c", status: "canceled", request: { feature: "image", modelId: "moss-image", prompt: "c", params: { aspectRatio: "9:16" } } }),
         ],
+        view: "large",
       }),
     );
     // Two tiles at 3:4 for the run asked for two, one square failed card, and a 9:16 stopped run kept at its 0.8 floor.
@@ -125,7 +126,7 @@ describe("a press of Run", () => {
   const making = (requests: object[], items: Generation[] = [], features?: string[]) => {
     const client = new QueryClient();
     for (const r of requests) void client.getMutationCache().build(client, { mutationKey: CREATE_GENERATION_KEY, mutationFn: () => new Promise(() => {}) }).execute(r);
-    return render(createElement(Feed, { items, features, empty: createElement("p", null, "Nothing yet") }), client);
+    return render(createElement(Feed, { items, features, view: "large", empty: createElement("p", null, "Nothing yet") }), client);
   };
 
   it("shows its card at once: its words, and a tile for each picture asked for, at its shape", () => {
