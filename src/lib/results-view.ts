@@ -51,20 +51,74 @@ export function runTiles(g: Generation, expect?: number): GridTile[] {
 }
 
 /**
+ * A run's own settings that can change how many results it makes (Split's mono or each channel, and how many channels
+ * its file has): the plain values among its request's extra settings. Files and lists are left out.
+ */
+function settingsOf(g: Generation): string {
+  const extra = g.request.params?.extra ?? {};
+  return JSON.stringify(
+    Object.entries(extra)
+      .filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+}
+
+/**
  * How many tiles a run on its way keeps in the Grid: the results it asked for. A run that doesn't say (a tool that
- * makes a set, as Split makes its stems) keeps as many as the last finished run of the same model and mode in the feed
- * made, so its results land in the room kept for them and the tiles after them stay where they are.
+ * makes a set, as Split makes its stems) keeps as many as the last finished run of the same model, mode and settings in
+ * the feed made, so its results land in the room kept for them and the tiles after them stay where they are.
  */
 export function expectedTiles(g: Generation, items: readonly Generation[]): number {
   const asked = g.request.params?.numOutputs;
   if (typeof asked === "number") return tileCount(asked);
-  const like = items.find((x) => x !== g && x.status === "succeeded" && x.modelId === g.modelId && x.op === g.op && typeof x.request.params?.numOutputs !== "number");
+  const mine = settingsOf(g);
+  const like = items.find(
+    (x) => x !== g && x.status === "succeeded" && x.modelId === g.modelId && x.op === g.op && typeof x.request.params?.numOutputs !== "number" && settingsOf(x) === mine,
+  );
   return like ? tileCount(runTiles(like).length) : 1;
+}
+
+/**
+ * The tiles a run on its way keeps, never fewer than it has shown (`shown`: the most so far, kept by the feed): a like run
+ * that finishes or leaves the feed while it is going doesn't take its room away. Once it lands, its own results show.
+ */
+export function keptTiles(g: Generation, items: readonly Generation[], shown: number | undefined): number {
+  return Math.max(expectedTiles(g, items), shown ?? 0);
 }
 
 /** The whole Grid: every run's tiles kept together, in the feed's order (newest run first). */
 export function gridTiles(items: readonly Generation[]): GridTile[] {
   return items.flatMap((g) => runTiles(g, g.status === "queued" || g.status === "running" ? expectedTiles(g, items) : undefined));
+}
+
+/** The Grid's column counts, narrowest first: two on a phone, up to six (feed.tsx GRID_COLS). */
+export const GRID_COLUMNS = [2, 3, 4, 5, 6] as const;
+
+/** A tile that says why its run made nothing, or where it waits and what helps: two columns wide (the row on a phone). */
+export function wideTile(t: GridTile): boolean {
+  if (t.kind === "failed") return !!(t.g.error || (t.g.status === "failed" && (t.g.trouble || t.g.fix)));
+  if (t.kind === "pending") return t.slot === 0 && t.g.status === "queued" && !!t.g.waiting;
+  return false;
+}
+
+/**
+ * Each tile's width in columns on a grid of `cols` columns: one, or two for a wide tile. A wide tile that doesn't fit in
+ * what is left of its row would leave cells empty there: the tile before it widens to fill them, so no row has a gap
+ * (and nothing moves out of its order).
+ */
+export function gridSpans(wide: readonly boolean[], cols: number): number[] {
+  const spans: number[] = [];
+  let col = 0;
+  wide.forEach((w, i) => {
+    const want = w ? Math.min(2, cols) : 1;
+    if (col > 0 && col + want > cols) {
+      spans[i - 1] += cols - col;
+      col = 0;
+    }
+    spans.push(want);
+    col = (col + want) % cols;
+  });
+  return spans;
 }
 
 /**

@@ -44,7 +44,7 @@ import { TileActions, useCanHover, type RunnerOptions } from "./result-actions";
 import { LayersStack, MediaThumb, SmallThumb } from "./result-media";
 import { useNow } from "./use-now";
 import { ResultsViewSwitch, useResultsView } from "./results-view";
-import { expectedTiles, gridMove, keepGoingPick, listThumbs, runTiles, type ResultsView } from "@/lib/results-view";
+import { GRID_COLUMNS, gridMove, gridSpans, keepGoingPick, keptTiles, listThumbs, runTiles, wideTile, type ResultsView } from "@/lib/results-view";
 import { PlaceholderChip } from "@/components/demo-mode";
 import { Viewer } from "./viewer";
 import { MadeNote } from "./made-note";
@@ -840,23 +840,46 @@ function PlayMark({ className }: { className?: string }) {
   );
 }
 
-/** The Grid's columns: two on a phone, then three, four and five as the feed widens (six on the widest). */
-const GRID_COLS = "grid grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-4 @3xl:gap-3 @5xl:grid-cols-5 @7xl:grid-cols-6";
+/**
+ * The Grid's columns: two on a phone, then three, four and five as the feed widens (six on the widest). Every row is at
+ * least as tall as a column is wide (a square), and taller when a tile's words need it: every tile in the row then
+ * grows with it (pictures cover their tile), so no row has a band left empty under its pictures.
+ */
+const GRID_COLS =
+  "grid grid-cols-[repeat(var(--cols),minmax(0,1fr))] auto-rows-[minmax(calc((100cqw_-_(var(--cols)_-_1)_*_var(--gap))_/_var(--cols)),auto)] gap-(--gap) [--cols:2] [--gap:0.5rem] @lg:[--cols:3] @3xl:[--cols:4] @3xl:[--gap:0.75rem] @5xl:[--cols:5] @7xl:[--cols:6]";
 
-/** A Grid tile's place: square, whatever shape its result was made at. */
-const GRID_CELL = "relative aspect-square min-w-0";
+/** A Grid tile's place: its row's height (square, or taller beside a tile with many words), its media covering it. */
+const GRID_CELL = "relative min-w-0";
+
+/** A Grid tile for a run on its way, or one that made nothing: its card fills its place, and the row grows with its words. */
+const GRID_NOTE = "relative grid min-w-0";
+
+/** How many columns a Grid tile takes on each grid (GRID_COLUMNS, in order): written out whole, for the style sheet. */
+const GRID_SPAN: readonly (readonly string[])[] = [
+  ["col-span-1", "col-span-2"],
+  ["@lg:col-span-1", "@lg:col-span-2", "@lg:col-span-3"],
+  ["@3xl:col-span-1", "@3xl:col-span-2", "@3xl:col-span-3", "@3xl:col-span-4"],
+  ["@5xl:col-span-1", "@5xl:col-span-2", "@5xl:col-span-3", "@5xl:col-span-4", "@5xl:col-span-5"],
+  ["@7xl:col-span-1", "@7xl:col-span-2", "@7xl:col-span-3", "@7xl:col-span-4", "@7xl:col-span-5", "@7xl:col-span-6"],
+];
 
 /**
- * A Grid tile for a run on its way, or one that made nothing: at least square (a box as tall as the tile is wide shares
- * its place), and taller when its words need it.
+ * Each Grid tile's column classes, in the feed's order (presses of Run first, then every run's tiles): the tiles that say
+ * why a run made nothing or where it waits take two columns, and the tile before one widens to fill what would be left
+ * empty in its row (lib/results-view.ts gridSpans). Only what differs from the narrower grid is written.
  */
-const GRID_NOTE = "relative grid min-w-0 *:[grid-area:1/1] before:[grid-area:1/1] before:pt-[100%] before:content-['']";
-
-/**
- * A Grid tile that says where its run waits and what helps, or why it made nothing: the whole row on a two-column grid
- * (a phone), so its words and buttons have room; at least square on a wider one. Taller when its words need it.
- */
-const GRID_WIDE = "relative col-span-2 grid min-h-36 min-w-0 *:[grid-area:1/1] @lg:col-span-1 @lg:before:[grid-area:1/1] @lg:before:pt-[100%] @lg:before:content-['']";
+function gridSpanClasses(wide: readonly boolean[]): string[] {
+  const all = GRID_COLUMNS.map((cols) => gridSpans(wide, cols));
+  return wide.map((_, i) => {
+    let before = 1;
+    const out: string[] = [];
+    all.forEach((spans, n) => {
+      if (spans[i] !== before) out.push(GRID_SPAN[n][spans[i] - 1]);
+      before = spans[i];
+    });
+    return out.join(" ");
+  });
+}
 
 /**
  * The top of a Grid tile for a run on its way, or one that made nothing: which run it is (its prompt, for the eye: the
@@ -877,7 +900,20 @@ function RunHead({ g }: { g: Generation }) {
  * One result in the Grid: its picture or clip poster covering a square tile. Where a pointer can hover, its prompt and
  * its actions show on hover (and keyboard focus); on a touch screen its prompt always shows, with every action in its ⋯.
  */
-const GridResultTile = memo(function GridResultTile({ g, index, layered, count }: { g: Generation; index: number; layered: boolean; count: number }) {
+const GridResultTile = memo(function GridResultTile({
+  g,
+  index,
+  layered,
+  count,
+  span,
+}: {
+  g: Generation;
+  index: number;
+  layered: boolean;
+  count: number;
+  /** Its column classes (gridSpanClasses). */
+  span?: string;
+}) {
   const feed = useFeed();
   const canHover = useCanHover();
   // Actions mount on first hover / focus / tap, as on the Large view's tiles.
@@ -912,14 +948,17 @@ const GridResultTile = memo(function GridResultTile({ g, index, layered, count }
       onDragStart={(e) => setMediaDrag(e.dataTransfer, o, FEED_ORIGIN())}
       onPointerEnter={(e) => e.pointerType === "mouse" && !hot && setHot("bar")}
       onFocus={() => canHover && !hot && setHot("bar")}
-      className={cn("group/tile @container cursor-zoom-in overflow-hidden rounded-xl bg-muted", GRID_CELL)}
+      className={cn("group/tile @container cursor-zoom-in overflow-hidden rounded-xl bg-muted", GRID_CELL, span)}
     >
-      {layered ? (
-        <LayersStack g={g} />
-      ) : (
-        // A text card ends above the band its prompt shows on (always on a touch screen).
-        <MediaThumb output={o} g={g} inset={!canHover || g.favorite} tag={placeholder && text ? PLACEHOLDER_CHIP : undefined} className={text && !canHover ? "pb-12" : undefined} />
-      )}
+      {/* Out of the flow: the row sets the tile's height, and the picture covers it, whatever its shape. */}
+      <div className="absolute inset-0">
+        {layered ? (
+          <LayersStack g={g} />
+        ) : (
+          // A text card ends above the band its prompt shows on (always on a touch screen).
+          <MediaThumb output={o} g={g} inset={!canHover || g.favorite} tag={placeholder && text ? PLACEHOLDER_CHIP : undefined} className={text && !canHover ? "pb-12" : undefined} />
+        )}
+      </div>
       <OpenTarget g={g} index={index} count={count} />
       {o.draftId && <DraftButton g={g} draftId={o.draftId} />}
       {o.kind !== "text" && <PlaceholderChip g={g} overlay className={cn("absolute", o.draftId ? "top-11" : "top-2")} />}
@@ -969,22 +1008,31 @@ const GridResultTile = memo(function GridResultTile({ g, index, layered, count }
  * One run in the Grid, its tiles kept together: each result; while it is on its way, a tile for each result asked for
  * (its ring, words and time, as in every view); a run that failed or was stopped, one tile with its reason and its way on.
  */
-const GridRun = memo(function GridRun({ g, expect }: { g: Generation; /** Results a run on its way will make (expectedTiles). */ expect?: number }) {
+const GridRun = memo(function GridRun({
+  g,
+  expect,
+  spans,
+}: {
+  g: Generation;
+  /** Results a run on its way will make (keptTiles). */
+  expect?: number;
+  /** Its tiles' column classes, in order, joined with "|" (gridSpanClasses). */
+  spans?: string;
+}) {
   const feed = useFeed();
   const enter = useEnterTiles(g.id, g.status === "queued" || g.status === "running", g.createdAt);
   const tiles = runTiles(g, expect);
+  const span = spans?.split("|") ?? [];
   const title = userTitle(g);
   // A run waiting for its own GPU or key says where it waits and what helps on its first tile (the rest show progress).
   const waits = g.status === "queued" && !!g.waiting;
-  // A run that made nothing with a reason or a fix to show.
-  const says = !!(g.error || (g.status === "failed" && (g.trouble || g.fix)));
   return (
     <>
-      {tiles.map((t) =>
+      {tiles.map((t, i) =>
         t.kind === "result" ? (
-          <GridResultTile key={g.outputs[t.index].url} g={g} index={t.index} layered={t.layered} count={tiles.length} />
+          <GridResultTile key={g.outputs[t.index].url} g={g} index={t.index} layered={t.layered} count={tiles.length} span={span[i]} />
         ) : t.kind === "pending" ? (
-          <div key={`pending-${t.slot}`} ref={enter(t.slot)} data-gen-id={g.id} role="group" aria-label={title} className={cn(waits && t.slot === 0 ? GRID_WIDE : GRID_NOTE, REVEAL_GROUP)}>
+          <div key={`pending-${t.slot}`} ref={enter(t.slot)} data-gen-id={g.id} role="group" aria-label={title} className={cn(GRID_NOTE, span[i], REVEAL_GROUP)}>
             <PendingTile
               g={g}
               ratio={1}
@@ -1000,7 +1048,7 @@ const GridRun = memo(function GridRun({ g, expect }: { g: Generation; /** Result
             />
           </div>
         ) : (
-          <div key="failed" data-gen-id={g.id} role="group" aria-label={title} className={cn(says ? GRID_WIDE : GRID_NOTE, REVEAL_GROUP)}>
+          <div key="failed" data-gen-id={g.id} role="group" aria-label={title} className={cn(GRID_NOTE, span[i], REVEAL_GROUP)}>
             <FailedTile g={g} ratio={1} fit head={<RunHead g={g} />} onRetry={() => feed.retry(g)} onReuse={feed.reuse ? () => feed.reuse?.(g) : undefined} />
           </div>
         ),
@@ -1010,13 +1058,14 @@ const GridRun = memo(function GridRun({ g, expect }: { g: Generation; /** Result
 });
 
 /** A press of Run with no answer yet, in the Grid: a tile for each result asked for, first in the grid. */
-function MakingTiles({ at, request, pool }: { at: number; request: GenerationRequest; pool: boolean }) {
+function MakingTiles({ at, request, pool, spans }: { at: number; request: GenerationRequest; pool: boolean; /** Column classes, as GridRun's. */ spans?: string }) {
   useMakingCard(at);
   const title = request.prompt?.trim() || STAGE_WORDS.sending;
+  const span = spans?.split("|") ?? [];
   return (
     <>
       {Array.from({ length: tileCount(request.params?.numOutputs) }, (_, i) => (
-        <div key={i} data-making="" aria-busy="true" role="group" aria-label={title} className={GRID_CELL} style={{ "--i": i } as React.CSSProperties}>
+        <div key={i} data-making="" aria-busy="true" role="group" aria-label={title} className={cn(GRID_CELL, "*:w-full", span[i])} style={{ "--i": i } as React.CSSProperties}>
           <MakingTile ratio={1} pool={pool} />
           {i === 0 && request.prompt?.trim() && (
             <p aria-hidden title={request.prompt} className="absolute inset-x-0 top-0 line-clamp-2 p-3 text-[12px] leading-snug break-words text-muted-foreground">
@@ -1165,7 +1214,7 @@ function NextStepsRow({ g, index }: { g: Generation; index: number }) {
  */
 function KeepGoingRow({ g, index }: { g: Generation; index: number }) {
   const feed = useFeed();
-  const row = useFollowRow<HTMLDivElement>(g.id);
+  const row = useFollowRow<HTMLDivElement>(g.id, "compact");
   return (
     <div ref={row} className="mb-4 flex items-center gap-3 [&:not(:has([role=group]))]:hidden">
       <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted @xl:size-16">
@@ -1180,6 +1229,35 @@ function KeepGoingRow({ g, index }: { g: Generation; index: number }) {
       <NextSteps g={g} index={index} variant="row" max={5} className="flex-1" />
     </div>
   );
+}
+
+/** The most tiles each run on its way has shown in the Grid: it keeps them until its results land. */
+const shownTiles = new Map<string, number>();
+
+/**
+ * The Grid's layout for this draw: how many tiles each run on its way keeps (never fewer than it has shown), and each
+ * tile's column classes, for the presses of Run first and then for each run (joined with "|", in its tiles' order).
+ */
+function gridLayout(presses: readonly { request: GenerationRequest }[], items: readonly Generation[]) {
+  const expect = new Map<string, number>();
+  for (const g of items) {
+    if (g.status === "queued" || g.status === "running") {
+      const n = keptTiles(g, items, shownTiles.get(g.id));
+      shownTiles.set(g.id, n);
+      expect.set(g.id, n);
+    } else shownTiles.delete(g.id);
+  }
+  const counts = presses.map((m) => tileCount(m.request.params?.numOutputs));
+  const tiles = items.map((g) => runTiles(g, expect.get(g.id)));
+  const classes = gridSpanClasses([...counts.flatMap((n) => Array<boolean>(n).fill(false)), ...tiles.flatMap((t) => t.map(wideTile))]);
+  let at = 0;
+  const take = (n: number) => {
+    const out = classes.slice(at, at + n).join("|");
+    at += n;
+    return out;
+  };
+  const press = counts.map(take);
+  return { expect, press, run: new Map(items.map((g, i) => [g.id, take(tiles[i].length)])) };
 }
 
 export function Feed({
@@ -1266,10 +1344,13 @@ export function Feed({
     [openAt, retry, hasReuse, aiTag],
   );
   // Runs being made now (Run pressed, no answer yet): newest first, above the runs already made.
-  const makingGroups = [...making].reverse().map((m, i) => {
+  const pressing = [...making].reverse();
+  // The Grid: the tiles each run on its way keeps, and every tile's columns.
+  const grid = view === "grid" ? gridLayout(pressing, items) : null;
+  const makingGroups = pressing.map((m, i) => {
     const key = `making-${m.at}-${i}`;
     const pool = goesToPool(m.request);
-    if (view === "grid") return <MakingTiles key={key} at={m.at} request={m.request} pool={pool} />;
+    if (view === "grid") return <MakingTiles key={key} at={m.at} request={m.request} pool={pool} spans={grid?.press[i]} />;
     if (view === "list") return <MakingRow key={key} at={m.at} request={m.request} pool={pool} />;
     return <MakingGroup key={key} at={m.at} request={m.request} pool={pool} />;
   });
@@ -1298,11 +1379,15 @@ export function Feed({
     );
   // Grid and List: where the newest finished result can go next, once, above the results (Large has it under it).
   const keep = view === "large" ? null : keepGoingPick(items);
+  // Before any result has finished, the top run on its way keeps the row's room (its height when last shown on this
+  // page), so the row lands without pushing the results down (as Large keeps room under its run).
+  const going = making.length > 0 || items[0]?.status === "queued" || items[0]?.status === "running";
+  const room = view !== "large" && !keep && going ? reservedRowHeight("compact") : 0;
   const withSwitch = (body: React.ReactElement) =>
-    switcher || keep ? (
+    switcher || keep || room > 0 ? (
       <>
         {switcher}
-        {keep && <KeepGoingRow key={`${keep.g.id}-${keep.index}`} g={keep.g} index={keep.index} />}
+        {keep ? <KeepGoingRow key={`${keep.g.id}-${keep.index}`} g={keep.g} index={keep.index} /> : room > 0 ? <div aria-hidden className="mb-4" style={{ height: room }} /> : null}
         {body}
       </>
     ) : (
@@ -1330,7 +1415,7 @@ export function Feed({
           <>
             {makingGroups}
             {view === "grid"
-              ? items.map((g) => <GridRun key={g.id} g={g} expect={g.status === "queued" || g.status === "running" ? expectedTiles(g, items) : undefined} />)
+              ? items.map((g) => <GridRun key={g.id} g={g} expect={grid?.expect.get(g.id)} spans={grid?.run.get(g.id)} />)
               : view === "list"
                 ? items.map((g) => <ListRow key={g.id} g={g} />)
                 : items.map((g, i) => <GenerationGroup key={g.id} g={g} newest={g.id === newest} first={i === 0} />)}

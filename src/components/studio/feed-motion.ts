@@ -13,6 +13,11 @@ import { reducedMotion } from "@/lib/ui-motion";
 const live = new Set<string>();
 /** The last "Keep going with this picture" row's height: a run on its way keeps that much room under it, so its row lands without pushing the feed. */
 let rowHeight = 0;
+/** The same for the Grid and the List, whose row (one, above the results) is shorter. */
+let compactRowHeight = 0;
+
+/** Large's row under its newest result, or the Grid's and List's row above the results. */
+export type FollowRow = "large" | "compact";
 
 /** The most a mark stays: an element that never animates (off screen, skipped) doesn't keep it to animate later. */
 const MARK_MAX = 1500;
@@ -122,18 +127,21 @@ export function useEnterTiles(id: string, active: boolean, createdAt: number) {
 }
 
 /** The next-steps row under the newest result: remembers its height, and follows its result in when that just arrived. */
-export function useFollowRow<T extends HTMLElement>(id: string) {
+export function useFollowRow<T extends HTMLElement>(id: string, kind: FollowRow = "large") {
   const ref = useRef<T>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (el.offsetHeight > 0) rowHeight = el.offsetHeight;
+    if (el.offsetHeight > 0) {
+      if (kind === "compact") compactRowHeight = el.offsetHeight;
+      else rowHeight = el.offsetHeight;
+    }
     if (live.has(id)) mark(el, "data-follow");
-  }, [id]);
+  }, [id, kind]);
   return ref;
 }
 
 /** The room a run on its way keeps for its row (0 until a row has been seen on this page). */
-export function reservedRowHeight(): number {
-  return rowHeight;
+export function reservedRowHeight(kind: FollowRow = "large"): number {
+  return kind === "compact" ? compactRowHeight : rowHeight;
 }

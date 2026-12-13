@@ -4,7 +4,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Generation, OutputFile } from "@/lib/catalog/types";
 import { nextCard, type CardBox } from "@/lib/card-nav";
-import { DEFAULT_RESULTS_VIEW, expectedTiles, gridMove, gridTiles, keepGoingPick, LIST_THUMBS, listThumbs, parseResultsView, RESULTS_VIEW_KEY, RESULTS_VIEWS, runTiles } from "@/lib/results-view";
+import {
+  DEFAULT_RESULTS_VIEW,
+  expectedTiles,
+  gridMove,
+  gridSpans,
+  gridTiles,
+  keepGoingPick,
+  keptTiles,
+  LIST_THUMBS,
+  listThumbs,
+  parseResultsView,
+  RESULTS_VIEW_KEY,
+  RESULTS_VIEWS,
+  runTiles,
+  wideTile,
+} from "@/lib/results-view";
 
 /*
  * A studio's results show as a Grid (the usual view), a List or Large (each run at full size). The pick is kept in this
@@ -178,6 +193,47 @@ describe("the Grid's tiles", () => {
     const asked = gen({ status: "running", outputs: [], request: { feature: "image", modelId: "m", params: { numOutputs: 2 } } });
     expect(expectedTiles(asked, [asked, gen({ outputs: [pic(1), pic(2), pic(3)] })])).toBe(2);
     expect(gridTiles([going, stems("done", "succeeded", 4)]).filter((t) => t.kind === "pending")).toHaveLength(4);
+  });
+
+  it("a run on its way never gives up tiles it has shown, and a like run must have its settings (Split: mono or each channel)", () => {
+    const split = (id: string, status: Generation["status"], n: number, channels: string) =>
+      gen({ id, status, modelId: "split", op: "separate-audio", request: { feature: "split", modelId: "split", params: { extra: { channels, sourceChannels: 2 } } }, outputs: Array.from({ length: n }, (_, i) => pic(i)) });
+    const going = split("going", "running", 0, "mono");
+    expect(expectedTiles(going, [going, split("each", "succeeded", 8, "each channel"), split("mono", "succeeded", 4, "mono")])).toBe(4);
+    expect(expectedTiles(going, [going, split("each", "succeeded", 8, "each channel")])).toBe(1);
+    // 4 shown: a like run that lands with 2, or the like runs leaving the feed, doesn't take them away.
+    expect(keptTiles(going, [going, split("newer", "succeeded", 2, "mono")], 4)).toBe(4);
+    expect(keptTiles(going, [going], 4)).toBe(4);
+    expect(keptTiles(going, [going, split("mono", "succeeded", 4, "mono")], undefined)).toBe(4);
+  });
+
+  it("a run's reason or where it waits takes two columns (the row on a phone); the tile before it fills what would be left empty", () => {
+    const failed = gen({ status: "failed", outputs: [], error: "It stopped." });
+    const waiting = gen({ status: "queued", outputs: [], waiting: { cause: "gpu-stopped", words: "x", actions: [], retryable: true } } as Partial<Generation>);
+    expect(runTiles(failed).map(wideTile)).toEqual([true]);
+    expect(runTiles(gen({ status: "canceled", outputs: [] })).map(wideTile)).toEqual([false]);
+    expect(runTiles(waiting, 3).map(wideTile)).toEqual([true, false, false]);
+    expect(runTiles(gen({ status: "running", outputs: [] })).map(wideTile)).toEqual([false]);
+    const W = true, _ = false;
+    // Two columns: a single picture, then a failed run: the picture takes the row, so no cell is left empty.
+    expect(gridSpans([_, W], 2)).toEqual([2, 2]);
+    expect(gridSpans([_, _, W, W, W, _], 2)).toEqual([1, 1, 2, 2, 2, 1]);
+    // Three columns: the last tile of a row widens to fill it; several failed runs in a row, each its own place.
+    expect(gridSpans([_, _, W], 3)).toEqual([1, 2, 2]);
+    expect(gridSpans([W, W, W], 3)).toEqual([3, 3, 2]);
+    expect(gridSpans([_, W, W], 3)).toEqual([1, 2, 2]);
+    // Five columns: a row is always full before the next one starts.
+    for (const wide of [[_, _, _, _, W], [_, W, _, W, _, W, W], [W, _, _, _, _, W, W, W]])
+      for (const cols of [2, 3, 4, 5, 6]) {
+        const spans = gridSpans(wide, cols);
+        let col = 0;
+        spans.forEach((n, i) => {
+          expect(n).toBeGreaterThanOrEqual(wide[i] ? Math.min(2, cols) : 1);
+          // A tile never starts where it doesn't fit.
+          expect(col + n).toBeLessThanOrEqual(cols);
+          col = (col + n) % cols;
+        });
+      }
   });
 });
 
