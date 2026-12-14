@@ -203,8 +203,8 @@ function outputOf(o: OutputFile): V1Output | null {
   };
 }
 
-/** A sentence about what was set aside for a run is this Fuobe's own pages' to say. */
-const plainError = (e: string | null | undefined): string | undefined => (e ? e.replace(/\s*Not charged\.$/, "").trim() || undefined : undefined);
+/** A failed run's words as this Fuobe's own pages show them, "Not charged." included where they say it. */
+const plainError = (e: string | null | undefined): string | undefined => e?.trim() || undefined;
 
 /** What a run's rows show of it, beside what the rows themselves say. */
 export interface RunExtras {

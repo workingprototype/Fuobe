@@ -457,9 +457,10 @@ describe("every answer is as recorded", () => {
     const states = cases.map(([rows, extras]) => {
       const made = v1.v1Run(ref, rows, extras)!;
       holds({ run: made }, "run-answer");
-      // Nothing a run says of its own is about what it costs, how much of anything is left, or why it waits.
-      const { card: _card, ...own } = made;
-      void _card;
+      // Nothing a run says of its own is about what it costs, how much of anything is left, or why it waits. (A failed
+      // run's words are this Fuobe's own, as its pages show them: "Not charged." stays where they say it.)
+      const { card: _card, error: _error, ...own } = made;
+      void [_card, _error];
       expect(JSON.stringify(own)).not.toMatch(/charged|held|service|reason/i);
       return made;
     });
@@ -472,7 +473,10 @@ describe("every answer is as recorded", () => {
     // How far along is 0 to 1, said only while it works.
     expect(states[3]).toMatchObject({ progress: 0.4, preview: `/api/v1/runs/${ref.id}/preview?n=0&at=12` });
     for (const i of [0, 1, 2, 4, 5, 6]) expect("progress" in states[i], String(i)).toBe(false);
-    expect(states[4].error).toBe("This run couldn't finish.");
+    // A failed run's words are passed on as this Fuobe's own pages show them, "Not charged." included.
+    expect(states[4].error).toBe("This run couldn't finish. Not charged.");
+    expect(v1.v1Run(ref, [row({ status: "failed", error: "  This run couldn't finish.  " })])!.error).toBe("This run couldn't finish.");
+    expect("error" in v1.v1Run(ref, [row({ status: "failed", error: "  " })])!).toBe(false);
     expect(states[6].outputs).toEqual([
       { url: "/api/v1/files/generations/a.mp4", kind: "video", contentType: "video/mp4", width: 1280, height: 720, poster: "/api/v1/files/generations/a.jpg" },
       { url: "/api/v1/files/generations/a.txt", kind: "text", contentType: "text/plain", text: "words" },
