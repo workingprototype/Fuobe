@@ -1,7 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
 import type { Generation } from "@/lib/catalog/types";
-import { pollDelay } from "@/lib/generation-stream";
 import { cardOf, fullUrl, type V1Card } from "@/lib/link-lines";
 import { getModel, PRESETS } from "@/lib/catalog";
 import { OPERATION_LABELS } from "@/lib/catalog/types";
@@ -13,12 +12,12 @@ import { appViewer, grantLimit, linkedRequest, linkError, notLinked, tooMany, ty
 import { grantOfAccessToken } from "./account-apps";
 import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
-import { accountAppsOn, accountById, linkedApp } from "./auth";
+import { accountAppsOn, accountById, linkedApp, LoginGuard } from "./auth";
 import { balance, BILLING_HEADER, type Balance } from "./billing";
 import { getGeneration } from "./generations";
 import { linkRunById, type LinkRun } from "./link-runs";
 import { poolReady } from "./hosted";
-import { hit } from "./rate";
+import { enter, hit } from "./rate";
 import { holdOf } from "./pool-holds";
 import { onShutdown } from "./shutdown";
 
@@ -101,9 +100,53 @@ export const V1_RATES = {
   file: 1200,
 } as const;
 
-/** Event streams one linked app keeps open at once, and all of an account's apps together. */
-export const V1_STREAMS = 32;
-export const V1_ACCOUNT_STREAMS = 96;
+/**
+ * Event streams open at once (`GET /api/v1/runs/<id>/events`). Each one is a request that stays open, and so holds a
+ * connection on every proxy in front of this Fuobe for as long as it lasts. Only a run that waits or works holds one.
+ *
+ * - `run`: one run, for all of an account's apps. An app watches a run with one stream; the second is room for the
+ *   new stream it opens before the old one is seen to be gone.
+ * - `app`: one linked app. An account has at most a few runs going and a few waiting (the studio's own limits), so an
+ *   app that watches each of its runs needs no more.
+ * - `account`: all of an account's apps together: two apps that watch every run.
+ * - `address`: one caller's address, behind a trusted proxy (else the addresses can't be told apart): many accounts
+ *   from one place hold no more.
+ * - `install`: this whole Fuobe, kept well below the connections a front proxy shares with other sites. Past it, apps
+ *   read their runs (`GET /api/v1/runs/<id>`) until a place is free.
+ *
+ * Past any of them the answer is 429 `too-many` with Retry-After. (Tests change them.)
+ */
+export const V1_STREAM_CAPS = { run: 2, app: 8, account: 16, address: 16, install: 64 };
+/** How long an app is asked to wait before it opens a stream again, past a cap of its own and past a shared one (s). */
+const STREAM_RETRY_S = { own: 15, shared: 30 };
+
+/**
+ * A place for one more event stream of this app on this run, within every cap: the function that gives it back (once,
+ * when the stream ends), or the answer to send instead (429 `too-many` with Retry-After).
+ */
+export function enterStream(request: Request, viewer: LinkedViewer, runId: string): (() => void) | Response {
+  const address = LoginGuard.clientKey(request.headers);
+  const places: [key: string, cap: number, retryS: number][] = [
+    [`v1:events:run:${runId}`, V1_STREAM_CAPS.run, STREAM_RETRY_S.own],
+    [`v1:events:${viewer.grant.id}`, V1_STREAM_CAPS.app, STREAM_RETRY_S.own],
+    [`v1:events:account:${viewer.account.id}`, V1_STREAM_CAPS.account, STREAM_RETRY_S.shared],
+    ...(address === LoginGuard.DIRECT ? [] : [[`v1:events:at:${address}`, V1_STREAM_CAPS.address, STREAM_RETRY_S.shared] as [string, number, number]]),
+    ["v1:events:install", V1_STREAM_CAPS.install, STREAM_RETRY_S.shared],
+  ];
+  const held: (() => void)[] = [];
+  const leave = () => {
+    for (const give of held.splice(0)) give();
+  };
+  for (const [key, cap, retryAfterS] of places) {
+    const give = enter(key, cap);
+    if (!give) {
+      leave();
+      return v1Error("too-many", { retryAfterS });
+    }
+    held.push(give);
+  }
+  return leave;
+}
 
 /** All the apps an account linked may together call a route this many times as often as one of them. */
 export const V1_ACCOUNT_TIMES = 3;
@@ -445,21 +488,25 @@ export function readRun(asked: LinkRun, origin: string, o: { fresh?: boolean; ag
 export const runEventId = (run: V1Run): string => crypto.createHash("sha256").update(JSON.stringify(run)).digest("hex").slice(0, 16);
 
 /**
- * A stream's pace: it lasts no longer than an access token does (the app opens it again with a fresh one), says it is
- * there every `pingMs`, and asks whether its token is still live every `recheckMs`. It keeps at most `queued` pieces
- * for an app that isn't reading: past that it ends, and the app opens it again from the last event it has. `lookMs`: how
- * often it looks at the run (0: as often as this Fuobe's own lists ask). (Tests make them shorter.)
+ * A stream's pace: it lasts `mostMs` at most (the app opens it again from its last event, and nothing is sent twice),
+ * says it is there every `pingMs`, and asks whether its token is still live every `recheckMs`. It keeps at most `queued`
+ * pieces for an app that isn't reading: past that it ends, and the app opens it again from the last event it has.
+ * `lookMs`: how often it looks at the run (0: `youngMs` while the run is under `youngFor` old, else `oldMs`). (Tests make
+ * them shorter.)
  */
-export const V1_STREAM = { mostMs: 65 * 60_000, pingMs: 15_000, recheckMs: 15_000, queued: 8, lookMs: 0 };
+export const V1_STREAM = { mostMs: 15 * 60_000, pingMs: 15_000, recheckMs: 15_000, queued: 8, lookMs: 0, youngMs: 3000, oldMs: 10_000, youngFor: 10 * 60_000 };
+
+/** How long a stream waits before it looks at its run again: often while the run is new, seldom once it has gone a while. */
+export const streamLookMs = (createdAt: number, now = Date.now()): number => V1_STREAM.lookMs || (now - createdAt < V1_STREAM.youngFor ? V1_STREAM.youngMs : V1_STREAM.oldMs);
 
 /**
  * A run's events as a stream (`text/event-stream`): one `run` event with the whole run each time what an app reads of it
  * changes, the last one in its last state, then the stream ends. Each event's id says which answer it is: sent back as
  * `Last-Event-ID`, the stream goes on from there (nothing is sent again that the app has, but a run's last state always
- * is). The run is read at the pace this Fuobe's own pages follow a run with.
+ * is). The run is read every few seconds while it is new, and every ten seconds once it has gone a while (streamLookMs).
  *
  * It ends by itself when the run ends, the app goes away, its token stops being live (`live`), the server stops, or
- * after an hour; `release` is called once whenever it ends.
+ * after `V1_STREAM.mostMs`; `release` is called once whenever it ends.
  */
 export function runEvents(request: Request, link: LinkRun, origin: string, o: { lastId: string | null; live: () => boolean; release: () => void }): Response {
   const encoder = new TextEncoder();
@@ -524,7 +571,7 @@ export function runEvents(request: Request, link: LinkRun, origin: string, o: { 
           last = id;
         }
         if (done) return end();
-        timer = setTimeout(look, V1_STREAM.lookMs || (pollDelay([{ status: "queued", createdAt: link.createdAt }], false, now) ?? 3000));
+        timer = setTimeout(look, streamLookMs(link.createdAt, now));
       };
       send("retry: 3000\n\n");
       if (request.signal.aborted) return end();

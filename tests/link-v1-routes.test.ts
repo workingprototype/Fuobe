@@ -1096,37 +1096,122 @@ describe("a run's events", () => {
     }
   });
 
-  it("a stream ends when its app goes away or is removed, and holds no place after", async () => {
+  it("a stream ends when its app goes away, and holds no place after; a run, an app, an account, an address and this Fuobe each keep only so many open", async () => {
+    const { V1_STREAM_CAPS } = await import("@/server/link-v1");
+    const caps = { ...V1_STREAM_CAPS };
+    expect(caps).toEqual({ run: 2, app: 8, account: 16, address: 16, install: 64 });
     comfy.opts.delayMs = 20_000;
     const cay = auth.createAccount("stream@example.com", "long enough");
     const app = await linkApp(cay.id);
     const o = { bearer: app.accessToken };
     const run = await started({}, o);
-    const busy = () => globalThis.__fuobeRateBusy?.get(`v1:events:${app.grant.id}`) ?? 0;
-    const gone = await readEvents(await call.events(run.id, o), { until: () => true });
-    expect(gone.events).toHaveLength(1);
-    expect(await until(() => busy() === 0)).toBe(true);
-    // A few dozen at once, then the next is told to come back.
+    const count = (key: string) => globalThis.__fuobeRateBusy?.get(key) ?? 0;
+    const busy = () => count(`v1:events:${app.grant.id}`);
+    const all = () => count(`v1:events:account:${cay.id}`);
+    const install = () => count("v1:events:install");
     const open: Response[] = [];
-    for (let i = 0; i < 32; i++) open.push(await call.events(run.id, o));
-    expect(busy()).toBe(32);
-    const over = await call.events(run.id, o);
-    expect(over.status).toBe(429);
-    expect((await json<Refusal>(over)).code).toBe("too-many");
-    for (const r of open) await r.body!.cancel();
-    expect(await until(() => busy() === 0)).toBe(true);
-    // All of an account's apps together keep a few dozen more open, and no more.
-    const others = [await linkApp(cay.id, { installId: "install-b" }), await linkApp(cay.id, { installId: "install-c" }), await linkApp(cay.id, { installId: "install-d" })];
-    const all = () => globalThis.__fuobeRateBusy?.get(`v1:events:account:${cay.id}`) ?? 0;
-    const kept: Response[] = [];
-    for (const who of [app, others[0], others[1]]) for (let i = 0; i < 32; i++) kept.push(await call.events(run.id, { bearer: who.accessToken }));
-    expect(all()).toBe(96);
-    const fourth = await call.events(run.id, { bearer: others[2].accessToken });
-    expect(fourth.status).toBe(429);
-    expect(globalThis.__fuobeRateBusy?.get(`v1:events:${others[2].grant.id}`) ?? 0).toBe(0);
-    for (const r of kept) await r.body!.cancel();
-    expect(await until(() => all() === 0)).toBe(true);
-    await call.cancel(run.id, o);
+    const closeAll = async () => {
+      for (const r of open.splice(0)) await r.body!.cancel();
+      expect(await until(() => install() === 0)).toBe(true);
+    };
+    const tooMany = async (r: Response, retryAfter: number) => {
+      expect(r.status).toBe(429);
+      expect(await json<Refusal>(r)).toEqual({ error: v1.V1_ERRORS["too-many"], code: "too-many" });
+      expect(r.headers.get("retry-after")).toBe(String(retryAfter));
+    };
+    try {
+      const gone = await readEvents(await call.events(run.id, o), { until: () => true });
+      expect(gone.events).toHaveLength(1);
+      expect(await until(() => busy() === 0)).toBe(true);
+      // One run: two streams (the second is room to open a new one before the old one is seen to be gone), for all of
+      // the account's apps together.
+      const other = await linkApp(cay.id, { installId: "install-b" });
+      for (let i = 0; i < 2; i++) open.push(await call.events(run.id, o));
+      expect(open.map((r) => r.status)).toEqual([200, 200]);
+      await tooMany(await call.events(run.id, o), 15);
+      await tooMany(await call.events(run.id, { bearer: other.accessToken }), 15);
+      expect(count(`v1:events:${other.grant.id}`)).toBe(0);
+      expect(install()).toBe(2);
+      await closeAll();
+      // One app: eight; all of an account's apps together: sixteen. (The run's own cap is lifted to show them.)
+      V1_STREAM_CAPS.run = 1000;
+      for (let i = 0; i < 8; i++) open.push(await call.events(run.id, o));
+      expect(busy()).toBe(8);
+      await tooMany(await call.events(run.id, o), 15);
+      for (let i = 0; i < 8; i++) open.push(await call.events(run.id, { bearer: other.accessToken }));
+      expect(all()).toBe(16);
+      const third = await linkApp(cay.id, { installId: "install-c" });
+      await tooMany(await call.events(run.id, { bearer: third.accessToken }), 30);
+      expect(count(`v1:events:${third.grant.id}`)).toBe(0);
+      expect(open.every((r) => r.status === 200)).toBe(true);
+      await closeAll();
+      expect(busy() + all()).toBe(0);
+      // This whole Fuobe: past its cap, another account's app is told to come back too, and nothing is counted for it.
+      V1_STREAM_CAPS.install = 3;
+      const dee = auth.createAccount("stream-other@example.com", "long enough");
+      const deeApp = await linkApp(dee.id);
+      const deeRun = await started({}, { bearer: deeApp.accessToken });
+      open.push(await call.events(run.id, o), await call.events(run.id, o), await call.events(deeRun.id, { bearer: deeApp.accessToken }));
+      expect(open.map((r) => r.status)).toEqual([200, 200, 200]);
+      await tooMany(await call.events(deeRun.id, { bearer: deeApp.accessToken }), 30);
+      expect(count(`v1:events:account:${dee.id}`)).toBe(1);
+      expect(install()).toBe(3);
+      await closeAll();
+      const back = await call.events(deeRun.id, { bearer: deeApp.accessToken });
+      expect(back.status).toBe(200);
+      open.push(back);
+      await closeAll();
+      Object.assign(V1_STREAM_CAPS, { install: caps.install, address: 2 });
+      // One address, behind a trusted proxy: many accounts from it hold no more than its cap; another address is free.
+      process.env.FUOBE_TRUST_PROXY = "1";
+      const from = (ip: string, bearer: string) => ({ bearer, headers: { "x-forwarded-for": ip } });
+      open.push(await call.events(run.id, from("203.0.113.7", app.accessToken)), await call.events(deeRun.id, from("203.0.113.7", deeApp.accessToken)));
+      expect(open.map((r) => r.status)).toEqual([200, 200]);
+      await tooMany(await call.events(run.id, from("203.0.113.7", other.accessToken)), 30);
+      const elsewhere = await call.events(run.id, from("198.51.100.4", other.accessToken));
+      expect(elsewhere.status).toBe(200);
+      open.push(elsewhere);
+      await closeAll();
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+      Object.assign(V1_STREAM_CAPS, caps);
+      for (const r of open) await r.body?.cancel().catch(() => {});
+      await call.cancel(run.id, o);
+    }
+  });
+
+  it("a run that has ended holds no stream: its last state is sent at once, whatever is open, and the stream ends", async () => {
+    const { V1_STREAM_CAPS, streamLookMs, V1_STREAM } = await import("@/server/link-v1");
+    const caps = { ...V1_STREAM_CAPS };
+    try {
+      comfy.opts.delayMs = 0;
+      const cay = auth.createAccount("stream-ended@example.com", "long enough");
+      const app = await linkApp(cay.id);
+      const o = { bearer: app.accessToken };
+      const run = await started({}, o);
+      await done(run.id, o);
+      // Every place is taken: a run that has ended still answers with its last state, and holds none.
+      V1_STREAM_CAPS.install = 0;
+      const last = await readEvents(await call.events(run.id, o), { maxMs: 5000 });
+      expect(last.ended).toBe(true);
+      expect(last.events.map((e) => (e.data as { run: Run }).run.state)).toEqual(["done"]);
+      expect(globalThis.__fuobeRateBusy?.get("v1:events:install") ?? 0).toBe(0);
+      // A run that waits or works is told to come back while no place is free.
+      comfy.opts.delayMs = 20_000;
+      const going = await started({}, o);
+      const refused = await call.events(going.id, o);
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      await call.cancel(going.id, o);
+    } finally {
+      Object.assign(V1_STREAM_CAPS, caps);
+    }
+    // The pace: a stream lasts a quarter of an hour, and looks at its run every 3 s while it is new, every 10 s after.
+    expect(V1_STREAM.mostMs).toBe(15 * 60_000);
+    const now = Date.now();
+    expect(streamLookMs(now - 30_000, now)).toBe(3000);
+    expect(streamLookMs(now - 9 * 60_000, now)).toBe(3000);
+    expect(streamLookMs(now - 11 * 60_000, now)).toBe(10_000);
   });
 
   it("a stream ends when its token stops being live, when the server stops, and when the run's rows are deleted", async () => {
