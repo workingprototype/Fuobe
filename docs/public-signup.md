@@ -1079,11 +1079,22 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
 
 - **With a browser.** The app sends the person's browser to `/link/allow` on this studio. A visitor
   who isn't signed in signs in or signs up first (with an email, or with Google or GitHub where the
-  studio has them), then comes back to the same page. The page shows the app's address and asks
-  **Allow** or **Not now**. It always waits for the press, also for an app that was allowed before,
-  and it is never shown inside a frame.
+  studio has them), then comes back to the same page. The page asks "Allow the app at <address> to
+  run on your account?", says where the app runs (on this computer, on your own network, or a
+  website of its own, apart from Fuobe) and waits for **Allow** or **Not now**. It always waits for
+  the press, also for an app that was allowed before, and it is never shown inside a frame.
+  **Allow** goes back to the address the request named, which the page showed. **Not now** goes back
+  to an app on this computer or the person's own network; for an app at a public address the page
+  says nothing was linked, and the browser stays on this studio.
 - **With a code.** An app with no browser shows a code of 8 letters. The person opens `/link/code`
-  on this studio, signs in, types the code and gets the same choice. A code lasts 10 minutes.
+  on this studio, signs in, types the code and gets the same choice ("Allow the app with the code
+  …"), with when the app asked for the code and, behind a trusted proxy that says it
+  (`cf-ipcountry` with `FUOBE_TRUST_PROXY=1`), from which country. A code lasts 10 minutes.
+- Both pages say to allow only an app the person started themselves, just now, and to choose
+  **Not now** when someone else sent them there. An app is never called by this studio's name: the
+  name it gives itself is shown in quotes ("It calls itself “Render box”."), and a name that reads
+  like this studio's own or its people's (Fuobe, Support, Admin, Official and look-alikes, in any
+  case, spacing, accents, digits or other alphabets) or like a web address is not shown at all.
 - An app asks with a browser from an `https` address, or from `http` on the same computer, a private
   network address or a local name. An app at any other address uses a code.
 - A linked app works only through the routes made for linked apps. It never reaches the account's

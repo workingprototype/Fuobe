@@ -291,6 +291,13 @@ The card that shows it offers "Run at this price": the same run is sent again wi
 Upscale, a retry, Run again) runs at the price the person accepted. A run sent with no price shown, or with two prices
 that differ, is reserved with the empty one (`{ amount: 0, priceVersion: "" }`).
 
+A linked app's run (the linked apps' API) is held to the same rule on Fuobe's side too. Its `shown` counts only as a
+value Fuobe gave that app for that run within the last ten minutes (signed; anything else is no price shown). Sent with
+none, it is answered with the quote now and nothing is reserved, or, when the quote is the empty one, it is told to try
+later; while runs wait for the service and no price is known for it, it waits like a press on Fuobe's own page and is
+reserved with the empty one. A reserve answer that sets more aside for it than its `shown` gets its hold released at
+once: the run is refused as `price-changed` (or, after a wait, ends, not charged).
+
 A reserve's `text` is shown on the result once it succeeded ("7 units"). A run that fails or is removed says "Not
 charged" only when its reserve answer set an amount aside (`amount` above 0). `maxWaitMs` is how long the run may wait
 in line before a GPU first takes it (unless the policy's `limits.giveUpS` says); past it the row fails and is refunded. Once a GPU has taken it, the limit is over:
