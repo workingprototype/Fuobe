@@ -700,6 +700,37 @@ describe("runs", () => {
     expect((await call.start({ ...IMAGE, requestId }, asAnn())).status).toBe(201);
   });
 
+  it("a body nested far deeper than any run's is invalid at once, on the run and on its check, and nothing is logged", async () => {
+    const before = rowsOf(ann.id);
+    const warned = vi.spyOn(console, "warn");
+    try {
+      // Raw text: a body this deep can't be made with JSON.stringify.
+      const deep = (n: number, requestId?: string) => `{"feature":"image","modelId":"oss-z-image-turbo","prompt":"a"${requestId ? `,"requestId":"${requestId}"` : ""},"params":{"extra":{"x":${"[".repeat(n)}${"]".repeat(n)}}}}`;
+      const send = (path: string, text: string, route: { POST: (r: Request) => Promise<Response> }) =>
+        route.POST(new Request(`${SITE}${path}`, { method: "POST", headers: { host: "localhost:3000", authorization: `Bearer ${annApp.accessToken}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }));
+      for (const depth of [65, 50_000]) {
+        const run = await send("/api/v1/runs", deep(depth, rid()), routes.runs);
+        expect(run.status, String(depth)).toBe(400);
+        expect(await run.json(), String(depth)).toEqual({ error: v1.V1_ERRORS.invalid, code: "invalid" });
+        expect(run.headers.get("retry-after")).toBeNull();
+        const check = await send("/api/v1/runs/check", deep(depth), routes.before);
+        expect(check.status, String(depth)).toBe(400);
+        expect((await json<Refusal>(check)).code).toBe("invalid");
+      }
+      expect(warned.mock.calls.filter((c) => String(c[0]).includes("linked app"))).toEqual([]);
+      expect(rowsOf(ann.id)).toBe(before);
+      // A few levels, as a real request nests, are read as they always were.
+      const { nestedWithin, RUN_BODY_DEPTH } = await import("@/server/link-v1");
+      expect(RUN_BODY_DEPTH).toBe(64);
+      expect(nestedWithin({ a: { b: [1, { c: [] }] } }, 5)).toBe(true);
+      expect(nestedWithin({ a: { b: [1, { c: [] }] } }, 4)).toBe(false);
+      expect(nestedWithin(JSON.parse(`${"[".repeat(64)}${"]".repeat(64)}`), 64)).toBe(true);
+      expect(nestedWithin(JSON.parse(`${"[".repeat(65)}${"]".repeat(65)}`), 64)).toBe(false);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   it("a run for an account whose own GPU doesn't answer says the person has something to do, not to try again", async () => {
     const cay = auth.createAccount("own-gpu-quiet@example.com", "long enough");
     // Its own GPU, at an address nothing answers on.

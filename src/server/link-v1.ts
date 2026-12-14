@@ -171,6 +171,21 @@ export async function readJsonWithin(request: Request, max: number): Promise<{ v
   }
 }
 
+/** How deep a run's body may nest its lists and objects. A real request nests a few levels. */
+export const RUN_BODY_DEPTH = 64;
+
+/** Does a parsed JSON value nest no deeper than `most` levels? Walked without recursion, so any depth is safe to ask. */
+export function nestedWithin(value: unknown, most: number): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  while (stack.length) {
+    const [v, depth] = stack.pop()!;
+    if (!v || typeof v !== "object") continue;
+    if (depth > most) return false;
+    for (const child of Array.isArray(v) ? v : Object.values(v)) if (child && typeof child === "object") stack.push([child, depth + 1]);
+  }
+  return true;
+}
+
 /**
  * A run's request as an app sends it (`POST /api/v1/runs`, `POST /api/v1/runs/check`): its body with the files it
  * names as this Fuobe's own pages name them, or the answer to send instead. A model, an operation or an app this
@@ -182,6 +197,8 @@ export async function readRunBody(request: Request): Promise<{ body: Record<stri
   if (read === "too-big") return v1Error("too-big");
   const body = read?.value;
   if (!body || typeof body !== "object" || Array.isArray(body)) return v1Error("invalid");
+  // A body nested deeper than any run's request is never one: said now, before anything walks it.
+  if (!nestedWithin(body, RUN_BODY_DEPTH)) return v1Error("invalid");
   const { modelId, op, presetId } = body as { modelId?: unknown; op?: unknown; presetId?: unknown };
   if (typeof modelId === "string" && !getModel(modelId) && !replacedBy(modelId)) return v1Error("update-app");
   if (typeof op === "string" && !Object.hasOwn(OPERATION_LABELS, op)) return v1Error("update-app");
