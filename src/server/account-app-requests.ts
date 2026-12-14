@@ -14,6 +14,16 @@ import { originOf } from "./run-stamp";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
+/**
+ * The country a request came from, as the proxy in front of this install says it (Cloudflare's `cf-ipcountry`), only
+ * behind a proxy this install trusts (FUOBE_TRUST_PROXY=1): else anyone could send the header. Null when none is known.
+ */
+export function askedCountry(headers: Headers, trustProxy = process.env.FUOBE_TRUST_PROXY === "1"): string | null {
+  if (!trustProxy) return null;
+  const c = (headers.get("cf-ipcountry") ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(c) && c !== "XX" && c !== "T1" ? c : null;
+}
+
 /** One shape for every refusal: a plain sentence and a code that stays the same. */
 export function linkError(status: number, error: string, code: string, extra: { headers?: Record<string, string>; body?: Record<string, unknown> } = {}): Response {
   return Response.json({ error, code, ...extra.body }, { status, headers: { ...NO_STORE, ...extra.headers } });

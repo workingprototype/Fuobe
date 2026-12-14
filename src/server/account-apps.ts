@@ -6,6 +6,7 @@ import {
   APP_SCOPES,
   CHALLENGE,
   checkRedirect,
+  cleanAppName,
   CODE_S,
   DEVICE_INTERVAL_S,
   DEVICE_S,
@@ -492,8 +493,11 @@ function newUserCode(): string {
   return s;
 }
 
-/** An app with no browser asks for a code to show. Null when too many wait on this install. */
-export function startDevice(app: { appName: string; appVersion: string | null; installId: string | null }, now = Date.now()): DeviceStart | null {
+/**
+ * An app with no browser asks for a code to show (`country`: where it asked from, when known: the code page says it).
+ * Null when too many wait on this install.
+ */
+export function startDevice(app: { appName: string; appVersion: string | null; installId: string | null; country?: string | null }, now = Date.now()): DeviceStart | null {
   return write(() => {
     sweep(now);
     const d = db();
@@ -506,8 +510,8 @@ export function startDevice(app: { appName: string; appVersion: string | null; i
       d.prepare("DELETE FROM account_app_devices WHERE user_hash = ? AND expires_at <= ?").run(sha256(userCode), now);
       try {
         d.prepare(
-          "INSERT INTO account_app_devices (id, device_hash, user_hash, app_name, app_version, install_id, state, created_at, expires_at, interval_s) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-        ).run(newId(), sha256(deviceCode), sha256(userCode), app.appName, app.appVersion, app.installId, now, now + DEVICE_S * 1000, DEVICE_INTERVAL_S);
+          "INSERT INTO account_app_devices (id, device_hash, user_hash, app_name, app_version, install_id, state, created_at, expires_at, interval_s, asked_country) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+        ).run(newId(), sha256(deviceCode), sha256(userCode), app.appName, app.appVersion, app.installId, now, now + DEVICE_S * 1000, DEVICE_INTERVAL_S, app.country ?? null);
         return { deviceCode, userCode, expiresIn: DEVICE_S, interval: DEVICE_INTERVAL_S };
       } catch (e) {
         if ((e as { code?: string }).code !== "SQLITE_CONSTRAINT_UNIQUE" || attempt >= 5) throw e;
@@ -529,14 +533,17 @@ interface DeviceRow {
   grant_id: string | null;
 }
 
-/** The waiting request a typed code belongs to: its id (for the Allow press) and the app's name. Null for any other code. */
-export function deviceForUserCode(raw: string | null | undefined, now = Date.now()): { id: string; appName: string } | null {
+/**
+ * The waiting request a typed code belongs to: its id (for the Allow press), the app's name, when it was asked for and
+ * the country it was asked from (null: not known). Null for any other code.
+ */
+export function deviceForUserCode(raw: string | null | undefined, now = Date.now()): { id: string; appName: string; createdAt: number; country: string | null } | null {
   const code = normalizeUserCode(raw);
   if (!code) return null;
-  const row = db().prepare("SELECT id, app_name FROM account_app_devices WHERE user_hash = ? AND state = 'pending' AND expires_at > ?").get(sha256(code), now) as
-    | { id: string; app_name: string }
-    | undefined;
-  return row ? { id: row.id, appName: row.app_name } : null;
+  const row = db()
+    .prepare("SELECT id, app_name, created_at, asked_country FROM account_app_devices WHERE user_hash = ? AND state = 'pending' AND expires_at > ?")
+    .get(sha256(code), now) as { id: string; app_name: string; created_at: number; asked_country: string | null } | undefined;
+  return row ? { id: row.id, appName: row.app_name, createdAt: row.created_at, country: row.asked_country } : null;
 }
 
 /** The waiting request with this id (the one a typed code led to), or null. */
@@ -608,7 +615,8 @@ export interface ConnectedApp {
 
 export const connectedApp = (g: AppGrant): ConnectedApp => ({
   id: g.id,
-  name: g.appName,
+  // (A link made before names were checked shows none for a name that reads like this site's own.)
+  name: cleanAppName(g.appName),
   address: g.appAddress,
   version: g.appVersion,
   scopes: g.scopes,

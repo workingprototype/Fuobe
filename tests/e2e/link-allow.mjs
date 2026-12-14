@@ -64,7 +64,7 @@ const handle = async (request, response) => {
       code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
       state,
-      app_name: "Fuobe",
+      app_name: "Sketchpad",
       app_version: "0.1.0-e2e",
       install_id: INSTALL_ID,
     });
@@ -142,7 +142,10 @@ try {
   );
   await allowButton(tab).waitFor();
   const heading = (await tab.locator("h1").innerText()).replace(/\s+/g, " ").trim();
-  check("the page asks: Allow the Fuobe on <address> to run on your account?", heading === `Allow the Fuobe on ${appUrl} to run on your account?`, heading);
+  check("the page asks: Allow the app at <address> to run on your account?", heading === `Allow the app at ${appUrl} to run on your account?`, heading);
+  const notes = await tab.locator("[data-link-note]").allInnerTexts();
+  check("under it: where the app runs, and the name it gives itself in quotes", notes.join(" | ") === "It runs on this computer. | It calls itself “Sketchpad”.", notes.join(" | "));
+  check("and the line saying to allow only an app started here, just now", (await tab.locator("[data-link-caution]").innerText()).startsWith("Only allow an app you started yourself, just now"));
   check("the address is exact, and the largest words of the question", (await tab.locator("[data-link-exact]").innerText()) === appUrl && (await tab.locator("[data-link-exact]").evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 19 && getComputedStyle(el).fontWeight >= "600")));
   const body = await tab.locator("main").innerText();
   check("it says what the app may do in two short lines, and who is signed in", body.includes("Make runs as you") && body.includes("Open your library") && body.includes(`Signed in as ${email}.`));
@@ -280,8 +283,10 @@ try {
   await box.press("Enter");
   await allowButton(tab).waitFor();
   const question = (await tab.locator("h1").innerText()).replace(/\s+/g, " ").trim();
-  check("the same question, with the app's name and the code that was typed", question === `Allow Render box with the code ${device.user_code} to run on your account?`, question);
-  check("and a line saying the code was typed here", (await tab.locator("main").innerText()).includes("You typed this code here. Go on when it came from an app of your own."));
+  check("the same question, with the code that was typed", question === `Allow the app with the code ${device.user_code} to run on your account?`, question);
+  const codeNotes = await tab.locator("[data-link-note]").allInnerTexts();
+  check("with the name the app gives itself in quotes, and when it asked for the code", codeNotes.join(" | ") === "It calls itself “Render box”. | The app asked for this code just now.", codeNotes.join(" | "));
+  check("and the line saying to allow only an app started here, just now", (await tab.locator("[data-link-caution]").innerText()).startsWith("Only allow an app you started yourself, just now"));
   const focusOn = () => tab.evaluate(() => (document.activeElement?.tagName === "H1" ? "h1" : (document.activeElement?.tagName ?? "none")));
   check("the question's heading has the focus, and the page says the code was found", (await focusOn()) === "h1" && (await tab.locator("[data-link-status]").innerText()) === "Code found." && (await tab.locator("[data-link-status]").getAttribute("role")) === "status", await focusOn());
   await tab.keyboard.press("Tab");

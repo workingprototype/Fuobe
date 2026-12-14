@@ -39,7 +39,8 @@ export const MAX_APP_VERSION = 40;
 export const MAX_INSTALL_ID = 64;
 const MAX_REDIRECT = 200;
 
-export const DEFAULT_APP_NAME = "Fuobe";
+/** The name of an app that gave none, or one that can't be shown (cleanAppName): the pages then name it by its address. */
+export const DEFAULT_APP_NAME = "An app";
 
 /** Why an address may not take an answer. */
 export type RedirectRefusal = "not-an-address" | "path" | "plain-http";
@@ -70,10 +71,55 @@ export const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 /** A PKCE verifier (RFC 7636): 43 to 128 unreserved characters. */
 export const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
-/** A name as an app gave it: plain letters, digits and a few marks, or the default when it holds anything else. */
+/**
+ * A name as an app gave it: plain letters, digits and a few marks, or the default when it holds anything else, or when
+ * it looks like this site's own name or its people's (looksLikeSite).
+ */
 export function cleanAppName(raw: string | null | undefined): string {
   const s = (raw ?? "").trim().replace(/\s+/g, " ");
-  return s && s.length <= MAX_APP_NAME && /^[\p{L}\p{N}][\p{L}\p{N} ._'()-]*$/u.test(s) ? s : DEFAULT_APP_NAME;
+  return s && s.length <= MAX_APP_NAME && /^[\p{L}\p{N}][\p{L}\p{N} ._'()-]*$/u.test(s) && !looksLikeSite(s) ? s : DEFAULT_APP_NAME;
+}
+
+/** Letters and marks that read like plain Latin ones, as those (once accents are split off). */
+const READS_AS: Record<string, string> = {
+  // Cyrillic
+  а: "a", в: "b", г: "r", е: "e", ё: "e", з: "3", к: "k", м: "m", н: "h", о: "o", п: "n", р: "p", с: "c", т: "t", у: "y", х: "x", ц: "u", ь: "b", ѕ: "s", і: "i", ї: "i", ј: "j", ԁ: "d", ӏ: "l", ԛ: "q", ԝ: "w",
+  // Greek
+  α: "a", β: "b", γ: "y", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", ς: "s", σ: "o", τ: "t", υ: "u", χ: "x", ω: "w",
+  // Latin letters of other shapes
+  ı: "i", ȷ: "j", ł: "l", ø: "o", đ: "d", ħ: "h", ŧ: "t", ſ: "s", ß: "ss", æ: "ae", œ: "oe", ɑ: "a", ɡ: "g", ɩ: "i", ʀ: "r", ʋ: "u",
+  // Digits and marks written for letters
+  "0": "o", "1": "l", "!": "l", "|": "l", "3": "e", "4": "a", "5": "s", "6": "b", "7": "t", "8": "b", "9": "g", "@": "a", $: "s",
+};
+
+/**
+ * A name as it reads, whatever its case, spacing, accents and look-alike letters: plain a to z only, with letters that
+ * are easily taken for each other made one (i and l, u and v, rn and m, vv and w) and doubled letters made single.
+ */
+export function nameSkeleton(name: string): string {
+  let out = "";
+  for (const c of name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")) out += READS_AS[c] ?? c;
+  return out
+    .replace(/[^a-z]/g, "")
+    .replace(/i/g, "l")
+    .replace(/v/g, "u")
+    .replace(/rn/g, "m")
+    .replace(/uu/g, "w")
+    .replace(/(.)\1+/g, "$1");
+}
+
+/** Names an app may not give itself: this site's own, and the people who run it. */
+const SITE_NAMES = ["fuobe", "support", "admin", "official", "staff", "security", "moderator", "helpdesk", "verif"].map(nameSkeleton);
+
+/**
+ * Whether an app's name could be read as this site's own or its people's ("Fuobe", "fu0be", "F U O B E", "Support",
+ * "Admin Team", "Official"…), or as a web address ("fuobe.com", "help.example"): such a name is never shown.
+ */
+export function looksLikeSite(name: string): boolean {
+  const plain = name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
+  if (/[\p{L}\p{N}]\.\p{L}{2,}/u.test(plain)) return true;
+  const skeleton = nameSkeleton(name);
+  return SITE_NAMES.some((n) => skeleton.includes(n));
 }
 
 /** A version or an install id as an app gave it: printable, no spaces, or null. */
@@ -174,6 +220,55 @@ export function linkReturnPath(next: string | null | undefined): string | null {
   }
   // The code page takes no code from its address: the person types it.
   return u.pathname === CODE_PATH ? CODE_PATH : null;
+}
+
+/** The line both link pages show beside the choice: who should press Allow. */
+export const LINK_CAUTION = "Only allow an app you started yourself, just now, on your own computer or phone. If someone else sent you here, choose Not now.";
+/** The line on the code page before a code is typed. */
+export const CODE_CAUTION = "Only type a code from an app you started yourself, just now.";
+
+/** The host of an app's address (an origin, as checkRedirect gives it), or "" when it can't be read. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** Where an app that asked with a browser runs, from its address: the Allow page says it under the address. */
+export function whereLine(address: string): string {
+  const kind = hostKind(hostOf(address));
+  if (kind === "loopback") return "It runs on this computer.";
+  if (kind === "public") return "It is a website of its own, apart from Fuobe.";
+  return "It runs on your own network.";
+}
+
+/**
+ * Whether Not now takes the browser back to the app: only for an app on this computer or the person's own network,
+ * which waits for the answer. An app at a public address isn't sent anyone: the page says nothing was linked.
+ */
+export const notNowGoesBack = (address: string): boolean => hostKind(hostOf(address)) !== "public";
+
+/** How an app names itself, when it gave a name that can be shown (cleanAppName); undefined when it gave none. */
+export const nameLine = (name: string): string | undefined => (name && name !== DEFAULT_APP_NAME ? `It calls itself “${name}”.` : undefined);
+
+/** A country's name in English from its two-letter code, or null. */
+function countryName(code: string): string | null {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "region" }).of(code);
+    return name && name !== code && !/^unknown/i.test(name) ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/** When a typed code was asked for, and from which country when that is known: the code page says it. */
+export function askedLine(agoS: number, country?: string | null): string {
+  const minutes = Math.floor(Math.max(0, agoS) / 60);
+  const when = minutes < 1 ? "just now" : minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
+  const place = country ? countryName(country) : null;
+  return `The app asked for this code ${when}${place ? `, from ${place}` : ""}.`;
 }
 
 /** What the page says when a request can't be taken, each with its way forward. */

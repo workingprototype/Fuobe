@@ -22,7 +22,7 @@ const challengeOf = (v: string) => crypto.createHash("sha256").update(v).digest(
 const CALLBACK = "http://localhost:3412/api/link/callback";
 
 function linkRequest(v: string, over: Record<string, string> = {}) {
-  const q: Record<string, string> = { redirect_uri: CALLBACK, code_challenge: challengeOf(v), code_challenge_method: "S256", state: "st-1", app_name: "Fuobe", app_version: "0.1.0+abc", install_id: "inst-1", ...over };
+  const q: Record<string, string> = { redirect_uri: CALLBACK, code_challenge: challengeOf(v), code_challenge_method: "S256", state: "st-1", app_name: "Sketchpad", app_version: "0.1.0+abc", install_id: "inst-1", ...over };
   const r = lib.readLinkRequest((k) => q[k] ?? null);
   if (!r.ok) throw new Error(`bad request: ${r.why}`);
   return r.request;
@@ -182,13 +182,53 @@ describe("a link request", () => {
     expect(read({ ...base, redirect_uri: "http://example.com/api/link/callback" })).toEqual({ ok: false, why: "plain-http" });
   });
 
-  it("takes a plain app name and falls back to Fuobe for anything else", () => {
+  it("takes a plain app name and keeps none for anything else, or for a name that reads like this site's own or its people's", () => {
     expect(lib.cleanAppName("My Studio (home)")).toBe("My Studio (home)");
-    expect(lib.cleanAppName("  Fuobe   Desk ")).toBe("Fuobe Desk");
-    for (const odd of ["", null, "<b>x</b>", "https://bank.example", "a".repeat(60), "Fuobe\u202Ecod", "x@y", "\u2713 Official"]) expect(lib.cleanAppName(odd), String(odd)).toBe("Fuobe");
+    expect(lib.cleanAppName("  Sketch   Desk ")).toBe("Sketch Desk");
+    for (const odd of ["", null, "<b>x</b>", "https://bank.example", "a".repeat(60), "Sketch\u202Ecod", "x@y", "\u2713 Official"]) expect(lib.cleanAppName(odd), String(odd)).toBe(lib.DEFAULT_APP_NAME);
+    // This site's own name, its address and its people, in any case or spacing, with accents, digits or letters of
+    // other alphabets that look the same, and any web address.
+    const site = [
+      "Fuobe", "FUOBE", "fuobe.com", "Fuobe Support", "Fuobe Desktop", "F u o b e", "Fu-o-be", "fu0be", "FU0B3", "fuobé", "Fuoobe",
+      "f\u03C5obe", "Fu\u043Ebe", "\uFF26\uFF55\uFF4F\uFF42\uFF45", "Support", "Supp0rt", "Customer Support", "Admin", "Adm1n", "Adrnin",
+      "Admin Team", "Official", "0fficial App", "Staff", "Security Check", "Moderator", "Help Desk", "Verify", "Verification",
+      "evil.example", "My App.io", "fuo.be",
+    ];
+    for (const name of site) {
+      expect(lib.looksLikeSite(name), name).toBe(true);
+      expect(lib.cleanAppName(name), name).toBe(lib.DEFAULT_APP_NAME);
+    }
+    for (const name of ["Sketchpad", "Photo Booth", "Comfy Bridge", "App 2.1", "Mr. Bean", "Studio (beta)", "Lightroom", "Blogging Tool"]) {
+      expect(lib.looksLikeSite(name), name).toBe(false);
+      expect(lib.cleanAppName(name), name).toBe(name);
+    }
+    // The name of an app that gives none is never this site's own.
+    expect(lib.looksLikeSite(lib.DEFAULT_APP_NAME)).toBe(false);
     expect(lib.cleanToken("0.1.0+abc123", 40)).toBe("0.1.0+abc123");
     expect(lib.cleanToken("has space", 40)).toBeNull();
     expect(lib.cleanToken("x".repeat(41), 40)).toBeNull();
+  });
+
+  it("names an app by where it runs and the name it gives itself, never by this site's name, and says when a code was asked for", () => {
+    expect(lib.whereLine("http://localhost:3412")).toBe("It runs on this computer.");
+    expect(lib.whereLine("http://[::1]:3000")).toBe("It runs on this computer.");
+    for (const a of ["http://192.168.1.20:3000", "http://10.0.0.5", "http://studio.local:3000", "http://studio:3000"]) expect(lib.whereLine(a), a).toBe("It runs on your own network.");
+    for (const a of ["https://evil.example", "https://203.0.113.9"]) {
+      expect(lib.whereLine(a), a).toBe("It is a website of its own, apart from Fuobe.");
+      expect(lib.notNowGoesBack(a), a).toBe(false);
+    }
+    for (const a of ["http://localhost:3412", "http://192.168.1.20:3000", "http://studio.local:3000", "http://169.254.1.1"]) expect(lib.notNowGoesBack(a), a).toBe(true);
+    expect(lib.nameLine("Render box")).toBe("It calls itself “Render box”.");
+    expect(lib.nameLine(lib.DEFAULT_APP_NAME)).toBeUndefined();
+    expect(lib.askedLine(0)).toBe("The app asked for this code just now.");
+    expect(lib.askedLine(59, "DE")).toBe("The app asked for this code just now, from Germany.");
+    expect(lib.askedLine(61)).toBe("The app asked for this code a minute ago.");
+    expect(lib.askedLine(9 * 60 + 5, "JP")).toBe("The app asked for this code 9 minutes ago, from Japan.");
+    expect(lib.askedLine(30, "ZZ")).toBe("The app asked for this code just now.");
+    for (const words of [lib.LINK_CAUTION, lib.CODE_CAUTION]) {
+      expect(words).toMatch(/^Only (allow an app|type a code from an app) you started yourself, just now/);
+      expect(words).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
   });
 
   it("goes back to the app with the code or the refusal, and the app's state", () => {
@@ -242,7 +282,7 @@ describe("the code an Allow answers with", () => {
     expect(done.tokens.accessToken).toMatch(/^fuobe_app_[\w-]{43}$/);
     expect(done.tokens.refreshToken).toMatch(/^fuobe_apr_[\w-]{43}$/);
     expect(done.tokens.expiresIn).toBe(3600);
-    expect(done.tokens.grant).toMatchObject({ accountId: account, appName: "Fuobe", appAddress: "http://localhost:3412", appVersion: "0.1.0+abc", installId: "inst-1", scopes: ["runs", "library", "feedback"] });
+    expect(done.tokens.grant).toMatchObject({ accountId: account, appName: "Sketchpad", appAddress: "http://localhost:3412", appVersion: "0.1.0+abc", installId: "inst-1", scopes: ["runs", "library", "feedback"] });
     expect(apps.grantOfAccessToken(done.tokens.accessToken)?.id).toBe(done.tokens.grant.id);
   });
 
@@ -757,7 +797,7 @@ describe("a token acts as its account, on the linked apps' API only", () => {
     const v = requests.appViewer(r);
     if (v instanceof Response) throw new Error("refused");
     expect(v.account.id).toBe(account);
-    expect(v.origin).toEqual({ kind: "app", grant: t.grant.id, name: "Fuobe", address: "http://localhost:3412", version: "0.3.0+def" });
+    expect(v.origin).toEqual({ kind: "app", grant: t.grant.id, name: "Sketchpad", address: "http://localhost:3412", version: "0.3.0+def" });
     expect(requests.runOriginOf(r)).toEqual(v.origin);
     const inner = requests.linkedRequest(v, "http://localhost/api/generations", { method: "POST", body: "{}" });
     expect(auth.requestViewer(inner)).toMatchObject({ kind: "account", account: { id: account } });

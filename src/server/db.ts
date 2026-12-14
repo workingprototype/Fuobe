@@ -1419,6 +1419,8 @@ function open(): Database.Database {
   // The linked apps' API: the runs an app asked for by its request id, and stored files' fingerprints.
   db.exec(LINK_API_TABLES);
   linkApiKeys(db);
+  // The country a typed code was asked for from (the code page says it), when the trusted proxy in front said one.
+  addColumnOnce(db, "account_app_devices", "asked_country", "TEXT");
   // Runs kept before each row said which run it belongs to: said now, once.
   try {
     if (!db.prepare("SELECT 1 FROM linked_run_rows LIMIT 1").get() && db.prepare("SELECT 1 FROM linked_runs LIMIT 1").get()) {

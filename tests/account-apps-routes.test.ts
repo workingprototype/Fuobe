@@ -86,7 +86,7 @@ function req(url: string, o: Init = {}) {
 
 /** What an app sends the browser to /link/allow with. */
 function asked(v: string, over: Record<string, string> = {}): Record<string, string> {
-  return { redirect_uri: CALLBACK, code_challenge: challengeOf(v), code_challenge_method: "S256", state: "state-1", app_name: "Fuobe", app_version: "0.1.0", install_id: "install-a", ...over };
+  return { redirect_uri: CALLBACK, code_challenge: challengeOf(v), code_challenge_method: "S256", state: "state-1", app_name: "Sketchpad", app_version: "0.1.0", install_id: "install-a", ...over };
 }
 const allowUrl = (q: Record<string, string>) => `/link/allow/check?${new URLSearchParams(q)}`;
 
@@ -141,7 +141,7 @@ describe("asking with a browser", () => {
     const res = await routes.check.GET(req(allowUrl(q), { cookie: ann.cookie }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ ok: true, kind: "app", email: "ann@example.com", address: "http://localhost:3412", appName: "Fuobe", library: false });
+    expect(body).toMatchObject({ ok: true, kind: "app", email: "ann@example.com", address: "http://localhost:3412", appName: "Sketchpad", library: false });
     expect(typeof body.token).toBe("string");
     expect(apps.listGrants(ann.id)).toEqual([]);
     expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_codes").get()).toEqual({ n: 0 });
@@ -227,6 +227,37 @@ describe("asking with a browser", () => {
     expect(to.origin + to.pathname).toBe(CALLBACK);
     expect(Object.fromEntries(to.searchParams)).toEqual({ error: "access_denied", state: "no-thanks" });
     expect(apps.listGrants(bea.id)).toHaveLength(before);
+  });
+
+  it("Not now takes the browser back only to an app on this computer or the person's own network; one at a public address isn't sent anyone, and Allow goes only to the address the page showed", async () => {
+    const press = async (decision: "allow" | "deny", over: Record<string, string>) => {
+      const q = asked(verifier(), over);
+      const checked = (await (await routes.check.GET(req(allowUrl(q), { cookie: bea.cookie }))).json()) as { token: string; address: string; appName: string };
+      const res = await routes.decide.POST(req("/link/allow/decide", { cookie: bea.cookie, body: { decision, token: checked.token, request: q } }));
+      return { checked, status: res.status, body: (await res.json()) as { to?: string; done?: boolean; allowed?: boolean } };
+    };
+    const before = apps.listGrants(bea.id).length;
+    for (const callback of ["http://localhost:3412/api/link/callback", "http://192.168.1.20:3000/api/link/callback", "http://studio.local:3000/api/link/callback", "http://[::1]:3000/api/link/callback"]) {
+      const { status, body } = await press("deny", { redirect_uri: callback, state: "no-thanks" });
+      expect(status, callback).toBe(200);
+      expect(body.to, callback).toBe(`${callback}?error=access_denied&state=no-thanks`);
+    }
+    for (const callback of ["https://evil.example/api/link/callback", "https://studio.example.com/api/link/callback", "https://203.0.113.9/api/link/callback"]) {
+      const { checked, status, body } = await press("deny", { redirect_uri: callback, state: "no-thanks", app_name: "fuobe.com Official" });
+      expect(status, callback).toBe(200);
+      expect(body, callback).toEqual({ done: true, allowed: false });
+      // The page names it by its address, never by a name that reads like this site's own.
+      expect(checked.address).toBe(new URL(callback).origin);
+      expect(checked.appName).toBe(lib.DEFAULT_APP_NAME);
+    }
+    expect(apps.listGrants(bea.id)).toHaveLength(before);
+    // Allow: the address the request asked its answer be sent to, which the page showed, with a code for it.
+    const yes = await press("allow", { redirect_uri: "https://studio.example.com/api/link/callback", state: "yes-please", install_id: "install-public" });
+    const to = new URL(yes.body.to!);
+    expect(to.origin + to.pathname).toBe("https://studio.example.com/api/link/callback");
+    expect([...to.searchParams.keys()].sort()).toEqual(["code", "state"]);
+    // (That code is never traded here.)
+    db().prepare("DELETE FROM account_app_codes WHERE used_at IS NULL").run();
   });
 
   it("takes the press only from the page it gave the token to: that account, that request", async () => {
@@ -421,9 +452,39 @@ describe("asking with a code", () => {
     expect(body).toMatchObject({ verification_uri: `${HOST}/link/code`, expires_in: 600, interval: 5 });
     expect(body.user_code).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
     expect(body.device_code).toMatch(/^[\w-]{43}$/);
-    // Nothing sent is fine too: the app is then just "Fuobe".
+    // Nothing sent is fine too: the app then has no name of its own.
     expect((await start(undefined)).res.status).toBe(200);
     expect((await start({ app_name: "<script>" })).res.status).toBe(200);
+  });
+
+  it("a name that reads like this site's own is no name; the code page says when the code was asked for, and from which country only behind a trusted proxy", async () => {
+    const typed = async (headers: Record<string, string> = {}, name = "Render box") => {
+      resetRates();
+      const res = await routes.device.POST(req("/api/v1/link/device", { body: { app_name: name }, headers }));
+      const { user_code } = (await res.json()) as { user_code: string };
+      return (await (await type(user_code)).json()) as { appName: string; askedAgoS: number; country?: string };
+    };
+    for (const name of ["Fuobe", "Fuobe Support", "fuobe.com", "FU0BE", "F u o b e", "Supp0rt", "Admin", "Official"]) expect((await typed({}, name)).appName, name).toBe(lib.DEFAULT_APP_NAME);
+    const plain = await typed();
+    expect(plain).toMatchObject({ appName: "Render box", askedAgoS: 0 });
+    // Cloudflare's country header is read only behind a proxy this install trusts: else anyone could send it.
+    expect(plain.country).toBeUndefined();
+    expect((await typed({ "cf-ipcountry": "DE" })).country).toBeUndefined();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      expect((await typed({ "cf-ipcountry": "DE", "x-forwarded-for": "203.0.113.30" })).country).toBe("DE");
+      for (const odd of ["XX", "T1", "Germany", "<b>", ""]) expect((await typed({ "cf-ipcountry": odd, "x-forwarded-for": "203.0.113.31" })).country, odd).toBeUndefined();
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+    // A code asked for a few minutes before it is typed says so.
+    resetRates();
+    const res = await routes.device.POST(req("/api/v1/link/device", { body: { app_name: "Render box" } }));
+    const { user_code } = (await res.json()) as { user_code: string };
+    db().prepare("UPDATE account_app_devices SET created_at = created_at - 185000 WHERE user_hash = ?").run(crypto.createHash("sha256").update(lib.normalizeUserCode(user_code)!).digest("hex"));
+    const later = (await (await type(user_code)).json()) as { askedAgoS: number };
+    expect(later.askedAgoS).toBeGreaterThanOrEqual(185);
+    expect(lib.askedLine(later.askedAgoS)).toBe("The app asked for this code 3 minutes ago.");
   });
 
   it("the code page asks a guest to sign in and comes back to itself", async () => {
@@ -745,7 +806,7 @@ describe("what a token reaches", () => {
     if (va instanceof Response || vb instanceof Response) throw new Error("refused");
     expect(va.account.id).toBe(ann.id);
     expect(vb.account.id).toBe(bea.id);
-    expect(va.origin).toEqual({ kind: "app", grant: a.tokens.grant_id, name: "Fuobe", address: "http://localhost:3412", version: "0.1.0" });
+    expect(va.origin).toEqual({ kind: "app", grant: a.tokens.grant_id, name: "Sketchpad", address: "http://localhost:3412", version: "0.1.0" });
 
     // Bea's cookie can't see or remove Ann's app, and Ann's token is no way into the list.
     expect((await routes.app.DELETE(req(`/api/account/apps/${a.tokens.grant_id}`, { method: "DELETE", cookie: bea.cookie }), ctx({ id: a.tokens.grant_id }))).status).toBe(404);
@@ -797,7 +858,7 @@ describe("Connected apps", () => {
     const items = await list();
     expect(items).toHaveLength(1);
     expect(Object.keys(items[0]).sort()).toEqual(["address", "createdAt", "id", "lastUsedAt", "name", "scopes", "version"]);
-    expect(items[0]).toMatchObject({ id: a.tokens.grant_id, name: "Fuobe", address: "http://localhost:3412", version: "1.2.3", scopes: ["runs", "library", "feedback"], lastUsedAt: null });
+    expect(items[0]).toMatchObject({ id: a.tokens.grant_id, name: "Sketchpad", address: "http://localhost:3412", version: "1.2.3", scopes: ["runs", "library", "feedback"], lastUsedAt: null });
     const text = JSON.stringify(items);
     expect(text).not.toContain(a.tokens.access_token);
     expect(text).not.toContain("fuobe_ap");
@@ -923,7 +984,7 @@ describe("a run a linked app asks for", () => {
     const asApp = await routes.generations.POST(requests.linkedRequest(viewer, `${HOST}/api/generations`, { method: "POST", headers: site, body: JSON.stringify({ ...body, origin: { kind: "app", grant: "forged", address: "https://evil.example" } }) }));
     expect(asApp.status).toBe(201);
     const made = (await asApp.json()) as { items: { id: string; origin?: unknown; request: Record<string, unknown> }[] };
-    const origin = { kind: "app", grant: linked.tokens.grant_id, name: "Fuobe", address: "http://localhost:3412", version: "2.0.0" };
+    const origin = { kind: "app", grant: linked.tokens.grant_id, name: "Sketchpad", address: "http://localhost:3412", version: "2.0.0" };
     expect(stored(made.items[0].id).origin).toEqual(origin);
     expect(stored(made.items[0].id).account).toBe(who.id);
     expect(made.items[0].origin).toEqual(origin);

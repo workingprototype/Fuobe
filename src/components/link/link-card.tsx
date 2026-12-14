@@ -4,17 +4,33 @@ import { Check, Link2, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CODE_PATH, DEFAULT_APP_NAME, LIBRARY_LINE, LINK_REFUSALS, USER_CODE_ALPHABET, USER_CODE_LENGTH, showUserCode } from "@/lib/account-apps";
+import {
+  askedLine,
+  CODE_CAUTION,
+  CODE_PATH,
+  DEFAULT_APP_NAME,
+  LIBRARY_LINE,
+  LINK_CAUTION,
+  LINK_REFUSALS,
+  nameLine,
+  USER_CODE_ALPHABET,
+  USER_CODE_LENGTH,
+  showUserCode,
+  whereLine,
+} from "@/lib/account-apps";
 import { announceAuthChange, rememberViewer } from "@/lib/api";
 
 /**
  * The pages where an account lets another app act as it:
  *
  * - /link/allow: the app sent the browser here with its request. Signed out, the visitor signs in or signs up first and
- *   comes back; then the page names the app's address and waits for **Allow** or **Not now**. It never answers by
- *   itself, whatever was allowed before.
+ *   comes back; then the page names the app's address and where it runs, and waits for **Allow** or **Not now**. It
+ *   never answers by itself, whatever was allowed before.
  * - /link/code: the app shows a code instead (it has no browser of its own). The signed-in account types it here and
- *   gets the same choice.
+ *   gets the same choice, with when (and from which country, when known) the code was asked for.
+ *
+ * Both say plainly to allow only an app the person started themselves just now (LINK_CAUTION). An app is never called
+ * by this site's name: by its address, or as "the app", with the name it gives itself in quotes when it can be shown.
  */
 
 const CARD = "w-full max-w-sm animate-fade-up rounded-2xl border bg-background p-6 shadow-soft sm:p-7";
@@ -134,8 +150,8 @@ interface ChoiceProps {
   /** The line before the large one, and the large one itself: the app's address, or the code that was typed. */
   lead: string;
   exact: string;
-  /** A line under the question (how the app names itself, or where the code came from). */
-  note?: string;
+  /** Lines under the question: where the app runs, how it names itself, when the code was asked for. */
+  notes?: (string | undefined)[];
   email: string;
   token: string;
   subject: () => Subject;
@@ -149,7 +165,7 @@ interface ChoiceProps {
 }
 
 /** The question, and its two buttons. Neither is pressed for the visitor. */
-function Choice({ lead, exact, note, email, token, subject, library, focus, onAnswer, onEnded }: ChoiceProps) {
+function Choice({ lead, exact, notes, email, token, subject, library, focus, onAnswer, onEnded }: ChoiceProps) {
   const heading = useHeadingFocus(focus);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState<{ text: string; reload?: boolean } | null>(null);
@@ -196,7 +212,11 @@ function Choice({ lead, exact, note, email, token, subject, library, focus, onAn
         </span>
         <span className="block">to run on your account?</span>
       </h1>
-      {note && <p className="mt-2 text-[13px] break-words text-muted-foreground">{note}</p>}
+      {notes?.filter(Boolean).map((line) => (
+        <p key={line} data-link-note className="mt-2 text-[13px] break-words text-muted-foreground">
+          {line}
+        </p>
+      ))}
       <ul className="mt-5 space-y-2 text-[14px]">
         {["Make runs as you", "Open your library"].map((line) => (
           <li key={line} className="flex items-start gap-2.5">
@@ -205,6 +225,9 @@ function Choice({ lead, exact, note, email, token, subject, library, focus, onAn
           </li>
         ))}
       </ul>
+      <p data-link-caution className="mt-5 rounded-lg border bg-muted/50 px-3.5 py-2.5 text-[13px] leading-relaxed text-pretty">
+        {LINK_CAUTION}
+      </p>
       <div aria-live="polite">
         {error && (
           <p role="alert" className="mt-4 text-[13px] text-destructive">
@@ -258,6 +281,7 @@ function Refused({ problem }: { problem: Problem }) {
 export function AllowCard() {
   const [loaded, again] = useChecked(() => window.location.search);
   const [leaving, setLeaving] = useState<string | null>(null);
+  const [declined, setDeclined] = useState(false);
   if (loaded.state === "loading") return <Waiting />;
   if (loaded.state === "unreached") return <Unreached again={again} />;
   const { checked } = loaded;
@@ -275,18 +299,19 @@ export function AllowCard() {
       </div>
     );
   }
-  const named = checked.appName !== DEFAULT_APP_NAME;
+  if (declined) return <Notice focus title="Nothing was linked" text="You chose Not now, so your account is as it was. You can close this page." />;
   return (
     <Choice
-      lead="Allow the Fuobe on"
+      lead="Allow the app at"
       exact={checked.address}
-      note={named ? `It gives its name as ${checked.appName}.` : undefined}
+      notes={[whereLine(checked.address), nameLine(checked.appName)]}
       email={checked.email}
       token={checked.token}
       subject={() => ({ request: Object.fromEntries(new URLSearchParams(window.location.search)) })}
       library={checked.library}
       onAnswer={(answer) => {
-        if (!("to" in answer)) return;
+        // Not now for an app at a public address: the browser stays here.
+        if (!("to" in answer)) return setDeclined(true);
         setLeaving(answer.to);
         window.location.assign(answer.to);
       }}
@@ -305,6 +330,9 @@ interface Found {
   appName: string;
   token: string;
   code: string;
+  /** How long before the code was typed the app asked for it, and from which country (when known). */
+  askedAgoS: number;
+  country?: string;
 }
 
 /** /link/code: the app shows a code, and the signed-in account types it here. */
@@ -358,13 +386,12 @@ export function CodeCard() {
   }
 
   if (found) {
-    const named = found.appName !== DEFAULT_APP_NAME;
     return withStatus(
       <Choice
         focus
-        lead={`Allow ${named ? found.appName : "the Fuobe"} with the code`}
+        lead="Allow the app with the code"
         exact={found.code}
-        note="You typed this code here. Go on when it came from an app of your own."
+        notes={[nameLine(found.appName), askedLine(found.askedAgoS, found.country)]}
         email={checked.email}
         token={found.token}
         subject={() => ({ device: found.device })}
@@ -391,10 +418,26 @@ export function CodeCard() {
     setFresh(false);
     try {
       const res = await fetch("/link/code/check", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ code: whole }) });
-      const body = (await res.json().catch(() => null)) as { ok?: unknown; device?: unknown; appName?: unknown; token?: unknown; error?: unknown; code?: unknown } | null;
+      const body = (await res.json().catch(() => null)) as {
+        ok?: unknown;
+        device?: unknown;
+        appName?: unknown;
+        askedAgoS?: unknown;
+        country?: unknown;
+        token?: unknown;
+        error?: unknown;
+        code?: unknown;
+      } | null;
       setBusy(false);
       if (res.ok && typeof body?.device === "string" && typeof body.token === "string") {
-        return setFound({ device: body.device, token: body.token, appName: typeof body.appName === "string" ? body.appName : DEFAULT_APP_NAME, code: showUserCode(whole) });
+        return setFound({
+          device: body.device,
+          token: body.token,
+          appName: typeof body.appName === "string" ? body.appName : DEFAULT_APP_NAME,
+          code: showUserCode(whole),
+          askedAgoS: typeof body.askedAgoS === "number" ? body.askedAgoS : 0,
+          ...(typeof body.country === "string" && { country: body.country }),
+        });
       }
       if (body?.code === "sign-in") return window.location.reload();
       setError(typeof body?.error === "string" ? body.error : UNREACHED);
@@ -410,6 +453,9 @@ export function CodeCard() {
       <Mark />
       <h1 className="font-heading text-[26px] leading-tight text-balance">{words?.title ?? "Link an app with a code"}</h1>
       <p className="mt-2 text-[14px] leading-relaxed text-pretty text-muted-foreground">{words?.text ?? "Type the code the app shows. It has 8 letters."}</p>
+      <p data-link-caution className="mt-3 text-[13px] leading-relaxed text-pretty">
+        {CODE_CAUTION}
+      </p>
       <Input
         id="link-code"
         name="code"

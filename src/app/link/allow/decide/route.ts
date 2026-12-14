@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { answerUrl, linkRequestQuery, readLinkRequest } from "@/lib/account-apps";
+import { answerUrl, linkRequestQuery, notNowGoesBack, readLinkRequest } from "@/lib/account-apps";
 import { decideDevice, issueCode } from "@/server/account-apps";
 import { allowTokenOk, linkError, linkOff, tooMany, visitorLimit } from "@/server/account-app-requests";
 import { accountAppsOn, requestViewer, sessionCookieOf } from "@/server/auth";
@@ -9,8 +9,11 @@ import { hit } from "@/server/rate";
  * The press on an Allow page: **Allow** or **Not now**, from the signed-in account's own page only (its session
  * cookie, and the token /link/allow/check or /link/code/check gave that page for this very request).
  *
- * - An app that asked with a browser (`request`: /link/allow's own values): the answer is `{ to }`, the app's address
- *   with a code that works once within a minute (or `error=access_denied` for Not now) and the app's `state`.
+ * - An app that asked with a browser (`request`: /link/allow's own values): Allow answers `{ to }`, the address the
+ *   request asked its answer be sent to (the one the page showed, bound to the page's token) with a code that works
+ *   once within a minute and the app's `state`. Not now answers `{ to }` with `error=access_denied` only for an app
+ *   on this computer or the person's own network (notNowGoesBack); for one at a public address `{ done: true,
+ *   allowed: false }`, and the browser stays here.
  * - A typed code (`device`: the id /link/code/check gave): the answer is `{ done: true, allowed }`.
  *
  * A guest gets 401, the studio's owner 403. 404 while linked apps are off. 60 presses a minute per visitor, and 30 per
@@ -59,7 +62,10 @@ export async function POST(request: Request): Promise<Response> {
   const asked = readLinkRequest((k) => sent[k as keyof typeof sent] ?? null);
   if (!asked.ok) return linkError(400, "Open Fuobe on that computer and try again.", "invalid_request");
   if (!allowTokenOk(token, session, linkRequestQuery(asked.request))) return reload();
-  if (!allow) return Response.json({ to: answerUrl(asked.request, { error: "access_denied" }) }, { headers: NO_STORE });
+  if (!allow) {
+    if (!notNowGoesBack(asked.request.address)) return Response.json({ done: true, allowed: false }, { headers: NO_STORE });
+    return Response.json({ to: answerUrl(asked.request, { error: "access_denied" }) }, { headers: NO_STORE });
+  }
   const code = issueCode(viewer.account.id, asked.request);
   if (!code) return tooMany(60);
   return Response.json({ to: answerUrl(asked.request, { code }) }, { headers: NO_STORE });
