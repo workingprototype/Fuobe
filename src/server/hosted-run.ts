@@ -53,7 +53,7 @@ import { hostedDetails, hostedGuestWords, hostedWords, isOutputsWords, outputsWo
 import { withRunStamp } from "./run-stamp";
 import { hostedRunsOn } from "./hosted-switch";
 import { checkRun, moderationConfigured } from "./moderation";
-import { queueRequestRelease } from "./billing-outbox";
+import { queueRelease, queueRequestRelease } from "./billing-outbox";
 import { reserveRequestId, type Press } from "./run-requests";
 import type { RunStamp } from "./run-stamp";
 import { readRef } from "./storage";
@@ -766,6 +766,9 @@ export interface ReserveFacts {
  * service that doesn't answer, says runs are paused, or answers with a later start lets the run in all the same, and
  * `wait` says why it waits (the caller holds it; no hold is given back by request id: the release reserves under the
  * same one). `heldMs`: how long the run is expected to wait before it enters the line (sent with the reserve's timing).
+ *
+ * `atMostShown` (a linked app's run): never charged more than the price shown (none shown: nothing). A reserve that sets
+ * more aside than that gives its hold back, and the run is refused as a changed price, so the app shows the price now.
  */
 export async function reservePool(
   account: Account,
@@ -776,7 +779,7 @@ export async function reservePool(
   steps?: RunFacts["steps"],
   press: Press | null = null,
   policy: Pick<Policy, "limits"> | null = null,
-  o: { heldMs?: number; rerunOf?: string } = {},
+  o: { heldMs?: number; rerunOf?: string; atMostShown?: boolean } = {},
 ): Promise<{ ok: true; stamp: RunStamp; wait?: ReserveWait; facts?: ReserveFacts } | { ok: false; refusal: Refusal }> {
   const giveUp = policyGiveUpMs(policy);
   const base: RunStamp = { place: "pool", ...(checkOutputs && { checkOutputs: true }), ...(giveUp !== undefined && { waitMs: giveUp }) };
@@ -824,12 +827,20 @@ export async function reservePool(
     }
     return { ok: false, refusal: billingRefusal(a.code, a.text, { ...(a.quote && { quote: a.quote }), ...(a.action && { action: a.action }), ...(a.offer && { offer: a.offer }), ...cardLook(a) }) };
   }
+  if (o.atMostShown && overShown(a, facts.shown)) {
+    // The hold goes back unless a send of the same try made its run with it first (that send was refused the same way).
+    if (!press || press.gaveUp()) queueRelease(a.holdId);
+    return { ok: false, refusal: billingRefusal("price-changed", "") };
+  }
   forgetBalance(account.id);
   // A later start (the day's GPU time used up, an hourly limit): the hold is made, and the run waits until then.
   const startAt = Number(a.startAt);
   const later = waits && Number.isFinite(startAt) && startAt > Date.now();
   return { ok: true, stamp: { ...base, ...heldStamp(a, giveUp) }, ...(later && { wait: { reason: startReason(startAt), startAt }, facts }) };
 }
+
+/** A reserve that set more aside than the price shown (none shown: the empty one, nothing). */
+export const overShown = (a: Extract<ReserveAnswer, { ok: true }>, shown: { amount: number } | null | undefined): boolean => Number(a.amount) > (Number(shown?.amount) || 0);
 
 /** A price shown that says something: one the run route could read, and not the empty one. */
 const saysPrice = (shown: { amount: number; priceVersion: string } | null | undefined): boolean => !!shown && (shown.amount !== 0 || shown.priceVersion !== "");
@@ -842,8 +853,12 @@ const saysPrice = (shown: { amount: number; priceVersion: string } | null | unde
  *
  * The answer is the service's quote for the run now, as a changed price is answered (409, `price-changed`): the app
  * shows it and sends the run again with that price shown. A run the quote says no to is refused in the quote's own
- * words. While no price is known (the service is quiet and gave none before), the plain words for that (503).
- * A service whose quote for the run is the empty one has nothing for an app to send back: that run goes on.
+ * words. A service that answers with the empty quote shows no price, so the run waits for one: the plain words for
+ * that (503), as when the service doesn't answer and runs here don't wait for it.
+ *
+ * While runs wait for the service (holdsOn) and nothing is known of the run's price (it is quiet and gave none before),
+ * the run goes on and waits for the service, as one pressed on this Fuobe's own page does then; its reserve sends the
+ * empty price shown, so it is never charged a price nobody saw (reservePool `atMostShown`, pool-release.ts).
  */
 export async function unshownRun(
   account: Account,
@@ -854,13 +869,14 @@ export async function unshownRun(
 ): Promise<Refusal | null> {
   if (!billingConfigured() || saysPrice(shown)) return null;
   const q = (await poolQuote(account, req, wish, { addr }))?.quote;
-  if (!q || q === UNKNOWN_QUOTE || quoteDown(q)) return billingRefusal("paused", BILLING_WAIT.run);
+  if (q === UNKNOWN_QUOTE) return null;
+  if (!q || quoteDown(q)) return billingRefusal("paused", BILLING_WAIT.run);
   if (!q.allowed) {
     const { allowed: _allowed, amount: _amount, priceVersion: _priceVersion, text, code, etaS: _etaS, startAt: _startAt, ...look } = q;
     void [_allowed, _amount, _priceVersion, _etaS, _startAt];
     return billingRefusal(code ?? "blocked", text, look);
   }
-  if (!saysPrice(q)) return null;
+  if (!saysPrice(q)) return billingRefusal("paused", BILLING_WAIT.run);
   return billingRefusal("price-changed", "", { quote: q });
 }
 

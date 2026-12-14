@@ -1,11 +1,13 @@
 import "server-only";
 import type { GenerationRequest } from "@/lib/catalog/types";
+import { POOL_WORDS } from "@/lib/relay";
 import { accountById } from "./auth";
 import { accountFacts, billingConfigured, forgetBalance, HOLD_READY_MS, holdLook, keptPolicy, policy as billingPolicy, policyGiveUpMs, reserve, serviceAnsweredAt, type Policy } from "./billing";
 import { db } from "./db";
 import { cancelGeneration, failWaiting, previewGeneration, restampRows, sendHeld } from "./generations";
 import { queueFacts, runOnPool } from "./hosted";
-import { heldStamp, moderateRun, renewalAt, type ReserveFacts } from "./hosted-run";
+import { queueRelease } from "./billing-outbox";
+import { heldStamp, moderateRun, overShown, renewalAt, type ReserveFacts } from "./hosted-run";
 import { dropGone, dropRun, endRunLease, expiredReadyHolds, heldRunHeads, leaseRun, runHolds, setRunHold, startReason, takeRun, type HoldRow } from "./pool-holds";
 import { lineRoom, poolRunCounts } from "./pool-limits";
 import { stampOf, withoutStamp, withRunStamp } from "./run-stamp";
@@ -166,6 +168,11 @@ async function serviceStep(h: HoldRow, now: number): Promise<"ready" | "wait" | 
         return "wait";
       }
       return end(h, ids, a.text, holdLook(a).retryLabel);
+    }
+    // A linked app's run is never charged more than the price its app showed (none: nothing): the hold goes back.
+    if (stampOf(stored).origin && overShown(a, facts.shown)) {
+      queueRelease(a.holdId);
+      return end(h, ids, POOL_WORDS.priceNotShown);
     }
     forgetBalance(account.id);
     restampRows(ids, heldStamp(a, policyGiveUpMs(await billingPolicy(account.id))));

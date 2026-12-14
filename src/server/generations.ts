@@ -445,6 +445,7 @@ const PLAIN_POOL_ERRORS = (() => {
       m.filesFull,
       RELAY_WORDS.stopped,
       POOL_WORDS.failed,
+      POOL_WORDS.priceNotShown,
       // About the person's own files: what to change, so kept (the GPU couldn't read or finish with them).
       FILE_TROUBLE_WORDS.crashed,
       FILE_TROUBLE_WORDS.unreadable,

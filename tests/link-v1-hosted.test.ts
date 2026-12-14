@@ -45,6 +45,8 @@ const { loadManifest } = await import("@/server/providers/comfyui");
 const { loadIndex } = await import("@/server/gpu/index-file");
 const { allLanes } = await import("@/lib/lanes");
 const v1 = await import("@/lib/link-v1");
+const { POOL_WORDS } = await import("@/lib/relay");
+const { getGeneration } = await import("@/server/generations");
 const routes = {
   runs: await import("@/app/api/v1/runs/route"),
   before: await import("@/app/api/v1/runs/check/route"),
@@ -149,6 +151,7 @@ beforeEach(async () => {
   fake.down = false;
   fake.refuse = null;
   fake.quoteAnswer = null;
+  fake.overShown = false;
   fake.calls.length = 0;
   setSetting("comfyWhere", "workers");
   setSetting("comfyUrl", "");
@@ -737,7 +740,7 @@ describe("a run that is taken and held", () => {
     expect(rowsOf(p.id) + waitingOf(p.id)).toBe(0);
   });
 
-  it("while the service is quiet, a run sent with nothing from the check isn't taken to wait for it; one sent with the check's value is", async () => {
+  it("while the service is quiet and nothing is known of the run's price, a run sent with nothing from the check waits for it as the account's own does, and is never charged a price nobody saw; one sent with the check's value waits and then starts", async () => {
     const was = { ...billing.RESERVE_INLINE };
     try {
       billing.RESERVE_INLINE.ms = 200;
@@ -751,20 +754,26 @@ describe("a run that is taken and held", () => {
       expect(plain(await bare.json())).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines, shown: priceOf(shown) } });
       expect(rowsOf(p.id)).toBe(0);
       expect(waitingOf(p.id)).toBe(0);
-      // With no lines known for the run, there is nothing to show: the app is told to try later, with when.
+      // With no lines known for the run, the run is taken and waits for the service, as one pressed on the account's own
+      // page is then (which shows no price either).
       const known = new Map(globalThis.__fuobeBillingQuotes);
       globalThis.__fuobeBillingQuotes!.clear();
+      const blind: Run[] = [];
       for (const nothing of [undefined, { amount: 0, priceVersion: "" }]) {
-        const blind = await byToken(p.token, { ...IMAGE, requestId: rid(), ...(nothing && { shown: nothing }) });
-        expect(blind.status).toBe(503);
-        expect(Number(blind.headers.get("retry-after"))).toBeGreaterThan(0);
-        expect((await json<Refusal>(blind)).code).toBe("try-later");
+        const r = await byToken(p.token, { ...IMAGE, requestId: rid(), ...(nothing && { shown: nothing }) });
+        expect(r.status, JSON.stringify(await r.clone().json())).toBe(201);
+        blind.push((await json<{ run: Run }>(r)).run);
       }
+      for (const run of blind) {
+        expect(run.state).toBe("waiting");
+        expect(held(run.id)?.reason).toBe("service");
+      }
+      const web = await byCookie(p.cookie, { ...IMAGE, requestId: rid() });
+      expect(web.status, JSON.stringify(await web.clone().json())).toBeLessThan(300);
+      expect(waitingOf(p.id)).toBe(3);
       // (This Fuobe's check has no value to give then, and never gives the empty one.)
       expect((await checked(p.token)).shown).toBeUndefined();
       for (const [k, v] of known) globalThis.__fuobeBillingQuotes!.set(k, v);
-      expect(rowsOf(p.id)).toBe(0);
-      expect(waitingOf(p.id)).toBe(0);
       expect(fake.holds.size).toBe(setAside);
       // With the value the check gave before, the run is taken and waits for the service, as the account's own does.
       const kept = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
@@ -773,17 +782,92 @@ describe("a run that is taken and held", () => {
       expect(run.state).toBe("waiting");
       expect(held(run.id)).toBeTruthy();
       fake.down = false;
-      const inLine = await until(async () => {
+      // The service answers: the run with the price shown takes its place in line with that price set aside; the runs
+      // sent with none shown end in the service's words, with nothing set aside, as the account's own run does.
+      const done = await until(async () => {
         await globalThis.__fuobeRunner?.tick();
         globalThis.__fuobeLinkRunViews?.clear();
         const now = await read(p.token, run.id);
         expect(now.state).toBe("waiting");
-        return now.line ? now : null;
+        const ended = await Promise.all(blind.map((b) => read(p.token, b.id)));
+        return now.line && ended.every((e) => e.state === "did-not-finish") && waitingOf(p.id) === 0 ? ended : null;
       }, 800);
-      expect(inLine).toBeTruthy();
+      expect(done).toBeTruthy();
+      // The words are the ones the account's own page shows for its run that ended the same way.
+      const siteRow = db().prepare("SELECT id FROM generations WHERE json_extract(request_json, '$.account') = ? AND status = 'failed' AND json_extract(request_json, '$.origin') IS NULL").get(p.id) as { id: string };
+      const siteError = getGeneration(siteRow.id)?.error;
+      expect(siteError).toBeTruthy();
+      for (const e of done!) expect(e.error).toBe(siteError);
+      expect(rowsOf(p.id) - (db().prepare("SELECT COUNT(*) AS n FROM generations WHERE json_extract(request_json, '$.account') = ? AND status = 'failed'").get(p.id) as { n: number }).n).toBe(1);
       expect([...fake.holds.values()].slice(setAside).map((h) => h.amount)).toEqual([fake.price.amount]);
     } finally {
       Object.assign(billing.RESERVE_INLINE, was);
+    }
+  });
+
+  it("never charged a price the app didn't show: a service that sets more aside gets its hold back, at once and after a wait; one whose quote is empty shows no price, so the run waits for one", async () => {
+    const was = { ...billing.RESERVE_INLINE };
+    const usual = { ...fake.price };
+    const released = (from: number) => until(() => {
+      const made = [...fake.holds.values()].slice(from);
+      return made.length && made.every((h) => h.released) ? made : null;
+    });
+    try {
+      billing.RESERVE_INLINE.ms = 200;
+      fake.overShown = true;
+      // At once: the check said 7, the service sets 9 aside; the hold goes back, and the app is shown 9.
+      const p = await person();
+      const { shown } = await checked(p.token);
+      fake.price = { amount: 9, version: "v9" };
+      billing.resetBillingCache();
+      const setAside = fake.holds.size;
+      const r = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
+      expect(r.status).toBe(409);
+      expect(plain(await r.json())).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "9 units", sub: "from your test balance" }], shown: { amount: 9, priceVersion: "v9" } } });
+      expect(rowsOf(p.id) + waitingOf(p.id)).toBe(0);
+      expect((await released(setAside))?.map((h) => h.amount)).toEqual([9]);
+      // After a wait: sent with no price known while the service was quiet, the run waits; the service then sets 9
+      // aside for it, and that hold goes back as the run ends, not charged.
+      const q = await person();
+      fake.down = "error";
+      globalThis.__fuobeBillingQuotes!.clear();
+      const waits = await byToken(q.token, { ...IMAGE, requestId: rid() });
+      expect(waits.status).toBe(201);
+      const run = (await json<{ run: Run }>(waits)).run;
+      const before = fake.holds.size;
+      fake.down = false;
+      const ended = await until(async () => {
+        await globalThis.__fuobeRunner?.tick();
+        globalThis.__fuobeLinkRunViews?.clear();
+        const now = await read(q.token, run.id);
+        return now.state === "did-not-finish" ? now : null;
+      }, 800);
+      expect(ended?.error).toBe(POOL_WORDS.priceNotShown);
+      expect(ended?.error).toMatch(/ Not charged\.$/);
+      expect((await released(before))?.map((h) => h.amount)).toEqual([9]);
+      expect(waitingOf(q.id)).toBe(0);
+      // A service whose quote is the empty one shows no price: a run with none shown isn't taken, and nothing is asked
+      // of the service to set aside; the app is told to try later, with when.
+      fake.overShown = false;
+      fake.quoteAnswer = { allowed: true, amount: 0, priceVersion: "", text: "" };
+      billing.resetBillingCache();
+      const asked = fake.calls_of("/v1/reserve").length;
+      expect((await checked(q.token)).shown).toBeUndefined();
+      for (const nothing of [undefined, { amount: 0, priceVersion: "" }]) {
+        const e = await byToken(q.token, { ...IMAGE, requestId: rid(), ...(nothing && { shown: nothing }) });
+        expect(e.status).toBe(503);
+        expect(Number(e.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect((await json<Refusal>(e)).code).toBe("try-later");
+      }
+      expect(fake.calls_of("/v1/reserve")).toHaveLength(asked);
+      expect(waitingOf(q.id)).toBe(0);
+    } finally {
+      Object.assign(billing.RESERVE_INLINE, was);
+      fake.price = usual;
+      fake.overShown = false;
+      fake.quoteAnswer = null;
+      fake.down = false;
+      billing.resetBillingCache();
     }
   });
 });

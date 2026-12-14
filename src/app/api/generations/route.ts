@@ -425,7 +425,8 @@ export async function POST(request: Request) {
         const limit = "hold" in plan ? { reason: plan.hold, ...(plan.startAt !== undefined && { startAt: plan.startAt }) } : undefined;
         const press = poolTry === null ? null : pressTry(account.id, pressId!, poolTry);
         const rerunOf = repeatedRunOf(request);
-        const held = await reservePool(account, req, onPool.planned, shown, checkOutputs, onPool.steps, press, onPool.policy, { heldMs: heldGuessMs(limit), ...(rerunOf && { rerunOf }) });
+        // A linked app's run is never charged more than the price its app showed (reservePool `atMostShown`).
+        const held = await reservePool(account, req, onPool.planned, shown, checkOutputs, onPool.steps, press, onPool.policy, { heldMs: heldGuessMs(limit), ...(rerunOf && { rerunOf }), ...(linkClaimOf(request) && { atMostShown: true }) });
         if (!held.ok) return refusedBy(held.refusal);
         stamp = held.stamp;
         wait = held.wait;

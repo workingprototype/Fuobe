@@ -55,6 +55,8 @@ export interface FakeBilling {
   reserveExtra: Record<string, unknown>;
   /** The quote every price check gets instead of the allowed one (a refusal: busy, a limit…); null: allowed. */
   quoteAnswer: Record<string, unknown> | null;
+  /** Set the price aside even when it is above the price shown (a service that breaks that rule). */
+  overShown: boolean;
   /** How many times each (hold, generation) pair was reported. */
   reportCount: (holdId: string, generationId: string) => number;
   calls_of: (path: string) => Recorded[];
@@ -83,6 +85,7 @@ export async function startFakeBilling(): Promise<FakeBilling> {
     guestPolicy: null,
     reserveExtra: {},
     quoteAnswer: null,
+    overShown: false,
     reportCount: (h, g) => reportCounts.get(`${h} ${g}`) ?? 0,
     calls_of: (p) => f.calls.filter((c) => c.path.split("?")[0] === p),
   };
@@ -115,7 +118,7 @@ export async function startFakeBilling(): Promise<FakeBilling> {
       if (refusal) return json(200, { ok: false, ...refusal });
       if (refusal === undefined && f.refuse) return json(200, { ok: false, ...f.refuse });
       const shown = b.shown as { amount: number; priceVersion: string };
-      if (f.price.amount > shown.amount) return json(200, { ok: false, code: "price-changed", text: `The price is now ${f.price.amount} units.`, quote: quote() });
+      if (!f.overShown && f.price.amount > shown.amount) return json(200, { ok: false, code: "price-changed", text: `The price is now ${f.price.amount} units.`, quote: quote() });
       const id = `h_${++holdN}`;
       f.holds.set(id, { amount: f.price.amount, requestId, reports: new Map(), released: false });
       return json(200, { ok: true, holdId: id, amount: f.price.amount, boostMs: 7000, maxWaitMs: 700_000, text: `${f.price.amount} units`, ...f.reserveExtra });

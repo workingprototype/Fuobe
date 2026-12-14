@@ -652,6 +652,8 @@ export const POOL_WORDS = {
   /** The owner's own run, given back to the line so that a person's run could start first (pool.ts, people first). */
   paused: "Paused for a moment · starts again automatically",
   failed: "That one didn't come out right — try again, or try a similar model.",
+  /** A linked app's run whose hold, made once the billing service answered, was above the price its app showed. */
+  priceNotShown: "The price changed before this run started. Not charged.",
 } as const;
 
 /**
