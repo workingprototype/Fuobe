@@ -49,6 +49,9 @@ describe("addresses", () => {
   });
 });
 
+/** A maker of the value to send back, as the server's (which signs it) is: here it marks the price it was given. */
+const mark = (price: { amount: number; priceVersion: string }) => ({ ...price, sign: "made-here" });
+
 describe("beside Run", () => {
   const quote = { allowed: true, amount: 7, priceVersion: "v7", text: "7 units", sub: "from your test balance", etaS: 7 };
 
@@ -62,19 +65,20 @@ describe("beside Run", () => {
   });
 
   it("an answer that isn't about this Fuobe's GPUs has nothing to show, with Run on", () => {
-    expect(checkOf(SITE, null, { shown: true })).toEqual({ run: true, lines: [] });
-    expect(checkOf(SITE, { modelId: "m", cost: 1 }, { shown: true })).toEqual({ run: true, lines: [] });
-    expect(checkOf(SITE, { place: "own", quote }, { shown: true })).toEqual({ run: true, lines: [] });
+    expect(checkOf(SITE, null, { shown: mark })).toEqual({ run: true, lines: [] });
+    expect(checkOf(SITE, { modelId: "m", cost: 1 }, { shown: mark })).toEqual({ run: true, lines: [] });
+    expect(checkOf(SITE, { place: "own", quote }, { shown: mark })).toEqual({ run: true, lines: [] });
   });
 
   it("the place in line, the wait when known, and a note under the lines", () => {
-    expect(checkOf(SITE, { place: "pool", quote, line: { place: 3, etaSeconds: 41.6 } }, { shown: true })).toEqual({
+    expect(checkOf(SITE, { place: "pool", quote, line: { place: 3, etaSeconds: 41.6 } }, { shown: mark })).toEqual({
       run: true,
       lines: [{ text: "7 units", sub: "from your test balance" }],
       line: { place: 3, waitSeconds: 42 },
-      shown: { amount: 7, priceVersion: "v7" },
+      shown: { amount: 7, priceVersion: "v7", sign: "made-here" },
     });
-    expect(checkOf(SITE, { place: "pool", quote, line: { place: 3, unknown: true, etaSeconds: 5, note: "A note." } }, { shown: false })).toEqual({
+    // With nothing to make the value with (no service says what runs cost), there is none to send back.
+    expect(checkOf(SITE, { place: "pool", quote, line: { place: 3, unknown: true, etaSeconds: 5, note: "A note." } }, {})).toEqual({
       run: true,
       lines: [{ text: "7 units", sub: "from your test balance" }, { text: "A note." }],
       line: { place: 3 },
@@ -83,7 +87,7 @@ describe("beside Run", () => {
 
   it("Run off: the words, the link and the button, and no value to send back", () => {
     const off = { ...quote, allowed: false, text: "Words for now.", sub: undefined, action: { label: "Open", url: "/a" }, offer: { key: "k", label: "Tell me" } };
-    expect(checkOf(SITE, { place: "pool", quote: off, line: { place: 2 } }, { shown: true, needs: { kind: "gpu" } })).toEqual({
+    expect(checkOf(SITE, { place: "pool", quote: off, line: { place: 2 } }, { shown: mark, needs: { kind: "gpu" } })).toEqual({
       run: false,
       lines: [{ text: "Words for now." }],
       link: { label: "Open", url: `${SITE}/a` },
@@ -120,17 +124,19 @@ describe("the card", () => {
   });
 
   it("a run that can be sent again as it is: the lines to show and the value to send back", () => {
-    expect(cardOf(SITE, { text: "Words.", quote: { amount: 8, priceVersion: "v8", text: "8 units" } })).toEqual({ text: "Words.", lines: [{ text: "8 units" }], shown: { amount: 8, priceVersion: "v8" } });
+    expect(cardOf(SITE, { text: "Words.", quote: { amount: 8, priceVersion: "v8", text: "8 units" } }, { shown: mark })).toEqual({ text: "Words.", lines: [{ text: "8 units" }], shown: { amount: 8, priceVersion: "v8", sign: "made-here" } });
+    // A card is never given a value that wasn't made by the server: with no maker, it has the lines only.
+    expect(cardOf(SITE, { text: "Words.", quote: { amount: 8, priceVersion: "v8", text: "8 units" } })).toEqual({ text: "Words.", lines: [{ text: "8 units" }] });
   });
 
   it("no value to send back for a run that isn't allowed, and never the empty value", () => {
     // A run that isn't allowed: its lines, and nothing to send back.
-    expect(cardOf(SITE, { text: "Words.", quote: { allowed: false, amount: 0, priceVersion: "", text: "Not now." } })).toEqual({ text: "Words.", lines: [{ text: "Not now." }] });
-    expect(cardOf(SITE, { text: "Words.", quote: { allowed: false, amount: 8, priceVersion: "v8", text: "Not now." } })).toEqual({ text: "Words.", lines: [{ text: "Not now." }] });
+    expect(cardOf(SITE, { text: "Words.", quote: { allowed: false, amount: 0, priceVersion: "", text: "Not now." } }, { shown: mark })).toEqual({ text: "Words.", lines: [{ text: "Not now." }] });
+    expect(cardOf(SITE, { text: "Words.", quote: { allowed: false, amount: 8, priceVersion: "v8", text: "Not now." } }, { shown: mark })).toEqual({ text: "Words.", lines: [{ text: "Not now." }] });
     // The empty value says nothing: it is never given, allowed or not, in a card or beside Run.
     expect(shownOf({ allowed: true, amount: 0, priceVersion: "" })).toBeUndefined();
-    expect(cardOf(SITE, { text: "Words.", quote: { allowed: true, amount: 0, priceVersion: "", text: "" } })).toEqual({ text: "Words." });
-    expect(checkOf(SITE, { place: "pool", quote: { allowed: true, amount: 0, priceVersion: "", text: "" }, line: { place: 1 } }, { shown: true })).toEqual({ run: true, lines: [], line: { place: 1 } });
+    expect(cardOf(SITE, { text: "Words.", quote: { allowed: true, amount: 0, priceVersion: "", text: "" } }, { shown: mark })).toEqual({ text: "Words." });
+    expect(checkOf(SITE, { place: "pool", quote: { allowed: true, amount: 0, priceVersion: "", text: "" }, line: { place: 1 } }, { shown: mark })).toEqual({ run: true, lines: [], line: { place: 1 } });
     // A value at nothing with a version of its own is a value.
     expect(shownOf({ allowed: true, amount: 0, priceVersion: "v0" })).toEqual({ amount: 0, priceVersion: "v0" });
   });

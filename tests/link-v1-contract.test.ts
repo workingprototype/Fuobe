@@ -507,13 +507,15 @@ describe("every answer is as recorded", () => {
     const link = { label: "Open", url: "/account/somewhere" };
     const offer = { key: "a.key", label: "Tell me", text: "A line with the button." };
     const quote = { allowed: true, amount: 7, priceVersion: "v7", text: "7 units", sub: "from your test balance" };
-    const on = lines.checkOf(SITE_ADDRESS, { place: "pool", quote: { ...quote, action: link, offer }, line: { place: 2, etaSeconds: 30 } }, { shown: true });
+    // (The value to send back is made by the server, which signs it; here, a stand-in maker.)
+    const shown = (price: { amount: number; priceVersion: string }) => ({ ...price, until: 1, sign: "made-here" });
+    const on = lines.checkOf(SITE_ADDRESS, { place: "pool", quote: { ...quote, action: link, offer }, line: { place: 2, etaSeconds: 30 } }, { shown });
     holds(on, "check");
     expect(Object.keys(on).sort()).toEqual(["button", "line", "lines", "link", "run", "shown"]);
-    const off = lines.checkOf(SITE_ADDRESS, { place: "pool", quote: { ...quote, allowed: false } }, { shown: true, needs: { kind: "gpu", memoryGb: 24 } });
+    const off = lines.checkOf(SITE_ADDRESS, { place: "pool", quote: { ...quote, allowed: false } }, { shown, needs: { kind: "gpu", memoryGb: 24 } });
     holds(off, "check");
     expect(off).toMatchObject({ run: false, needs: { kind: "gpu" } });
-    const card = lines.cardOf(SITE_ADDRESS, { title: "A title", text: "Words.", tone: "info", links: [{ label: "More", url: "https://pay.example.com/more" }], action: link, offer, quote })!;
+    const card = lines.cardOf(SITE_ADDRESS, { title: "A title", text: "Words.", tone: "info", links: [{ label: "More", url: "https://pay.example.com/more" }], action: link, offer, quote }, { shown })!;
     expect(Object.keys(card).sort()).toEqual(["button", "lines", "link", "links", "shown", "text", "title", "tone"]);
     for (const t of [card.tone]) expect(values().cardTones).toContain(t);
     const menuLines = lines.balanceOf(SITE_ADDRESS, {
@@ -905,8 +907,9 @@ describe("every recorded request is still read, and means what it meant", () => 
         await done(id);
       }
       if (svc) {
-        // The value went with the run as it was sent: what was set aside for the run is what the value says.
-        if (m.made) expect((svc.calls_of("/v1/reserve").at(-1)?.body as { shown?: unknown } | undefined)?.shown, say).toEqual(ctx.$shown);
+        // The value went with the run as it was sent: what was set aside for the run is the price the value says.
+        const price = ctx.$shown as { amount?: unknown; priceVersion?: unknown } | undefined;
+        if (m.made) expect((svc.calls_of("/v1/reserve").at(-1)?.body as { shown?: unknown } | undefined)?.shown, say).toEqual({ amount: price?.amount, priceVersion: price?.priceVersion });
         serviceOff();
         ctx.$shown = undefined;
       }

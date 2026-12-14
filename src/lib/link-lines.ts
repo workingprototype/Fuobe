@@ -30,6 +30,15 @@ export interface V1Button {
 /** A value an app keeps as it is and sends back unchanged with the run it then starts. Never read by an app. */
 export type V1Shown = Record<string, unknown>;
 
+/** The price a value to send back is made from: what this Fuobe's run route reads beside a request. */
+export interface V1Price {
+  amount: number;
+  priceVersion: string;
+}
+
+/** Makes the value an app sends back with a run from the price this Fuobe showed for it (the server signs it). */
+export type ShownMaker = (price: V1Price) => V1Shown;
+
 /** How a card looks, when this Fuobe says. */
 export const V1_CARD_TONES = ["info"] as const;
 /** How a line of the account menu looks, when this Fuobe says. */
@@ -167,10 +176,10 @@ export function linesOf(quote: unknown): V1Line[] {
 }
 
 /**
- * The value an app sends back with the run: what the run route reads beside a request, as it was given. None for a run
- * that isn't allowed, and none when this Fuobe gave the empty value (it has nothing for the app to send back).
+ * The price a value to send back is made from: what the run route reads beside a request, as this Fuobe gave it. None
+ * for a run that isn't allowed, and none when this Fuobe gave the empty value (it has nothing for the app to send back).
  */
-export function shownOf(quote: unknown): V1Shown | undefined {
+export function shownOf(quote: unknown): V1Price | undefined {
   const q = (quote ?? {}) as Quoted;
   if (q.allowed === false) return undefined;
   if (!(typeof q.amount === "number" && Number.isFinite(q.amount) && q.amount >= 0 && typeof q.priceVersion === "string" && q.priceVersion.length <= 200)) return undefined;
@@ -187,9 +196,10 @@ function lineOf(line: unknown): V1Check["line"] {
 
 /**
  * The answer of `POST /api/v1/runs/check`, from this Fuobe's own check before Run for the run (`answer`: its body).
- * `shown`: whether this Fuobe has a value for the app to send back. `needs`: what the run runs on, when it goes elsewhere.
+ * `shown`: makes the value for the app to send back, when this Fuobe has one (none: it gives none). `needs`: what the
+ * run runs on, when it goes elsewhere.
  */
-export function checkOf(origin: string, answer: unknown, o: { shown: boolean; needs?: V1Needs }): V1Check {
+export function checkOf(origin: string, answer: unknown, o: { shown?: ShownMaker; needs?: V1Needs }): V1Check {
   const a = (answer ?? {}) as { place?: unknown; quote?: Quoted; line?: { note?: unknown } };
   const q = a.place === "pool" && a.quote && typeof a.quote === "object" ? a.quote : null;
   if (!q) return { run: true, lines: [] };
@@ -198,7 +208,8 @@ export function checkOf(origin: string, answer: unknown, o: { shown: boolean; ne
   const line = run ? lineOf(a.line) : undefined;
   const link = linkOf(origin, q.action);
   const button = buttonOf(q.offer);
-  const shown = run && o.shown ? shownOf(q) : undefined;
+  const price = run && o.shown ? shownOf(q) : undefined;
+  const shown = price && o.shown?.(price);
   return {
     run,
     lines: [...linesOf(q), ...(note ? [{ text: note }] : [])],
@@ -225,8 +236,11 @@ export interface CardSource {
   quote?: unknown;
 }
 
-/** The card as an app shows it, or undefined when there is nothing to show. */
-export function cardOf(origin: string, src: CardSource): V1Card | undefined {
+/**
+ * The card as an app shows it, or undefined when there is nothing to show. `shown`: makes the value to send back with
+ * a run that can be sent again as it is (none: the card gives none).
+ */
+export function cardOf(origin: string, src: CardSource, o: { shown?: ShownMaker } = {}): V1Card | undefined {
   const title = words(src.title, 80);
   const text = words(src.text, 1000);
   const links = (Array.isArray(src.links) ? src.links : [])
@@ -236,7 +250,8 @@ export function cardOf(origin: string, src: CardSource): V1Card | undefined {
   const link = linkOf(origin, src.action);
   const button = buttonOf(src.offer);
   const lines = src.quote ? linesOf(src.quote) : [];
-  const shown = src.quote ? shownOf(src.quote) : undefined;
+  const price = src.quote && o.shown ? shownOf(src.quote) : undefined;
+  const shown = price && o.shown?.(price);
   const card: V1Card = {
     ...(title && { title }),
     ...(text && { text }),

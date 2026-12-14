@@ -163,6 +163,19 @@ beforeEach(async () => {
 
 const reserves = () => svc.callsOf("/v1/reserve").map((c) => c.body as { requestId: string; account: { id: string }; run: Record<string, unknown>; queue: unknown; shown: unknown });
 
+/** The price a value to send back says (it also names the app, the run and a time, signed: never read by an app). */
+const priceOf = (shown: unknown) => {
+  const s = shown as { amount: number; priceVersion: string };
+  return { amount: s.amount, priceVersion: s.priceVersion };
+};
+/** An answer with its card's value as the price it says: two answers a moment apart give the same price, made anew. */
+const plain = <T,>(answer: T): T => {
+  const a = answer as { card?: { shown?: unknown } };
+  return (a.card?.shown ? { ...a, card: { ...a.card, shown: priceOf(a.card.shown) } } : a) as T;
+};
+/** A value to send back, as this Fuobe makes it: the price, the time it stands until, and its signature. */
+const SHOWN_KEYS = ["amount", "priceVersion", "sign", "until"];
+
 describe("a linked app's run meets the checks the account's own browser meets", () => {
   it("the service is asked the same things, for the same account", async () => {
     const p = await person();
@@ -257,9 +270,10 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     expect(rowsOf(p.id)).toBe(2);
     // And the other way round: two from the app leave no room for the browser's.
     const q = await person();
-    expect((await byToken(q.token, { ...IMAGE, shown, requestId: rid() })).status).toBe(201);
-    expect((await byToken(q.token, { ...IMAGE, shown, requestId: rid() })).status).toBe(201);
-    expect((await byCookie(q.cookie, { ...IMAGE, shown, requestId: rid() })).status).toBe(429);
+    const { shown: own } = await checked(q.token);
+    expect((await byToken(q.token, { ...IMAGE, shown: own, requestId: rid() })).status).toBe(201);
+    expect((await byToken(q.token, { ...IMAGE, shown: own, requestId: rid() })).status).toBe(201);
+    expect((await byCookie(q.cookie, { ...IMAGE, shown: own, requestId: rid() })).status).toBe(429);
   });
 
   it("while the service doesn't answer, neither makes a run, and the app is told to try later, with when", async () => {
@@ -288,7 +302,8 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     const page = await json<{ quote: { text: string; amount: number; priceVersion: string } }>(await previewByCookie(p.cookie, { ...IMAGE }));
     expect(before.run).toBe(true);
     expect(before.lines).toEqual([{ text: page.quote.text }]);
-    expect(before.shown).toEqual({ amount: page.quote.amount, priceVersion: page.quote.priceVersion });
+    expect(priceOf(before.shown)).toEqual({ amount: page.quote.amount, priceVersion: page.quote.priceVersion });
+    expect(Object.keys(before.shown!).sort()).toEqual(SHOWN_KEYS);
     const web = await byCookie(p.cookie, { ...IMAGE, shown: before.shown, requestId: rid() });
     const app = await byToken(p.token, { ...IMAGE, shown: before.shown, requestId: rid() });
     expect(web.status).toBe(201);
@@ -300,6 +315,65 @@ describe("a linked app's run meets the checks the account's own browser meets", 
     const account = await json<Record<string, unknown>>(await routes.account.GET(appRequest("/api/v1/account", { bearer: p.token })));
     expect(Object.keys(account).sort()).toEqual(["accountUrl", "name"]);
     expect(account.accountUrl).toBe(`${SITE}/settings#account`);
+  });
+
+  it("only a value this Fuobe gave this app for this run stands: made up, changed, too old, another run's, another app's or another account's, it is none, and the run is answered with the price now and never charged", async () => {
+    const server = await import("@/server/link-v1");
+    const p = await person();
+    svc.priced = true;
+    svc.price = 3;
+    billing.resetBillingCache();
+    const before = await checked(p.token);
+    expect(priceOf(before.shown)).toEqual({ amount: 3, priceVersion: expect.any(String) });
+    // The price goes up after the check.
+    svc.price = 40;
+    billing.resetBillingCache();
+    const second = await linkApp(p.id, { installId: "install-second" });
+    const other = await person();
+    const stale = { ...before.shown!, until: Date.now() - 1 };
+    const wrongs: [string, string, Record<string, unknown>][] = [
+      ["made up, far above any price", p.token, { ...IMAGE, shown: { amount: 1_000_000_000, priceVersion: "anything" } }],
+      ["made up, with this Fuobe's own price version", p.token, { ...IMAGE, shown: { amount: 1_000_000_000, priceVersion: priceOf(before.shown).priceVersion } }],
+      ["its amount changed", p.token, { ...IMAGE, shown: { ...before.shown!, amount: 1_000_000_000 } }],
+      ["its signature changed", p.token, { ...IMAGE, shown: { ...before.shown!, sign: `${String(before.shown!.sign).slice(0, -2)}AA` } }],
+      ["its time moved on", p.token, { ...IMAGE, shown: { ...before.shown!, until: Number(before.shown!.until) + 60_000 } }],
+      ["past its time", p.token, { ...IMAGE, shown: stale }],
+      ["for another run", p.token, { ...IMAGE, prompt: "another run altogether", shown: before.shown }],
+      ["sent by another app of the account", second.accessToken, { ...IMAGE, shown: before.shown }],
+      ["sent by another account's app", other.token, { ...IMAGE, shown: before.shown }],
+    ];
+    for (const [why, token, body] of wrongs) {
+      const r = await byToken(token, { ...body, requestId: rid() });
+      expect(r.status, why).toBe(409);
+      const answer = await json<Refusal>(r);
+      // The card has the price now, to show, and a value of its own to send back with the run.
+      expect(answer.code, why).toBe("action-needed");
+      expect(answer.card?.lines, why).toEqual([{ text: "40 units" }]);
+      expect(priceOf(answer.card?.shown), why).toEqual({ amount: 40, priceVersion: expect.any(String) });
+    }
+    // Nothing was made, and the service was never asked to set anything aside.
+    expect(reserves()).toHaveLength(0);
+    expect(rowsOf(p.id) + rowsOf(other.id)).toBe(0);
+    expect(svc.holdsOf(p.id)).toHaveLength(0);
+    // A value made a moment past its time, as signShown makes it: none.
+    const viewer = { account: auth.accountById(p.id)!, grant: { id: p.grant } } as never;
+    const old = server.signShown(viewer, { ...IMAGE }, { amount: 3, priceVersion: "v" }, Date.now() - server.SHOWN_MS - 1);
+    expect(server.shownFor(viewer, { ...IMAGE, shown: old })).toBeNull();
+    expect(server.shownFor(viewer, { ...IMAGE, shown: server.signShown(viewer, { ...IMAGE }, { amount: 3, priceVersion: "v" }) })).toEqual({ amount: 3, priceVersion: "v" });
+    // The same body written in another order, with its own request id: the same run, so the value stands.
+    expect(server.shownFor(viewer, { requestId: "x".repeat(10), prompt: IMAGE.prompt, modelId: IMAGE.modelId, feature: IMAGE.feature, shown: server.signShown(viewer, { ...IMAGE }, { amount: 3, priceVersion: "v" }) })).toEqual({ amount: 3, priceVersion: "v" });
+    expect(server.SHOWN_MS).toBe(10 * 60_000);
+    // The value the check gave stands for its own run: the price went up since, so the service says so, and nothing is
+    // set aside; the card's value then runs it at the price the app shows.
+    const honest = await byToken(p.token, { ...IMAGE, shown: before.shown, requestId: rid() });
+    expect(honest.status).toBe(409);
+    const changed = await json<Refusal>(honest);
+    expect(reserves().map((r) => r.shown)).toEqual([priceOf(before.shown)]);
+    expect(svc.holdsOf(p.id)).toHaveLength(0);
+    const ran = await byToken(p.token, { ...IMAGE, shown: changed.card!.shown, requestId: rid() });
+    expect(ran.status, JSON.stringify(await ran.clone().json())).toBe(201);
+    expect(reserves().at(-1)!.shown).toEqual(priceOf(changed.card!.shown));
+    expect(svc.holdsOf(p.id).map((h) => h.amount)).toEqual([40]);
   });
 
   it("the direct path: a run that would start at once, sent with nothing from the check, makes and sets aside nothing, whatever the service's amount, and answers the card with the lines and the value", async () => {
@@ -318,7 +392,8 @@ describe("a linked app's run meets the checks the account's own browser meets", 
       const before = await checked(q.token);
       expect(before.run).toBe(true);
       expect(before.shown).toBeTruthy();
-      expect(body, String(priced)).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: before.lines, shown: before.shown } });
+      expect(plain(body), String(priced)).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: before.lines, shown: priceOf(before.shown) } });
+      expect(Object.keys(body.card!.shown!).sort()).toEqual(SHOWN_KEYS);
       // The service was asked what the run is, never to set anything aside; nothing was made.
       expect(reserves(), String(priced)).toHaveLength(0);
       expect(svc.holdsOf(q.id)).toHaveLength(0);
@@ -327,7 +402,7 @@ describe("a linked app's run meets the checks the account's own browser meets", 
       // Sent again as it was, with that value: the run is made, under the same id.
       const again = await byToken(q.token, { ...IMAGE, requestId, shown: body.card!.shown });
       expect(again.status, JSON.stringify(await again.clone().json())).toBe(201);
-      expect(reserves().map((r) => r.shown)).toEqual([body.card!.shown]);
+      expect(reserves().map((r) => r.shown)).toEqual([priceOf(body.card!.shown)]);
       expect(svc.holdsOf(q.id)).toHaveLength(1);
       expect(rowsOf(q.id)).toBe(1);
     }
@@ -345,7 +420,8 @@ describe("what the service says for the person, as this Fuobe's own pages show i
     expect(r.headers.get("cache-control")).toBe("no-store");
     const before = await json<Check>(r);
     const page = await json<{ quote: Record<string, unknown>; line: { place: number } }>(await previewByCookie(p.cookie, { ...IMAGE }));
-    expect(before).toEqual({ run: true, lines: [{ text: page.quote.text, sub: page.quote.sub }], line: { place: page.line.place, waitSeconds: expect.any(Number) }, shown: { amount: page.quote.amount, priceVersion: page.quote.priceVersion } });
+    expect(before).toEqual({ run: true, lines: [{ text: page.quote.text, sub: page.quote.sub }], line: { place: page.line.place, waitSeconds: expect.any(Number) }, shown: expect.objectContaining({ amount: page.quote.amount, priceVersion: page.quote.priceVersion }) });
+    expect(Object.keys(before.shown!).sort()).toEqual(SHOWN_KEYS);
     // Asked of the service as the account, by the one function the page uses: another account's check asks for itself.
     await checked(q.token);
     const asked = fake.calls_of("/v1/quote").map((c) => (c.body as { account: { id: string } }).account.id);
@@ -466,7 +542,7 @@ describe("what the service says for the person, as this Fuobe's own pages show i
       const body = await json<Refusal>(r);
       expect(body.code).toBe("action-needed");
       expect(body.accountUrl).toBeUndefined();
-      expect(body.card).toEqual({ text: `The price is now ${fake.price.amount} units.`, lines: [{ text: `${fake.price.amount} units`, sub: "from your test balance" }], shown: { amount: fake.price.amount, priceVersion: "v-next" } });
+      expect(plain(body).card).toEqual({ text: `The price is now ${fake.price.amount} units.`, lines: [{ text: `${fake.price.amount} units`, sub: "from your test balance" }], shown: { amount: fake.price.amount, priceVersion: "v-next" } });
       expect(rowsOf(p.id)).toBe(0);
       expect((await byToken(p.token, { ...IMAGE, shown: body.card!.shown, requestId })).status).toBe(201);
     } finally {
@@ -570,8 +646,8 @@ describe("a run that is taken and held", () => {
       fake.refuse = HOLD;
       const heldAnswer = await byToken(o.token, { ...IMAGE, requestId: rid() });
       expect(heldAnswer.status).toBe(409);
-      expect(await heldAnswer.json()).toEqual(direct);
-      expect(direct).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "0 units", sub: "from your test balance" }], shown: { amount: 0, priceVersion: "v-nothing" } } });
+      expect(plain(await heldAnswer.json())).toEqual(plain(direct));
+      expect(plain(direct)).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "0 units", sub: "from your test balance" }], shown: { amount: 0, priceVersion: "v-nothing" } } });
       expect(fake.calls_of("/v1/reserve")).toHaveLength(asked);
       expect(rowsOf(o.id) + waitingOf(o.id)).toBe(0);
     } finally {
@@ -589,8 +665,8 @@ describe("a run that is taken and held", () => {
     const bare = await byToken(p.token, { ...IMAGE, requestId });
     expect(bare.status).toBe(409);
     const body = await json<Refusal>(bare);
-    expect(body).toEqual(direct);
-    expect(body).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "7 units", sub: "from your test balance" }], shown: (await checked(p.token)).shown } });
+    expect(plain(body)).toEqual(plain(direct));
+    expect(plain(body)).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines: [{ text: "7 units", sub: "from your test balance" }], shown: priceOf((await checked(p.token)).shown) } });
     expect(JSON.stringify(body)).not.toMatch(/ready-yet|waitFor/);
     // Nothing was made, nothing waits, and the service was never asked to set anything aside.
     expect(rowsOf(p.id)).toBe(0);
@@ -621,7 +697,7 @@ describe("a run that is taken and held", () => {
   it("a value that says nothing is no value: the empty one, one of the wrong kind and one too long are answered as none, on both paths", async () => {
     const p = await person();
     const none = await json<Refusal>(await byToken(p.token, { ...IMAGE, requestId: rid() }));
-    expect(none.card?.shown).toEqual({ amount: fake.price.amount, priceVersion: fake.price.version });
+    expect(priceOf(none.card?.shown)).toEqual({ amount: fake.price.amount, priceVersion: fake.price.version });
     const NOTHING: unknown[] = [
       { amount: 0, priceVersion: "" },
       { amount: String(fake.price.amount), priceVersion: fake.price.version },
@@ -640,7 +716,7 @@ describe("a run that is taken and held", () => {
       for (const shown of NOTHING) {
         const r = await byToken(p.token, { ...IMAGE, shown, requestId: rid() });
         expect(r.status, `${path} ${JSON.stringify(shown)}`).toBe(409);
-        expect(await r.json(), `${path} ${JSON.stringify(shown)}`).toEqual(none);
+        expect(plain(await r.json()), `${path} ${JSON.stringify(shown)}`).toEqual(plain(none));
       }
       expect(fake.calls_of("/v1/reserve"), path).toHaveLength(asked);
       expect(rowsOf(p.id) + waitingOf(p.id), path).toBe(0);
@@ -672,7 +748,7 @@ describe("a run that is taken and held", () => {
       // The last lines this Fuobe had for the run are what the person is shown, with their value: nothing is taken.
       const bare = await byToken(p.token, { ...IMAGE, requestId: rid() });
       expect(bare.status).toBe(409);
-      expect(await bare.json()).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines, shown } });
+      expect(plain(await bare.json())).toEqual({ error: v1.V1_ERRORS["action-needed"], code: "action-needed", card: { lines, shown: priceOf(shown) } });
       expect(rowsOf(p.id)).toBe(0);
       expect(waitingOf(p.id)).toBe(0);
       // With no lines known for the run, there is nothing to show: the app is told to try later, with when.

@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import type { Generation } from "@/lib/catalog/types";
-import { cardOf, fullUrl, type V1Card } from "@/lib/link-lines";
+import { cardOf, fullUrl, type ShownMaker, type V1Card, type V1Price, type V1Shown } from "@/lib/link-lines";
 import { getModel, PRESETS } from "@/lib/catalog";
 import { OPERATION_LABELS } from "@/lib/catalog/types";
 import { accountPriceCheckKey, PRICE_CHECKS_PER_MINUTE } from "@/lib/guest-access";
@@ -12,7 +12,7 @@ import { appViewer, grantLimit, linkedRequest, linkError, notLinked, tooMany, ty
 import { grantOfAccessToken } from "./account-apps";
 import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
-import { accountAppsOn, accountById, linkedApp, LoginGuard } from "./auth";
+import { accountAppsOn, accountById, installMac, linkedApp, LoginGuard } from "./auth";
 import { balance, BILLING_HEADER, type Balance } from "./billing";
 import { getGeneration } from "./generations";
 import { linkRunById, type LinkRun } from "./link-runs";
@@ -257,12 +257,71 @@ export type SubmitRun = (request: Request) => Promise<Response>;
  * (`POST /api/generations?preview=1`), from the caches they share. Nothing is made, and nothing is set aside.
  */
 export function runCheck(submit: SubmitRun, viewer: LinkedViewer, from: Request, body: Record<string, unknown>): Promise<Response> {
-  const { requestId: _requestId, shown: _shown, replaces: _replaces, ...run } = body;
-  void _requestId;
-  void _shown;
-  void _replaces;
-  const text = JSON.stringify(run);
+  const text = JSON.stringify(priced(body));
   return submit(siteRequest(viewer, from, "/api/generations?preview=1", { method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text }));
+}
+
+/** The part of a run's body its price is for: all of it but the app's request id, the value sent back and the run it takes the place of. */
+function priced(body: Record<string, unknown>): Record<string, unknown> {
+  const { requestId: _requestId, shown: _shown, replaces: _replaces, ...run } = body;
+  void [_requestId, _shown, _replaces];
+  return run;
+}
+
+// ---------------------------------------------------------------------------
+// The price shown
+
+/** A price as this Fuobe's run route reads it beside a request (`shown`). */
+export type ShownPrice = V1Price;
+
+/**
+ * How long a price this Fuobe gave an app stands for the run it was given for (ms): the app shows it, and the person
+ * presses Run. Sent later, the run is answered with the price now, to show again.
+ */
+export const SHOWN_MS = 10 * 60_000;
+
+/** A JSON value with its keys in one order, so the same run reads the same however an app wrote its body. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
+/** The run a price was given for, as a short fingerprint of its body (the parts it is priced by). */
+const runPrint = (body: Record<string, unknown>): string => crypto.createHash("sha256").update(canonical(priced(body))).digest("base64url");
+
+const shownMac = (viewer: LinkedViewer, print: string, p: ShownPrice, until: number): string =>
+  installMac("link-shown", JSON.stringify([viewer.account.id, viewer.grant.id, print, p.amount, p.priceVersion, until]));
+
+/**
+ * The value an app is given to send back with a run (`shown`, in the check before Run and in a card with a new price):
+ * the price this Fuobe showed for that run, made so that only this Fuobe can make it. It names the account, the linked
+ * app, the run's body and a time it stands until (SHOWN_MS), so it holds for nothing else. The app never reads it.
+ */
+export function signShown(viewer: LinkedViewer, body: Record<string, unknown>, price: ShownPrice, now = Date.now()): V1Shown {
+  const until = now + SHOWN_MS;
+  return { amount: price.amount, priceVersion: price.priceVersion, until, sign: shownMac(viewer, runPrint(body), price, until) };
+}
+
+/**
+ * The price a run's `shown` says, when it is a value this Fuobe gave this app for this run (signShown) and it still
+ * stands: else null, and the run is sent as one with no price shown (it is answered with the price now, never charged).
+ */
+export function shownFor(viewer: LinkedViewer, body: Record<string, unknown>, now = Date.now()): ShownPrice | null {
+  const s = body.shown as { amount?: unknown; priceVersion?: unknown; until?: unknown; sign?: unknown } | null | undefined;
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  const { amount, priceVersion, until, sign } = s;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || typeof priceVersion !== "string" || priceVersion.length > 200) return null;
+  if (typeof until !== "number" || !Number.isSafeInteger(until) || until < now || until > now + SHOWN_MS || typeof sign !== "string" || sign.length > 100) return null;
+  const want = Buffer.from(shownMac(viewer, runPrint(body), { amount, priceVersion }, until));
+  const got = Buffer.from(sign);
+  return got.length === want.length && crypto.timingSafeEqual(got, want) ? { amount, priceVersion } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -371,9 +430,16 @@ interface SiteRefusal {
  * Where this Fuobe's own page opens a card for the refusal (its service refused the run, the run can be sent again as
  * it is, a count of runs is full), the card goes with the answer: this Fuobe's words, links and button as they were
  * given, with full addresses. `quoteNow`: this Fuobe's quote for the run now, asked when a run that can be sent again
- * came with none.
+ * came with none. `shown`: makes the value the card gives the app to send back with the run (signShown); without it,
+ * a card gives none.
  */
-export async function siteRefusal(res: Response, what: "run" | "upload", accountId: string, origin: string, o: { quoteNow?: () => Promise<unknown> } = {}): Promise<Response> {
+export async function siteRefusal(
+  res: Response,
+  what: "run" | "upload",
+  accountId: string,
+  origin: string,
+  o: { quoteNow?: () => Promise<unknown>; shown?: ShownMaker } = {},
+): Promise<Response> {
   const body = ((await res.json().catch(() => null)) ?? {}) as SiteRefusal;
   const code = typeof body.code === "string" ? body.code : "";
   const status = res.status;
@@ -388,7 +454,7 @@ export async function siteRefusal(res: Response, what: "run" | "upload", account
   const quiet = code === OWN_GPU_QUIET;
   const card =
     service || counted || quiet
-      ? cardOf(origin, { text: body.error, title: body.title, tone: body.tone, links: body.links, action: body.action, offer: body.offer, ...(again && { quote: body.quote ?? (await o.quoteNow?.()) }) })
+      ? cardOf(origin, { text: body.error, title: body.title, tone: body.tone, links: body.links, action: body.action, offer: body.offer, ...(again && { quote: body.quote ?? (await o.quoteNow?.()) }) }, { shown: o.shown })
       : undefined;
   const retryAfterS = Number(res.headers.get("retry-after")) || undefined;
   if (ELSEWHERE.has(code)) {

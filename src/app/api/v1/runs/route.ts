@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { POST as submitRun } from "@/app/api/generations/route";
 import { cursorOf, readCursor, REQUEST_ID, type V1Run } from "@/lib/link-v1";
 import { askLinkRun, linkPressId, linkRunByRequest, linkRunClaimed, linkRunFor, linkRunsOfApp, type LinkRun } from "@/server/link-runs";
-import { readRun, readRunBody, runCheck, siteRefusal, siteRequest, v1Caller, v1Error, v1Json, v1Safe } from "@/server/link-v1";
+import { readRun, readRunBody, runCheck, shownFor, signShown, siteRefusal, siteRequest, v1Caller, v1Error, v1Json, v1Safe } from "@/server/link-v1";
 import { siteOrigin } from "@/server/oauth";
 
 /**
@@ -14,7 +14,9 @@ import { siteOrigin } from "@/server/oauth";
  * the app's own: another app of the account, or its browser, never meets them. An app that named its install when it
  * was linked keeps them when it signs in again (the same install on the same account); for one that named none, they
  * last as long as its link. Its list (`GET`) is the same way. Files are named by the `url` an upload
- * answered with. `shown` is the value `POST /api/v1/runs/check` gave for the run, sent back as it was.
+ * answered with. `shown` is the value `POST /api/v1/runs/check` (or a card) gave for the run, sent back as it was. It
+ * holds for the app it was given to and the run it was given for, for ten minutes: one that doesn't (made up, changed,
+ * too old, another run's or another app's) counts as none, so the run is answered with the price now and its value.
  *
  * The answer is `{ run }`: 201 when this request made it, 200 when it was there already. A run this Fuobe takes and
  * holds answers the same way, with the card its own page opens for it (`card`) and the address to open
@@ -47,8 +49,12 @@ export async function POST(request: Request): Promise<Response> {
     };
     const made = linkRunByRequest(ask);
     if (made) return same(made);
+    // The price shown passes on only as a value this Fuobe gave this app for this run, and only as the price it says.
+    const shown = shownFor(viewer, read.body);
+    const { shown: _sent, ...asked } = read.body;
+    void _sent;
     // This Fuobe's own run route knows the request by an id made from the app's grant and its id (link-runs.ts).
-    const text = JSON.stringify({ ...read.body, requestId: linkPressId(ask.appKey, requestId) });
+    const text = JSON.stringify({ ...asked, ...(shown && { shown }), requestId: linkPressId(ask.appKey, requestId) });
     const run = siteRequest(viewer, request, "/api/generations", { method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, body: text });
     // The id is taken in the same step that makes the run's rows (link-runs.ts): a second request finds it taken there.
     askLinkRun(run, ask);
@@ -70,7 +76,7 @@ export async function POST(request: Request): Promise<Response> {
     }
     // (A run that can be sent again as it is, refused with no lines of its own: this Fuobe's check of it now has them.)
     const quoteNow = async () => ((await (await runCheck(submitRun, viewer, request, read.body)).json().catch(() => null)) as { quote?: unknown } | null)?.quote;
-    return siteRefusal(res, "run", viewer.account.id, origin, { quoteNow });
+    return siteRefusal(res, "run", viewer.account.id, origin, { quoteNow, shown: (price) => signShown(viewer, read.body, price) });
   });
 }
 
