@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type Database from "better-sqlite3";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDir } from "./helpers/temp-dir";
 import { authDb, dbBytes } from "./helpers/auth-db";
 
@@ -309,6 +309,7 @@ describe("the code an Allow answers with", () => {
     expect(apps.tradeCode({ code: "nope", verifier: v, redirectUri: CALLBACK }, live, t0)).toEqual({ ok: false, why: "invalid" });
     expect(apps.tradeCode({ code: crypto.randomBytes(32).toString("base64url"), verifier: v, redirectUri: CALLBACK }, live, t0)).toEqual({ ok: false, why: "invalid" });
     expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, t0 + 60_001)).toEqual({ ok: false, why: "expired" });
+    // A wrong trade changed nothing: the right verifier and address still link.
     expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live, t0 + 59_000).ok).toBe(true);
   });
 
@@ -336,6 +337,26 @@ describe("the code an Allow answers with", () => {
     expect(apps.grantOfAccessToken(first.tokens.accessToken)).toBeNull();
     expect(apps.refreshTokens(first.tokens.refreshToken, live)).toMatchObject({ ok: false });
     expect(apps.listGrants(account).some((g) => g.id === first.tokens.grant.id)).toBe(false);
+  });
+
+  it("checks a trade before anything changes, reading only: a code nobody gave, a wrong one, or the account a right one counts for", () => {
+    const v = verifier();
+    const code = apps.issueCode(account, linkRequest(v, { install_id: "inst-check" }))!;
+    const spy = vi.spyOn(db(), "transaction");
+    try {
+      expect(apps.tradeCheck({ code, verifier: v, redirectUri: CALLBACK })).toEqual({ accountId: account });
+      expect(apps.tradeCheck({ code, verifier: verifier(), redirectUri: CALLBACK })).toBe("wrong");
+      expect(apps.tradeCheck({ code, verifier: null, redirectUri: null })).toBe("wrong");
+      expect(apps.tradeCheck({ code, verifier: v, redirectUri: "http://localhost:9999/api/link/callback" })).toBe("wrong");
+      expect(apps.tradeCheck({ code: crypto.randomBytes(32).toString("base64url"), verifier: v, redirectUri: CALLBACK })).toBe("unknown");
+      for (const odd of ["nope", "", null, undefined]) expect(apps.tradeCheck({ code: odd, verifier: v, redirectUri: CALLBACK })).toBe("unknown");
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+    // The wrong checks and a wrong trade changed nothing: the code still links.
+    expect(apps.tradeCode({ code, verifier: verifier(), redirectUri: CALLBACK }, live)).toEqual({ ok: false, why: "verifier" });
+    expect(apps.tradeCode({ code, verifier: v, redirectUri: CALLBACK }, live).ok).toBe(true);
   });
 
   it("is held to a few waiting at once for one account", () => {
@@ -715,6 +736,61 @@ describe("a typed code", () => {
     const off = apps.startDevice({ appName: "Fuobe", appVersion: null, installId: null }, t0)!;
     apps.decideDevice(apps.deviceForUserCode(off.userCode, t0)!.id, account, true, t0);
     expect(apps.pollDevice(off.deviceCode, () => false, t0 + 6000)).toEqual({ state: "denied" });
+  });
+
+  it("answers a code nobody gave without the write lock, and names the request a code belongs to by reading only", () => {
+    const d = apps.startDevice({ appName: "Render box", appVersion: null, installId: null })!;
+    const spy = vi.spyOn(db(), "transaction");
+    try {
+      for (const odd of [crypto.randomBytes(32).toString("base64url"), "nope", "", null]) {
+        expect(apps.pollDevice(odd, live)).toEqual({ state: "invalid" });
+        expect(apps.deviceOfCode(odd)).toBeNull();
+      }
+      expect(apps.deviceOfCode(d.deviceCode)).toEqual({ id: apps.deviceForUserCode(d.userCode)!.id, state: "pending", expiresAt: expect.any(Number) });
+      expect(spy).not.toHaveBeenCalled();
+      // A code it gave is asked about under the write lock, as before.
+      expect(apps.pollDevice(d.deviceCode, live)).toEqual({ state: "pending" });
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("answers a code answered Not now or past its time as read, without the write lock: neither changes again", () => {
+    const t0 = Date.now();
+    const started = () => apps.startDevice({ appName: "Render box", appVersion: null, installId: null }, t0)!;
+    const no = started();
+    expect(apps.decideDevice(apps.deviceForUserCode(no.userCode, t0)!.id, account, false, t0)).toBe(true);
+    const late = started();
+    const allowedLate = started();
+    expect(apps.decideDevice(apps.deviceForUserCode(allowedLate.userCode, t0)!.id, account, true, t0)).toBe(true);
+    const spy = vi.spyOn(db(), "transaction");
+    try {
+      expect(apps.pollDevice(no.deviceCode, live, t0 + 6000)).toEqual({ state: "denied" });
+      expect(apps.pollDevice(late.deviceCode, live, t0 + 600_001)).toEqual({ state: "expired" });
+      expect(apps.pollDevice(allowedLate.deviceCode, live, t0 + 600_001)).toEqual({ state: "expired" });
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+    // The request as the token route read it is what the ask goes by: a code that waits is asked under the lock.
+    const waiting = started();
+    const seen = apps.deviceOfCode(waiting.deviceCode);
+    expect(seen).toMatchObject({ state: "pending" });
+    expect(apps.pollDevice(waiting.deviceCode, live, t0 + 1000, seen)).toEqual({ state: "pending" });
+    expect(apps.pollDevice(waiting.deviceCode, live, t0 + 600_001, seen)).toEqual({ state: "expired" });
+  });
+
+  it("slows an app that asks too soon by DEVICE_SLOWER_S each time, to DEVICE_MAX_INTERVAL_S at most", () => {
+    const t0 = Date.now();
+    const d = apps.startDevice({ appName: "Render box", appVersion: null, installId: null }, t0)!;
+    expect(apps.pollDevice(d.deviceCode, live, t0)).toEqual({ state: "pending" });
+    let interval = lib.DEVICE_INTERVAL_S;
+    for (let i = 1; i <= 20; i++) {
+      interval = Math.min(lib.DEVICE_MAX_INTERVAL_S, interval + lib.DEVICE_SLOWER_S);
+      expect(apps.pollDevice(d.deviceCode, live, t0 + i)).toEqual({ state: "slow_down", interval });
+    }
+    expect(interval).toBe(lib.DEVICE_MAX_INTERVAL_S);
   });
 });
 

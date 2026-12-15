@@ -4,7 +4,7 @@ import { linkReturnPath, MAX_APP_VERSION, MAX_INSTALL_ID, cleanToken } from "@/l
 import type { RunOrigin } from "@/lib/catalog/types";
 import { noteGrantSeen, type AppGrant } from "./account-apps";
 import { accountAppsOn, accountRequest, installMac, linkedApp, LoginGuard, type Account } from "./auth";
-import { hit } from "./rate";
+import { ceilingHit, hit } from "./rate";
 import { originOf } from "./run-stamp";
 
 /**
@@ -35,13 +35,99 @@ export const linkOff = () => linkError(404, "Linking apps isn't available here."
 export const tooMany = (retryAfterS: number) =>
   linkError(429, "That's a lot at once. Try again in a moment.", "too-many", { headers: { "Retry-After": String(Math.max(1, retryAfterS)) } });
 
+/** An app that asks about its typed code too often: it waits `interval` seconds from now on (RFC 8628 slow_down). */
+export const slowDown = (interval: number) => linkError(400, "Ask a little less often.", "slow_down", { body: { interval } });
+
+/** The window every count of the linked apps' routes is kept over. */
+export const LINK_WINDOW_MS = 60_000;
+
+/**
+ * The limits of the routes an app's own server calls with no session (`POST /api/v1/link/token`, `/api/v1/link/revoke`),
+ * a minute each (docs/public-signup.md "Linked apps"). A call is counted for what it carries:
+ *
+ * - `*Ceiling`: every call from one address, before anything is looked up (addressCeiling). Large enough for one
+ *   server that many people use (100 typed codes asked about every 5 s are 1200 a minute), so only a flood reaches it.
+ *   Counted only where the server can tell addresses apart (a trusted proxy).
+ * - `*Misses`: calls that carry nothing this Fuobe knows (no code or token, a malformed one, one it never gave), and
+ *   trades of a code with another verifier or address, per address. A refresh with a token that no longer works is
+ *   never one: an app always learns that its link ended.
+ * - `refreshPerLink`, `revokePerLink`: one link's own calls. `tradesPerAccount`: trades that pass their check, of the
+ *   codes an account's Allow presses gave (it has at most 20 waiting). `asksPerCode`: one typed code's asks, past which
+ *   it is told to slow down without a write (an app on time asks 12 times a minute).
+ *
+ * `…Shared`: the misses of every caller together, where the server can't tell addresses apart (no trusted proxy).
+ * There no ceiling is counted: one for everyone together would let anyone's flood hold every app's own calls, and a
+ * call that carries nothing this Fuobe knows is held by the shared misses. (Tests change them.)
+ */
+export const LINK_LIMITS = {
+  tokenCeiling: 3000,
+  tokenMisses: 60,
+  tokenMissesShared: 600,
+  refreshPerLink: 10,
+  tradesPerAccount: 20,
+  asksPerCode: 20,
+  revokeCeiling: 600,
+  revokeMisses: 30,
+  revokeMissesShared: 300,
+  revokePerLink: 10,
+};
+
+/**
+ * One count for the caller's address: by address behind a trusted proxy (FUOBE_TRUST_PROXY), else one count for every
+ * caller together, with `shared` as its budget. What `hit` says.
+ */
+export function addressHit(request: Request, name: string, limit: number, shared: number, windowMs: number): { ok: boolean; retryAfterS: number } {
+  const key = LoginGuard.clientKey(request.headers);
+  return key === LoginGuard.DIRECT ? hit(`${name}:shared`, shared, windowMs) : hit(`${name}:${key}`, limit, windowMs);
+}
+
+/**
+ * An address's ceiling: every call it makes, counted in slices (rate.ts ceilingHit), so a flood costs the same small
+ * work per call however large the ceiling. Counted only behind a trusted proxy (FUOBE_TRUST_PROXY): where the server
+ * can't tell addresses apart, one ceiling for everyone would let anyone's flood hold every app's own calls, so none is
+ * counted there.
+ */
+export function addressCeiling(request: Request, name: string, limit: number, windowMs: number): { ok: boolean; retryAfterS: number } {
+  const key = LoginGuard.clientKey(request.headers);
+  return key === LoginGuard.DIRECT ? { ok: true, retryAfterS: 0 } : ceilingHit(`${name}:${key}`, limit, windowMs);
+}
+
+/** A count of a thing's own (a code, a link, an account): null when the call fits, else the 429. */
+export function ownLimit(key: string, limit: number, windowMs: number): Response | null {
+  const r = hit(key, limit, windowMs);
+  return r.ok ? null : tooMany(r.retryAfterS);
+}
+
 /**
  * A limit per visitor: by address behind a trusted proxy (FUOBE_TRUST_PROXY), else one budget for everyone, `shared`
  * times larger. Null when the request fits; the 429 otherwise.
  */
 export function visitorLimit(request: Request, name: string, limit: number, windowMs: number, shared = 10): Response | null {
-  const key = LoginGuard.clientKey(request.headers);
-  const r = key === LoginGuard.DIRECT ? hit(`${name}:shared`, limit * shared, windowMs) : hit(`${name}:${key}`, limit, windowMs);
+  const r = addressHit(request, name, limit, limit * shared, windowMs);
+  return r.ok ? null : tooMany(r.retryAfterS);
+}
+
+/**
+ * Every call one address makes to the routes that take an app's access token (/api/v1/ but the link routes and
+ * /api/v1/site, which count their own), a minute, before its token is looked up: a backstop for one server that many
+ * people use. It sits above every route's own count for an address together (link-v1.ts V1_RATES, four times each), so
+ * only a flood reaches it. Below it, a token that isn't live is always answered 401 `sign-in-again`, never 429: that
+ * answer is how an app learns a person's link ended. Counted only behind a trusted proxy (addressCeiling). (Tests
+ * change it.)
+ */
+export const V1_CEILING = { address: 20_000 };
+
+/** The paths V1_CEILING counts: the linked apps' API, but the link routes and /api/v1/site. */
+export const countsOnV1Ceiling = (pathname: string): boolean => pathname.startsWith("/api/v1/") && !pathname.startsWith("/api/v1/link/") && pathname !== "/api/v1/site";
+
+/**
+ * Counts a call against V1_CEILING: null when it fits (or isn't one it counts, linked apps are off, or no trusted proxy
+ * names the caller), else the 429.
+ * Called where a request's token is first looked up: the proxy, and a route the proxy doesn't run on (/api/v1/uploads).
+ */
+export function v1Ceiling(request: Request, pathname: string): Response | null {
+  if (!countsOnV1Ceiling(pathname) || !accountAppsOn(request.headers.get("host"))) return null;
+  const r = addressCeiling(request, "v1:all", V1_CEILING.address, LINK_WINDOW_MS);
   return r.ok ? null : tooMany(r.retryAfterS);
 }
 

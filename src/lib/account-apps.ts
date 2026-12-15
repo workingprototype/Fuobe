@@ -31,6 +31,9 @@ export const CODE_S = 60;
 /** How long a typed code can be used, and how often its app may ask whether it was. */
 export const DEVICE_S = 10 * 60;
 export const DEVICE_INTERVAL_S = 5;
+/** How much longer an app that asks too soon waits from then on (RFC 8628 slow_down), and the longest it is told to wait. */
+export const DEVICE_SLOWER_S = 5;
+export const DEVICE_MAX_INTERVAL_S = 60;
 
 /** The longest a request's own values may be (the whole request stays short enough to ride through a sign-in). */
 export const MAX_STATE = 256;

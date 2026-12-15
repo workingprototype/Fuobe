@@ -1112,6 +1112,17 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
   to its first use was lost, it may be sent again within 5 minutes, as long as the link was not used
   since: no token of the lost answer, and no access token from before it. It then gives a new pair,
   and the lost pair stops working.
+- **Limits.** Each call counts for what it carries. A refresh counts for its link, and a trade of an
+  Allow's code for its account. Past a link's or an account's own limit, the answer is 429
+  `too-many` with `Retry-After`. Asks about a typed code count for that code: one that comes too
+  soon gets `slow_down`, and the app then waits 5 seconds longer each time, up to a minute. A call
+  that carries nothing this studio knows, and a trade with another verifier or address (which
+  changes nothing: the app can still trade the code with the right ones), counts for its address
+  (behind a trusted proxy; else for everyone together), and an address may ask for 10 codes a
+  minute. Behind a trusted proxy, every address also has a ceiling on all its calls, large enough
+  for one server that many people use. Past it, an ask about a typed code gets `slow_down`, and any
+  other call gets 429 `too-many` with `Retry-After`. Below it, a refresh or an API call with a token
+  that no longer works is always answered 401 `sign-in-again`.
 - A linked app lasts as long as the sign-ins of its account. The account's new password, its new
   sign-in email, the owner signing the account out, and **Sign everyone out** each remove the
   account's linked apps; the app is then linked again. A new owner password in Settings leaves

@@ -35,7 +35,7 @@ import {
 } from "@/lib/guest-access";
 import { accountAppsOn, ADMIN_BEARER, APP_BEARER, appRoute, authEnabled, crossSite, hasCloudKey, hostAllowed, linkedApp, LoginGuard, publicSignup, sessionCookieOf, sessionViewer, validSession, validToken, type Account, type Viewer } from "@/server/auth";
 import { fileAccount, generationAccount } from "@/server/account-library";
-import { notLinked, readReturnCookie, RETURN_COOKIE, returnSetCookie } from "@/server/account-app-requests";
+import { notLinked, readReturnCookie, RETURN_COOKIE, returnSetCookie, v1Ceiling } from "@/server/account-app-requests";
 import { hit } from "@/server/rate";
 import { accountRecordExists, installRecordExists } from "@/server/records";
 import { findShare, shareGuard, shareTargetExists } from "@/server/share-access";
@@ -456,6 +456,9 @@ export function proxy(request: NextRequest) {
       ? NextResponse.next()
       : NextResponse.json({ error: "An admin token only works on the admin API." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
+  // The linked apps' API: every call from one address, before any token is looked up (account-app-requests.ts V1_CEILING).
+  const ceiling = v1Ceiling(request, pathname);
+  if (ceiling) return ceiling;
   // A linked app's token works only on the linked apps' API. Anywhere else it is refused. There, a token that isn't live
   // goes no further than this (each route checks it again for itself); the routes that take no token stay open.
   if (authEnabled() && APP_BEARER.test(request.headers.get("authorization") ?? "")) {

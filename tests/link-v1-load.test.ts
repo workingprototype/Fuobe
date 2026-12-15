@@ -31,6 +31,7 @@ const accountGpu = await import("@/server/account-gpu");
 const { proxy } = await import("@/proxy");
 const { NextRequest } = await import("next/server");
 const sv1 = await import("@/server/link-v1");
+const requests = await import("@/server/account-app-requests");
 const routes = {
   account: await import("@/app/api/v1/account/route"),
   before: await import("@/app/api/v1/runs/check/route"),
@@ -211,6 +212,11 @@ describe("what is counted for an account, whatever number of apps it linked", ()
   const before = (o: AppCall) => routes.before.POST(appRequest("/api/v1/runs/check", { ...o, body: { feature: "image", modelId: "oss-z-image-turbo", prompt: "a lighthouse" } }));
   /** The same check as the account's own browser sends it, at the proxy (where this Fuobe counts it). */
   const browserCheck = () => proxy(new NextRequest(`${SITE}/api/generations?preview=1`, { method: "POST", headers: { host: "localhost:3000", cookie: ann.cookie, origin: SITE } }));
+
+  it("the ceiling on every call from one address sits above what each route lets one address call, all together", () => {
+    const together = Object.values(sv1.V1_RATES).reduce((a, b) => a + b, 0) * sv1.V1_ADDRESS_TIMES;
+    expect(requests.V1_CEILING.address).toBeGreaterThanOrEqual(together);
+  });
 
   it("every route has an allowance for all of the account's apps together", async () => {
     const one = sv1.V1_RATES.account;

@@ -9,7 +9,9 @@ import {
   cleanAppName,
   CODE_S,
   DEVICE_INTERVAL_S,
+  DEVICE_MAX_INTERVAL_S,
   DEVICE_S,
+  DEVICE_SLOWER_S,
   normalizeUserCode,
   REFRESH_PREFIX,
   REFRESH_RETRY_S,
@@ -375,14 +377,38 @@ interface CodeRow {
 
 export type TradeRefusal = "invalid" | "expired" | "used" | "verifier" | "redirect" | "account";
 
+type TradeInput = { code: string | null | undefined; verifier: string | null | undefined; redirectUri: string | null | undefined };
+
+/** Whether a trade names a code's own address and verifier: why not, or null when it does. */
+function tradeMismatch(row: Pick<CodeRow, "redirect_uri" | "challenge">, input: TradeInput): "redirect" | "verifier" | null {
+  const redirect = checkRedirect(input.redirectUri);
+  if (!redirect.ok || redirect.redirectUri !== row.redirect_uri) return "redirect";
+  return pkceMatches(input.verifier, row.challenge) ? null : "verifier";
+}
+
+/**
+ * What a trade of an Allow's code meets, before anything changes: `unknown` for a code nobody gave, `wrong` for one sent
+ * with another address or verifier (that trade changes nothing), else the account the code was given for, which a
+ * trade that passes is counted on. Only reads, so it never takes the write lock.
+ */
+export function tradeCheck(input: TradeInput): "unknown" | "wrong" | { accountId: string } {
+  const code = input.code ?? "";
+  if (!SECRET_SHAPE.test(code)) return "unknown";
+  const row = db().prepare("SELECT account_id, redirect_uri, challenge FROM account_app_codes WHERE hash = ?").get(sha256(code)) as
+    | Pick<CodeRow, "account_id" | "redirect_uri" | "challenge">
+    | undefined;
+  if (!row) return "unknown";
+  return tradeMismatch(row, input) ? "wrong" : { accountId: row.account_id };
+}
+
 /**
  * Trade an Allow's code for tokens: once, within its minute, with the verifier whose challenge the request carried and
  * the same address. `accountLive` says whether the account may still be acted for. The address and the verifier are
- * checked first: a code sent without them is refused and changes nothing. A code sent a second time with them ends the
- * grant its first trade made.
+ * checked first: a code sent without them is refused and changes nothing, so the app can still trade it with the right
+ * ones. A code sent a second time with them ends the grant its first trade made.
  */
 export function tradeCode(
-  input: { code: string | null | undefined; verifier: string | null | undefined; redirectUri: string | null | undefined },
+  input: TradeInput,
   accountLive: (accountId: string) => boolean,
   now = Date.now(),
 ): { ok: true; tokens: AppTokens } | { ok: false; why: TradeRefusal } {
@@ -393,9 +419,8 @@ export function tradeCode(
     const d = db();
     const row = d.prepare("SELECT * FROM account_app_codes WHERE hash = ?").get(sha256(code)) as CodeRow | undefined;
     if (!row) return { ok: false, why: "invalid" } as const;
-    const redirect = checkRedirect(input.redirectUri);
-    if (!redirect.ok || redirect.redirectUri !== row.redirect_uri) return { ok: false, why: "redirect" } as const;
-    if (!pkceMatches(input.verifier, row.challenge)) return { ok: false, why: "verifier" } as const;
+    const why = tradeMismatch(row, input);
+    if (why) return { ok: false, why } as const;
     if (row.used_at !== null) {
       if (row.grant_id) endGrant(row.grant_id);
       return { ok: false, why: "used" } as const;
@@ -566,13 +591,44 @@ export function decideDevice(id: string, accountId: string, allow: boolean, now 
 
 export type DevicePoll = { state: "tokens"; tokens: AppTokens } | { state: "pending" | "denied" | "expired" | "invalid" } | { state: "slow_down"; interval: number };
 
+/** How early an ask may come and still count as on time (a clock or a network is never exact). */
+const POLL_EARLY_MS = 500;
+
+/** A device code's request as read without the write lock: its id (what its asks are counted on), its state, its end. */
+export interface DeviceSeen {
+  id: string;
+  state: "pending" | "approved" | "denied" | "done";
+  expiresAt: number;
+}
+
 /**
- * The app asks whether its code was allowed yet: waiting, asked too soon (it then waits 5 s longer between asks),
- * Not now, past its time, or the tokens (once).
+ * The request a device code belongs to (one answered or past its time too), or null. Only reads, so a code nobody gave
+ * never takes the write lock.
  */
-export function pollDevice(deviceCode: string | null | undefined, accountLive: (accountId: string) => boolean, now = Date.now()): DevicePoll {
+export function deviceOfCode(deviceCode: string | null | undefined): DeviceSeen | null {
+  if (!deviceCode || !SECRET_SHAPE.test(deviceCode)) return null;
+  const row = db().prepare("SELECT id, state, expires_at FROM account_app_devices WHERE device_hash = ?").get(sha256(deviceCode)) as
+    | Pick<DeviceRow, "id" | "state" | "expires_at">
+    | undefined;
+  return row ? { id: row.id, state: row.state, expiresAt: row.expires_at } : null;
+}
+
+/**
+ * The app asks whether its code was allowed yet: waiting, asked too soon (it then waits DEVICE_SLOWER_S longer between
+ * asks), Not now, past its time, or the tokens (once). `seen`: the code's request as read already (the token route
+ * reads it to count the asks). A code nobody gave, one answered Not now and one past its time are answered as read,
+ * without the write lock: none of them changes again. Only a code that waits or was allowed takes it.
+ */
+export function pollDevice(
+  deviceCode: string | null | undefined,
+  accountLive: (accountId: string) => boolean,
+  now = Date.now(),
+  seen: DeviceSeen | null = deviceOfCode(deviceCode),
+): DevicePoll {
   const code = deviceCode ?? "";
-  if (!SECRET_SHAPE.test(code)) return { state: "invalid" };
+  if (!seen) return { state: "invalid" };
+  if (seen.state === "denied") return { state: "denied" };
+  if (seen.state !== "done" && seen.expiresAt <= now) return { state: "expired" };
   return write((): DevicePoll => {
     sweep(now);
     const d = db();
@@ -586,8 +642,8 @@ export function pollDevice(deviceCode: string | null | undefined, accountLive: (
     if (row.state === "denied") return { state: "denied" };
     if (row.expires_at <= now) return { state: "expired" };
     if (row.state === "pending") {
-      const soon = row.polled_at !== null && now - row.polled_at < row.interval_s * 1000 - 500;
-      const interval = soon ? Math.min(60, row.interval_s + 5) : row.interval_s;
+      const soon = row.polled_at !== null && now - row.polled_at < row.interval_s * 1000 - POLL_EARLY_MS;
+      const interval = soon ? Math.min(DEVICE_MAX_INTERVAL_S, row.interval_s + DEVICE_SLOWER_S) : row.interval_s;
       d.prepare("UPDATE account_app_devices SET polled_at = ?, interval_s = ? WHERE id = ?").run(now, interval, row.id);
       return soon ? { state: "slow_down", interval } : { state: "pending" };
     }

@@ -24,13 +24,14 @@ const lib = await import("@/lib/account-apps");
 const gens = await import("@/server/generations");
 const adminRuns = await import("@/server/account-admin");
 const { runDetails } = await import("@/server/run-details");
-const { resetRates } = await import("@/server/rate");
+const { rateKeyCount, resetRates } = await import("@/server/rate");
 const { proxy } = await import("@/proxy");
 const gate = await import("@/server/direct-gate");
 const routes = {
   token: await import("@/app/api/v1/link/token/route"),
   revoke: await import("@/app/api/v1/link/revoke/route"),
   device: await import("@/app/api/v1/link/device/route"),
+  v1Uploads: await import("@/app/api/v1/uploads/route"),
   check: await import("@/app/link/allow/check/route"),
   decide: await import("@/app/link/allow/decide/route"),
   code: await import("@/app/link/code/check/route"),
@@ -55,6 +56,10 @@ const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
 const ctx = <P>(params: P) => ({ params: Promise.resolve(params) }) as never;
 const verifier = () => crypto.randomBytes(32).toString("base64url");
 const challengeOf = (v: string) => crypto.createHash("sha256").update(v).digest("base64url");
+/** Room for a test that sends a server's worth of calls, on a slow machine. */
+const MANY_CALLS_MS = 30_000;
+/** Room for a flood of 200 000 calls, on a slow machine. */
+const FLOOD_MS = 300_000;
 
 interface Init {
   method?: string;
@@ -93,6 +98,14 @@ const allowUrl = (q: Record<string, string>) => `/link/allow/check?${new URLSear
 let ann = { id: "", cookie: "" };
 let bea = { id: "", cookie: "" };
 let owner = "";
+
+/** The browser's part for an account: the page's check and the Allow press. The code the app is given to trade. */
+async function allowedCode(who: { cookie: string }, v: string, over: Record<string, string> = {}): Promise<string> {
+  const q = asked(v, over);
+  const checked = (await (await routes.check.GET(req(allowUrl(q), { cookie: who.cookie }))).json()) as { token: string };
+  const pressed = (await (await routes.decide.POST(req("/link/allow/decide", { cookie: who.cookie, body: { decision: "allow", token: checked.token, request: q } }))).json()) as { to: string };
+  return new URL(pressed.to).searchParams.get("code")!;
+}
 
 /** The whole browser flow for an account: the page's check, the Allow press, the app's trade. */
 async function link(who: { cookie: string }, over: Record<string, string> = {}) {
@@ -204,10 +217,7 @@ describe("asking with a browser", () => {
 
   it("takes the trade as a form too, and refuses another verifier or address without saying which", async () => {
     const v = verifier();
-    const q = asked(v, { install_id: "install-form" });
-    const checked = (await (await routes.check.GET(req(allowUrl(q), { cookie: ann.cookie }))).json()) as { token: string };
-    const pressed = (await (await routes.decide.POST(req("/link/allow/decide", { cookie: ann.cookie, body: { decision: "allow", token: checked.token, request: q } }))).json()) as { to: string };
-    const code = new URL(pressed.to).searchParams.get("code")!;
+    const code = await allowedCode(ann, v, { install_id: "install-form" });
     const trade = (form: Record<string, string>) => routes.token.POST(req("/api/v1/link/token", { form: { grant_type: "authorization_code", code, ...form } }));
     const wrong: Record<string, string>[] = [{ code_verifier: verifier(), redirect_uri: CALLBACK }, { code_verifier: v, redirect_uri: "http://localhost:9/api/link/callback" }, { redirect_uri: CALLBACK }, { code_verifier: v }];
     for (const form of wrong) {
@@ -215,7 +225,49 @@ describe("asking with a browser", () => {
       expect(no.status).toBe(400);
       expect(await no.json()).toEqual({ error: "That sign-in has ended. Start again from the app.", code: "invalid_grant" });
     }
+    // A wrong trade changes nothing: the right verifier and address still link.
     expect((await trade({ code_verifier: v, redirect_uri: CALLBACK })).status).toBe(200);
+  });
+
+  it("counts a wrong trade as a miss for its address, never for the account; a trade that passes counts for the account", async () => {
+    const L = requests.LINK_LIMITS;
+    const trade = (code: string, v: string, ip: string) =>
+      routes.token.POST(req("/api/v1/link/token", { headers: { "x-forwarded-for": ip }, body: { grant_type: "authorization_code", code, code_verifier: v, redirect_uri: CALLBACK } }));
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const at = "203.0.113.98";
+      const v = verifier();
+      const code = await allowedCode(bea, v, { install_id: "install-trades" });
+      // Someone who saw Bea's code sends other verifiers from one address: each is refused and is a miss there.
+      for (let i = 0; i < L.tokenMisses; i++) expect((await trade(code, verifier(), at)).status, `wrong ${i}`).toBe(400);
+      const held = await trade(code, verifier(), at);
+      expect(held.status).toBe(429);
+      expect(Number(held.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(((await held.json()) as { code: string }).code).toBe("too-many");
+      // A code nobody gave is a miss too.
+      expect((await trade(crypto.randomBytes(32).toString("base64url"), v, at)).status).toBe(429);
+      // The wrong tries changed nothing: the right verifier still links, even from that address (a trade that passes
+      // is never a miss).
+      expect((await trade(code, v, at)).status).toBe(200);
+      // Nor did they use up the account's trades: that one counted, and Bea has the rest of her minute's, no more.
+      for (let i = 1; i < L.tradesPerAccount; i++) {
+        const mine = verifier();
+        expect((await trade(await allowedCode(bea, mine, { install_id: "install-trades" }), mine, `203.0.113.${100 + i}`)).status, `trade ${i}`).toBe(200);
+      }
+      const last = { v: verifier(), code: "" };
+      last.code = await allowedCode(bea, last.v, { install_id: "install-trades" });
+      const over = await trade(last.code, last.v, "203.0.113.99");
+      expect(over.status).toBe(429);
+      expect(((await over.json()) as { code: string }).code).toBe("too-many");
+      // Ann's trades are her own.
+      const annV = verifier();
+      expect((await trade(await allowedCode(ann, annV, { install_id: "install-trades-ann" }), annV, "203.0.113.99")).status).toBe(200);
+      // Held, not used: a minute on, it is traded.
+      resetRates();
+      expect((await trade(last.code, last.v, "203.0.113.99")).status).toBe(200);
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
   });
 
   it("Not now answers the app with access_denied, and nothing is linked", async () => {
@@ -434,6 +486,35 @@ describe("an app ends its own link", () => {
     expect(await (await revoke({ bearer: t.access_token })).json()).toEqual({ ended: true });
     resetRates();
   });
+
+  it("behind a proxy, counts an address's tokens that name no app for that address, an app's own for the app, and every call under a ceiling first", async () => {
+    const L = requests.LINK_LIMITS;
+    const one = (await link(ann, { install_id: "revoke-proxy-1" })).tokens;
+    const two = (await link(ann, { install_id: "revoke-proxy-2" })).tokens;
+    const junk = `fuobe_app_${"w".repeat(43)}`;
+    const at = (ip: string) => ({ "x-forwarded-for": ip });
+    const keep = { ...L };
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      for (let i = 0; i < L.revokeMisses; i++) expect(await (await revoke({ bearer: junk, headers: at("203.0.113.70") })).json()).toEqual({ ended: false });
+      const held = await revoke({ bearer: junk, headers: at("203.0.113.70") });
+      expect(held.status).toBe(429);
+      expect(Number(held.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect((await revoke({ headers: at("203.0.113.70"), body: {} })).status).toBe(429);
+      // From the same address, an app's own token still ends its link.
+      expect(await (await revoke({ bearer: one.access_token, headers: at("203.0.113.70") })).json()).toEqual({ ended: true });
+      // Past the address's ceiling, every call waits, before its token is looked up.
+      resetRates();
+      L.revokeCeiling = 3;
+      for (let i = 0; i < 3; i++) expect((await revoke({ bearer: junk, headers: at("203.0.113.71") })).status).toBe(200);
+      expect((await revoke({ bearer: two.access_token, headers: at("203.0.113.71") })).status).toBe(429);
+      expect(apps.grantOfAppToken(two.access_token)).toBe(two.grant_id);
+      expect(await (await revoke({ bearer: two.access_token, headers: at("203.0.113.72") })).json()).toEqual({ ended: true });
+    } finally {
+      Object.assign(L, keep);
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
 });
 
 describe("asking with a code", () => {
@@ -641,6 +722,94 @@ describe("asking with a code", () => {
       delete process.env.FUOBE_TRUST_PROXY;
     }
   });
+
+  /** An app's server asks about a typed code from one address. */
+  const ask = (device_code: string, ip: string) =>
+    routes.token.POST(req("/api/v1/link/token", { headers: { "x-forwarded-for": ip }, body: { grant_type: "device_code", device_code } }));
+  const nobodys = () => crypto.randomBytes(32).toString("base64url");
+  const askRow = (deviceCode: string) =>
+    db().prepare("SELECT polled_at, interval_s FROM account_app_devices WHERE device_hash = ?").get(crypto.createHash("sha256").update(deviceCode).digest("hex")) as { polled_at: number | null; interval_s: number };
+  const slower = { error: "Ask a little less often.", code: "slow_down", interval: lib.DEVICE_MAX_INTERVAL_S };
+
+  it("counts each code's asks for that code, so a server with many codes waiting at one address is never held", async () => {
+    const codes = Array.from({ length: 100 }, () => apps.startDevice({ appName: "Render box", appVersion: null, installId: null })!.deviceCode);
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      // 300 asks from one address, five times what one address could send before: none waits for the address. (A later
+      // round is slow_down, or pending on a slow machine where a round takes longer than the interval.)
+      for (let round = 0; round < 3; round++) {
+        for (const code of codes) {
+          const res = await ask(code, "203.0.113.80");
+          expect(res.status, `round ${round}`).toBe(400);
+          const answer = ((await res.json()) as { code: string }).code;
+          expect(round === 0 ? ["pending"] : ["pending", "slow_down"], `round ${round}`).toContain(answer);
+        }
+      }
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
+
+  it("holds an address's asks about codes nobody gave, never a code it was given", async () => {
+    const { body } = await start();
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      for (let i = 0; i < requests.LINK_LIMITS.tokenMisses; i++) expect((await ask(nobodys(), "203.0.113.81")).status).toBe(400);
+      const held = await ask(nobodys(), "203.0.113.81");
+      expect(held.status).toBe(429);
+      expect(Number(held.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(((await held.json()) as { code: string }).code).toBe("too-many");
+      // A code that isn't one at all is a miss too.
+      expect((await ask("nope", "203.0.113.81")).status).toBe(429);
+      // The code this Fuobe gave is still answered, from the same address.
+      expect(await (await ask(body.device_code, "203.0.113.81")).json()).toMatchObject({ code: "pending" });
+      // Another address's misses are its own.
+      expect((await ask(nobodys(), "203.0.113.82")).status).toBe(400);
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
+
+  it("tells an app that asks about one code far too often to wait the longest, with nothing written", async () => {
+    const { body } = await start();
+    for (let i = 0; i < requests.LINK_LIMITS.asksPerCode; i++) expect((await poll(body.device_code)).status).toBe(400);
+    const before = askRow(body.device_code);
+    expect(before.interval_s).toBeGreaterThan(lib.DEVICE_INTERVAL_S);
+    const over = await poll(body.device_code);
+    expect(over.status).toBe(400);
+    expect(await over.json()).toEqual(slower);
+    expect(askRow(body.device_code)).toEqual(before);
+  });
+
+  it("past an address's ceiling, tells every ask about a typed code to slow down, given or not, and holds any other call, without looking anything up", async () => {
+    const { body } = await start();
+    const { tokens } = await link(ann, { install_id: "install-token-ceiling" });
+    const keep = { ...requests.LINK_LIMITS };
+    requests.LINK_LIMITS.tokenCeiling = 5;
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const at = "203.0.113.90";
+      for (let i = 0; i < 5; i++) expect((await ask(nobodys(), at)).status).toBe(400);
+      // The same answer for the code it gave and for one nobody gave: the ceiling says nothing of either.
+      expect(await (await ask(body.device_code, at)).json()).toEqual(slower);
+      expect(await (await ask(nobodys(), at)).json()).toEqual(slower);
+      expect(await (await ask("nope", at)).json()).toEqual(slower);
+      // Its code was never looked at: nothing was written for it.
+      expect(askRow(body.device_code).polled_at).toBeNull();
+      // Every other call from the address waits, an app's own refresh too.
+      const refresh = await routes.token.POST(req("/api/v1/link/token", { headers: { "x-forwarded-for": at }, body: { grant_type: "refresh_token", refresh_token: tokens.refresh_token } }));
+      expect(refresh.status).toBe(429);
+      expect(Number(refresh.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(((await refresh.json()) as { code: string }).code).toBe("too-many");
+      expect((await routes.token.POST(req("/api/v1/link/token", { headers: { "x-forwarded-for": at }, body: {} }))).status).toBe(429);
+      // Another address isn't held.
+      expect(await (await ask(body.device_code, "203.0.113.91")).json()).toMatchObject({ code: "pending" });
+      expect((await routes.token.POST(req("/api/v1/link/token", { headers: { "x-forwarded-for": "203.0.113.91" }, body: { grant_type: "refresh_token", refresh_token: tokens.refresh_token } }))).status).toBe(200);
+    } finally {
+      Object.assign(requests.LINK_LIMITS, keep);
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
 });
 
 describe("what a token reaches", () => {
@@ -714,6 +883,109 @@ describe("what a token reaches", () => {
     expect(gate.gateDirect(req("/api/uploads", { method: "POST", cookie: ann.cookie, headers: { origin: HOST, "sec-fetch-site": "same-origin" } }))).toMatchObject({ kind: "account", account: { id: ann.id } });
   });
 
+  it("is never held for not being live below the API's ceiling: it is told to sign in again; past the ceiling every call from that address waits", async () => {
+    const { tokens } = await link(ann, { install_id: "install-v1-ceiling" });
+    const never = `fuobe_app_${"q".repeat(43)}`;
+    const call = (ip: string, bearer?: string, path = "/api/v1/account") => proxy(req(path, { ...(bearer && { bearer }), headers: { "x-forwarded-for": ip } }));
+    const upload = (ip: string, bearer: string) => routes.v1Uploads.POST(req("/api/v1/uploads", { method: "POST", bearer, headers: { "x-forwarded-for": ip } }));
+    const keep = { ...requests.V1_CEILING };
+    requests.V1_CEILING.address = 100;
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const at = "203.0.113.95";
+      // Far more tokens that aren't live than any count of misses: each is told to sign in again, so the app learns
+      // that its person's link ended.
+      for (let i = 0; i < 97; i++) {
+        const res = call(at, never);
+        expect(res.status, `call ${i}`).toBe(401);
+        expect(await res.json()).toEqual({ error: "Sign in again to keep going.", code: "sign-in-again" });
+      }
+      expect((await upload(at, never)).status).toBe(401);
+      expect(passed(call(at))).toBe(true);
+      expect(passed(call(at, tokens.access_token))).toBe(true);
+      // Past the ceiling, every call from that address waits before its token is looked up, a live one's too.
+      for (const res of [call(at, tokens.access_token), call(at, never), call(at), call(at, tokens.access_token, "/api/v1/runs/x/events"), await upload(at, never)]) {
+        expect(res.status).toBe(429);
+        expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect(((await res.json()) as { code: string }).code).toBe("too-many");
+      }
+      // The link routes and /api/v1/site keep counts of their own.
+      expect(passed(call(at, never, "/api/v1/link/token"))).toBe(true);
+      expect(passed(call(at, undefined, "/api/v1/site"))).toBe(true);
+      // Another address isn't held.
+      expect(call("203.0.113.96", never).status).toBe(401);
+      expect(passed(call("203.0.113.96", tokens.access_token))).toBe(true);
+      expect((await upload("203.0.113.96", never)).status).toBe(401);
+    } finally {
+      Object.assign(requests.V1_CEILING, keep);
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  });
+
+  it("without a trusted proxy counts no ceiling: nobody's calls hold an app's own refresh, sign-out, typed code or API calls", async () => {
+    const L = requests.LINK_LIMITS;
+    const keep = { limits: { ...L }, v1: { ...requests.V1_CEILING } };
+    // Ceilings far below what follows: none of them is counted while the server can't tell callers apart.
+    L.tokenCeiling = 5;
+    L.revokeCeiling = 5;
+    requests.V1_CEILING.address = 5;
+    try {
+      const mine = (await link(ann, { install_id: "install-no-proxy" })).tokens;
+      const typed = apps.startDevice({ appName: "Render box", appVersion: null, installId: null })!.deviceCode;
+      const token = (body: Record<string, string>) => routes.token.POST(req("/api/v1/link/token", { body }));
+      const revoke = (bearer: string) => routes.revoke.POST(req("/api/v1/link/revoke", { method: "POST", bearer }));
+      const never = `fuobe_app_${"n".repeat(43)}`;
+      for (let i = 0; i < 20; i++) {
+        expect((await token({ grant_type: "refresh_token", refresh_token: `fuobe_apr_${"n".repeat(43)}` })).status, `refresh ${i}`).toBe(401);
+        expect(await (await revoke(never)).json(), `revoke ${i}`).toEqual({ ended: false });
+        expect(proxy(req("/api/v1/account", { bearer: never })).status, `api ${i}`).toBe(401);
+      }
+      expect((await routes.v1Uploads.POST(req("/api/v1/uploads", { method: "POST", bearer: never }))).status).toBe(401);
+      // What holds a flood there is the misses every caller shares: past them, a code nobody gave waits...
+      L.tokenMissesShared = 5;
+      for (let i = 0; i < 5; i++) expect((await token({ grant_type: "device_code", device_code: crypto.randomBytes(32).toString("base64url") })).status).toBe(400);
+      const held = await token({ grant_type: "device_code", device_code: crypto.randomBytes(32).toString("base64url") });
+      expect(held.status).toBe(429);
+      expect(Number(held.headers.get("retry-after"))).toBeGreaterThan(0);
+      // ...and every app's own calls still go through: its typed code, its API calls, its refresh and its sign-out.
+      expect(await (await token({ grant_type: "device_code", device_code: typed })).json()).toMatchObject({ code: "pending" });
+      expect(passed(proxy(req("/api/v1/account", { bearer: mine.access_token })))).toBe(true);
+      const renewed = await token({ grant_type: "refresh_token", refresh_token: mine.refresh_token });
+      expect(renewed.status).toBe(200);
+      const pair = (await renewed.json()) as { access_token: string };
+      expect(passed(proxy(req("/api/v1/account", { bearer: pair.access_token })))).toBe(true);
+      expect(await (await revoke(pair.access_token)).json()).toEqual({ ended: true });
+    } finally {
+      Object.assign(L, keep.limits);
+      Object.assign(requests.V1_CEILING, keep.v1);
+    }
+  });
+
+  it("keeps no count for a code or token it never gave: 200 000 of them leave the limiter's keys as they were", async () => {
+    const UNKNOWN = 200_000;
+    const WARM = 1000;
+    const secret = () => crypto.randomBytes(32).toString("base64url");
+    const token = (body: Record<string, string>) => routes.token.POST(req("/api/v1/link/token", { body }));
+    // Without a trusted proxy no ceiling answers first: every one of them is looked up.
+    const kinds: [name: string, call: () => Promise<number>, answers: number[]][] = [
+      ["typed code", async () => (await token({ grant_type: "device_code", device_code: secret() })).status, [400, 429]],
+      ["Allow's code", async () => (await token({ grant_type: "authorization_code", code: secret(), code_verifier: secret(), redirect_uri: CALLBACK })).status, [400, 429]],
+      ["refresh token", async () => (await token({ grant_type: "refresh_token", refresh_token: `fuobe_apr_${secret()}` })).status, [401]],
+      ["access token", async () => proxy(req("/api/v1/account", { bearer: `fuobe_app_${secret()}` })).status, [401]],
+    ];
+    const send = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        const [name, call, answers] = kinds[i % kinds.length];
+        const status = await call();
+        if (!answers.includes(status)) throw new Error(`${name} ${i}: ${status}`);
+      }
+    };
+    await send(WARM);
+    const warm = rateKeyCount();
+    await send(UNKNOWN - WARM);
+    expect(rateKeyCount()).toBeLessThanOrEqual(warm);
+  }, FLOOD_MS);
+
   it("is read the same however the header and the path are written", async () => {
     const { tokens } = await link(ann, { install_id: "install-variants" });
     const t = tokens.access_token;
@@ -755,19 +1027,27 @@ describe("what a token reaches", () => {
     }
   });
 
-  it("counts an app's refreshes for that app, so other callers never use them up", async () => {
+  it("counts an app's refreshes for that app, so other callers never use them up; an ended refresh token is never a miss", async () => {
     const { tokens } = await link(ann, { install_id: "install-limits" });
     const refresh = (token: string, headers: Record<string, string> = {}) => routes.token.POST(req("/api/v1/link/token", { headers, body: { grant_type: "refresh_token", refresh_token: token } }));
     const junk = (headers: Record<string, string> = {}) => routes.token.POST(req("/api/v1/link/token", { headers, body: { grant_type: "refresh_token", refresh_token: `fuobe_apr_${"z".repeat(43)}` } }));
+    const nobodys = (headers: Record<string, string> = {}) =>
+      routes.token.POST(req("/api/v1/link/token", { headers, body: { grant_type: "authorization_code", code: "x".repeat(43), code_verifier: verifier(), redirect_uri: CALLBACK } }));
+    const L = requests.LINK_LIMITS;
     resetRates();
-    // The server can't tell callers apart: one of them uses up what they share.
-    for (let i = 0; i < 600; i++) expect((await junk()).status).toBe(401);
-    expect((await junk()).status).toBe(429);
-    const trade = await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "authorization_code", code: "x".repeat(43), code_verifier: verifier(), redirect_uri: CALLBACK } }));
-    expect(trade.status).toBe(429);
+    // A refresh token that doesn't work is always told to sign in again, past every miss count: it is never one.
+    for (let i = 0; i <= L.tokenMissesShared; i++) {
+      const res = await junk();
+      expect(res.status, `junk ${i}`).toBe(401);
+      expect(await res.json()).toEqual({ error: "Sign in again to keep going.", code: "sign-in-again" });
+    }
+    // The server can't tell callers apart: codes nobody gave use up the misses they share, and refreshes still get 401.
+    for (let i = 0; i < L.tokenMissesShared; i++) expect((await nobodys()).status, `miss ${i}`).toBe(400);
+    expect((await nobodys()).status).toBe(429);
+    expect((await junk()).status).toBe(401);
     // The app's own refresh goes through all the same, ten times a minute.
     let token = tokens.refresh_token;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < L.refreshPerLink; i++) {
       const res = await refresh(token);
       expect(res.status, `refresh ${i}`).toBe(200);
       token = ((await res.json()) as { refresh_token: string }).refresh_token;
@@ -782,20 +1062,25 @@ describe("what a token reaches", () => {
     expect(next.status).toBe(200);
     token = ((await next.json()) as { refresh_token: string }).refresh_token;
 
-    // Behind a proxy that names each caller: an address has its own count as well, the app's own included.
+    // Behind a proxy that names each caller: misses from an address use up that address's count only. A refresh from
+    // it is still answered: 401 for one that doesn't work, a new pair for the app's own. Another address has a count
+    // of its own.
     resetRates();
     process.env.FUOBE_TRUST_PROXY = "1";
     try {
       const noisy = { "x-forwarded-for": "203.0.113.60" };
-      for (let i = 0; i < 60; i++) expect((await junk(noisy)).status).toBe(401);
-      expect((await junk(noisy)).status).toBe(429);
-      expect((await refresh(token, noisy)).status).toBe(429);
-      const res = await refresh(token, { "x-forwarded-for": "203.0.113.61" });
+      for (let i = 0; i < L.tokenMisses; i++) expect((await nobodys(noisy)).status, `miss ${i}`).toBe(400);
+      expect((await nobodys(noisy)).status).toBe(429);
+      expect((await junk(noisy)).status).toBe(401);
+      const res = await refresh(token, noisy);
       expect(res.status).toBe(200);
+      token = ((await res.json()) as { refresh_token: string }).refresh_token;
+      expect((await nobodys({ "x-forwarded-for": "203.0.113.61" })).status).toBe(400);
+      expect((await refresh(token, { "x-forwarded-for": "203.0.113.61" })).status).toBe(200);
     } finally {
       delete process.env.FUOBE_TRUST_PROXY;
     }
-  });
+  }, MANY_CALLS_MS);
 
   it("is its own account's and never another's; a removed link and a switched-off account get 401", async () => {
     const a = await link(ann, { install_id: "install-ann" });
@@ -1250,4 +1535,40 @@ describe("Sign everyone out", () => {
     expect((await routes.token.POST(req("/api/v1/link/token", { body: { grant_type: "refresh_token", refresh_token: a.tokens.refresh_token } }))).status).toBe(401);
     expect(db().prepare("SELECT COUNT(*) AS n FROM account_app_grants").get()).toEqual({ n: 0 });
   });
+
+  it("one server's 100 links all learn they ended: each refresh from its address is told to sign in again, none held", async () => {
+    const L = requests.LINK_LIMITS;
+    const LINKS = 100;
+    // More than the address's misses: were an ended refresh one, the last of them would be held.
+    expect(LINKS).toBeGreaterThan(L.tokenMisses);
+    const at = { "x-forwarded-for": "203.0.113.70" };
+    process.env.FUOBE_TRUST_PROXY = "1";
+    try {
+      const given: string[] = [];
+      for (let n = 0; given.length < LINKS; n++) {
+        const a = auth.createAccount(`server-link-${n}@example.com`, "long enough");
+        const who = { cookie: auth.createSession(a.id).value };
+        for (let i = 0; i < L.tradesPerAccount && given.length < LINKS; i++) {
+          const v = verifier();
+          const code = await allowedCode(who, v, { install_id: `install-server-${n}-${i}` });
+          const res = await routes.token.POST(req("/api/v1/link/token", { headers: at, body: { grant_type: "authorization_code", code, code_verifier: v, redirect_uri: CALLBACK } }));
+          expect(res.status, `link ${n}.${i}`).toBe(200);
+          given.push(((await res.json()) as { refresh_token: string }).refresh_token);
+        }
+      }
+      owner = auth.createSession().value;
+      expect((await routes.sessions.POST(req("/api/auth/sessions", { cookie: owner, body: {} }))).status).toBe(200);
+      for (const [i, token] of given.entries()) {
+        const res = await routes.token.POST(req("/api/v1/link/token", { headers: at, body: { grant_type: "refresh_token", refresh_token: token } }));
+        expect(res.status, `refresh ${i}`).toBe(401);
+        expect(await res.json()).toEqual({ error: "Sign in again to keep going.", code: "sign-in-again" });
+      }
+      // None of them was a miss: the address still has its misses, and a code nobody gave is answered as one.
+      const nobody = await routes.token.POST(req("/api/v1/link/token", { headers: at, body: { grant_type: "device_code", device_code: crypto.randomBytes(32).toString("base64url") } }));
+      expect(nobody.status).toBe(400);
+      expect(((await nobody.json()) as { code: string }).code).toBe("invalid_grant");
+    } finally {
+      delete process.env.FUOBE_TRUST_PROXY;
+    }
+  }, MANY_CALLS_MS);
 });

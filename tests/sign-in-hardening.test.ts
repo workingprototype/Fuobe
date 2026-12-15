@@ -139,6 +139,33 @@ describe("guests can't grow the rate limiter's memory", () => {
     // The newest keys are the ones kept.
     expect(hit(`long:${MAX_RATE_KEYS + 49}`, 1, 60 * 60_000, t + 20_001).ok).toBe(false);
   });
+
+  it("keeps a ceiling's count in the same few numbers however many hits come, and holds it within one slice", async () => {
+    const { ceilingHit, rateKeySize, CEILING_BUCKETS } = await import("@/server/rate");
+    const WINDOW = 60_000;
+    const LIMIT = 40_000;
+    const slice = WINDOW / CEILING_BUCKETS;
+    // The start of a slice, so every hit below falls in one.
+    const t = Math.ceil(Date.now() / slice) * slice;
+    expect(ceilingHit("ceiling", LIMIT, WINDOW, t).ok).toBe(true);
+    const size = rateKeySize("ceiling");
+    expect(size).toBeLessThanOrEqual(2 * CEILING_BUCKETS);
+    for (let i = 1; i < LIMIT; i++) expect(ceilingHit("ceiling", LIMIT, WINDOW, t + (i % slice)).ok).toBe(true);
+    // A flood past the limit: refused, nothing more kept, and told when the slice it began in leaves the window.
+    for (let i = 0; i < 2 * LIMIT; i++) {
+      const r = ceilingHit("ceiling", LIMIT, WINDOW, t + slice - 1);
+      if (r.ok) throw new Error(`hit ${i} went through`);
+      if (i === 0) expect(r.retryAfterS).toBe(Math.ceil((WINDOW - slice + 1) / 1000));
+    }
+    expect(rateKeySize("ceiling")).toBe(size);
+    // Still held while those hits are in the window; once their slice has left it, it counts again.
+    expect(ceilingHit("ceiling", LIMIT, WINDOW, t + WINDOW - 1).ok).toBe(false);
+    expect(ceilingHit("ceiling", LIMIT, WINDOW, t + WINDOW).ok).toBe(true);
+    expect(rateKeySize("ceiling")).toBe(size);
+    // A small ceiling is held at exactly its limit, as a sliding count would be.
+    for (let i = 0; i < 5; i++) expect(ceilingHit("small", 5, WINDOW, t + i * 1000).ok).toBe(true);
+    expect(ceilingHit("small", 5, WINDOW, t + 5000).ok).toBe(false);
+  });
 });
 
 describe("M-4: one visitor's wrong guesses don't lock everyone out", () => {

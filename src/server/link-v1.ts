@@ -8,7 +8,7 @@ import { accountPriceCheckKey, PRICE_CHECKS_PER_MINUTE } from "@/lib/guest-acces
 import { replacedBy } from "@/lib/catalog/replaced";
 import { finalState, V1_ERRORS, V1_RETRY, V1_STATUS, v1Run, withSiteFiles, type V1Code, type V1Needs, type V1Run } from "@/lib/link-v1";
 import type { OwnSetup } from "@/lib/own-setup";
-import { appViewer, grantLimit, linkedRequest, linkError, notLinked, tooMany, type LinkedViewer } from "./account-app-requests";
+import { appViewer, grantLimit, LINK_WINDOW_MS, linkedRequest, linkError, notLinked, tooMany, type LinkedViewer } from "./account-app-requests";
 import { grantOfAccessToken } from "./account-apps";
 import { ACCOUNT_LIMITS, ACCOUNT_MESSAGES, filesFullMessage } from "./account-files";
 import { generationAccount } from "./account-library";
@@ -150,6 +150,8 @@ export function enterStream(request: Request, viewer: LinkedViewer, runId: strin
 
 /** All the apps an account linked may together call a route this many times as often as one of them. */
 export const V1_ACCOUNT_TIMES = 3;
+/** One caller's address may call a route this many times as often as one linked app (behind a trusted proxy). */
+export const V1_ADDRESS_TIMES = 4;
 
 /**
  * A route's limit for all of an account's linked apps together, however many it linked. The check before a run is
@@ -157,13 +159,15 @@ export const V1_ACCOUNT_TIMES = 3;
  * allowance.
  */
 function accountLimit(accountId: string, route: keyof typeof V1_RATES): Response | null {
-  const r = route === "before" ? hit(accountPriceCheckKey(accountId), PRICE_CHECKS_PER_MINUTE, 60_000) : hit(`v1:${route}:account:${accountId}`, V1_RATES[route] * V1_ACCOUNT_TIMES, 60_000);
+  const r = route === "before" ? hit(accountPriceCheckKey(accountId), PRICE_CHECKS_PER_MINUTE, LINK_WINDOW_MS) : hit(`v1:${route}:account:${accountId}`, V1_RATES[route] * V1_ACCOUNT_TIMES, LINK_WINDOW_MS);
   return r.ok ? null : tooMany(r.retryAfterS);
 }
 
 /**
  * The account and grant behind a request's access token, within the route's rate for the app and for the account; or
  * the answer to send instead (404 while linked apps are off, 401 `sign-in-again`, 429 `too-many` with Retry-After).
+ * A token that isn't live is always 401, never counted here: every call from one address was counted before its token
+ * was looked up (account-app-requests.ts V1_CEILING, in the proxy).
  * What the app says of itself (its version, its install) is kept only from a request that is within its rate: one
  * that is told to come back changes nothing.
  */
@@ -171,7 +175,7 @@ export function v1Caller(request: Request, route: keyof typeof V1_RATES): Linked
   const linked = linkedApp(request);
   if (!linked) return notLinked(request);
   const per = V1_RATES[route];
-  return grantLimit(request, `v1:${route}`, linked.grant.id, per, per * 4, 60_000) ?? accountLimit(linked.account.id, route) ?? appViewer(request);
+  return grantLimit(request, `v1:${route}`, linked.grant.id, per, per * V1_ADDRESS_TIMES, LINK_WINDOW_MS) ?? accountLimit(linked.account.id, route) ?? appViewer(request);
 }
 
 /** What a request this server makes for a linked app keeps of the app's own: where it came from, never who it says it is. */

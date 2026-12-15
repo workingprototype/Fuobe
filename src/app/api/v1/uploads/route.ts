@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { POST as storeUpload } from "@/app/api/uploads/route";
 import { v1FileUrl, type V1File } from "@/lib/link-v1";
-import { linkOff } from "@/server/account-app-requests";
+import { linkOff, v1Ceiling } from "@/server/account-app-requests";
 import { accountAppsOn, crossSite } from "@/server/auth";
 import { noteFingerprint } from "@/server/file-fingerprints";
 import { siteRefusal, siteRequest, v1Caller, v1Error, v1Json, v1Safe } from "@/server/link-v1";
@@ -22,7 +22,11 @@ import { deleteAsset, type Asset } from "@/server/storage";
 export async function POST(request: Request): Promise<Response> {
   return v1Safe(async () => {
     if (!accountAppsOn(request.headers.get("host"))) return linkOff();
-    if (crossSite(request, new URL(request.url).host)) return v1Error("declined");
+    const at = new URL(request.url);
+    if (crossSite(request, at.host)) return v1Error("declined");
+    // The count of every call from this address that the proxy keeps (it doesn't run here), before the token is looked up.
+    const over = v1Ceiling(request, at.pathname);
+    if (over) return over;
     const viewer = v1Caller(request, "upload");
     if (viewer instanceof Response) return viewer;
     const type = request.headers.get("content-type") ?? "";
