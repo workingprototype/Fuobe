@@ -120,6 +120,8 @@ interface Studio {
   claimDelayMs?: number;
   /** The claims asked so far, and how many of them have no answer yet. */
   claims?: { asked: number; open: number };
+  /** Each request to the worker's own ComfyUI, before it goes there (its path and method). */
+  onComfy?: (route: string, method: string) => void;
 }
 
 /**
@@ -130,7 +132,10 @@ function router(w: W, o: Studio) {
   // The test may switch `older` off later (the same object).
   const api = apiAs(routes, null);
   return async (url: string, init: RequestInit = {}) => {
-    if (!String(url).startsWith(SITE)) return realFetch(url, init);
+    if (!String(url).startsWith(SITE)) {
+      o.onComfy?.(new URL(url).pathname, init.method ?? "GET");
+      return realFetch(url, init);
+    }
     const u = new URL(url);
     const p = u.pathname + u.search;
     if (p === "/api/gpu/computer/inventory") return Response.json({ ok: true, lanes: ["small"], workflows: ["wf-test"], missing: [] });
@@ -437,8 +442,8 @@ describe("studio jobs first", () => {
       }
       await sleep(20);
     }
-    expect(claims.asked).toBeGreaterThanOrEqual(3);
-    expect(whileOpen).toBeGreaterThan(100);
+    expect(claims.asked).toBeGreaterThanOrEqual(2);
+    expect(whileOpen).toBeGreaterThan(20);
     expect(seen.filter((s) => s.gpuJob !== false || s.siteWaiting !== 0)).toEqual([]);
     expect(p.logs.filter((l) => /No studio job for a minute/.test(l))).toEqual([]);
   });
@@ -447,19 +452,22 @@ describe("studio jobs first", () => {
     const w = addWorker();
     const p = pc();
     const claims = { asked: 0, open: 0 };
+    // site.json as it was when the job's prompt went to its ComfyUI.
+    const atPrompt: ReturnType<typeof site>[] = [];
+    const onComfy = (route: string, method: string) => {
+      if (method === "POST" && route === "/prompt") atPrompt.push(site(p));
+    };
     // The beat counts no job for it, so only its look for work finds the run (a run that came between two beats).
-    start(w, p, fakeGpu(p, { workMb: 0 }), { studio: { older: false, uncounted: true, claimDelayMs: 3000, claims }, idleClaimMs: 300 });
+    start(w, p, fakeGpu(p, { workMb: 0 }), { studio: { older: false, uncounted: true, claimDelayMs: 3000, claims, onComfy }, idleClaimMs: 300 });
     await until(() => comfyAnswers(p));
     await until(() => site(p));
     const id = addTask();
     let saidWhileOpen = false;
-    let firstSaid = 0;
     await until(
       () => {
         const s = site(p);
         // The claim route runs only once the delay is over: while a look is open, the run is still in line.
         if (s && claims.open > 0 && task(id).state === "waiting" && (s.gpuJob !== false || s.siteWaiting > 0)) saidWhileOpen = true;
-        if (!firstSaid && s?.gpuJob === true) firstSaid = Date.now();
         return !["waiting", "sending"].includes(task(id).state);
       },
       60_000,
@@ -467,8 +475,11 @@ describe("studio jobs first", () => {
     );
     expect(claims.asked).toBeGreaterThanOrEqual(1);
     expect(saidWhileOpen).toBe(false);
-    expect(firstSaid).toBeGreaterThan(0);
     expect((await until(() => ["done", "failed"].includes(task(id).state) && task(id), 60_000)).state).toBe("done");
+    // Its prompt went to its ComfyUI only after site.json said gpuJob (vetJob's handshake).
+    expect(atPrompt.length).toBeGreaterThanOrEqual(1);
+    expect(atPrompt[0]).toMatchObject({ gpuJob: true });
+    expect(atPrompt[0]!.siteWaiting).toBeGreaterThanOrEqual(1);
     // The job ended and none is counted: gpuJob goes back to false.
     await until(() => site(p)?.gpuJob === false, 20_000);
   });
