@@ -253,6 +253,29 @@ export function whereLine(address: string): string {
  */
 export const notNowGoesBack = (address: string): boolean => hostKind(hostOf(address)) !== "public";
 
+/** The words the Allow page puts beside an app at this studio's own address, and its caution for one. */
+export const OWN_APP = "A Fuobe app";
+export const OWN_APP_CAUTION = "Only allow it if you pressed Connect yourself, just now.";
+
+/**
+ * Whether an app's address is at this studio's own domain: the page's own host (without a leading "www."), or a name
+ * under it, over https. Only the studio's own people can serve such an address, so the Allow page may call the app one
+ * of the studio's own, by the name it gives. A studio on a local or private host, or on a bare IP address, has none.
+ */
+export function isOwnApp(address: string, siteHost: string): boolean {
+  const host = hostOf(address).toLowerCase().replace(/\.$/, "");
+  const own = siteHost.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  if (!host || !own || !address.toLowerCase().startsWith("https://")) return false;
+  if (own.includes(":") || own.includes("[") || /^\d+(\.\d+){3}$/.test(own) || hostKind(own) !== "public") return false;
+  return host === own || host.endsWith(`.${own}`);
+}
+
+/** The line under an own app's name on the Allow page: "A Fuobe app · comfy.example.com". */
+export function ownAppLine(address: string): string {
+  const host = hostOf(address);
+  return host ? `${OWN_APP} · ${host}` : OWN_APP;
+}
+
 /** How an app names itself, when it gave a name that can be shown (cleanAppName); undefined when it gave none. */
 export const nameLine = (name: string): string | undefined => (name && name !== DEFAULT_APP_NAME ? `It calls itself “${name}”.` : undefined);
 

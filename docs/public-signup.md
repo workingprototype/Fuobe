@@ -1081,7 +1081,10 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
   who isn't signed in signs in or signs up first (with an email, or with Google or GitHub where the
   studio has them), then comes back to the same page. The page asks "Allow the app at <address> to
   run on your account?", says where the app runs (on this computer, on your own network, or a
-  website of its own, apart from Fuobe) and waits for **Allow** or **Not now**. It always waits for
+  website of its own, apart from Fuobe) and waits for **Allow** or **Not now**. An app at this
+  studio's own domain over `https` (the page's own host without `www.`, or a name under it) is one
+  of the studio's own: the page asks "Allow <its name> to run on your account?", says "A Fuobe
+  app · <host>", and asks to allow it only after pressing Connect yourself. It always waits for
   the press, also for an app that was allowed before, and it is never shown inside a frame.
   **Allow** goes back to the address the request named, which the page showed. **Not now** goes back
   to an app on this computer or the person's own network; for an app at a public address the page
@@ -1091,8 +1094,9 @@ pages and routes of this part answer 404 and the rest of the studio is as it was
   …"), with when the app asked for the code and, behind a trusted proxy that says it
   (`cf-ipcountry` with `FUOBE_TRUST_PROXY=1`), from which country. A code lasts 10 minutes.
 - Both pages say to allow only an app the person started themselves, just now, and to choose
-  **Not now** when someone else sent them there. An app is never called by this studio's name: the
-  name it gives itself is shown in quotes ("It calls itself “Render box”."), and a name that reads
+  **Not now** when someone else sent them there. An app at any other address is never called by
+  this studio's name: the name it gives itself is shown in quotes ("It calls itself “Render
+  box”."), and a name that reads
   like this studio's own or its people's (Fuobe, Support, Admin, Official and look-alikes, in any
   case, spacing, accents, digits or other alphabets) or like a web address is not shown at all.
 - An app asks with a browser from an `https` address, or from `http` on the same computer, a private

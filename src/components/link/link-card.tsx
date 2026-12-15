@@ -12,7 +12,11 @@ import {
   LIBRARY_LINE,
   LINK_CAUTION,
   LINK_REFUSALS,
+  OWN_APP,
+  OWN_APP_CAUTION,
+  isOwnApp,
   nameLine,
+  ownAppLine,
   USER_CODE_ALPHABET,
   USER_CODE_LENGTH,
   showUserCode,
@@ -150,8 +154,12 @@ interface ChoiceProps {
   /** The line before the large one, and the large one itself: the app's address, or the code that was typed. */
   lead: string;
   exact: string;
+  /** The large one is an own app's name (shown in the heading's own type), not an address or a code. */
+  named?: boolean;
   /** Lines under the question: where the app runs, how it names itself, when the code was asked for. */
   notes?: (string | undefined)[];
+  /** The line beside the choice, when not LINK_CAUTION (an app at this studio's own address). */
+  caution?: string;
   email: string;
   token: string;
   subject: () => Subject;
@@ -165,7 +173,7 @@ interface ChoiceProps {
 }
 
 /** The question, and its two buttons. Neither is pressed for the visitor. */
-function Choice({ lead, exact, notes, email, token, subject, library, focus, onAnswer, onEnded }: ChoiceProps) {
+function Choice({ lead, exact, named, notes, caution, email, token, subject, library, focus, onAnswer, onEnded }: ChoiceProps) {
   const heading = useHeadingFocus(focus);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState<{ text: string; reload?: boolean } | null>(null);
@@ -206,10 +214,21 @@ function Choice({ lead, exact, notes, email, token, subject, library, focus, onA
     <div className={CARD}>
       <Mark />
       <h1 ref={heading} tabIndex={-1} className="font-heading text-[22px] leading-snug outline-none">
-        <span className="block">{lead}</span>
-        <span data-link-exact className="my-1.5 block font-mono text-[19px] leading-snug font-semibold break-all sm:text-[21px]">
-          {exact}
-        </span>
+        {named ? (
+          <span className="block break-words">
+            {lead}{" "}
+            <span data-link-exact className="font-semibold">
+              {exact}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span className="block">{lead}</span>
+            <span data-link-exact className="my-1.5 block font-mono text-[19px] leading-snug font-semibold break-all sm:text-[21px]">
+              {exact}
+            </span>
+          </>
+        )}
         <span className="block">to run on your account?</span>
       </h1>
       {notes?.filter(Boolean).map((line) => (
@@ -226,7 +245,7 @@ function Choice({ lead, exact, notes, email, token, subject, library, focus, onA
         ))}
       </ul>
       <p data-link-caution className="mt-5 rounded-lg border bg-muted/50 px-3.5 py-2.5 text-[13px] leading-relaxed text-pretty">
-        {LINK_CAUTION}
+        {caution ?? LINK_CAUTION}
       </p>
       <div aria-live="polite">
         {error && (
@@ -300,11 +319,17 @@ export function AllowCard() {
     );
   }
   if (declined) return <Notice focus title="Nothing was linked" text="You chose Not now, so your account is as it was. You can close this page." />;
+  // An app at this studio's own address is named by the name it gives, as one of the studio's own; any other app by
+  // its address, with where it runs and its name in quotes.
+  const own = isOwnApp(checked.address, window.location.hostname);
+  const named = own && nameLine(checked.appName) !== undefined;
   return (
     <Choice
-      lead="Allow the app at"
-      exact={checked.address}
-      notes={[whereLine(checked.address), nameLine(checked.appName)]}
+      lead={named ? "Allow" : "Allow the app at"}
+      exact={named ? checked.appName : checked.address}
+      named={named}
+      notes={named ? [ownAppLine(checked.address)] : own ? [`${OWN_APP}.`] : [whereLine(checked.address), nameLine(checked.appName)]}
+      caution={own ? OWN_APP_CAUTION : undefined}
       email={checked.email}
       token={checked.token}
       subject={() => ({ request: Object.fromEntries(new URLSearchParams(window.location.search)) })}

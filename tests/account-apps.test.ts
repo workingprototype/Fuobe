@@ -220,6 +220,28 @@ describe("a link request", () => {
     for (const a of ["http://localhost:3412", "http://192.168.1.20:3000", "http://studio.local:3000", "http://169.254.1.1"]) expect(lib.notNowGoesBack(a), a).toBe(true);
     expect(lib.nameLine("Render box")).toBe("It calls itself “Render box”.");
     expect(lib.nameLine(lib.DEFAULT_APP_NAME)).toBeUndefined();
+    // Only an app at this studio's own domain, over https, is called one of its own.
+    const own: [string, string][] = [
+      ["https://comfy.example.com", "example.com"],
+      ["https://comfy.example.com", "www.example.com"],
+      ["https://example.com", "example.com"],
+      ["https://a.b.example.com:8443", "example.com"],
+      ["https://Comfy.Example.com", "EXAMPLE.com."],
+    ];
+    for (const [a, site] of own) expect(lib.isOwnApp(a, site), `${a} on ${site}`).toBe(true);
+    const other: [string, string][] = [
+      ["https://evilexample.com", "example.com"],
+      ["https://example.com.evil.example", "example.com"],
+      ["http://comfy.example.com", "example.com"],
+      ["https://comfy.example.com", "studio.example.com"],
+      ["https://comfy.example.com", "localhost"],
+      ["https://studio.local", "studio.local"],
+      ["https://203.0.113.9", "203.0.113.9"],
+      ["https://x.example.com", ""],
+      ["not an address", "example.com"],
+    ];
+    for (const [a, site] of other) expect(lib.isOwnApp(a, site), `${a} on ${site}`).toBe(false);
+    expect(lib.ownAppLine("https://comfy.example.com")).toBe("A Fuobe app · comfy.example.com");
     expect(lib.askedLine(0)).toBe("The app asked for this code just now.");
     expect(lib.askedLine(59, "DE")).toBe("The app asked for this code just now, from Germany.");
     expect(lib.askedLine(61)).toBe("The app asked for this code a minute ago.");
