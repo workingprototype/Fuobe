@@ -399,6 +399,8 @@ async function work(saved, deps, owner) {
   // When its last GPU job that reached its ComfyUI ended, and whether the job in hand passed its checks (so it runs).
   let gpuJobEndedAt = -Infinity;
   let jobVetted = false;
+  // A job came from its GPU slot's claim and goes to its ComfyUI next (set in vetJob, before its handshake write).
+  let jobCame = false;
   let answer = null;
   let inv = { files: [], nodePacks: [], media: ffmpeg ? ["image", "video", "audio"] : ["image"] };
   let packs = [];
@@ -820,6 +822,8 @@ async function work(saved, deps, owner) {
       return problem.reason;
     }
     t.graph = asListed(t.graph, listed);
+    // A job is here: from now until it ends, the loop says so too (gpuJob, and the turn's siteWaiting).
+    if (o.faces) jobCame = true;
     // The handshake again, just before its ComfyUI sees the job: site.json says gpuJob now, and local.json is read
     // after that. Local work that says it runs a job has a moment to let go (local work that reads gpuJob after its own
     // write gives up at once); still running, the job goes back in line at no cost.
@@ -1162,10 +1166,21 @@ async function work(saved, deps, owner) {
                     : "Starting ComfyUI";
   // A job that runs on its ComfyUI (not only sending kept results, which needs no GPU).
   let jobUsesGpu = false;
+  // Its claim is for a job the studio counted for it (the beat's claimableNow or ownerWaitingNow), not a look with none.
+  let claimCounted = false;
+  /**
+   * A GPU job is here: one came from its claim (vetJob), or its claim is for a job the studio counted. A look for work
+   * with none counted is no job until one comes, however long the studio takes to answer it: it opens no turn and says
+   * no gpuJob, so local work on this PC doesn't stand aside for a look that finds nothing.
+   */
+  const gpuJobHere = () => busyJob && jobUsesGpu && (jobCame || claimCounted);
   const take = (o) => {
     busyJob = true;
     jobUsesGpu = !o?.onlyHeld;
     jobVetted = false;
+    jobCame = false;
+    const s = siteOf(answer);
+    claimCounted = !o?.onlyHeld && (s.claimable ?? 0) + s.owner > 0;
     // Other programs use the PC's memory (its RAM guard): a claim prefers no job that streams from RAM.
     job = runner
       .claimAndRun(!o?.onlyHeld && ramOn && ramWatch.over ? { ...o, noStream: true } : o)
@@ -1181,6 +1196,8 @@ async function work(saved, deps, owner) {
         // A job that went to its ComfyUI: a face check just after it may still meet a busy GPU (FACE_SETTLE_MS).
         if (jobVetted) gpuJobEndedAt = now();
         jobVetted = false;
+        jobCame = false;
+        claimCounted = false;
         busyJob = false;
         jobUsesGpu = false;
         comfy.task = null;
@@ -1268,7 +1285,7 @@ async function work(saved, deps, owner) {
         }
         if (reading) {
           const mine = text?.own() ?? { pids: [], mb: 0 };
-          const own = { running: comfy.alive(), mb: await comfy.vramMb(), pid: comfy.pid, port: comfy.alive() ? comfy.port : null, job: busyJob && jobUsesGpu, extraPids: mine.pids, extraMb: mine.mb };
+          const own = { running: comfy.alive(), mb: await comfy.vramMb(), pid: comfy.pid, port: comfy.alive() ? comfy.port : null, job: gpuJobHere(), extraPids: mine.pids, extraMb: mine.mb };
           lastUsedMb = reading.usedMb;
           let verdict;
           if (turns) {
@@ -1462,7 +1479,7 @@ async function work(saved, deps, owner) {
           // A busy reading that may still turn into a pause begins no turn and ends none (no new job starts either).
           unsure: gpu.busyInARow > 0,
           claimable: s.claimable,
-          busy: busyJob && jobUsesGpu && !stopNow,
+          busy: gpuJobHere() && !stopNow,
           workHolds,
           workThere: runs || (!!split && (split.work.pids.length > 0 || !!split.work.lock)),
           // The beat has no request to interrupt local work, and no wait of its own: the worker counts the wait itself.
@@ -1476,10 +1493,10 @@ async function work(saved, deps, owner) {
           if (comfy.ready && !busyJob) await comfy.free();
         }
         // gpuJob: a GPU job runs here, or a job the studio counts for it waits (a person's or the owner's own). Its look
-        // for work every few seconds with none counted says gpuJob only once a job came (vetJob), so local work isn't
-        // stopped for a look that finds nothing.
+        // for work every few seconds with none counted says gpuJob only once a job came (vetJob, gpuJobHere), so local
+        // work isn't stopped for a look that finds nothing, even while the studio is slow to answer it.
         const counted = (s.claimable ?? 0) + s.owner > 0 && !busyJob && !pause.paused && !stopNow && !!mayWork() && !!answer?.runner;
-        const gpuJob = handshake.want((busyJob && jobUsesGpu && !stopNow) || counted);
+        const gpuJob = handshake.want((gpuJobHere() && !stopNow) || counted);
         turnBody = { siteWaiting: turn.siteWaiting, oldestWaitS: turn.oldestWaitS, interrupt: turn.interrupt, interruptAt: turn.interruptAt };
         if (turns.folderOk() && (beaten || JSON.stringify([turn.siteWaiting, turn.interruptAt, gpuJob]) !== siteWritten || t - siteAt >= 5000)) {
           handshake.written(t, gpuJob, writeTurn(t, { ...turnBody, gpuJob }));

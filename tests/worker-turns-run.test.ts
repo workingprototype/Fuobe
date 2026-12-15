@@ -5,6 +5,8 @@
  *
  * - Only local ComfyUI work holds the GPU: the worker writes siteWaiting, keeps the job in line (not a pause), and
  *   claims within 5 s of the answer; a minute after the last job it lets go and writes 0.
+ * - Its look for work with no job counted, however slowly the studio answers it, says nothing in site.json (no gpuJob,
+ *   no siteWaiting, no turn); a job that such a look finds says gpuJob before it goes to the worker's ComfyUI.
  * - A game holds the GPU: the busy pause, and no turn is asked for.
  * - The studio doesn't say what the worker can take: local ComfyUI work pauses it, as before.
  * - Me first: the pause shortcut during a turn writes siteWaiting 0, and the job keeps its place.
@@ -108,11 +110,23 @@ function addTask(o: { owner?: boolean } = {}): string {
   }).id;
 }
 
+/** How the studio answers in a test. */
+interface Studio {
+  /** The beat's answer has no claimableNow, as from a studio that doesn't say. */
+  older: boolean;
+  /** The beat's answer counts no job for the worker (claimableNow and ownerWaitingNow 0), whatever waits. */
+  uncounted?: boolean;
+  /** Each claim is answered only this long after it was asked (a studio slow to answer). */
+  claimDelayMs?: number;
+  /** The claims asked so far, and how many of them have no answer yet. */
+  claims?: { asked: number; open: number };
+}
+
 /**
  * fetch for the worker: the studio's real routes for SITE (the beat's claimableNow is the studio's own), its own
- * ComfyUI for the rest. With `older`, the beat's answer has no claimableNow, as from a studio that doesn't say.
+ * ComfyUI for the rest.
  */
-function router(w: W, o: { older: boolean }) {
+function router(w: W, o: Studio) {
   // The test may switch `older` off later (the same object).
   const api = apiAs(routes, null);
   return async (url: string, init: RequestInit = {}) => {
@@ -121,10 +135,26 @@ function router(w: W, o: { older: boolean }) {
     const p = u.pathname + u.search;
     if (p === "/api/gpu/computer/inventory") return Response.json({ ok: true, lanes: ["small"], workflows: ["wf-test"], missing: [] });
     expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${w.token}`);
+    if (p === "/api/gpu/computer/claim" && (o.claimDelayMs || o.claims)) {
+      if (o.claims) {
+        o.claims.asked++;
+        o.claims.open++;
+      }
+      try {
+        if (o.claimDelayMs) await sleep(o.claimDelayMs);
+        return await api(p, init);
+      } finally {
+        if (o.claims) o.claims.open--;
+      }
+    }
     const res = await api(p, init);
-    if (p !== "/api/gpu/computer/beat" || !o.older || !res.ok) return res;
+    if (p !== "/api/gpu/computer/beat" || !(o.older || o.uncounted) || !res.ok) return res;
     const body = (await res.json()) as Record<string, unknown>;
-    delete body.claimableNow;
+    if (o.older) delete body.claimableNow;
+    else {
+      body.claimableNow = 0;
+      body.ownerWaitingNow = 0;
+    }
     return Response.json(body);
   };
 }
@@ -220,7 +250,7 @@ function fakeLocal(o: { busy: boolean; onFree?: () => void }) {
 }
 
 /** `disk`: its worker folder's drive X: as a stand-in (a 5 GB floor, read every 100 ms); none: the floor is off. */
-function start(w: W, p: Pc, gpu: ReturnType<typeof fakeGpu>, o: { lockOwners?: string[]; studio?: { older: boolean }; local?: ReturnType<typeof fakeLocal>; stepMs?: number; gpuGraceMs?: number; disk?: { freeGb: number } } = {}) {
+function start(w: W, p: Pc, gpu: ReturnType<typeof fakeGpu>, o: { lockOwners?: string[]; studio?: Studio; local?: ReturnType<typeof fakeLocal>; stepMs?: number; gpuGraceMs?: number; idleClaimMs?: number; disk?: { freeGb: number } } = {}) {
   const ctrl = new AbortController();
   const cfg = {
     site: SITE,
@@ -256,6 +286,7 @@ function start(w: W, p: Pc, gpu: ReturnType<typeof fakeGpu>, o: { lockOwners?: s
     gpuEveryMs: 200,
     turnGraceMs: 1500,
     ...(o.gpuGraceMs !== undefined && { gpuGraceMs: o.gpuGraceMs }),
+    ...(o.idleClaimMs !== undefined && { idleClaimMs: o.idleClaimMs }),
     // Local ComfyUI work is never a real port here: busy unless the test says otherwise.
     localFetch: (o.local ?? fakeLocal({ busy: true })).fetch,
     ...(disk && { readDisk: () => ({ drive: "X", freeBytes: disk.freeGb * 2 ** 30, totalBytes: 2000 * 2 ** 30 }), diskEveryMs: 100 }),
@@ -385,6 +416,61 @@ describe("studio jobs first", () => {
     } finally {
       composeGate = null;
     }
+  });
+
+  it("its look for work with no job counted, which the studio answers slowly and with none: site.json says neither gpuJob nor siteWaiting, and no turn begins or ends", async () => {
+    const w = addWorker();
+    const p = pc();
+    const claims = { asked: 0, open: 0 };
+    // Each look stays open about 3 s, and the next one goes soon after: a look is open almost all the time.
+    start(w, p, fakeGpu(p, { workMb: 0 }), { studio: { older: false, claimDelayMs: 3000, claims }, idleClaimMs: 300 });
+    await until(() => comfyAnswers(p));
+    await until(() => claims.open > 0, 30_000);
+    const seen: { gpuJob?: boolean; siteWaiting: number }[] = [];
+    let whileOpen = 0;
+    const end = Date.now() + 10_000;
+    while (Date.now() < end) {
+      const s = site(p);
+      if (s) {
+        seen.push(s);
+        if (claims.open > 0) whileOpen++;
+      }
+      await sleep(20);
+    }
+    expect(claims.asked).toBeGreaterThanOrEqual(3);
+    expect(whileOpen).toBeGreaterThan(100);
+    expect(seen.filter((s) => s.gpuJob !== false || s.siteWaiting !== 0)).toEqual([]);
+    expect(p.logs.filter((l) => /No studio job for a minute/.test(l))).toEqual([]);
+  });
+
+  it("a look with no job counted that finds one: nothing said while the look is open, then gpuJob before the job goes to its ComfyUI, and the job runs", async () => {
+    const w = addWorker();
+    const p = pc();
+    const claims = { asked: 0, open: 0 };
+    // The beat counts no job for it, so only its look for work finds the run (a run that came between two beats).
+    start(w, p, fakeGpu(p, { workMb: 0 }), { studio: { older: false, uncounted: true, claimDelayMs: 3000, claims }, idleClaimMs: 300 });
+    await until(() => comfyAnswers(p));
+    await until(() => site(p));
+    const id = addTask();
+    let saidWhileOpen = false;
+    let firstSaid = 0;
+    await until(
+      () => {
+        const s = site(p);
+        // The claim route runs only once the delay is over: while a look is open, the run is still in line.
+        if (s && claims.open > 0 && task(id).state === "waiting" && (s.gpuJob !== false || s.siteWaiting > 0)) saidWhileOpen = true;
+        if (!firstSaid && s?.gpuJob === true) firstSaid = Date.now();
+        return !["waiting", "sending"].includes(task(id).state);
+      },
+      60_000,
+      5,
+    );
+    expect(claims.asked).toBeGreaterThanOrEqual(1);
+    expect(saidWhileOpen).toBe(false);
+    expect(firstSaid).toBeGreaterThan(0);
+    expect((await until(() => ["done", "failed"].includes(task(id).state) && task(id), 60_000)).state).toBe("done");
+    // The job ended and none is counted: gpuJob goes back to false.
+    await until(() => site(p)?.gpuJob === false, 20_000);
   });
 
   it("the counters fail for a moment while no lock names anyone: the last good read stands in, no busy pause", async () => {
